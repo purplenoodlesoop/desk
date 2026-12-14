@@ -1,5 +1,6 @@
 import "dart:async";
 import "dart:io";
+import "dart:ui" show FramePhase;
 
 import "package:flutter/gestures.dart";
 import "package:flutter/scheduler.dart";
@@ -41,6 +42,14 @@ class _FrameLogState extends State<FrameLog> {
   double? _framePixels;
   int? _slot;
   var _slotMove = 0.0;
+  int? _lastVsync;
+  var _skipped = 0;
+  var _worstGap = 0.0;
+  final _trace = StringBuffer();
+  final _traceFile = File(
+    "${Platform.environment["HOME"]}/Library/Logs/desk-scroll-trace.log",
+  );
+  Duration? _lastScrollAt;
 
   @override
   void initState() {
@@ -54,6 +63,19 @@ class _FrameLogState extends State<FrameLog> {
   void _timed(List<FrameTiming> timings) {
     for (final timing in timings) {
       _frames++;
+      final vsync = timing.timestampInMicroseconds(FramePhase.vsyncStart);
+      final last = _lastVsync;
+      if (last != null) {
+        final gap = (vsync - last) / 1000;
+        final budget = FrameLog.budget.inMicroseconds / 1000;
+        if (gap > budget * 1.5 && gap < 250) {
+          _skipped += (gap / budget).round() - 1;
+        }
+        if (gap < 250 && gap > _worstGap) {
+          _worstGap = gap;
+        }
+      }
+      _lastVsync = vsync;
       if (timing.buildDuration > FrameLog.budget ||
           timing.rasterDuration > FrameLog.budget) {
         _slow++;
@@ -91,6 +113,15 @@ class _FrameLogState extends State<FrameLog> {
   void _framed(Duration time) {
     final key = _activeKey;
     final pixels = key == null ? null : _lastPixels[key];
+    final scrolled = _lastScrollAt;
+    if (pixels != null &&
+        scrolled != null &&
+        time - scrolled < const Duration(milliseconds: 400)) {
+      _trace.writeln(
+        "${time.inMicroseconds} ${pixels.toStringAsFixed(2)} "
+        "${_lastPan == null ? "glide" : "drag"}",
+      );
+    }
     final before = _framePixels;
     _framePixels = pixels;
     if (_lastPan == null || pixels == null || before == null) {
@@ -116,6 +147,7 @@ class _FrameLogState extends State<FrameLog> {
     _activeKey = key;
     final pixels = note.metrics.pixels;
     final before = _lastPixels[key];
+    _lastScrollAt = SchedulerBinding.instance.currentFrameTimeStamp;
     if (note is ScrollUpdateNotification) {
       final delta = note.scrollDelta ?? 0;
       _steps.add(delta.abs());
@@ -154,6 +186,7 @@ class _FrameLogState extends State<FrameLog> {
         "steps[${_stats(_steps)}] "
         "jumps=$_jumpCount/${_jumps.toStringAsFixed(1)}px "
         "panGapMs[${_stats(_panGaps)}] "
+        "skipped=$_skipped worstGap=${_worstGap.toStringAsFixed(1)}ms "
         "frameSteps[${_stats(_frameSteps)} "
         "still=${_frameSteps.where((step) => step < 0.05).length}]\n";
     _frames = 0;
@@ -166,6 +199,19 @@ class _FrameLogState extends State<FrameLog> {
     _steps.clear();
     _panGaps.clear();
     _frameSteps.clear();
+    _skipped = 0;
+    _worstGap = 0;
+    if (_trace.isNotEmpty) {
+      if (_traceFile.existsSync() && _traceFile.lengthSync() > FrameLog.limit) {
+        _traceFile.renameSync("${_traceFile.path}.1");
+      }
+      _traceFile.writeAsStringSync(
+        _trace.toString(),
+        mode: FileMode.append,
+        flush: true,
+      );
+      _trace.clear();
+    }
     _jumps = 0;
     _jumpCount = 0;
     if (_file.existsSync() && _file.lengthSync() > FrameLog.limit) {
