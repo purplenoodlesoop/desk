@@ -1,10 +1,10 @@
-import "dart:math";
-
-import "package:desk/app/scroll/anchoring.dart";
+import "package:desk/app/scroll/follow_end_physics.dart";
 import "package:desk/app/scroll/smooth_scroll.dart";
 import "package:desk/claude/model/threads.dart";
 import "package:desk/claude/widget/item_view.dart";
 import "package:desk/claude/widget/items.dart";
+import "package:desk/claude/widget/prompt_header.dart";
+import "package:desk/claude/widget/user_message.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:material_ui/material_ui.dart";
@@ -29,11 +29,12 @@ class TranscriptScroller extends StatefulWidget {
 
 typedef _Built = ({Item item, IList<Item> family, DateTime? next, Widget row});
 
+typedef _Turn = ({List<Widget> rows, Widget sliver});
+
 class _TranscriptScrollerState extends State<TranscriptScroller> {
-  final _controller = SmoothScrollController(sticks: true);
-  final _center = GlobalKey();
+  final _controller = SmoothScrollController(opensAtEnd: true);
   final Map<String, _Built> _built = {};
-  int? _anchor;
+  final Map<String, _Turn> _turns = {};
 
   @override
   void dispose() {
@@ -41,7 +42,7 @@ class _TranscriptScrollerState extends State<TranscriptScroller> {
     super.dispose();
   }
 
-  Widget _row(Threaded threaded, Item item, {required bool grows}) {
+  Widget _row(Threaded threaded, Item item) {
     final family = threaded.family[item.id] ?? const IListConst<Item>([]);
     final next = threaded.next[item.id];
     final built = _built[item.id];
@@ -54,13 +55,40 @@ class _TranscriptScrollerState extends State<TranscriptScroller> {
         )) {
       return built.row;
     }
-    final row = _Row(
+    final row = Padding(
       key: ValueKey(item.id),
-      controller: grows ? _controller : null,
+      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
       child: ItemView(tab: widget.tab, item: item, family: family, next: next),
     );
     _built[item.id] = (item: item, family: family, next: next, row: row);
     return row;
+  }
+
+  Widget _turn(Threaded threaded, IList<Item> items) {
+    final first = items.first;
+    final prompt = first.hasUserText() ? first : null;
+    final rows = [for (final item in items) _row(threaded, item)];
+    final cached = _turns[first.id];
+    if (cached != null &&
+        cached.rows.length == rows.length &&
+        rows.indexed.every(
+          (entry) => identical(entry.$2, cached.rows[entry.$1]),
+        )) {
+      return cached.sliver;
+    }
+    final sliver = SliverMainAxisGroup(
+      key: ValueKey(first.id),
+      slivers: [
+        if (prompt != null)
+          PromptHeader(
+            full: rows.first,
+            compact: UserMessage(item: prompt, compact: true),
+          ),
+        SliverList.list(children: prompt == null ? rows : rows.sublist(1)),
+      ],
+    );
+    _turns[first.id] = (rows: rows, sliver: sliver);
+    return sliver;
   }
 
   @override
@@ -70,49 +98,17 @@ class _TranscriptScrollerState extends State<TranscriptScroller> {
     final rows = query == null || query.isEmpty
         ? threaded.top
         : widget.items.matching(query);
-    final anchor = min(_anchor ??= max(0, rows.length - 1), rows.length);
-    final positions = {for (final (at, item) in rows.indexed) item.id: at};
     if (_built.length > rows.length + 64) {
-      _built.removeWhere((id, _) => !positions.containsKey(id));
+      final ids = {for (final item in rows) item.id};
+      _built.removeWhere((id, _) => !ids.contains(id));
+      _turns.removeWhere((id, _) => !ids.contains(id));
     }
-    int? above(Key key) => switch (key) {
-      ValueKey<String>(:final value) => switch (positions[value]) {
-        final int at when at < anchor => anchor - 1 - at,
-        _ => null,
-      },
-      _ => null,
-    };
-    int? below(Key key) => switch (key) {
-      ValueKey<String>(:final value) => switch (positions[value]) {
-        final int at when at >= anchor => at - anchor,
-        _ => null,
-      },
-      _ => null,
-    };
     return CustomScrollView(
       controller: _controller,
-      center: _center,
-      anchor: 1,
+      physics: const FollowEndPhysics(),
       slivers: [
-        AboveProbe(controller: _controller),
         const SliverToBoxAdapter(child: SizedBox(height: 4)),
-        SliverList(
-          delegate: SliverChildBuilderDelegate(
-            (context, index) =>
-                _row(threaded, rows[anchor - 1 - index], grows: true),
-            childCount: anchor,
-            findChildIndexCallback: above,
-          ),
-        ),
-        SliverList(
-          key: _center,
-          delegate: SliverChildBuilderDelegate(
-            (context, index) =>
-                _row(threaded, rows[anchor + index], grows: false),
-            childCount: rows.length - anchor,
-            findChildIndexCallback: below,
-          ),
-        ),
+        for (final turn in rows.turns) _turn(threaded, turn),
         if (widget.streaming)
           const SliverToBoxAdapter(
             child: Padding(
@@ -126,21 +122,15 @@ class _TranscriptScrollerState extends State<TranscriptScroller> {
   }
 }
 
-class _Row extends StatelessWidget {
-  const _Row({required this.controller, required this.child, super.key});
-
-  final SmoothScrollController? controller;
-  final Widget child;
-
-  @override
-  Widget build(BuildContext context) {
-    final padded = Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-      child: child,
-    );
-    final controller = this.controller;
-    return controller == null
-        ? padded
-        : Grows(controller: controller, child: padded);
+extension Turns on IList<Item> {
+  IList<IList<Item>> get turns {
+    final starts = [
+      for (final (at, item) in indexed)
+        if (at == 0 || item.hasUserText()) at,
+    ];
+    return [
+      for (final (index, start) in starts.indexed)
+        sublist(start, index + 1 < starts.length ? starts[index + 1] : length),
+    ].lock;
   }
 }

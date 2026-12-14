@@ -2,11 +2,12 @@ import "package:caffeine/caffeine.dart";
 import "package:desk/app/app.dart";
 import "package:desk/app/dev_snapshot.dart";
 import "package:desk/app/frame_log.dart";
+import "package:desk/app/scroll/pan_resampling.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
 void main() {
-  WidgetsFlutterBinding.ensureInitialized();
+  DeskBinding();
   PaintingBinding.instance.imageCache.maximumSizeBytes = 16 << 20;
   runApp(
     Caffeine(

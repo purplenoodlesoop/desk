@@ -60,7 +60,7 @@ class _DevSnapshotState extends State<DevSnapshot> {
     String method,
     Map<String, String> parameters,
   ) async {
-    final at = Offset(
+    final position = Offset(
       double.parse(parameters["x"] ?? "900"),
       double.parse(parameters["y"] ?? "500"),
     );
@@ -68,25 +68,30 @@ class _DevSnapshotState extends State<DevSnapshot> {
     final binding = GestureBinding.instance;
     final clock = Stopwatch()..start();
     binding.handlePointerEvent(
-      PointerPanZoomStartEvent(pointer: 77, device: 77, position: at),
+      PointerPanZoomStartEvent(pointer: 77, device: 77, position: position),
     );
+    final speed = double.tryParse(parameters["speed"] ?? "");
     var pan = 0.0;
     for (var i = 0; i < events; i++) {
       await Future<void>.delayed(Duration(milliseconds: i.isEven ? 4 : 12));
-      pan += 1 + (i % 3);
+      final at = clock.elapsed;
+      final next = speed == null
+          ? pan + 1 + (i % 3)
+          : (speed * at.inMicroseconds / 1e6).roundToDouble();
       binding.handlePointerEvent(
         PointerPanZoomUpdateEvent(
           pointer: 77,
           device: 77,
-          position: at,
-          pan: Offset(0, pan),
-          panDelta: Offset(0, 1.0 + (i % 3)),
-          timeStamp: clock.elapsed,
+          position: position,
+          pan: Offset(0, next),
+          panDelta: Offset(0, next - pan),
+          timeStamp: at,
         ),
       );
+      pan = next;
     }
     binding.handlePointerEvent(
-      PointerPanZoomEndEvent(pointer: 77, device: 77, position: at),
+      PointerPanZoomEndEvent(pointer: 77, device: 77, position: position),
     );
     return ServiceExtensionResponse.result(jsonEncode({"events": events}));
   }

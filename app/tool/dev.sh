@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # Runs desk.app in debug with hot reload, headless: no Dock icon, no focus,
-# its window far off-screen at 1680x940. Usage: tool/dev.sh <DESK_HOME>
-# Leaves .dev/ with the run's log, the file of commands piped to the flutter daemon, the
-# app id and the VM service URI; tool/snap.sh reloads and snapshots through
-# them. Stop it with tool/snap.sh --stop. Needs `nix run .#macos-app`
+# its window far off-screen at 1680x940.
+# Usage: tool/dev.sh <DESK_HOME> [entry.dart]
+# The entry defaults to lib/main.dart; tool/scroll/dev_scene.dart runs a long
+# seeded transcript without deskd. Leaves .dev/ with the run's log, the file
+# of commands piped to the flutter daemon, the app id and the VM service URI;
+# tool/snap.sh reloads and snapshots through them. Stop it with tool/snap.sh --stop. Needs `nix run .#macos-app`
 # once before, for the SDK copy, the pub cache and the Zig wrapper.
 set -euo pipefail
-home="${1:?usage: tool/dev.sh <DESK_HOME>}"
+home="${1:?usage: tool/dev.sh <DESK_HOME> [entry.dart]}"
+target="${2:-lib/main.dart}"
 app="$(cd "$(dirname "$0")/.." && pwd)"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/desk"
 flutter_root="$(ls -d "$cache"/flutter/*flutter* | head -1)"
@@ -18,7 +21,7 @@ mkdir -p "$dev"
 touch "$dev/commands"
 cd "$app"
 (tail -n +1 -f "$dev/commands" |
-  DESK_HEADLESS=1 DESK_HOME="$home" flutter run --machine -d macos --debug \
+  DESK_HEADLESS=1 DESK_HOME="$home" flutter run --machine -d macos --debug -t "$target" \
     >"$dev/log" 2>&1) &
 echo $! >"$dev/pid"
 for _ in $(seq 1 600); do

@@ -46,9 +46,11 @@ class _FrameLogState extends State<FrameLog> {
   var _skipped = 0;
   var _worstGap = 0.0;
   final _trace = StringBuffer();
-  final _traceFile = File(
-    "${Platform.environment["HOME"]}/Library/Logs/desk-scroll-trace.log",
-  );
+  final _traceFile = File(switch (Platform.environment["DESK_FRAME_LOG"]) {
+    final String log => "$log.trace",
+    null =>
+      "${Platform.environment["HOME"]}/Library/Logs/desk-scroll-trace.log",
+  });
   Duration? _lastScrollAt;
 
   @override
@@ -110,7 +112,8 @@ class _FrameLogState extends State<FrameLog> {
     }
   }
 
-  void _framed(Duration time) {
+  void _framed(Duration _) {
+    final time = SchedulerBinding.instance.currentSystemFrameTimeStamp;
     final key = _activeKey;
     final pixels = key == null ? null : _lastPixels[key];
     final scrolled = _lastScrollAt;
@@ -147,7 +150,7 @@ class _FrameLogState extends State<FrameLog> {
     _activeKey = key;
     final pixels = note.metrics.pixels;
     final before = _lastPixels[key];
-    _lastScrollAt = SchedulerBinding.instance.currentFrameTimeStamp;
+    _lastScrollAt = SchedulerBinding.instance.currentSystemFrameTimeStamp;
     if (note is ScrollUpdateNotification) {
       final delta = note.scrollDelta ?? 0;
       _steps.add(delta.abs());

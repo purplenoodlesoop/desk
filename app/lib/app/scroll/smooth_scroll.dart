@@ -1,25 +1,21 @@
-import "package:desk/app/scroll/smooth_position.dart";
+import "package:desk/app/scroll/wheel_position.dart";
 import "package:material_ui/material_ui.dart";
 
 class SmoothScrollController extends ScrollController {
-  SmoothScrollController({this.sticks = false});
+  SmoothScrollController({this.opensAtEnd = false})
+    : super(keepScrollOffset: !opensAtEnd);
 
-  final bool sticks;
-
-  SmoothPosition? get smooth => switch (hasClients ? position : null) {
-    final SmoothPosition position => position,
-    _ => null,
-  };
+  final bool opensAtEnd;
 
   @override
   ScrollPosition createScrollPosition(
     ScrollPhysics physics,
     ScrollContext context,
     ScrollPosition? oldPosition,
-  ) => SmoothPosition(
+  ) => WheelPosition(
     physics: physics,
     context: context,
-    sticks: sticks,
+    opensAtEnd: opensAtEnd,
     initialPixels: initialScrollOffset,
     keepScrollOffset: keepScrollOffset,
     oldPosition: oldPosition,
@@ -33,17 +29,16 @@ typedef ScrollBuilder = Widget Function(
 );
 
 class SmoothScroll extends StatefulWidget {
-  const SmoothScroll({required this.builder, this.sticks = false, super.key});
+  const SmoothScroll({required this.builder, super.key});
 
   final ScrollBuilder builder;
-  final bool sticks;
 
   @override
   State<SmoothScroll> createState() => _SmoothScrollState();
 }
 
 class _SmoothScrollState extends State<SmoothScroll> {
-  late final _controller = SmoothScrollController(sticks: widget.sticks);
+  final _controller = SmoothScrollController();
 
   @override
   void dispose() {
