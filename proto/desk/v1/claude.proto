@@ -22,6 +22,7 @@ service Claude {
   rpc History(HistoryRequest) returns (HistoryResponse);
   rpc Prompts(PromptsRequest) returns (PromptsResponse);
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
+  rpc ReadImage(ReadImageRequest) returns (ReadImageResponse);
 }
 
 enum Priority {
@@ -195,6 +196,7 @@ message Item {
     string interrupted = 19;
   }
   uint32 user_image_count = 20;
+  repeated string user_image_keys = 21;
 }
 
 message SendRequest {
@@ -331,6 +333,14 @@ message HistoryResponse {
   repeated Item items = 1;
   ClaudeTabState state = 2;
   uint64 sequence = 3;
+}
+
+message ReadImageRequest {
+  string key = 1;
+}
+
+message ReadImageResponse {
+  Image image = 1;
 }
 
 message PromptsRequest {

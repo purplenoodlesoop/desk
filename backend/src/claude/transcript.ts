@@ -11,7 +11,7 @@ export type ItemContent = Item["content"];
 export type Transcript = {
   readonly items: () => readonly Item[];
   readonly get: (id: string) => Item | undefined;
-  readonly put: (id: string, parent: string, content: ItemContent, at: Date, imageCount?: number) => Item;
+  readonly put: (id: string, parent: string, content: ItemContent, at: Date, images?: readonly string[]) => Item;
   readonly assistant: (message: ApiMessage, parent: string, at: Date) => readonly Item[];
   readonly user: (uuid: string, message: ApiMessage, parent: string, structured: unknown, at: Date) => readonly Item[];
   readonly streamStart: (messageId: string, index: number, parent: string, at: Date) => Item;
@@ -35,7 +35,16 @@ const json = (value: unknown): string => {
 
 export const blockItemId = (messageId: string, index: number): string => `${messageId}#${index}`;
 
-export const createTranscript = (): Transcript => {
+export type KeepImage = (mediaType: string, data: Uint8Array) => string;
+
+const imageKeys = (blocks: readonly Block[], keep: KeepImage): readonly string[] =>
+  blocks.flatMap((block) =>
+    block.type === "image" && block.source?.type === "base64" && block.source.data !== undefined
+      ? [keep(block.source.media_type ?? "", Buffer.from(block.source.data, "base64"))]
+      : [],
+  );
+
+export const createTranscript = (keep: KeepImage): Transcript => {
   const state = {
     order: [] as string[],
     byId: new Map<string, Item>(),
@@ -44,14 +53,16 @@ export const createTranscript = (): Transcript => {
     tasks: [] as Tasks,
   };
 
-  const put = (id: string, parent: string, content: ItemContent, at: Date, imageCount = 0): Item => {
+  const put = (id: string, parent: string, content: ItemContent, at: Date, images: readonly string[] = []): Item => {
     const existing = state.byId.get(id);
+    const keys = images.length === 0 ? (existing?.userImageKeys ?? []) : images;
     const item = create(ItemSchema, {
       id,
       parentToolUseId: parent,
       at: existing?.at ?? timestampFromDate(at),
       content,
-      userImageCount: imageCount === 0 ? (existing?.userImageCount ?? 0) : imageCount,
+      userImageCount: keys.length,
+      userImageKeys: [...keys],
     });
     if (existing === undefined) {
       state.order.push(id);
@@ -136,8 +147,10 @@ export const createTranscript = (): Transcript => {
       return item === undefined ? [] : [item];
     });
     const text = blocks.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
-    const images = blocks.filter((block) => block.type === "image").length;
-    return text === "" && images === 0 ? results : [...results, put(uuid, parent, { case: "userText", value: text }, at, images)];
+    const images = imageKeys(blocks, keep);
+    return text === "" && images.length === 0
+      ? results
+      : [...results, put(uuid, parent, { case: "userText", value: text }, at, images)];
   };
 
   const streamStart = (messageId: string, index: number, parent: string, at: Date): Item =>

@@ -3,6 +3,7 @@ import "package:desk/claude/widget/items.dart";
 import "package:desk/claude/widget/plan.dart";
 import "package:desk/claude/widget/requests.dart";
 import "package:desk/claude/widget/tool_call.dart";
+import "package:desk/claude/widget/user_message.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:material_ui/material_ui.dart";
@@ -32,10 +33,7 @@ class ItemView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => switch (item.whichContent()) {
-    Item_Content.userText => UserLine(
-      text: item.userText,
-      images: item.userImageCount,
-    ),
+    Item_Content.userText => UserMessage(item: item),
     Item_Content.assistantText => Prose(text: item.assistantText),
     Item_Content.thinking => Folded(
       foldKey: "$tab/${item.id}",

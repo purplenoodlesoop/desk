@@ -110,6 +110,13 @@ export const claudeService = (desk: Desk, images: Images): ServiceImpl<typeof Cl
     await session.history();
     return { items: [...session.items()], state: session.state(), sequence: desk.sequence() };
   },
+  readImage: (request) => {
+    const data = /^[0-9a-f]{64}$/u.test(request.key) ? images.bytes({ mediaType: "", file: request.key }) : new Uint8Array();
+    if (data.length === 0) {
+      throw new RefusedError("notFound", "That image is no longer kept");
+    }
+    return { image: { mediaType: "", data } };
+  },
   prompts: async (request) => ({ prompts: [...(await desk.session(request.tabId).prompts())] }),
   listSessions: async (request) => ({
     sessions: (await desk.listSessions(request.projectId)).map((info) =>

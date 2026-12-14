@@ -20,7 +20,10 @@ const toolResultBlock = z.object({
   is_error: z.boolean().optional(),
 });
 
-const imageBlock = z.object({ type: z.literal("image") });
+const imageBlock = z.object({
+  type: z.literal("image"),
+  source: z.looseObject({ type: z.string(), media_type: z.string().optional(), data: z.string().optional() }).optional(),
+});
 
 const block = z.discriminatedUnion("type", [textBlock, thinkingBlock, toolUseBlock, toolResultBlock, imageBlock]);
 

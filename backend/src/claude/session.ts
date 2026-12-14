@@ -121,7 +121,8 @@ const mcpSettleMs = 15_000;
 const liveStateMs = 150;
 
 export const createSession = (context: SessionContext, init: SessionInit, events: SessionEvents): Session => {
-  const transcript = createTranscript();
+  const keepImage = (mediaType: string, data: Uint8Array): string => context.images.put(mediaType, data).file;
+  const transcript = createTranscript(keepImage);
   const streams = new Map<string, string>();
   const self: {
     phase: Phase;
@@ -337,7 +338,8 @@ export const createSession = (context: SessionContext, init: SessionInit, events
   const push = (target: Live, id: string, text: string, images: readonly OutgoingImage[], priority: "now" | "next"): void => {
     const uuid = isUuid(id) ? id : randomUUID();
     target.input.push(userMessage(uuid, text, images, priority));
-    events.item(transcript.put(uuid, "", { case: "userText", value: text }, context.now(), images.length));
+    const keys = images.map((image) => keepImage(image.mediaType, image.data));
+    events.item(transcript.put(uuid, "", { case: "userText", value: text }, context.now(), keys));
     if (priority === "next") {
       setWorking(true);
     }

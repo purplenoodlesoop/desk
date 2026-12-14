@@ -100,8 +100,8 @@ parent card headed by its name and folder; the shown
 tabs are smaller rounded cards inside it, separated by gaps, with no dividing
 lines anywhere. One neon accent, purple `#b36bff`, used sparingly: the focused
 project card's edge, the outline of tabs split together, the focused tab's row,
-the working state, the cursor and the prompt marker. Amber `#ffb800` means only
-"needs you"; red `#ff4d5e` only "refused". Inter for the interface, FiraCode Nerd
+the working state, the cursor and the wash behind the owner's messages. Amber
+`#ffb800` means only "needs you"; red `#ff4d5e` only "refused". Inter for the interface, FiraCode Nerd
 Font Mono 14 for shells and code. No light mode in 0.1.0.
 
 ### Claude tab
@@ -122,8 +122,10 @@ Font Mono 14 for shells and code. No light mode in 0.1.0.
   turn (SDK priority `next`) and ⌥Enter steers it into the running turn (`now`).
   Queued messages show above the input box in order; each can be edited, moved or
   removed until it is sent.
-- **Images and files.** Paste or drag images into the input box; they are sent as
-  image blocks with the message. A dropped file of any other kind inserts its
+- **Images and files.** Paste or drag images into the input box; they show as
+  thumbnails above it (click to see one whole, × to remove) and are sent as
+  image blocks with the message. The owner's messages stand out in the
+  transcript as a purple-washed block, their images as thumbnails inside it. A dropped file of any other kind inserts its
   absolute path, for Claude to read. A paste of 32 KiB or more is saved as a file
   under `~/Library/Application Support/desk/pastes/` and inserted as its path;
   ⌘⇧V pastes inline instead.
@@ -275,7 +277,7 @@ The one source of truth for both languages. Services:
   queued message, interrupt, answer a permission request, question or plan, set
   the permission mode, model and effort, list supported models, read the context
   usage, list, reconnect or turn off MCP servers, save the draft, read the history
-  and earlier prompts, list attachable sessions.
+  and earlier prompts, read an image a message carried, list attachable sessions.
 - `Shell`: write input, resize, read buffered output.
 - `Events`: one server stream the app subscribes to on connect. It carries layout
   changes, Claude events (text deltas, tool calls and results, turn state,

@@ -9,32 +9,6 @@ import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:gpt_markdown/gpt_markdown.dart";
 import "package:material_ui/material_ui.dart";
 
-class UserLine extends StatelessWidget {
-  const UserLine({required this.text, required this.images, super.key});
-
-  final String text;
-  final int images;
-
-  @override
-  Widget build(BuildContext context) => Text.rich(
-    TextSpan(
-      style: TextStyle(fontSize: 13.5, height: 1.6, color: Tone.muted.color),
-      children: [
-        TextSpan(
-          text: "› ",
-          style: TextStyle(color: Tone.accent.color),
-        ),
-        TextSpan(text: text),
-        if (images > 0)
-          TextSpan(
-            text: images == 1 ? "  · 1 image" : "  · $images images",
-            style: TextStyle(color: Tone.quiet.color, fontSize: 12),
-          ),
-      ],
-    ),
-  );
-}
-
 class Prose extends StatefulWidget {
   const Prose({required this.text, this.color, super.key});
 
