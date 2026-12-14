@@ -9,6 +9,9 @@ import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/store/composers.dart";
 import "package:desk/claude/store/transcripts.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart" as pb;
+import "package:desk/link/model/failure.dart";
+import "package:desk/link/model/fault.dart";
+import "package:desk/link/store/calls.dart";
 import "package:desk/link/store/desk.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter/services.dart";
@@ -26,12 +29,35 @@ final composing = Store<bool>.accum((ctx) {
   Future<void> change(String tab, Composer Function(Composer) how) =>
       composerChanged(ctx, (tab, how));
 
-  Future<void> attach(String tab, IList<pb.Image> images) async {
-    await change(tab, (c) => c.copyWith(images: c.images.addAll(images)));
+  Future<void> attach(String tab, IList<pb.Image> pasted) async {
     final composer = composers(ctx)[tab];
-    if (composer != null) {
+    if (composer == null) {
+      return;
+    }
+    try {
+      final saved = await desk(ctx).claude.saveDraft(
+        pb.SaveDraftRequest(
+          tabId: tab,
+          draft: pb.Draft(
+            text: composer.field.text,
+            images: composer.images.addAll(pasted),
+          ),
+        ),
+      );
+      final kept = saved.draft.images.skip(composer.images.length).toIList();
+      await change(tab, (c) => c.withImages(kept));
+      final now = composers(ctx)[tab];
+      if (now != null) {
+        unawaited(
+          draftTyped(ctx, pb.SaveDraftRequest(tabId: tab, draft: now.draft)),
+        );
+      }
+    } on Object catch (error) {
       unawaited(
-        draftTyped(ctx, pb.SaveDraftRequest(tabId: tab, draft: composer.draft)),
+        faulted(
+          ctx,
+          Fault(what: "attach the image", failure: Failure.of(error)),
+        ),
       );
     }
   }

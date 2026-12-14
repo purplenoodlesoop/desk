@@ -1,7 +1,9 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import type { ServiceImpl } from "@connectrpc/connect";
-import { asImageMediaType, type OutgoingImage } from "../claude/messages.ts";
+import { asImageMediaType, type ImageMediaType, type OutgoingImage } from "../claude/messages.ts";
+import type { Attachment } from "../claude/queue.ts";
+import { draftMessage } from "../claude/state.ts";
 import type { Answer } from "../claude/requests.ts";
 import type { Desk } from "../desk.ts";
 import {
@@ -15,14 +17,38 @@ import {
 import type { Images } from "../host/images.ts";
 import { RefusedError } from "../refused.ts";
 
-const outgoing = (images: readonly Image[]): readonly OutgoingImage[] =>
-  images.map((image) => {
-    const mediaType = asImageMediaType(image.mediaType);
-    if (mediaType === undefined) {
-      throw new RefusedError("invalid", `Images must be JPEG, PNG, GIF or WebP, not ${image.mediaType}`);
-    }
+const mediaTypeOf = (image: Image): ImageMediaType => {
+  const mediaType = asImageMediaType(image.mediaType);
+  if (mediaType === undefined) {
+    throw new RefusedError("invalid", `Images must be JPEG, PNG, GIF or WebP, not ${image.mediaType}`);
+  }
+  return mediaType;
+};
+
+const goneImage = (): RefusedError => new RefusedError("notFound", "That image is no longer kept");
+
+const keptOf = (images: Images, image: Image): Attachment => {
+  const mediaType = mediaTypeOf(image);
+  if (image.data.length > 0) {
+    return images.put(mediaType, image.data);
+  }
+  if (!images.kept(image.key)) {
+    throw goneImage();
+  }
+  return { mediaType, file: image.key };
+};
+
+const outgoingOf = (images: Images, image: Image): OutgoingImage => {
+  const mediaType = mediaTypeOf(image);
+  if (image.data.length > 0) {
     return { mediaType, data: image.data };
-  });
+  }
+  const data = images.bytes({ mediaType, file: image.key });
+  if (data.length === 0) {
+    throw goneImage();
+  }
+  return { mediaType, data };
+};
 
 const answerOf = (answer: AnswerRequest["answer"]): Answer => {
   switch (answer.case) {
@@ -45,7 +71,11 @@ export const claudeService = (desk: Desk, images: Images): ServiceImpl<typeof Cl
   send: async (request) => ({
     queuedId: await desk
       .session(request.tabId)
-      .send(request.text, outgoing(request.images), request.priority === Priority.NOW),
+      .send(
+        request.text,
+        request.images.map((image) => outgoingOf(images, image)),
+        request.priority === Priority.NOW,
+      ),
   }),
   editQueued: (request) => {
     desk.session(request.tabId).editQueued(request.queuedId, request.text);
@@ -97,12 +127,12 @@ export const claudeService = (desk: Desk, images: Images): ServiceImpl<typeof Cl
     return {};
   },
   saveDraft: (request) => {
-    const draft = request.draft;
-    desk.session(request.tabId).saveDraft({
-      text: draft?.text ?? "",
-      images: outgoing(draft?.images ?? []).map((image) => images.put(image.mediaType, image.data)),
-    });
-    return {};
+    const draft = {
+      text: request.draft?.text ?? "",
+      images: (request.draft?.images ?? []).map((image) => keptOf(images, image)),
+    };
+    desk.session(request.tabId).saveDraft(draft);
+    return { draft: draftMessage(draft) };
   },
   savePaste: async (request) => ({ path: await desk.savePaste(request.text) }),
   history: async (request) => {
@@ -110,12 +140,12 @@ export const claudeService = (desk: Desk, images: Images): ServiceImpl<typeof Cl
     await session.history();
     return { items: [...session.items()], state: session.state(), sequence: desk.sequence() };
   },
-  readImage: (request) => {
-    const data = /^[0-9a-f]{64}$/u.test(request.key) ? images.bytes({ mediaType: "", file: request.key }) : new Uint8Array();
-    if (data.length === 0) {
-      throw new RefusedError("notFound", "That image is no longer kept");
+  readImage: async (request) => {
+    const data = await images.read(request.key);
+    if (data === undefined || data.length === 0) {
+      throw goneImage();
     }
-    return { image: { mediaType: "", data } };
+    return { image: { mediaType: "", data, key: request.key } };
   },
   readRunOutput: (request) => desk.session(request.tabId).readRunOutput(request.runId),
   stopRun: async (request) => {

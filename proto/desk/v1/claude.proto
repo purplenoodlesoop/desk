@@ -42,9 +42,14 @@ enum TurnState {
   TURN_STATE_STARTING = 5;
 }
 
+// An image travels by key wherever it repeats: a tab's state names its draft
+// and queued images by key alone, and ReadImage serves the bytes. A request
+// that brings a new image carries its data; one that names a kept image
+// carries its key.
 message Image {
   string media_type = 1;
   bytes data = 2;
+  string key = 3;
 }
 
 message QueuedMessage {
@@ -377,7 +382,9 @@ message SaveDraftRequest {
   Draft draft = 2;
 }
 
-message SaveDraftResponse {}
+message SaveDraftResponse {
+  Draft draft = 1;
+}
 
 message SavePasteRequest {
   string text = 1;

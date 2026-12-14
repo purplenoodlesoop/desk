@@ -7,6 +7,7 @@ import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/store/composers.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart" as pb;
 import "package:desk/image/model/kept_image.dart";
+import "package:desk/image/store/image_reader.dart";
 import "package:desk/image/widget/thumbnail.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
@@ -41,21 +42,24 @@ class Attachments extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(bottom: 6),
-    child: Wrap(
-      spacing: 8,
-      runSpacing: 8,
-      children: [
-        for (final (index, image) in images.indexed)
-          _Attached(
-            key: ObjectKey(image),
-            image: MemoryImage(image.bytes),
-            onRemove: () => _remove(context, index),
-          ),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    final read = context.state(imageReader);
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Wrap(
+        spacing: 8,
+        runSpacing: 8,
+        children: [
+          for (final (index, image) in images.indexed)
+            _Attached(
+              key: ValueKey(image.key),
+              image: KeptImage(imageKey: image.key, read: read),
+              onRemove: () => _remove(context, index),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class _Attached extends StatelessWidget {

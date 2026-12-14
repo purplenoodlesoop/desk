@@ -22,6 +22,14 @@ abstract class Composer with _$Composer {
 
   pb.Draft get draft => pb.Draft(text: field.text, images: images);
 
+  Composer withImages(Iterable<pb.Image> added) => copyWith(
+    images: added.fold(
+      images,
+      (all, image) =>
+          all.any((each) => each.key == image.key) ? all : all.add(image),
+    ),
+  );
+
   Composer get cleared {
     field.clear();
     return copyWith(

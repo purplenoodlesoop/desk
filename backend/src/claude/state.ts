@@ -17,9 +17,10 @@ import {
   TaskStatus,
   TurnState,
   type ClaudeTabState,
+  type Draft as DraftMessage,
+  type Image as ImageMessage,
   type McpServer,
 } from "../gen/desk/v1/claude_pb.js";
-import type { Images } from "../host/images.ts";
 import type { Draft } from "../state/store.ts";
 import type { Attachment, Queue } from "./queue.ts";
 import type { Tasks, TaskStatus as Status } from "./tasks.ts";
@@ -195,10 +196,14 @@ const taskStatus = (status: Status): TaskStatus => {
   }
 };
 
-export const claudeTabState = (snapshot: TabSnapshot, images: Images): ClaudeTabState => {
-  const image = (attachment: Attachment): ReturnType<typeof create<typeof ImageSchema>> =>
-    create(ImageSchema, { mediaType: attachment.mediaType, data: images.bytes(attachment) });
-  return create(ClaudeTabStateSchema, {
+const imageMessage = (attachment: Attachment): ImageMessage =>
+  create(ImageSchema, { mediaType: attachment.mediaType, key: attachment.file });
+
+export const draftMessage = (draft: Draft): DraftMessage =>
+  create(DraftSchema, { text: draft.text, images: draft.images.map(imageMessage) });
+
+export const claudeTabState = (snapshot: TabSnapshot): ClaudeTabState =>
+  create(ClaudeTabStateSchema, {
     tabId: snapshot.tabId,
     sessionId: snapshot.sessionId ?? "",
     turn: turnState(snapshot.turn),
@@ -218,13 +223,12 @@ export const claudeTabState = (snapshot: TabSnapshot, images: Images): ClaudeTab
       create(TaskItemSchema, { content: task.content, status: taskStatus(task.status), activeForm: task.activeForm ?? "" }),
     ),
     queue: snapshot.queue.map((message) =>
-      create(QueuedMessageSchema, { id: message.id, text: message.text, images: message.images.map(image) }),
+      create(QueuedMessageSchema, { id: message.id, text: message.text, images: message.images.map(imageMessage) }),
     ),
-    draft: create(DraftSchema, { text: snapshot.draft.text, images: snapshot.draft.images.map(image) }),
+    draft: draftMessage(snapshot.draft),
     failure: snapshot.failure ?? "",
     slashCommands: [...snapshot.slashCommands],
     background: snapshot.background.map((task) => create(BackgroundTaskSchema, task)),
     runs: snapshot.runs.map(runOf),
     ...(snapshot.liveness === undefined ? {} : { liveness: livenessOf(snapshot.liveness, snapshot.runs) }),
   });
-};

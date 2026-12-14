@@ -12,7 +12,9 @@ export const claudePath = "/opt/claude/bin/claude";
 
 const images: Images = {
   put: (mediaType) => ({ mediaType, file: crypto.randomUUID() }),
+  kept: () => false,
   bytes: () => new Uint8Array(),
+  read: () => Promise.resolve(undefined),
   keepOnly: () => undefined,
 };
 

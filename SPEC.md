@@ -297,6 +297,9 @@ The one source of truth for both languages. Services:
   the permission mode, model and effort, list supported models, read the context
   usage, list, reconnect or turn off MCP servers, save the draft, read the history
   and earlier prompts, read an image a message carried, list attachable sessions.
+  An image is sent whole once, when it is pasted or dropped: deskd keeps it on
+  disk under its SHA-256 and from then on the draft, the queue and the tab state
+  name it by that key; the app reads the bytes once to show it.
 - `Shell`: write input, resize, read buffered output.
 - `Events`: one server stream the app subscribes to on connect. It carries layout
   changes, Claude events (text deltas, tool calls and results, turn state,

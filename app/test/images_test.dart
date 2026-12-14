@@ -80,24 +80,33 @@ void main() {
   );
 
   testWidgets(
-    "rebuilding the composer neither re-decodes nor blanks its thumbnails",
+    "composer thumbnails stay decoded across state echoes, read once",
     (tester) async {
       final bytes = (await tester.runAsync(png))!;
-      final images = IList([pb.Image(mediaType: "image/png", data: bytes)]);
-      final rebuilt = ValueNotifier(0);
+      final read = <String>[];
+      final echoed = ValueNotifier(
+        IList([pb.Image(mediaType: "image/png", key: "k")]),
+      );
       await tester.pumpWidget(
         Caffeine(
-          scopeFactory: (_) => Scope(),
+          scopeFactory: (_) => Scope(
+            overrides: {
+              imageReader.overrideWith(
+                Store.accum(
+                  (_) => (key) async {
+                    read.add(key);
+                    return bytes;
+                  },
+                ),
+              ),
+            },
+          ),
           child: MaterialApp(
             home: Material(
               child: ValueListenableBuilder(
-                valueListenable: rebuilt,
-                builder: (_, count, _) => Column(
-                  children: [
-                    Text("$count"),
+                valueListenable: echoed,
+                builder: (_, images, _) =>
                     Attachments(tab: "t", images: images),
-                  ],
-                ),
               ),
             ),
           ),
@@ -105,8 +114,8 @@ void main() {
       );
       final before = await tester.decoded();
 
-      for (var keystroke = 1; keystroke <= 5; keystroke++) {
-        rebuilt.value = keystroke;
+      for (var echo = 1; echo <= 5; echo++) {
+        echoed.value = IList([pb.Image(mediaType: "image/png", key: "k")]);
         await tester.pump();
         final during = tester
             .widgetList<RawImage>(find.byType(RawImage))
@@ -115,6 +124,7 @@ void main() {
         expect(during, hasLength(1));
         expect(during.single?.isCloneOf(before.single), isTrue);
       }
+      expect(read, ["k"]);
       expect(before.single.width, lessThan(source.width / 2));
     },
   );

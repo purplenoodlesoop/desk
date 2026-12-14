@@ -207,27 +207,24 @@ export const createSession = (context: SessionContext, init: SessionInit, events
   };
 
   const state = (): ClaudeTabState =>
-    claudeTabState(
-      {
-        tabId: init.tabId,
-        sessionId: self.sessionId,
-        turn: turn(),
-        model: self.model,
-        effort: self.effort ?? self.appliedEffort,
-        permissionMode: self.permissionMode,
-        context: self.contextUsage,
-        mcpServers: self.mcp,
-        tasks: transcript.tasks(),
-        queue: self.queue,
-        draft: self.draft,
-        failure: self.phase.kind === "failed" ? self.phase.reason : undefined,
-        slashCommands: self.slash,
-        liveness: self.liveness,
-        background: self.background,
-        runs: self.runs,
-      },
-      context.images,
-    );
+    claudeTabState({
+      tabId: init.tabId,
+      sessionId: self.sessionId,
+      turn: turn(),
+      model: self.model,
+      effort: self.effort ?? self.appliedEffort,
+      permissionMode: self.permissionMode,
+      context: self.contextUsage,
+      mcpServers: self.mcp,
+      tasks: transcript.tasks(),
+      queue: self.queue,
+      draft: self.draft,
+      failure: self.phase.kind === "failed" ? self.phase.reason : undefined,
+      slashCommands: self.slash,
+      liveness: self.liveness,
+      background: self.background,
+      runs: self.runs,
+    });
 
   const emitState = (): void => {
     if (self.stateTimer !== undefined) {

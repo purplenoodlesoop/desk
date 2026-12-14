@@ -67,15 +67,10 @@ final composers = Store<IMap<String, Composer>>.accum((ctx) {
         if (entry.value.field.text.isEmpty && draft.text.isNotEmpty) {
           entry.value.field.text = draft.text;
         }
-        return composers.add(
-          entry.key,
-          entry.value.copyWith(
-            restored: true,
-            images: entry.value.images.isEmpty
-                ? draft.images.toIList()
-                : entry.value.images,
-          ),
-        );
+        final composer = entry.value.images.isEmpty
+            ? entry.value.withImages(draft.images)
+            : entry.value;
+        return composers.add(entry.key, composer.copyWith(restored: true));
       });
     })
     ..on(composerChanged, (change) async* {
