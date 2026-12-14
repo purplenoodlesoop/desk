@@ -2,6 +2,7 @@ import "dart:async";
 import "dart:math";
 
 import "package:desk/app/motion.dart";
+import "package:desk/app/scroll/handoff.dart";
 import "package:flutter/rendering.dart";
 import "package:flutter/scheduler.dart";
 import "package:material_ui/material_ui.dart";
@@ -28,6 +29,7 @@ class SmoothPosition extends ScrollPositionWithSingleContext {
   Ticker? _pacer;
   var _pending = 0.0;
   var _paced = Duration.zero;
+  var _frame = 1 / 120;
 
   static const _settle = 0.024;
 
@@ -87,12 +89,15 @@ class SmoothPosition extends ScrollPositionWithSingleContext {
   void _pace(Duration elapsed) {
     final seconds = (elapsed - _paced).inMicroseconds / 1e6;
     _paced = elapsed;
+    if (seconds > 0) {
+      _frame = seconds.clamp(1 / 240, 1 / 50);
+    }
     if (_pending.abs() < 0.01) {
       _flush();
       _pacer?.stop();
       return;
     }
-    final share = seconds <= 0 ? 0.5 : 1 - exp(-seconds / _settle);
+    final share = 1 - exp(-(seconds <= 0 ? _frame : seconds) / _settle);
     final step = _pending * share;
     _pending -= step;
     _applyNow(step);
@@ -115,19 +120,36 @@ class SmoothPosition extends ScrollPositionWithSingleContext {
 
   @override
   void goBallistic(double velocity) {
-    final rest = _pending;
+    final released = activity is DragScrollActivity;
+    final lag = -_pending;
     _pending = 0;
     _pacer?.stop();
-    super.goBallistic(velocity);
-    if (rest.abs() > 0.5 && activity is IdleScrollActivity) {
-      unawaited(
-        animateTo(
-          (pixels - rest).clamp(minScrollExtent, maxScrollExtent),
-          duration: Motion.wheel.duration,
-          curve: Motion.curve,
-        ),
-      );
+    if (!released || !hasPixels) {
+      super.goBallistic(velocity);
+      return;
     }
+    final finger = pixels + lag;
+    final glide = physics.createBallisticSimulation(
+      copyWith(pixels: finger),
+      velocity,
+    );
+    if (glide == null && lag.abs() < 0.5) {
+      super.goBallistic(velocity);
+      return;
+    }
+    beginActivity(
+      BallisticScrollActivity(
+        this,
+        Handoff(
+          glide: glide ?? Still(finger),
+          lag: lag,
+          settle: _settle,
+          ahead: _frame,
+        ),
+        context.vsync,
+        shouldIgnorePointer,
+      ),
+    );
   }
 
   @override
