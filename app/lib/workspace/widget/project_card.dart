@@ -13,7 +13,6 @@ import "package:desk/workspace/store/workspace.dart";
 import "package:desk/workspace/widget/card_edges.dart";
 import "package:desk/workspace/widget/new_tab_sheet.dart";
 import "package:desk/workspace/widget/split_view.dart";
-import "package:desk/workspace/widget/strip.dart";
 import "package:desk/workspace/widget/tab_card.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
@@ -57,7 +56,6 @@ class ProjectCard extends StatelessWidget {
                 spacing: 10,
                 children: [
                   _Header(project: project),
-                  Strip(project: project, cardFocused: focused),
                   Expanded(child: _Body(project: project)),
                 ],
               ),

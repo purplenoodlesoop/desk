@@ -1,25 +1,26 @@
 import "dart:async";
 
 import "package:auto_route/auto_route.dart";
+import "package:desk/app/motion.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/ring.dart";
 import "package:desk/app/router.gr.dart";
-import "package:desk/app/scroll/smooth_scroll.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/app/when.dart";
 import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/store/commands.dart";
-import "package:desk/link/model/link.dart";
 import "package:desk/link/store/calls.dart";
-import "package:desk/link/store/link.dart";
 import "package:desk/status/store/status.dart";
 import "package:desk/status/widget/usage_card.dart";
 import "package:desk/update/widget/relaunch.dart";
 import "package:desk/workspace/model/project_drag.dart";
-import "package:desk/workspace/model/shown.dart";
+import "package:desk/workspace/model/sidebar_drag.dart";
+import "package:desk/workspace/model/sidebar_width.dart";
 import "package:desk/workspace/store/actions.dart";
+import "package:desk/workspace/store/sidebar_drag.dart";
 import "package:desk/workspace/store/workspace.dart";
-import "package:desk/workspace/widget/project_row.dart";
+import "package:desk/workspace/widget/project_list.dart";
+import "package:desk/workspace/widget/rail.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
@@ -28,66 +29,59 @@ class Sidebar extends StatelessWidget {
   const Sidebar({super.key});
 
   @override
-  Widget build(BuildContext context) => SizedBox(
-    width: 180,
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        const SizedBox(height: 28),
-        Padding(
-          padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-          child: Text(
-            "PROJECTS",
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 1.1,
-              color: Tone.quiet.color,
-            ),
-          ),
-        ),
-        const Expanded(child: _Projects()),
-        const _AddProject(),
-        const _SignInReminder(),
-        const RelaunchNotice(),
-        const _FaultLine(),
-        const UsageCard(),
-      ],
-    ),
-  );
-}
-
-class _Projects extends StatelessWidget {
-  const _Projects();
-
-  @override
   Widget build(BuildContext context) {
-    final snapshot = context.state(workspace);
-    if (context.state(link) is! Up) {
-      return const SizedBox.shrink();
-    }
-    final shown = snapshot.shownProjects;
-    final ids = snapshot.projects.map((project) => project.id).toIList();
-    return SmoothScroll(
-      builder: (context, controller) => ListView.builder(
-        controller: controller,
-        itemCount: snapshot.projects.length,
-        itemBuilder: (context, index) {
-          final project = snapshot.projects[index];
-          return ProjectRow(
-            key: ValueKey(project.id),
-            project: project,
-            order: ids,
-            look:
-                project.id == snapshot.window.focusedProject &&
-                    shown.contains(project.id)
-                ? RowLook.focused
-                : (shown.contains(project.id) ? RowLook.shown : RowLook.hidden),
-          );
-        },
+    final stored = context.state(workspace).sidebar;
+    final drag = context.state(sidebarDrag);
+    final shown = switch (drag) {
+      Dragging(:final width) => stored.draggedTo(width),
+      Sent(:final sidebar) => sidebar,
+      null => stored,
+    };
+    final width = shown.shown;
+    return AnimatedContainer(
+      duration: drag is Dragging ? Duration.zero : Motion.fold.duration,
+      curve: Motion.curve,
+      width: width,
+      child: ClipRect(
+        child: OverflowBox(
+          alignment: Alignment.topLeft,
+          minWidth: width,
+          maxWidth: width,
+          child: shown.collapsed ? const Rail() : const _Full(),
+        ),
       ),
     );
   }
+}
+
+class _Full extends StatelessWidget {
+  const _Full();
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      const SizedBox(height: 28),
+      Padding(
+        padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
+        child: Text(
+          "PROJECTS",
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            letterSpacing: 1.1,
+            color: Tone.quiet.color,
+          ),
+        ),
+      ),
+      const Expanded(child: ProjectList()),
+      const _AddProject(),
+      const _SignInReminder(),
+      const RelaunchNotice(),
+      const _FaultLine(),
+      const UsageCard(),
+    ],
+  );
 }
 
 class _AddProject extends StatelessWidget {

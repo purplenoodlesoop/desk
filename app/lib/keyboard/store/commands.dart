@@ -13,6 +13,7 @@ import "package:desk/workspace/model/folder_picker.dart";
 import "package:desk/workspace/model/geometry.dart";
 import "package:desk/workspace/model/neighbour.dart";
 import "package:desk/workspace/model/shown.dart";
+import "package:desk/workspace/model/sidebar_width.dart";
 import "package:desk/workspace/store/actions.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
@@ -144,6 +145,8 @@ final commands = Store<bool>.accum((ctx) {
           unawaited(paletteToggled(ctx, true));
         case Command.nextNeedingYou:
           unawaited(nextNeedingYou(ctx));
+        case Command.sidebar:
+          unawaited(sidebarSet(ctx, workspace(ctx).sidebar.toggled));
         case Command.find:
           onFocusedTab((tab) => findOpened(ctx, tab));
       }

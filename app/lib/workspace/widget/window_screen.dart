@@ -24,10 +24,12 @@ import "package:desk/status/store/status.dart";
 import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/store/actions.dart";
 import "package:desk/workspace/store/sessions.dart";
+import "package:desk/workspace/store/sidebar_drag.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:desk/workspace/widget/project_card.dart";
 import "package:desk/workspace/widget/sidebar.dart";
+import "package:desk/workspace/widget/sidebar_edge.dart";
 import "package:desk/workspace/widget/split_view.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
@@ -56,6 +58,7 @@ class WindowScreen extends StatelessWidget {
       notifier,
       viewReport,
       focusFollower,
+      sidebarDrag,
     ]) {
       context.state(background, listen: false);
     }
@@ -71,7 +74,7 @@ class WindowScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Sidebar(),
-                    SizedBox(width: 14),
+                    SidebarEdge(left: 19),
                     Expanded(child: _Main()),
                   ],
                 ),

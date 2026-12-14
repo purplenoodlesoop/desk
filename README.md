@@ -1,7 +1,7 @@
 # desk
 
-A lean macOS workstation for Claude Code. Projects run down a sidebar; each
-project card has one strip of tabs — Claude sessions and shells — that can be
+A lean macOS workstation for Claude Code. Projects run down a sidebar, each
+with its tabs — Claude sessions and shells — listed under it, and tabs can be
 split to show side by side. Sessions and shells keep running when the window
 closes and come back after a reboot.
 
@@ -61,7 +61,8 @@ When a newer build is installed, the app offers "Relaunch to update".
 - `nix run .#codegen` writes the contract's generated code for editors (never
   committed).
 - `app/tool/dev.sh <DESK_HOME>` runs the app headless with hot reload;
-  `app/tool/snap.sh out.png` reloads it and writes a snapshot.
+  `app/tool/snap.sh out.png` reloads it and writes a snapshot, and
+  `app/tool/pointer.sh "x,y;x,y"` clicks or drags in it.
 
 ## License
 

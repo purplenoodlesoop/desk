@@ -24,6 +24,8 @@ final cardZoomed = Event<String>(debugLabel: "cardZoomed");
 final ratioDragged = Event<(String, double)>(debugLabel: "ratioDragged");
 final nextNeedingYou = Event<void>(debugLabel: "nextNeedingYou");
 final tabRevealed = Event<String>(debugLabel: "tabRevealed");
+final sidebarSet = Event<Sidebar>(debugLabel: "sidebarSet");
+final projectFolded = Event<(String, Folding)>(debugLabel: "projectFolded");
 
 final workspaceActions = Store<bool>.accum((ctx) {
   void send(String what, Future<Object?> Function(Desk desk) run) =>
@@ -108,6 +110,20 @@ final workspaceActions = Store<bool>.accum((ctx) {
         (d) => d.workspace.showNextNeedingYou(ShowNextNeedingYouRequest()),
       );
     })
+    ..on(sidebarSet, (sidebar) async* {
+      send(
+        "change the sidebar",
+        (d) => d.workspace.setSidebar(SetSidebarRequest(sidebar: sidebar)),
+      );
+    }, concurrency: Concurrency.queue)
+    ..on(projectFolded, (fold) async* {
+      send(
+        "fold the project",
+        (d) => d.workspace.foldProject(
+          FoldProjectRequest(projectId: fold.$1, folding: fold.$2),
+        ),
+      );
+    }, concurrency: Concurrency.queue)
     ..on(tabRevealed, (tab) async* {
       final project = workspace(ctx).projectOfTab(tab);
       if (project == null) {

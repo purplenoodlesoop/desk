@@ -122,6 +122,11 @@ enum Command {
     "⌘J",
     SingleActivator(LogicalKeyboardKey.keyJ, meta: true),
   ),
+  sidebar(
+    "Fold the sidebar to a rail or back",
+    "⌘B",
+    SingleActivator(LogicalKeyboardKey.keyB, meta: true),
+  ),
   find(
     "Find in the tab",
     "⌘F",

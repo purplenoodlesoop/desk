@@ -4,14 +4,15 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 extension Score on String {
   int? scoreFor(String query) {
     final text = toLowerCase();
-    final wanted = query.toLowerCase().replaceAll(" ", "");
+    final typed = query.toLowerCase();
+    final wanted = typed.replaceAll(" ", "");
     if (wanted.isEmpty) {
       return 0;
     }
-    if (text.startsWith(wanted)) {
+    if (text.startsWith(typed)) {
       return 3000 - text.length;
     }
-    final contained = text.indexOf(wanted);
+    final contained = text.indexOf(typed);
     if (contained >= 0) {
       return 2000 - contained - text.length;
     }

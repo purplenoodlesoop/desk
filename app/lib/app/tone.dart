@@ -20,6 +20,7 @@ enum Tone {
   prose(Color(0xFFBDBDBD)),
   muted(Color(0xFFA3A3A3)),
   quiet(Color(0xFF8A8A8A)),
+  faint(Color(0xFF6B6B6B)),
   accent(Color(0xFFB36BFF)),
   accentWash(Color(0xFF2A1844)),
   amber(Color(0xFFFFB800)),

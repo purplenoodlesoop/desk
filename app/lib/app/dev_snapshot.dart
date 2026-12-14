@@ -30,6 +30,7 @@ class _DevSnapshotState extends State<DevSnapshot> {
     if (kDebugMode) {
       registerExtension("ext.desk.snapshot", _snapshot);
       registerExtension("ext.desk.pan", _pan);
+      registerExtension("ext.desk.pointer", _pointer);
     }
     if (Platform.environment.headless) {
       _stayResumed();
@@ -88,6 +89,72 @@ class _DevSnapshotState extends State<DevSnapshot> {
       PointerPanZoomEndEvent(pointer: 77, device: 77, position: at),
     );
     return ServiceExtensionResponse.result(jsonEncode({"events": events}));
+  }
+
+  Future<ServiceExtensionResponse> _pointer(
+    String method,
+    Map<String, String> parameters,
+  ) async {
+    final path = (parameters["path"] ?? "")
+        .split(";")
+        .where((point) => point.isNotEmpty)
+        .map((point) => point.split(",").map(double.parse).toList())
+        .map((xy) => Offset(xy[0], xy[1]))
+        .toList();
+    final buttons = parameters["button"] == "secondary"
+        ? kSecondaryMouseButton
+        : kPrimaryMouseButton;
+    final binding = GestureBinding.instance;
+    if (path.isEmpty) {
+      return ServiceExtensionResponse.error(
+        ServiceExtensionResponse.extensionError,
+        "path=x,y;x,y;…",
+      );
+    }
+    if (parameters["hover"] == "1") {
+      for (final at in path) {
+        binding.handlePointerEvent(
+          PointerHoverEvent(pointer: 78, device: 78, position: at),
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 16));
+      }
+      return ServiceExtensionResponse.result(jsonEncode({"hovered": true}));
+    }
+    if (parameters["phase"] == "up") {
+      binding.handlePointerEvent(
+        PointerUpEvent(pointer: 78, device: 78, position: path.last),
+      );
+      return ServiceExtensionResponse.result(jsonEncode({"released": true}));
+    }
+    if (parameters["phase"] != "move") {
+      binding.handlePointerEvent(
+        PointerDownEvent(
+          pointer: 78,
+          device: 78,
+          position: path.first,
+          buttons: buttons,
+        ),
+      );
+    }
+    for (final (index, at) in path.indexed.skip(1)) {
+      await Future<void>.delayed(const Duration(milliseconds: 16));
+      binding.handlePointerEvent(
+        PointerMoveEvent(
+          pointer: 78,
+          device: 78,
+          position: at,
+          delta: at - path[index - 1],
+          buttons: buttons,
+        ),
+      );
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 16));
+    if (parameters["phase"] case "full" || null) {
+      binding.handlePointerEvent(
+        PointerUpEvent(pointer: 78, device: 78, position: path.last),
+      );
+    }
+    return ServiceExtensionResponse.result(jsonEncode({"points": path.length}));
   }
 
   Future<ServiceExtensionResponse> _snapshot(

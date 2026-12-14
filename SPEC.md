@@ -1,8 +1,8 @@
 # desk 0.1.0
 
 A lean macOS workstation for working with Claude Code. Projects are listed down a
-sidebar. The window shows projects side by side. Each project has one strip listing all
-its tabs; a tab is one Claude session or one shell, and tabs can be split
+sidebar, each with all its tabs listed under it like a folder's contents. The window
+shows projects side by side. A tab is one Claude session or one shell, and tabs can be split
 together to show side by side. Sessions
 and shells keep running when the window closes, and come back after a reboot.
 
@@ -44,8 +44,20 @@ The README records these so they are not asked again.
 
 - A project is a folder with a display name (the folder's name unless renamed).
 - The sidebar lists projects vertically, in the order the user drags them into.
-- Each row shows the name and an attention dot when any tab in the project needs
-  the user (see *Attention*).
+- Each row shows a ▾/▸ disclosure, the name, and its working and waiting counts
+  or an attention dot when any tab in the project needs the user (see
+  *Attention*).
+- Under an unfolded project its tabs are listed as indented rows on a thin guide
+  line, ending with a "+ New tab" row. Each project's folding is auto, open or
+  closed: auto lists the tabs while the project is shown in a card and folds them
+  otherwise. Clicking the disclosure flips what is shown; when the result is what
+  auto would show, the project goes back to auto, otherwise it is stored as open or
+  closed.
+- The sidebar's right edge drags to resize it (160 to 480 points). Dragging it
+  nearly shut, or ⌘B, folds the sidebar to a rail with one mark per project: a
+  spinner while it works, the attention dot while it needs the user, a small dot
+  otherwise; hovering names it and clicking shows it. Dragging the rail's edge
+  out or ⌘B opens it again. deskd keeps the width, the rail and each folding.
 - Selecting a project shows it in the focused project card (see *Layout*). A
   project is shown in at most one area; selecting one already shown focuses it.
   Every project keeps running while it is not shown.
@@ -58,34 +70,36 @@ The README records these so they are not asked again.
    them) whose leaves are **project cards**. A new card opens beside the focused
    one with the next project not already shown. Closing a card only hides its
    project; its tabs keep running.
-2. **Project.** One strip under the project's name lists **all** of its tabs, in
+2. **Project.** The sidebar lists **all** of its tabs under the project's row, in
    the order the user drags them into.
 3. **Tab.** One **Claude tab** (one session) or one **shell tab** (one shell), in
    the project's folder, marked ✳ or `>_` before its name. A Claude tab's name is
    its session's name; a shell tab's is the command running in it; either can be
    renamed.
 4. **Split.** Tabs can be split together, as in Arc's split view: a tree of
-   splits whose leaves are tabs. In the strip, tabs split together sit joined
+   splits whose leaves are tabs. In the sidebar, tabs split together sit
    inside one outline; selecting any of them shows them all side by side, each as
    its own card headed by its name. A tab not split with others shows alone.
 
-- Dragging a tab from the strip onto the shown card's edge splits it in there;
-  dragging it out of a split, or closing the others, makes it single again.
+- Dragging a tab's row onto the middle of another tab's row splits it with that
+  tab; onto the shown card's edge, it splits in there. Dropping it at the top or
+  bottom edge of a row reorders; dropped outside its split there, or on "+ New
+  tab", it leaves the split. Closing the others also makes it single again.
 - Tabs do not move between projects, because a tab belongs to its project's
   folder.
 - Dragging any divider resizes; every ratio is saved.
 - A tab can be zoomed to fill its split, and a project card to fill the window.
-- A tab that needs the user turns its mark amber in the strip; the project's row
-  in the sidebar gets an amber dot.
+- A tab that needs the user turns its mark amber in the sidebar; the project's
+  row gets an amber dot.
 
 ### Look
 
 Dark and high contrast: black ground, near-white text, grey only for secondary
 text (at least 4.5:1 against the ground). Cards, never a grid: each project is a
-parent card headed by its name and folder, then its strip of tab pills; the shown
+parent card headed by its name and folder; the shown
 tabs are smaller rounded cards inside it, separated by gaps, with no dividing
 lines anywhere. One neon accent, purple `#b36bff`, used sparingly: the focused
-project card's edge, the outline of tabs split together, the focused tab's pill,
+project card's edge, the outline of tabs split together, the focused tab's row,
 the working state, the cursor and the prompt marker. Amber `#ffb800` means only
 "needs you"; red `#ff4d5e` only "refused". Inter for the interface, FiraCode Nerd
 Font Mono 14 for shells and code. No light mode in 0.1.0.
@@ -153,7 +167,7 @@ Font Mono 14 for shells and code. No light mode in 0.1.0.
 
 A tab needs the user when its session waits on a permission request or a
 question, or when a turn finished in a tab the user has not looked at since. Its
-mark in the strip turns amber (a hollow ring for an unseen finished turn), and its
+mark in the sidebar turns amber (a hollow ring for an unseen finished turn), and its
 project's row in the sidebar gets a dot. If the window
 is open but not focused, desk also posts one macOS notification for it.
 
@@ -187,7 +201,8 @@ reads "not known yet".
 | ⌘T / ⌘⇧T | New Claude tab / new shell tab, shown alone |
 | ⌘D / ⌘⇧D | New Claude tab split beside the focused tab, right / below |
 | ⌘E / ⌘⇧E | New shell tab split beside the focused tab, right / below |
-| ⌘1 – ⌘9, ⌘⇧[ / ⌘⇧] | Show tab N / previous / next in the strip |
+| ⌘1 – ⌘9, ⌘⇧[ / ⌘⇧] | Show tab N / previous / next of the focused project |
+| ⌘B | Fold the sidebar to a rail, or open it again |
 | ⌘⌥ + arrow | Focus the neighbouring shown tab, across project cards too |
 | ⌘↩ / ⌘⇧↩ | Zoom the tab in its split / the project card in the window, or unzoom |
 | ⌘W | Close the focused tab |
@@ -418,7 +433,7 @@ One test per behaviour that would cost something if it broke:
   ends sends the queued messages exactly once each, in the order shown.
 - **Layout (property):** one split tree type serves the window and every split of
   tabs. Any sequence of open, split, unsplit, close, resize and zoom leaves valid
-  trees with exactly one focused leaf; every tab is in the strip exactly once and
+  trees with exactly one focused leaf; every tab is listed exactly once and
   in at most one split; no project is shown in two cards; a tab never leaves its
   project.
 - **State (property):** any workspace saved and loaded again is unchanged, on a
@@ -433,7 +448,7 @@ subscription.
 
 1. Add two projects and show them side by side. In one, split three tabs
    together (two Claude tabs and a shell) and keep two more tabs single. Quit the
-   app and reopen it: the same cards, strip, split and ratios, the shells still
+   app and reopen it: the same cards, sidebar, split and ratios, the shells still
    running with their output, both Claude tabs with full history.
 2. Reboot: the same layout. A message in either Claude tab continues the same
    session, and `claude --resume <id>` in a terminal finds that session too.
