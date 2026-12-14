@@ -99,10 +99,13 @@ text (at least 4.5:1 against the ground). Cards, never a grid: each project is a
 parent card headed by its name and folder; the shown
 tabs are smaller rounded cards inside it, separated by gaps, with no dividing
 lines anywhere. One neon accent, purple `#b36bff`, used sparingly: the focused
-project card's edge, the outline of tabs split together, the focused tab's row,
-the working state, the cursor and the wash behind the owner's messages. Amber
-`#ffb800` means only "needs you"; red `#ff4d5e` only "refused". Inter for the interface, FiraCode Nerd
-Font Mono 14 for shells and code. No light mode in 0.1.0.
+project card's edge and, when it shows several tabs, its focused tab's edge (a
+dim purple edge marks the focused tab of every other card showing several), the
+outline of tabs split together, the focused tab's row, the working state, the
+cursor and the wash behind the owner's messages. Outlines are drawn inside their
+box, so nothing clips them and they take no room. Amber `#ffb800` means only
+"needs you"; red `#ff4d5e` only "refused". Inter for the interface, FiraCode
+Nerd Font Mono 14 for shells and code. No light mode in 0.1.0.
 
 ### Claude tab
 

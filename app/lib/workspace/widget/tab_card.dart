@@ -1,5 +1,7 @@
 import "dart:async";
 
+import "package:desk/app/motion.dart";
+import "package:desk/app/ring.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/claude/widget/claude_card.dart";
 import "package:desk/gen/desk/v1/layout.pb.dart" as layout;
@@ -7,6 +9,7 @@ import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/shell/widget/shell_card.dart";
 import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/store/tab_actions.dart";
+import "package:desk/workspace/store/workspace.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
@@ -36,6 +39,9 @@ class TabCard extends StatelessWidget {
                 ? ShellCard(project: project, tab: tab)
                 : ClaudeCard(project: project, tab: tab),
           ),
+          Positioned.fill(
+            child: _PaneFrame(project: project, tabId: tabId),
+          ),
           for (final edge in const [
             layout.Edge.EDGE_LEFT,
             layout.Edge.EDGE_RIGHT,
@@ -44,6 +50,32 @@ class TabCard extends StatelessWidget {
           ])
             _EdgeZone(project: project, target: tabId, edge: edge),
         ],
+      ),
+    );
+  }
+}
+
+class _PaneFrame extends StatelessWidget {
+  const _PaneFrame({required this.project, required this.tabId});
+
+  final Project project;
+  final String tabId;
+
+  @override
+  Widget build(BuildContext context) {
+    final cardFocused =
+        context.state(workspace).window.focusedProject == project.id;
+    final framed = project.focusedTab == tabId && project.shownTabs.length > 1;
+    final color = cardFocused
+        ? Tone.accent.color
+        : Tone.accent.color.withValues(alpha: 0.35);
+    return IgnorePointer(
+      child: AnimatedContainer(
+        duration: Motion.frame.duration,
+        curve: Motion.curve,
+        decoration: color
+            .withValues(alpha: framed ? color.a : 0)
+            .inset(12, 1.5),
       ),
     );
   }

@@ -146,11 +146,10 @@ class _Face extends StatelessWidget {
             ? Tone.raised.color.withValues(alpha: 0)
             : Tone.raised.color,
         borderRadius: BorderRadius.circular(9),
-        boxShadow: look == RowLook.focused
-            ? Tone.accent.color.ring()
-            : Tone.accent.color.withValues(alpha: 0).ring(),
       ),
-      foreground: dropping ? Tone.accent.color.inset(9) : null,
+      foreground: Tone.accent.color
+          .withValues(alpha: look == RowLook.focused || dropping ? 1 : 0)
+          .inset(9, dropping ? 2 : 1),
       child: Container(
         height: 34,
         padding: const EdgeInsets.only(left: 6, right: 10),
