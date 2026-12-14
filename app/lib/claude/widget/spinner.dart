@@ -1,6 +1,7 @@
+import "dart:async";
+
 import "package:desk/app/motion.dart";
 import "package:desk/app/symbol_glyph.dart";
-import "package:flutter/scheduler.dart";
 import "package:material_ui/material_ui.dart";
 
 class Spinner extends StatefulWidget {
@@ -18,32 +19,40 @@ class Spinner extends StatefulWidget {
     return frames[at < frames.length ? at : cycle - at];
   }
 
+  static Duration get _clock =>
+      Duration(microseconds: DateTime.now().microsecondsSinceEpoch);
+
+  static Duration nextStep(Duration elapsed) {
+    final step = Motion.frame.duration.inMicroseconds;
+    return Duration(microseconds: (elapsed.inMicroseconds ~/ step + 1) * step);
+  }
+
   @override
   State<Spinner> createState() => _SpinnerState();
 }
 
-class _SpinnerState extends State<Spinner> with SingleTickerProviderStateMixin {
-  late final Ticker _ticker = createTicker(_tick);
-  String _frame = Spinner.frames.first;
+class _SpinnerState extends State<Spinner> {
+  String _frame = Spinner.frameAt(Spinner._clock);
+  Timer? _next;
 
   @override
   void initState() {
     super.initState();
-    _ticker.start();
+    _schedule();
   }
 
-  void _tick(Duration _) {
-    final frame = Spinner.frameAt(
-      Duration(milliseconds: DateTime.now().millisecondsSinceEpoch),
-    );
-    if (frame != _frame) {
-      setState(() => _frame = frame);
-    }
+  void _schedule() {
+    final now = Spinner._clock;
+    final step = Spinner.nextStep(now);
+    _next = Timer(step - now, () {
+      setState(() => _frame = Spinner.frameAt(step));
+      _schedule();
+    });
   }
 
   @override
   void dispose() {
-    _ticker.dispose();
+    _next?.cancel();
     super.dispose();
   }
 
