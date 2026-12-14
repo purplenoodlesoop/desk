@@ -1,3 +1,4 @@
+import "package:desk/app/frame_record.dart";
 import "package:desk/app/scroll/pan_track.dart";
 import "package:flutter/gestures.dart";
 import "package:flutter/scheduler.dart";
@@ -20,6 +21,7 @@ mixin PanResampling on GestureBinding, SchedulerBinding {
 
   @override
   void handlePointerEvent(PointerEvent event) {
+    FrameRecord.instance.arrived(event);
     if (event is! PointerPanZoomStartEvent &&
         event is! PointerPanZoomUpdateEvent &&
         event is! PointerPanZoomEndEvent) {

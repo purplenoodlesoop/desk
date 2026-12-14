@@ -208,10 +208,8 @@ class _FrameLogState extends State<FrameLog> {
       if (_traceFile.existsSync() && _traceFile.lengthSync() > FrameLog.limit) {
         _traceFile.renameSync("${_traceFile.path}.1");
       }
-      _traceFile.writeAsStringSync(
-        _trace.toString(),
-        mode: FileMode.append,
-        flush: true,
+      unawaited(
+        _traceFile.writeAsString(_trace.toString(), mode: FileMode.append),
       );
       _trace.clear();
     }
@@ -220,7 +218,7 @@ class _FrameLogState extends State<FrameLog> {
     if (_file.existsSync() && _file.lengthSync() > FrameLog.limit) {
       _file.renameSync("${_file.path}.1");
     }
-    _file.writeAsStringSync(line, mode: FileMode.append, flush: true);
+    unawaited(_file.writeAsString(line, mode: FileMode.append));
   }
 
   @override
