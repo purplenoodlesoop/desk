@@ -19,15 +19,28 @@ class Bundle {
     _plist,
   ];
 
+  /// The bundle's build number, or empty when it can't be read: no
+  /// `plutil` (not macOS) or no bundle around the executable (tests).
   String versionNow() {
-    final result = Process.runSync("/usr/bin/plutil", _versionArgs);
-    return result.exitCode == 0 ? "${result.stdout}".trim() : "";
+    try {
+      return _read(Process.runSync(_plutil, _versionArgs));
+    } on ProcessException {
+      return "";
+    }
   }
 
   Future<String> version() async {
-    final result = await Process.run("/usr/bin/plutil", _versionArgs);
-    return result.exitCode == 0 ? "${result.stdout}".trim() : "";
+    try {
+      return _read(await Process.run(_plutil, _versionArgs));
+    } on ProcessException {
+      return "";
+    }
   }
+
+  static const _plutil = "/usr/bin/plutil";
+
+  static String _read(ProcessResult result) =>
+      result.exitCode == 0 ? "${result.stdout}".trim() : "";
 
   Future<Never> relaunch() async {
     await Process.start("/bin/sh", [

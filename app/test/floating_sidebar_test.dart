@@ -2,6 +2,8 @@ import "package:caffeine/caffeine.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/link.dart";
+import "package:desk/update/model/build.dart";
+import "package:desk/update/store/build.dart";
 import "package:desk/workspace/store/shown_sidebar.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:desk/workspace/widget/floating_sidebar.dart";
@@ -22,6 +24,9 @@ void main() {
         scopeFactory: (_) => Scope(
           overrides: {
             link.overrideWith(Store.accum((_) => const Link.up())),
+            installedBuild.overrideWith(
+              Store.accum((_) => const Build(running: "1")),
+            ),
             workspace.overrideWith(Store.accum((_) => snapshot)),
             shownSidebar.overrideWith(Store.accum((_) => snapshot.sidebar)),
           },
