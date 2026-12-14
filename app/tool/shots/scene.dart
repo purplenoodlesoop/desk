@@ -1,0 +1,286 @@
+import "package:desk/claude/model/transcript.dart";
+import "package:desk/gen/desk/v1/claude.pb.dart";
+import "package:desk/gen/desk/v1/layout.pb.dart";
+import "package:desk/gen/desk/v1/status.pb.dart";
+import "package:desk/gen/desk/v1/workspace.pb.dart";
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:fixnum/fixnum.dart";
+import "package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart";
+
+final class Scene {
+  const Scene();
+
+  Tab claude(
+    String id,
+    String name, [
+    Attention? attention,
+    Activity? activity,
+  ]) => Tab(
+    id: id,
+    projectId: id.split("/").first,
+    name: name,
+    kind: TabKind.TAB_KIND_CLAUDE,
+    attention: attention ?? Attention.ATTENTION_NONE,
+    activity: activity ?? Activity.ACTIVITY_IDLE,
+  );
+
+  Tab shell(String id, String name) => Tab(
+    id: id,
+    projectId: id.split("/").first,
+    name: name,
+    kind: TabKind.TAB_KIND_SHELL,
+    attention: Attention.ATTENTION_NONE,
+  );
+
+  Split row(String id, double ratio, Split first, Split second) => Split(
+    branch: Branch(
+      id: id,
+      axis: Axis.AXIS_ROW,
+      ratio: ratio,
+      first: first,
+      second: second,
+    ),
+  );
+
+  Split column(String id, double ratio, Split first, Split second) => Split(
+    branch: Branch(
+      id: id,
+      axis: Axis.AXIS_COLUMN,
+      ratio: ratio,
+      first: first,
+      second: second,
+    ),
+  );
+
+  WorkspaceSnapshot get workspace => WorkspaceSnapshot(
+    projects: [
+      Project(
+        id: "desk",
+        name: "desk",
+        folder: "/Users/you/src/desk",
+        tabs: [
+          claude(
+            "desk/focus",
+            "focus invariant",
+            null,
+            Activity.ACTIVITY_WORKING,
+          ),
+          claude(
+            "desk/ci",
+            "ci fix",
+            Attention.ATTENTION_NEEDS_YOU,
+            Activity.ACTIVITY_WAITING,
+          ),
+          shell("desk/zsh", "zsh"),
+          claude("desk/docs", "docs"),
+          shell("desk/nix", "nix build"),
+        ],
+        splits: [
+          row(
+            "tabs-desk",
+            0.535,
+            Split(leaf: "desk/focus"),
+            column(
+              "tabs-desk-right",
+              0.556,
+              Split(leaf: "desk/ci"),
+              Split(leaf: "desk/zsh"),
+            ),
+          ),
+        ],
+        focusedTab: "desk/focus",
+        attention: Attention.ATTENTION_NEEDS_YOU,
+        working: 1,
+        waiting: 1,
+      ),
+      Project(
+        id: "atlas",
+        name: "atlas",
+        folder: "/Users/you/src/atlas",
+        tabs: [
+          claude("atlas/matters", "matters"),
+          claude("atlas/app", "app", null, Activity.ACTIVITY_WORKING),
+          shell("atlas/build", "ssh build"),
+        ],
+        focusedTab: "atlas/matters",
+        attention: Attention.ATTENTION_UNSEEN,
+        working: 1,
+      ),
+      Project(id: "loop", name: "loop", folder: "/x/loop", working: 2),
+      Project(
+        id: "orbit",
+        name: "orbit",
+        folder: "/Users/you/src/orbit",
+        attention: Attention.ATTENTION_UNSEEN,
+      ),
+      Project(id: "nixos", name: "nixos-config", folder: "/x/nixos-config"),
+    ],
+    window: WindowLayout(
+      root: row("cards", 0.592, Split(leaf: "desk"), Split(leaf: "atlas")),
+      focusedProject: "desk",
+    ),
+  );
+
+  StatusSnapshot get status => StatusSnapshot(
+    usage: Usage(
+      known: true,
+      plan: "Max",
+      windows: [
+        UsageWindow(
+          kind: "seven_day",
+          label: "Weekly limit",
+          utilization: 0.84,
+          status: LimitStatus.LIMIT_STATUS_WARNING,
+          resetsAt: Timestamp.fromDateTime(DateTime(2026, 12, 17, 10)),
+        ),
+      ],
+    ),
+    signIn: SignIn(admitted: true),
+  );
+
+  ClaudeTabState state(String tab, TurnState turn, String mode, int percent) =>
+      ClaudeTabState(
+        tabId: tab,
+        turn: turn,
+        model: "claude-opus-5-5",
+        effort: "high",
+        permissionMode: mode,
+        context: ContextUsage(
+          usedTokens: Int64(percent * 2000),
+          maxTokens: Int64(200000),
+        ),
+      );
+
+  Liveness live(Phase phase, {int agents = 0}) => Liveness(
+    turnStartedAt: Timestamp.fromDateTime(
+      DateTime.now().subtract(const Duration(seconds: 64)),
+    ),
+    phase: phase,
+    tool: phase == Phase.PHASE_TOOL ? "Bash" : "",
+    toolSummary: phase == Phase.PHASE_TOOL ? "nix flake check" : "",
+    outputTokens: Int64(1234),
+    thought:
+        "Checking that every split keeps exactly one focused leaf, "
+        "then the zoom case",
+    runningSubagents: agents,
+  );
+
+  IMap<String, Transcript> get transcripts => IMap({
+    "desk/focus": Transcript.loaded(
+      sequence: 1,
+      state: state("desk/focus", TurnState.TURN_STATE_WORKING, "auto", 42)
+        ..mcpServers.addAll([
+          for (final name in ["kb", "linear", "figma"])
+            McpServer(name: name, status: McpStatus.MCP_STATUS_CONNECTED),
+        ])
+        ..tasks.addAll([
+          TaskItem(
+            content: "One tree type for window and splits",
+            status: TaskStatus.TASK_STATUS_COMPLETED,
+          ),
+          TaskItem(
+            content: "Focus as part of the tree",
+            status: TaskStatus.TASK_STATUS_IN_PROGRESS,
+            activeForm: "Making focus part of the tree",
+          ),
+          TaskItem(
+            content: "Property test for every operation",
+            status: TaskStatus.TASK_STATUS_PENDING,
+          ),
+        ])
+        ..queue.add(
+          QueuedMessage(id: "q1", text: "Also cover zoom in the property test"),
+        )
+        ..liveness = live(Phase.PHASE_THINKING),
+      items: IList([
+        Item(
+          id: "1",
+          userText:
+              "Keep exactly one focused tab through split, close and zoom.",
+        ),
+        Item(id: "2", thinking: "Considering the tree."),
+        Item(
+          id: "3",
+          assistantText:
+              "Focus becomes part of the tree, so an invalid state "
+              "can't be built.",
+        ),
+        Item(
+          id: "4",
+          toolCall: ToolCall(
+            toolUseId: "t1",
+            name: "Edit",
+            summary: "backend/src/layout/tree.ts",
+            done: true,
+            diff:
+                "--- a\n+++ b\n"
+                '-  | { kind: "branch"; ratio: number; first: Tree; '
+                "second: Tree }\n"
+                '+  | { kind: "branch"; ratio: Ratio; first: Tree; '
+                "second: Tree }",
+          ),
+        ),
+        Item(id: "5", assistantText: "Now the property test"),
+      ]),
+    ),
+    "desk/ci": Transcript.loaded(
+      sequence: 1,
+      state: state(
+        "desk/ci",
+        TurnState.TURN_STATE_WAITING_FOR_YOU,
+        "default",
+        18,
+      ),
+      items: IList([
+        Item(id: "1", assistantText: "Fixed buf.yaml. Checking the flake."),
+        Item(
+          id: "2",
+          permission: PermissionRequest(
+            requestId: "p1",
+            toolName: "Bash",
+            summary: "nix flake check",
+          ),
+        ),
+      ]),
+    ),
+    "atlas/app": Transcript.unloaded(
+      state: state("atlas/app", TurnState.TURN_STATE_WORKING, "auto", 30)
+        ..liveness = live(Phase.PHASE_TOOL, agents: 3),
+    ),
+    "atlas/matters": Transcript.loaded(
+      sequence: 1,
+      state: state("atlas/matters", TurnState.TURN_STATE_IDLE, "auto", 7),
+      items: IList([
+        Item(id: "1", userText: "Why was the matter's wake-up cancelled?"),
+        Item(
+          id: "2",
+          assistantText:
+              "It was cancelled in the minute it came due, before the "
+              "scheduler took it. The cancel now waits for the scheduler's "
+              "claim, and a test covers that minute.",
+        ),
+        Item(
+          id: "3",
+          toolCall: ToolCall(
+            toolUseId: "t2",
+            name: "Bash",
+            summary: "cabal test core-test",
+            done: true,
+          ),
+        ),
+        Item(id: "4", assistantText: "All 212 tests pass."),
+      ]),
+    ),
+  });
+
+  IMap<String, IList<Model>> get models => IMap({
+    for (final tab in ["desk/focus", "desk/ci", "atlas/matters"])
+      tab: IList([
+        Model(
+          value: "claude-opus-5-5",
+          displayName: "Opus 5.5",
+          efforts: ["low", "medium", "high"],
+        ),
+      ]),
+  });
+}

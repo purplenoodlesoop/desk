@@ -1,0 +1,68 @@
+syntax = "proto3";
+
+package desk.v1;
+
+import "desk/v1/claude.proto";
+import "desk/v1/status.proto";
+import "desk/v1/workspace.proto";
+
+service Events {
+  rpc Subscribe(SubscribeRequest) returns (stream SubscribeResponse);
+}
+
+message SubscribeRequest {
+  uint64 after_sequence = 1;
+}
+
+message SubscribeResponse {
+  Event event = 1;
+}
+
+message TextDelta {
+  string tab_id = 1;
+  string item_id = 2;
+  string text = 3;
+}
+
+message ItemChanged {
+  string tab_id = 1;
+  Item item = 2;
+}
+
+message ShellOutput {
+  string tab_id = 1;
+  bytes data = 2;
+}
+
+message ShellExited {
+  string tab_id = 1;
+  int32 exit_code = 2;
+}
+
+message Notify {
+  string tab_id = 1;
+  string title = 2;
+  string body = 3;
+}
+
+message HistoryReset {
+  string tab_id = 1;
+}
+
+message Resync {}
+
+message Event {
+  uint64 sequence = 1;
+  oneof kind {
+    WorkspaceSnapshot workspace = 2;
+    ClaudeTabState claude_state = 3;
+    ItemChanged item = 4;
+    TextDelta text_delta = 5;
+    ShellOutput shell_output = 6;
+    ShellExited shell_exited = 7;
+    StatusSnapshot status = 8;
+    Notify notify = 9;
+    HistoryReset history_reset = 10;
+    Resync resync = 11;
+  }
+}

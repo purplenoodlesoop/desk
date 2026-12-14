@@ -1,0 +1,85 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { AccountInfo } from "@anthropic-ai/claude-agent-sdk";
+import fc from "fast-check";
+import { cleanEnvironment, scrubbed } from "../src/gate/environment.ts";
+import { initMessage, settle } from "./fake-sdk.ts";
+import { claudePath, freshBinding, harness } from "./session-harness.ts";
+
+const maybe = <T>(arbitrary: fc.Arbitrary<T>): fc.Arbitrary<T | undefined> => fc.option(arbitrary, { nil: undefined });
+
+await test("every session is opened with the installed claude, every setting source, the claude.ai login and the cleaned environment", async () => {
+  await fc.assert(
+    fc.asyncProperty(
+      maybe(fc.uuid()),
+      maybe(fc.constantFrom("default", "acceptEdits", "plan", "auto")),
+      maybe(fc.constantFrom("opus", "sonnet")),
+      maybe(fc.constantFrom("low", "high", "max")),
+      fc.dictionary(fc.oneof(fc.constantFrom(...scrubbed), fc.stringMatching(/^[A-Z][A-Z_]{0,12}$/u)), fc.string()),
+      async (sessionId, permissionMode, model, effort, rawEnv) => {
+        const { session, processes, cwd } = harness({
+          binding: { ...freshBinding, sessionId, permissionMode, model, effort },
+          env: cleanEnvironment(rawEnv),
+        });
+        await session.send("hello", [], false);
+        const [opened] = processes;
+        assert.ok(opened !== undefined);
+        const { options } = opened;
+        assert.equal(options.pathToClaudeCodeExecutable, claudePath);
+        assert.deepEqual(options.settingSources, ["user", "project", "local"]);
+        assert.deepEqual(options.settings, { forceLoginMethod: "claudeai" });
+        assert.equal(options.includePartialMessages, true);
+        assert.equal(typeof options.canUseTool, "function");
+        assert.equal(options.cwd, cwd);
+        assert.equal(options.resume, sessionId);
+        assert.equal(options.permissionMode, permissionMode);
+        assert.equal(options.model, model);
+        assert.equal(options.effort, effort);
+        assert.equal(options.env?.["CLAUDE_AGENT_SDK_CLIENT_APP"], "desk/0.1.0");
+        for (const name of scrubbed) {
+          assert.equal(options.env?.[name], undefined);
+        }
+        session.close();
+      },
+    ),
+    { numRuns: 100 },
+  );
+});
+
+await test("nothing is sent unless the account is a first-party subscription, and a later init with an API key stops the process", async () => {
+  const account: fc.Arbitrary<AccountInfo> = fc.record(
+    {
+      apiProvider: fc.constantFrom("firstParty", "bedrock", "vertex", "gateway"),
+      subscriptionType: fc.constantFrom("max", "pro", ""),
+      apiKeySource: fc.constantFrom("none", "ANTHROPIC_API_KEY", "apiKeyHelper"),
+    },
+    { requiredKeys: [] },
+  );
+  await fc.assert(
+    fc.asyncProperty(account, fc.constantFrom("none", "ANTHROPIC_API_KEY"), async (info, initSource) => {
+      const { session, processes } = harness({ account: info });
+      const subscribed =
+        info.apiProvider === "firstParty" &&
+        info.subscriptionType !== undefined &&
+        info.subscriptionType !== "" &&
+        (info.apiKeySource === undefined || info.apiKeySource === "none");
+      const sent = await session.send("hello", [], false).then(
+        () => true,
+        () => false,
+      );
+      await settle();
+      const [opened] = processes;
+      assert.equal(sent, subscribed);
+      assert.equal(opened?.received.length ?? 0, subscribed ? 1 : 0);
+      assert.equal(opened?.closed() ?? true, !subscribed);
+      if (opened !== undefined && subscribed) {
+        opened.emit(initMessage("session", initSource));
+        await settle();
+        assert.equal(opened.closed(), initSource !== "none");
+        assert.equal(session.state().failure !== "", initSource !== "none");
+      }
+      session.close();
+    }),
+    { numRuns: 100 },
+  );
+});

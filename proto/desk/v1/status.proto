@@ -1,0 +1,50 @@
+syntax = "proto3";
+
+package desk.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service Status {
+  rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+}
+
+enum LimitStatus {
+  LIMIT_STATUS_UNSPECIFIED = 0;
+  LIMIT_STATUS_ALLOWED = 1;
+  LIMIT_STATUS_WARNING = 2;
+  LIMIT_STATUS_REACHED = 3;
+}
+
+message UsageWindow {
+  string kind = 1;
+  string label = 2;
+  double utilization = 3;
+  google.protobuf.Timestamp resets_at = 4;
+  LimitStatus status = 5;
+}
+
+message Usage {
+  repeated UsageWindow windows = 1;
+  google.protobuf.Timestamp sends_stopped_until = 2;
+  bool known = 3;
+  string plan = 4;
+}
+
+message SignIn {
+  bool admitted = 1;
+  string reason = 2;
+  google.protobuf.Timestamp expires_at = 3;
+  bool expiring_soon = 4;
+}
+
+message StatusSnapshot {
+  Usage usage = 1;
+  SignIn sign_in = 2;
+}
+
+message GetStatusRequest {}
+
+message GetStatusResponse {
+  StatusSnapshot status = 1;
+  uint64 sequence = 2;
+}

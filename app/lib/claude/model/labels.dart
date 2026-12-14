@@ -1,0 +1,66 @@
+import "package:desk/gen/desk/v1/claude.pb.dart";
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
+
+enum Mode {
+  ask("default", "ask"),
+  edits("acceptEdits", "edits"),
+  plan("plan", "plan"),
+  auto("auto", "auto"),
+  bypass("bypassPermissions", "bypass");
+
+  const Mode(this.value, this.label);
+
+  final String value;
+  final String label;
+}
+
+extension ModeLabel on String {
+  String get modeLabel =>
+      Mode.values.where((mode) => mode.value == this).firstOrNull?.label ??
+      this;
+}
+
+extension StateLabels on ClaudeTabState {
+  String modelLabel(IList<Model> models) {
+    final known =
+        models.where((m) => m.value == model).firstOrNull ??
+        models
+            .where((m) => m.value.isNotEmpty && model.contains(m.value))
+            .firstOrNull;
+    return known == null || known.displayName.isEmpty
+        ? model
+        : known.displayName;
+  }
+
+  String settingsLabel(IList<Model> models) => [
+    modelLabel(models),
+    effort,
+    permissionMode.modeLabel,
+  ].where((part) => part.isNotEmpty).join(" · ");
+
+  int? get contextPercent => !context.hasMaxTokens() || context.maxTokens == 0
+      ? null
+      : (context.usedTokens.toInt() * 100 / context.maxTokens.toInt()).round();
+
+  int get connectedServers => mcpServers
+      .where((server) => server.status == McpStatus.MCP_STATUS_CONNECTED)
+      .length;
+
+  bool get duringTurn => switch (turn) {
+    TurnState.TURN_STATE_WORKING ||
+    TurnState.TURN_STATE_WAITING_FOR_YOU ||
+    TurnState.TURN_STATE_STARTING => true,
+    _ => false,
+  };
+}
+
+extension McpLabel on McpStatus {
+  String get label => switch (this) {
+    McpStatus.MCP_STATUS_CONNECTED => "connected",
+    McpStatus.MCP_STATUS_FAILED => "failed",
+    McpStatus.MCP_STATUS_NEEDS_SIGN_IN => "needs sign-in",
+    McpStatus.MCP_STATUS_DISABLED => "disabled",
+    McpStatus.MCP_STATUS_PENDING => "connecting",
+    _ => "unknown",
+  };
+}

@@ -1,0 +1,475 @@
+# desk 0.1.0
+
+A lean macOS workstation for working with Claude Code. Projects are listed down a
+sidebar. The window shows projects side by side. Each project has one strip listing all
+its tabs; a tab is one Claude session or one shell, and tabs can be split
+together to show side by side. Sessions
+and shells keep running when the window closes, and come back after a reboot.
+
+`desk` is the working name.
+
+## Settled choices
+
+| Choice | Decision | Why |
+|---|---|---|
+| Backend language | TypeScript on Node (`deskd`) | The two libraries the backend is built around are npm: the Claude Agent SDK and node-pty. One process holds both, so there is no adapter process, no second contract and no pty binding of our own. |
+| Stored state | SQLite, through better-sqlite3 and drizzle-orm | One process on one host; each change is one transaction, so a crash never leaves half a layout. Claude's own transcripts hold the conversations. |
+| Terminal | flterm, on Ghostty's libghostty-vt | Ghostty's terminal engine as a Flutter widget, maintained, on material_ui. |
+| Libraries | The latest stable release of each, reachable by ordinary means | See *Libraries*. |
+| Name | `desk` | Short; nothing it collides with locally. |
+| Repository | Public on GitHub, MIT, CI on GitHub-hosted runners | One flake; anyone can build it. |
+
+The README records these so they are not asked again.
+
+## Hard rules
+
+1. **Subscription or nothing.** Every Claude session runs on the user's claude.ai
+   subscription login. No API key, Console login, cloud provider or gateway is ever
+   used. If that cannot be proven before a session sends anything, the session does
+   not start, and the tab says why. There is no fallback. See *The subscription
+   gate*.
+2. **The installed, unmodified Claude Code.** desk runs the `claude` binary already
+   on the machine, never a bundled copy. Sessions load what an interactive session
+   loads: `~/.claude` settings, hooks, plugins, skills, MCP servers and CLAUDE.md.
+3. **Nothing that already exists is rebuilt.** desk shows no board, tickets or
+   orchestration. Tools built on Claude Code keep working because desk's sessions are
+   ordinary Claude Code sessions: skills, plugins, hooks and messages
+   between sessions behave exactly as they do in a terminal. desk's code contains
+   nothing about them.
+4. **Local only.** Sessions and shells run on the Mac desk runs on.
+
+## What 0.1.0 does
+
+### Projects
+
+- A project is a folder with a display name (the folder's name unless renamed).
+- The sidebar lists projects vertically, in the order the user drags them into.
+- Each row shows the name and an attention dot when any tab in the project needs
+  the user (see *Attention*).
+- Selecting a project shows it in the focused project card (see *Layout*). A
+  project is shown in at most one area; selecting one already shown focuses it.
+  Every project keeps running while it is not shown.
+- Removing a project stops its sessions and shells. Claude transcripts stay where
+  Claude Code keeps them, so the conversations can still be resumed elsewhere.
+
+### Layout
+
+1. **Window.** A tree of splits (side by side or stacked, with a ratio between
+   them) whose leaves are **project cards**. A new card opens beside the focused
+   one with the next project not already shown. Closing a card only hides its
+   project; its tabs keep running.
+2. **Project.** One strip under the project's name lists **all** of its tabs, in
+   the order the user drags them into.
+3. **Tab.** One **Claude tab** (one session) or one **shell tab** (one shell), in
+   the project's folder, marked ✳ or `>_` before its name. A Claude tab's name is
+   its session's name; a shell tab's is the command running in it; either can be
+   renamed.
+4. **Split.** Tabs can be split together, as in Arc's split view: a tree of
+   splits whose leaves are tabs. In the strip, tabs split together sit joined
+   inside one outline; selecting any of them shows them all side by side, each as
+   its own card headed by its name. A tab not split with others shows alone.
+
+- Dragging a tab from the strip onto the shown card's edge splits it in there;
+  dragging it out of a split, or closing the others, makes it single again.
+- Tabs do not move between projects, because a tab belongs to its project's
+  folder.
+- Dragging any divider resizes; every ratio is saved.
+- A tab can be zoomed to fill its split, and a project card to fill the window.
+- A tab that needs the user turns its mark amber in the strip; the project's row
+  in the sidebar gets an amber dot.
+
+### Look
+
+Dark and high contrast: black ground, near-white text, grey only for secondary
+text (at least 4.5:1 against the ground). Cards, never a grid: each project is a
+parent card headed by its name and folder, then its strip of tab pills; the shown
+tabs are smaller rounded cards inside it, separated by gaps, with no dividing
+lines anywhere. One neon accent, purple `#b36bff`, used sparingly: the focused
+project card's edge, the outline of tabs split together, the focused tab's pill,
+the working state, the cursor and the prompt marker. Amber `#ffb800` means only
+"needs you"; red `#ff4d5e` only "refused". Inter for the interface, FiraCode Nerd
+Font Mono 14 for shells and code. No light mode in 0.1.0.
+
+### Claude tab
+
+- One Claude Code session per tab, in the project's folder.
+- **New**: a new session. **Attach**: pick an existing session of this folder from
+  the SDK's session list, including sessions started in a terminal. The tab then
+  continues that same session.
+- Streams assistant text as it is generated, rendered as Markdown.
+- Each tool call is one collapsed line: tool name and a short summary of its input.
+  Expanded, it shows the input and the result. Edits show as a unified diff.
+  Subagent messages nest under the call that started them, collapsed.
+- Thinking, when present, is one collapsed line.
+- Input box: multi-line, Enter sends, Shift+Enter is a new line. Text starting
+  with `/` is sent as typed, so skills and custom commands work. Completion for `/`
+  comes from the session's own list of slash commands.
+- **Queue and steer.** While a turn runs, Enter queues the message for the next
+  turn (SDK priority `next`) and ⌥Enter steers it into the running turn (`now`).
+  Queued messages show above the input box in order; each can be edited, moved or
+  removed until it is sent.
+- **Images and files.** Paste or drag images into the input box; they are sent as
+  image blocks with the message. A dropped file of any other kind inserts its
+  absolute path, for Claude to read. A paste of 32 KiB or more is saved as a file
+  under `~/Library/Application Support/desk/pastes/` and inserted as its path;
+  ⌘⇧V pastes inline instead.
+- **Drafts and recall.** Unsent text (and attached images) stays with the tab
+  across window closes and restarts. ↑ in an empty input box recalls this tab's
+  earlier prompts, newest first.
+- Esc interrupts the running turn.
+- **Task list and plans.** Claude's task list shows as a checklist at the top of
+  the tab card, updated as Claude changes it. In plan mode, the plan Claude
+  proposes shows as a card with **Approve** and **Keep planning** (the latter
+  sends what the user types as feedback).
+- **Context meter.** The header shows how full the session's context is (the
+  SDK's context usage, after each turn). A compaction shows as one line in the
+  transcript.
+- **Permission requests** appear inline in the tab: tool, input, and Allow / Deny.
+  `AskUserQuestion` shows its question and options as buttons. Until answered, the
+  session waits, even with the window closed.
+- The tab card's header shows the session's name, model, effort, permission mode,
+  context meter and state (idle, working, waiting for you, failed). Model, effort
+  and permission mode can be switched from the header; models come from the
+  session's own list of supported models.
+- **MCP servers.** The header lists the session's MCP servers with their status
+  (connected, failed, needs sign-in, disabled); one can be reconnected or turned
+  off. A server that needs sign-in gets a **Sign in** button that opens a shell
+  tab running `claude` in the project folder, where `/mcp` signs in, as Claude
+  Code's own sign-in does.
+- **One tab, one conversation.** When `/clear` or a compaction gives the session
+  a new ID, deskd moves the tab to the new ID and saves it, so a restart resumes
+  the conversation the user last saw.
+
+### Shell tab
+
+- The user's login shell in a pseudo-terminal, started in the project's folder.
+- Full terminal emulation (colours, cursor, mouse, alternate screen), copy and
+  paste, scrollback.
+- ⌘F searches the scrollback.
+- The shell keeps running when the window closes. Reopening the window redraws its
+  recent output (deskd keeps the last 2 MiB of each shell's output in memory).
+
+### Attention
+
+A tab needs the user when its session waits on a permission request or a
+question, or when a turn finished in a tab the user has not looked at since. Its
+mark in the strip turns amber (a hollow ring for an unseen finished turn), and its
+project's row in the sidebar gets a dot. If the window
+is open but not focused, desk also posts one macOS notification for it.
+
+### Usage
+
+The bottom of the sidebar shows the subscription's limits as Claude Code reports
+them for this plan, each as a bar, a percentage and its reset time; for this
+account that is the weekly limit. A bar turns amber from 80% and red when Claude
+Code reports the limit reached; from then sends stop until it resets (gate check 7). desk draws only the windows Claude Code reports
+and never assumes one. The numbers come from Claude Code itself:
+
+- Each turn's `rate_limit_event` (stable): which window, how much of it is used,
+  whether it is near or past the limit, and when it resets. deskd keeps the
+  latest per window.
+- At startup and every 10 minutes, deskd asks for the structured `/usage`
+  data: through an open session, or with none open, through a short-lived
+  session that is checked by the gate and sends no message. The SDK marks that call experimental; if it fails
+  or changes shape, the bars keep updating from the turn events alone.
+
+Nothing is estimated by desk: before Claude Code has reported anything, the card
+reads "not known yet".
+
+### Keyboard
+
+| Keys | Action |
+|---|---|
+| ⌘N | Add a project (folder picker) |
+| ⌃1 – ⌃9, ⌘[ / ⌘] | Show project N / previous / next in the focused card |
+| ⌘⌥D / ⌘⌥⇧D | New project card to the right / below |
+| ⌘⌥W | Close the focused project card (the project keeps running) |
+| ⌘T / ⌘⇧T | New Claude tab / new shell tab, shown alone |
+| ⌘D / ⌘⇧D | New Claude tab split beside the focused tab, right / below |
+| ⌘E / ⌘⇧E | New shell tab split beside the focused tab, right / below |
+| ⌘1 – ⌘9, ⌘⇧[ / ⌘⇧] | Show tab N / previous / next in the strip |
+| ⌘⌥ + arrow | Focus the neighbouring shown tab, across project cards too |
+| ⌘↩ / ⌘⇧↩ | Zoom the tab in its split / the project card in the window, or unzoom |
+| ⌘W | Close the focused tab |
+| ⌘K | Palette: jump to any project, tab or attachable session, or run any action |
+| ⌘J | Show the next tab that needs you (the longest waiting first), in any project |
+| ⌘F | Find in the focused tab: the transcript or the shell's scrollback |
+| Enter / ⌥Enter (Claude tab, during a turn) | Queue for the next turn / steer into this one |
+| ↑ (empty input box) | Recall this tab's earlier prompts |
+| ⌘⇧V | Paste inline, even 32 KiB or more |
+| Esc (Claude tab) | Interrupt the turn |
+
+Closing a Claude tab during a turn asks for ⌘W a second time. Closing stops the
+session's process; the session can be attached again later.
+
+### Sign-in
+
+If Claude Code is not signed in with a subscription, every Claude tab shows the
+reason and a **Sign in** button. The button opens a shell tab running
+`claude auth login`.
+
+## What survives what
+
+| Event | Layout | Claude sessions | Shells |
+|---|---|---|---|
+| Window closed or app quit | kept | keep running; reopened as they are | keep running; output redrawn |
+| deskd restarted (upgrade, crash) | kept | process stops; resumed by ID on the next message; history from the transcript | restarted in their folders |
+| Logout or reboot | kept | as above | restarted in their folders |
+| Claude Code updated | kept | running sessions keep the binary they started with; new ones use the new binary | unaffected |
+
+A turn that was running when its process stopped is shown as interrupted. The
+next message continues the conversation.
+
+## Architecture
+
+```
+desk.app (Flutter, macOS)
+   │  gRPC over a Unix socket
+deskd (TypeScript on Node, launchd user agent)   ── owns truth: projects, layout,
+   │                    │                           tabs, the subscription gate,
+   │ Agent SDK          │ node-pty                  shells and their output buffers
+   ▼                    ▼
+installed `claude`    login shells
+processes, one per
+open Claude tab
+```
+
+- **desk.app** renders and collects input, nothing else. It holds no rules and no
+  state beyond what is on screen. Quitting it changes nothing for sessions or
+  shells.
+- **deskd** is the server. It starts at login (launchd `RunAtLoad`, `KeepAlive`)
+  and serves the app on `~/Library/Application Support/desk/deskd.sock` (mode
+  0600).
+- **Claude sessions** run through Anthropic's Agent SDK
+  (`@anthropic-ai/claude-agent-sdk`) inside deskd, because it is the maintained
+  client for Claude Code's stream protocol: permission callbacks, interrupts,
+  account info and session history are all SDK calls. The module that talks to the
+  SDK only translates; the rules (the gate, attention, layout) are pure modules of
+  their own, tested without the SDK.
+- **Shells** are pseudo-terminals deskd opens with node-pty.
+
+### Contract (`proto/desk.proto`)
+
+The one source of truth for both languages. Services:
+
+- `Workspace`: list, add, rename, reorder and remove projects; split, close,
+  resize, zoom and focus the window's project cards.
+- `Tabs`: open (a new Claude session, an existing one, or a shell), reorder,
+  rename and close tabs; split tabs together, unsplit, resize and zoom.
+- `Claude`: send a message (now or queued, with images), edit, reorder or drop a
+  queued message, interrupt, answer a permission request, question or plan, set
+  the permission mode, model and effort, list supported models, read the context
+  usage, list, reconnect or turn off MCP servers, save the draft, read the history
+  and earlier prompts, list attachable sessions.
+- `Shell`: write input, resize, read buffered output.
+- `Events`: one server stream the app subscribes to on connect. It carries layout
+  changes, Claude events (text deltas, tool calls and results, turn state,
+  permission requests), shell output, attention changes and gate failures. Each
+  event has a sequence number, so a reconnecting app catches up from the last one
+  it saw.
+
+## Claude sessions
+
+Per Claude tab, one SDK `query()` with streaming input (`streamInput`), opened
+with:
+
+- `pathToClaudeCodeExecutable`: the absolute path of `claude` from the user's
+  login shell, resolved at session start. The SDK's bundled binaries are never
+  installed or used.
+- `cwd`: the project folder. `resume`: the session ID when attaching or
+  resuming.
+- `settingSources`: user, project and local, which is the CLI default, stated
+  explicitly so a change in the SDK's default cannot turn it off.
+- `settings`: `{ "forceLoginMethod": "claudeai" }`.
+- `includePartialMessages: true`, for streamed text.
+- `canUseTool`: raises a permission request in the tab and waits for its answer.
+- `permissionMode`: the tab's mode. The initial mode comes from the user's
+  settings.
+- `env`: the cleaned environment (see the gate), plus
+  `CLAUDE_AGENT_SDK_CLIENT_APP=desk/0.1.0`.
+
+Other calls: `accountInfo()`, `interrupt()`, `setPermissionMode()`,
+`setModel()` and the effort setting, `supportedModels()`, `getContextUsage()`,
+`mcpServerStatus()`, `reconnectMcpServer()`, `toggleMcpServer()`,
+`getSessionMessages()` for history, `listSessions({ dir })` for attaching. Each
+streamed user message carries its priority (`now` or `next`).
+
+## The subscription gate
+
+deskd owns the gate as a pure module that decides from what Claude Code reports;
+the SDK module only reports. Every check fails closed: an unknown or missing value
+refuses.
+
+1. **Environment.** deskd reads the user's login-shell environment once at
+   startup, so hooks and MCP servers see the variables they see in a terminal. It
+   then removes every variable that can switch Claude Code off the subscription,
+   API keys and auth
+   tokens, base URLs, every `CLAUDE_CODE_USE_*` provider switch, and the Bedrock,
+   Vertex, Foundry and AWS credentials. `CLAUDE_CODE_OAUTH_TOKEN` is removed too,
+   since desk uses the user's own `claude auth login`. The list is a constant in
+   deskd's gate module. It is what makes check 6 trustworthy: `claude auth status` reports an
+   `ANTHROPIC_AUTH_TOKEN` as the same `oauth_token` a subscription token is.
+2. **Login method pinned.** Each session is started with
+   `forceLoginMethod: "claudeai"`.
+3. **Before the first message.** deskd asks for `accountInfo()` and allows the
+   session only when `apiProvider` is `firstParty`, `subscriptionType` is present,
+   and `apiKeySource` is absent or `none`. Until then deskd holds the first
+   message. On refusal the process is stopped and nothing has been sent.
+4. **On the first turn.** The `system/init` message must report
+   `apiKeySource: "none"`. Anything else stops the process at once and fails the
+   tab.
+5. **Authentication errors** during a session (`authentication_failed` and the
+   other sign-in categories of `api_retry`) fail the tab and show Sign in. desk
+   never retries with other credentials.
+6. **Ahead of expiry.** At startup and every hour, deskd reads
+   `claude auth status --json` in the cleaned environment. Unless it is signed
+   in, `authMethod` is `claude.ai`, `apiProvider` is `firstParty` and there is no
+   `apiKeySource`, new sessions are refused. Within three days of `loginExpiresAt`, the sidebar shows a sign-in
+   reminder.
+7. **No extra usage.** Past the plan's limit desk stops; it never runs on extra
+   usage billed beyond the subscription. When a `rate_limit_event` reports
+   `isUsingOverage` or `overageInUse`, or a status of `rejected`, deskd interrupts
+   the turn at once and refuses every send in every tab until the reported
+   `resetsAt`. The tab and the usage card read "Limit reached, resets <time>".
+   Any status other than `allowed` or `allowed_warning`, known or not, stops
+   sends the same way.
+
+Checked on 2026-12-13: `claude auth status` reports
+`authMethod: claude.ai` with a subscription; the stream's `system/init`
+reports `apiKeySource: none`; and Claude Code's initialize answer carries the
+account (subscription type, `apiProvider: firstParty`) before any turn.
+
+**Out of desk's sight:** which pool Anthropic bills headless and SDK usage to.
+Anthropic's help article says it draws on subscription limits when signed in with
+a plan (updated 2026-10-30, after a planned change was paused on 2026-06-15). If
+that changes, the README must say so; desk cannot detect it.
+
+## State
+
+- `~/Library/Application Support/desk/desk.sqlite`, opened by deskd alone,
+  through better-sqlite3 and drizzle-orm, with drizzle-kit's migrations for the
+  schema. Tables: projects (folder, name,
+  order), the window's split tree of project cards, tabs (project, order, name,
+  kind and binding: Claude session ID, model, effort and permission mode, or shell
+  command), each project's splits of tabs with their ratios, each Claude tab's
+  draft and its queued messages. Each change the app asks for is
+  one transaction.
+- Conversations live only in Claude Code's own transcripts, read through the SDK.
+- Shell output buffers are memory only.
+- Logs: deskd writes plain lines to `~/Library/Logs/deskd.log` (launchd routes its output there); never a secret.
+
+## Repository
+
+```
+proto/              desk.proto
+backend/            deskd (TypeScript on Node): strict tsconfig, oxlint, small modules
+app/                desk.app (Flutter, macOS only): the flutter skill's conventions
+nix/                one file per concern; the macos-app task builds desk.app
+nix/home.nix        home-manager module: deskd, the launchd agent
+flake.nix
+README.md
+SPEC.md
+```
+
+`app/` rather than `mobile/` because the product is macOS only.
+
+- One flake, one `nix flake check`, run by the existing CI.
+- deskd is built by Nix and installed by the home-manager module in nixos-config.
+  Its dependency set leaves out the SDK's optional platform binaries.
+- flterm's libghostty-vt is compiled by Nix from the Ghostty revision the
+  libghostty package pins (`GHOSTTY_SRC`, zig from nixpkgs), never downloaded at
+  build time.
+- desk.app needs Xcode, so it is built on the Mac by `nix run .#macos-app`, which
+  installs it to `~/Applications`.
+
+### Libraries
+
+The latest stable release of each, as reachable by ordinary means (npm, pub.dev,
+nixpkgs), checked on 2026-12-14. At build start each is moved to whatever is
+latest then; a package is never held back to avoid a migration.
+
+- **deskd:** Node 26 (nixpkgs `nodejs_26`, 26.10), TypeScript 7.0,
+  `@anthropic-ai/claude-agent-sdk` 0.3.346, `node-pty` 1.1,
+  `@connectrpc/connect` and `@connectrpc/connect-node` 2.4 serving the gRPC
+  protocol over HTTP/2 on the Unix socket, `@bufbuild/protobuf` 2.17 with
+  `@bufbuild/protoc-gen-es` as a local plugin, `better-sqlite3` 13.2,
+  `drizzle-orm` 0.45 and `drizzle-kit` 0.31, `fast-check` 4.11 for properties.
+- **desk.app:** Flutter 3.47, `material_ui` 1.13 (never
+  `package:flutter/material.dart`), `auto_route` 11.2 for the screens (the
+  window, Sign in, later Settings), `caffeine` 5, `freezed` 4,
+  `fast_immutable_collections` 12, `grpc` 5.2 and `protobuf` 6.1 over the Unix
+  socket, `flterm` for shell tabs, `gpt_markdown` 1.4 for streamed Markdown,
+  `flutter_local_notifications` 23. No drift: deskd owns all state. No split-view
+  package: cards are drawn from deskd's split trees with Flutter's own rows,
+  columns and a draggable divider, so the tree has one copy.
+- The app is not sandboxed, so it can reach deskd's socket.
+- Code generated from `proto/` is not committed.
+
+## Tests
+
+One test per behaviour that would cost something if it broke:
+
+- **Gate (property):** for any account info, environment and init message, a
+  session is allowed exactly when the rules above hold, and for any rate-limit
+  event, sends are refused exactly when extra usage is in use or the status is not
+  `allowed` or `allowed_warning`. The environment filter
+  removes every listed variable whatever else is set.
+- **Queue (property):** any sequence of queue, edit, reorder, drop and turn
+  ends sends the queued messages exactly once each, in the order shown.
+- **Layout (property):** one split tree type serves the window and every split of
+  tabs. Any sequence of open, split, unsplit, close, resize and zoom leaves valid
+  trees with exactly one focused leaf; every tab is in the strip exactly once and
+  in at most one split; no project is shown in two cards; a tab never leaves its
+  project.
+- **State (property):** any workspace saved and loaded again is unchanged, on a
+  fresh database and after the migrations run.
+- **Session options:** against a fake SDK, every session is opened with the
+  options above. `pathToClaudeCodeExecutable` and `settingSources` are always set.
+
+The acceptance checks below are run by hand on the Mac, since they need a signed-in
+subscription.
+
+## Acceptance for 0.1.0
+
+1. Add two projects and show them side by side. In one, split three tabs
+   together (two Claude tabs and a shell) and keep two more tabs single. Quit the
+   app and reopen it: the same cards, strip, split and ratios, the shells still
+   running with their output, both Claude tabs with full history.
+2. Reboot: the same layout. A message in either Claude tab continues the same
+   session, and `claude --resume <id>` in a terminal finds that session too.
+   Shells are fresh, in the right folders.
+3. With `ANTHROPIC_API_KEY` exported in the login shell, sessions still run, and
+   their `system/init` reports `apiKeySource: none`. Signed out, or signed in with
+   a Console account, a new Claude tab refuses before sending anything and names
+   the reason.
+4. A `UserPromptSubmit` hook from `~/.claude/settings.json` runs on each prompt.
+   The installed plugins' skills appear in the session's skill list. `kb` works
+   from inside a session.
+5. Permission requests and `AskUserQuestion` appear inline and are answered from
+   the tab, including a request that arrived while the window was closed.
+6. During a long turn, a queued message runs as the next turn and a steered one
+   is read in the running turn. A pasted screenshot reaches Claude, which
+   describes it. A draft typed before quitting is there after reopening.
+7. Switching the model and effort from the header applies to the next turn. After
+   `/clear`, quitting and reopening shows the cleared conversation, not the old
+   one.
+8. ⌘J reaches each tab that needs the user in turn, across projects; ⌘K finds a
+   tab by name; ⌘F finds a word in a transcript and in a shell's scrollback.
+9. Esc stops a running turn within one second.
+10. With the window unfocused, a session that needs the user posts one
+   notification and sets the dots.
+11. Speed: the app opens to an interactive window in under one second. Typing in a
+   shell tab echoes at p95 under 30 ms. A streamed text delta is on screen within
+   50 ms of deskd receiving it.
+
+## Not in 0.1.0
+
+- Sessions on other machines.
+- Multiple windows, a settings screen, themes, a light mode.
+- Rewinding to an earlier prompt, and forking a tab.
+- A view of the files a turn changed (edits show inline as diffs), a git worktree
+  per tab, quoting a selection into the input box.
+- File tree, editor, git UI, worktrees.
+- Any board, ticket or orchestration view.
+- Agents other than Claude Code.
+- Any API-key, Console, cloud-provider or gateway path, ever.

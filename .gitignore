@@ -1,0 +1,10 @@
+node_modules/
+backend/dist/
+backend/src/gen/
+app/lib/gen/
+app/build/
+app/.dart_tool/
+result
+result-*
+.direnv/
+.desk-dev/

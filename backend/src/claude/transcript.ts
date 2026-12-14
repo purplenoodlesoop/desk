@@ -1,0 +1,191 @@
+import { create } from "@bufbuild/protobuf";
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import type { SessionMessage } from "@anthropic-ai/claude-agent-sdk";
+import { ItemSchema, ToolCallSchema, type Item, type ToolCall } from "../gen/desk/v1/claude_pb.js";
+import { apiMessageOf, blocksOf, patchOf, resultText, type ApiMessage, type Block } from "./blocks.ts";
+import { editsFiles, inputDiff, patchDiff, summarize } from "./describe.ts";
+import { onToolCall, onToolResult, type Tasks } from "./tasks.ts";
+
+export type ItemContent = Item["content"];
+
+export type Transcript = {
+  readonly items: () => readonly Item[];
+  readonly get: (id: string) => Item | undefined;
+  readonly put: (id: string, parent: string, content: ItemContent, at: Date, imageCount?: number) => Item;
+  readonly assistant: (message: ApiMessage, parent: string, at: Date) => readonly Item[];
+  readonly user: (uuid: string, message: ApiMessage, parent: string, structured: unknown, at: Date) => readonly Item[];
+  readonly streamStart: (messageId: string, index: number, parent: string, at: Date) => Item;
+  readonly loadHistory: (messages: readonly SessionMessage[], at: Date) => void;
+  readonly tasks: () => Tasks;
+  readonly prompts: () => readonly string[];
+  readonly reset: () => void;
+};
+
+const maxText = 256 * 1024;
+
+const clipText = (text: string): string => (text.length > maxText ? `${text.slice(0, maxText)}\n…` : text);
+
+const json = (value: unknown): string => {
+  try {
+    return value === undefined ? "" : clipText(JSON.stringify(value, null, 2));
+  } catch {
+    return "";
+  }
+};
+
+export const blockItemId = (messageId: string, index: number): string => `${messageId}#${index}`;
+
+export const createTranscript = (): Transcript => {
+  const state = {
+    order: [] as string[],
+    byId: new Map<string, Item>(),
+    blockCounts: new Map<string, number>(),
+    toolInputs: new Map<string, { readonly name: string; readonly input: unknown }>(),
+    tasks: [] as Tasks,
+  };
+
+  const put = (id: string, parent: string, content: ItemContent, at: Date, imageCount = 0): Item => {
+    const existing = state.byId.get(id);
+    const item = create(ItemSchema, {
+      id,
+      parentToolUseId: parent,
+      at: existing?.at ?? timestampFromDate(at),
+      content,
+      userImageCount: imageCount === 0 ? (existing?.userImageCount ?? 0) : imageCount,
+    });
+    if (existing === undefined) {
+      state.order.push(id);
+    }
+    state.byId.set(id, item);
+    return item;
+  };
+
+  const nextBlockIndex = (messageId: string): number => {
+    const index = state.blockCounts.get(messageId) ?? 0;
+    state.blockCounts.set(messageId, index + 1);
+    return index;
+  };
+
+  const assistantBlock = (block: Block, id: string, parent: string, at: Date): Item | undefined => {
+    switch (block.type) {
+      case "text": {
+        return put(id, parent, { case: "assistantText", value: block.text }, at);
+      }
+      case "thinking": {
+        return block.thinking === "" ? undefined : put(id, parent, { case: "thinking", value: block.thinking }, at);
+      }
+      case "tool_use":
+      case "server_tool_use":
+      case "mcp_tool_use": {
+        state.toolInputs.set(block.id, { name: block.name, input: block.input });
+        state.tasks = onToolCall(state.tasks, block.name, block.input);
+        const call = create(ToolCallSchema, {
+          toolUseId: block.id,
+          name: block.name,
+          summary: summarize(block.input),
+          inputJson: json(block.input),
+          diff: editsFiles(block.name) ? inputDiff(block.name, block.input) : "",
+        });
+        return put(block.id, parent, { case: "toolCall", value: call }, at);
+      }
+      case "tool_result":
+      case "image": {
+        return undefined;
+      }
+    }
+  };
+
+  const assistant = (message: ApiMessage, parent: string, at: Date): readonly Item[] => {
+    const messageId = message.id ?? crypto.randomUUID();
+    return blocksOf(message.content).flatMap((block) => {
+      const id = blockItemId(messageId, nextBlockIndex(messageId));
+      const item = assistantBlock(block, id, parent, at);
+      return item === undefined ? [] : [item];
+    });
+  };
+
+  const toolResult = (block: Extract<Block, { type: "tool_result" }>, structured: unknown, at: Date): Item | undefined => {
+    const existing = state.byId.get(block.tool_use_id);
+    if (existing?.content.case !== "toolCall") {
+      return undefined;
+    }
+    const call: ToolCall = existing.content.value;
+    const origin = state.toolInputs.get(block.tool_use_id);
+    state.tasks = onToolResult(state.tasks, call.name, origin?.input, structured);
+    const patch = patchOf(structured);
+    const updated = create(ToolCallSchema, {
+      ...call,
+      result: clipText(resultText(block.content)),
+      isError: block.is_error === true,
+      done: true,
+      diff:
+        patch === undefined || patch.structuredPatch.length === 0
+          ? call.diff
+          : patchDiff(patch, origin === undefined ? "" : summarize(origin.input)),
+    });
+    return put(existing.id, existing.parentToolUseId, { case: "toolCall", value: updated }, at);
+  };
+
+  const user = (uuid: string, message: ApiMessage, parent: string, structured: unknown, at: Date): readonly Item[] => {
+    const blocks = blocksOf(message.content);
+    const results = blocks.flatMap((block) => {
+      if (block.type !== "tool_result") {
+        return [];
+      }
+      const item = toolResult(block, structured, at);
+      return item === undefined ? [] : [item];
+    });
+    const text = blocks.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+    const images = blocks.filter((block) => block.type === "image").length;
+    return text === "" && images === 0 ? results : [...results, put(uuid, parent, { case: "userText", value: text }, at, images)];
+  };
+
+  const streamStart = (messageId: string, index: number, parent: string, at: Date): Item =>
+    put(blockItemId(messageId, index), parent, { case: "assistantText", value: "" }, at);
+
+  const loadHistory = (messages: readonly SessionMessage[], at: Date): void => {
+    for (const message of messages) {
+      const api = apiMessageOf(message.message);
+      if (api === undefined) {
+        continue;
+      }
+      const parent = message.parent_tool_use_id ?? "";
+      if (message.type === "assistant") {
+        assistant(api, parent, at);
+      } else if (message.type === "user") {
+        user(message.uuid, api, parent, undefined, at);
+      }
+    }
+  };
+
+  const prompts = (): readonly string[] =>
+    state.order
+      .flatMap((id) => {
+        const item = state.byId.get(id);
+        return item?.content.case === "userText" && item.parentToolUseId === "" && item.content.value !== ""
+          ? [item.content.value]
+          : [];
+      })
+      .toReversed();
+
+  const reset = (): void => {
+    state.order = [];
+    state.byId.clear();
+    state.blockCounts.clear();
+    state.toolInputs.clear();
+    state.tasks = [];
+  };
+
+  return {
+    items: () => state.order.flatMap((id) => state.byId.get(id) ?? []),
+    get: (id) => state.byId.get(id),
+    put,
+    assistant,
+    user,
+    streamStart,
+    loadHistory,
+    tasks: () => state.tasks,
+    prompts,
+    reset,
+  };
+};

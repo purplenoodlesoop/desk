@@ -1,0 +1,104 @@
+import "package:desk/app/family.dart";
+import "package:desk/app/tone.dart";
+import "package:desk/claude/widget/find_bar.dart";
+import "package:desk/gen/desk/v1/workspace.pb.dart";
+import "package:desk/keyboard/store/overlays.dart";
+import "package:desk/shell/model/feed.dart";
+import "package:desk/shell/store/shells.dart";
+import "package:desk/shell/widget/terminal_look.dart";
+import "package:desk/workspace/model/folder.dart";
+import "package:desk/workspace/widget/marks.dart";
+import "package:flterm/flterm.dart";
+import "package:flutter_caffeine/flutter_caffeine.dart";
+import "package:material_ui/material_ui.dart" hide Tab;
+
+class ShellCard extends StatelessWidget {
+  const ShellCard({required this.project, required this.tab, super.key});
+
+  final Project project;
+  final Tab tab;
+
+  @override
+  Widget build(BuildContext context) {
+    final feed = context.state(shells)[tab.id];
+    final searching = context.state(finding).containsKey(tab.id);
+    final focused = project.focusedTab == tab.id;
+    final exited = switch (feed) {
+      Live(exited: true, :final exitCode) => " · exited $exitCode",
+      _ => "",
+    };
+    return Container(
+      clipBehavior: Clip.antiAlias,
+      decoration: BoxDecoration(
+        color: Tone.raised.color,
+        borderRadius: BorderRadius.circular(12),
+      ),
+      foregroundDecoration: tab.attention == Attention.ATTENTION_NEEDS_YOU
+          ? BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: Tone.amberRing.color),
+            )
+          : null,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          SizedBox(
+            height: 36,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                spacing: 8,
+                children: [
+                  KindMark(
+                    kind: TabKind.TAB_KIND_SHELL,
+                    color: Tone.muted.color,
+                  ),
+                  Text(
+                    tab.name,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  Flexible(
+                    child: Text(
+                      "Shell · ${project.folder.abbreviated}$exited",
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(fontSize: 12, color: Tone.quiet.color),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          if (searching && feed != null)
+            ListenableBuilder(
+              listenable: feed.controller.search,
+              builder: (context, _) => FindBar(
+                tab: tab.id,
+                count: feed.controller.search.totalMatches == 0
+                    ? ""
+                    : "${(feed.controller.search.selectedIndex ?? 0) + 1}/"
+                          "${feed.controller.search.totalMatches}",
+                onNext: feed.controller.search.next,
+                onPrevious: feed.controller.search.previous,
+              ),
+            ),
+          Expanded(
+            child: feed == null
+                ? const SizedBox.shrink()
+                : TerminalView(
+                    key: ObjectKey(feed.controller),
+                    controller: feed.controller,
+                    focusNode: feed.node,
+                    autofocus: focused && !searching,
+                    padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
+                    theme: Family.mono.terminal,
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}

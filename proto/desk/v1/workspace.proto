@@ -1,0 +1,163 @@
+syntax = "proto3";
+
+package desk.v1;
+
+import "desk/v1/layout.proto";
+import "google/protobuf/timestamp.proto";
+
+service Workspace {
+  rpc Get(GetRequest) returns (GetResponse);
+  rpc AddProject(AddProjectRequest) returns (AddProjectResponse);
+  rpc RenameProject(RenameProjectRequest) returns (RenameProjectResponse);
+  rpc ReorderProjects(ReorderProjectsRequest) returns (ReorderProjectsResponse);
+  rpc RemoveProject(RemoveProjectRequest) returns (RemoveProjectResponse);
+  rpc ShowProject(ShowProjectRequest) returns (ShowProjectResponse);
+  rpc OpenCard(OpenCardRequest) returns (OpenCardResponse);
+  rpc CloseCard(CloseCardRequest) returns (CloseCardResponse);
+  rpc FocusCard(FocusCardRequest) returns (FocusCardResponse);
+  rpc ZoomCard(ZoomCardRequest) returns (ZoomCardResponse);
+  rpc Resize(ResizeRequest) returns (ResizeResponse);
+  rpc ShowNextNeedingYou(ShowNextNeedingYouRequest) returns (ShowNextNeedingYouResponse);
+  rpc ReportView(ReportViewRequest) returns (ReportViewResponse);
+}
+
+enum Attention {
+  ATTENTION_UNSPECIFIED = 0;
+  ATTENTION_NONE = 1;
+  ATTENTION_NEEDS_YOU = 2;
+  ATTENTION_UNSEEN = 3;
+}
+
+enum Activity {
+  ACTIVITY_UNSPECIFIED = 0;
+  ACTIVITY_IDLE = 1;
+  ACTIVITY_WORKING = 2;
+  ACTIVITY_WAITING = 3;
+}
+
+enum TabKind {
+  TAB_KIND_UNSPECIFIED = 0;
+  TAB_KIND_CLAUDE = 1;
+  TAB_KIND_SHELL = 2;
+}
+
+message Tab {
+  string id = 1;
+  string project_id = 2;
+  string name = 3;
+  TabKind kind = 4;
+  Attention attention = 5;
+  google.protobuf.Timestamp attention_since = 6;
+  string session_id = 7;
+  Activity activity = 8;
+}
+
+message Project {
+  string id = 1;
+  string folder = 2;
+  string name = 3;
+  repeated Tab tabs = 4;
+  repeated Split splits = 5;
+  string focused_tab = 6;
+  string zoomed_tab = 7;
+  Attention attention = 8;
+  uint32 working = 9;
+  uint32 waiting = 10;
+}
+
+message WindowLayout {
+  Split root = 1;
+  string focused_project = 2;
+  string zoomed_project = 3;
+}
+
+message WorkspaceSnapshot {
+  repeated Project projects = 1;
+  WindowLayout window = 2;
+}
+
+message GetRequest {}
+
+message GetResponse {
+  WorkspaceSnapshot workspace = 1;
+  uint64 sequence = 2;
+}
+
+message AddProjectRequest {
+  string folder = 1;
+}
+
+message AddProjectResponse {
+  string project_id = 1;
+}
+
+message RenameProjectRequest {
+  string project_id = 1;
+  string name = 2;
+}
+
+message RenameProjectResponse {}
+
+message ReorderProjectsRequest {
+  repeated string project_ids = 1;
+}
+
+message ReorderProjectsResponse {}
+
+message RemoveProjectRequest {
+  string project_id = 1;
+}
+
+message RemoveProjectResponse {}
+
+message ShowProjectRequest {
+  string project_id = 1;
+}
+
+message ShowProjectResponse {}
+
+message OpenCardRequest {
+  Edge edge = 1;
+  string project_id = 2;
+  string beside_project_id = 3;
+}
+
+message OpenCardResponse {}
+
+message CloseCardRequest {
+  string project_id = 1;
+}
+
+message CloseCardResponse {}
+
+message FocusCardRequest {
+  string project_id = 1;
+}
+
+message FocusCardResponse {}
+
+message ZoomCardRequest {
+  string project_id = 1;
+}
+
+message ZoomCardResponse {}
+
+message ResizeRequest {
+  string branch_id = 1;
+  double ratio = 2;
+}
+
+message ResizeResponse {}
+
+message ShowNextNeedingYouRequest {}
+
+message ShowNextNeedingYouResponse {
+  string tab_id = 1;
+}
+
+message ReportViewRequest {
+  bool window_focused = 1;
+  repeated string shown_tab_ids = 2;
+}
+
+message ReportViewResponse {}

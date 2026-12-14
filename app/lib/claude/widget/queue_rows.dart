@@ -1,0 +1,92 @@
+import "dart:async";
+
+import "package:desk/app/press.dart";
+import "package:desk/app/tone.dart";
+import "package:desk/claude/store/actions.dart";
+import "package:desk/claude/store/composing.dart";
+import "package:desk/gen/desk/v1/claude.pb.dart";
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:flutter_caffeine/flutter_caffeine.dart";
+import "package:material_ui/material_ui.dart";
+
+class QueueRows extends StatelessWidget {
+  const QueueRows({required this.tab, required this.queue, super.key});
+
+  final String tab;
+  final List<QueuedMessage> queue;
+
+  @override
+  Widget build(BuildContext context) => ReorderableListView(
+    shrinkWrap: true,
+    buildDefaultDragHandles: false,
+    proxyDecorator: (child, _, _) => child,
+    physics: const NeverScrollableScrollPhysics(),
+    onReorderItem: (from, to) {
+      final ids = queue.map((message) => message.id).toIList();
+      unawaited(
+        context.fire(
+          queuedReordered,
+          ReorderQueuedRequest(
+            tabId: tab,
+            queuedIds: ids.removeAt(from).insert(to, ids[from]),
+          ),
+        ),
+      );
+    },
+    children: [
+      for (final (index, message) in queue.indexed)
+        ReorderableDragStartListener(
+          key: ValueKey(message.id),
+          index: index,
+          child: _Row(tab: tab, message: message),
+        ),
+    ],
+  );
+}
+
+class _Row extends StatelessWidget {
+  const _Row({required this.tab, required this.message});
+
+  final String tab;
+  final QueuedMessage message;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(bottom: 6),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+    decoration: BoxDecoration(
+      color: Tone.well.color,
+      borderRadius: BorderRadius.circular(8),
+    ),
+    foregroundDecoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(8),
+      border: Border.all(color: Tone.rule.color),
+    ),
+    child: Row(
+      spacing: 8,
+      children: [
+        Text("Queued", style: TextStyle(fontSize: 12, color: Tone.quiet.color)),
+        Expanded(
+          child: Press(
+            onTap: () => unawaited(context.fire(queuedPicked, (tab, message))),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(5)),
+            child: Text(
+              message.text,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: Tone.soft.color),
+            ),
+          ),
+        ),
+        Press(
+          onTap: () => unawaited(context.fire(queuedSteered, (tab, message))),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(5)),
+          child: Text(
+            "⌥↩ steer now",
+            style: TextStyle(fontSize: 12, color: Tone.quiet.color),
+          ),
+        ),
+      ],
+    ),
+  );
+}

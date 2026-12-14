@@ -1,0 +1,35 @@
+syntax = "proto3";
+
+package desk.v1;
+
+service Shell {
+  rpc Write(WriteRequest) returns (WriteResponse);
+  rpc ResizeTerminal(ResizeTerminalRequest) returns (ResizeTerminalResponse);
+  rpc Read(ReadRequest) returns (ReadResponse);
+}
+
+message WriteRequest {
+  string tab_id = 1;
+  bytes data = 2;
+}
+
+message WriteResponse {}
+
+message ResizeTerminalRequest {
+  string tab_id = 1;
+  uint32 columns = 2;
+  uint32 rows = 3;
+}
+
+message ResizeTerminalResponse {}
+
+message ReadRequest {
+  string tab_id = 1;
+}
+
+message ReadResponse {
+  bytes data = 1;
+  uint64 sequence = 2;
+  bool exited = 3;
+  int32 exit_code = 4;
+}

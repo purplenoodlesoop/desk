@@ -1,0 +1,191 @@
+import { create } from "@bufbuild/protobuf";
+import { timestampFromDate } from "@bufbuild/protobuf/wkt";
+import { Axis, BranchSchema, Edge as ProtoEdge, SplitSchema, type Split } from "../gen/desk/v1/layout_pb.js";
+import {
+  LimitStatus,
+  SignInSchema,
+  StatusSnapshotSchema,
+  UsageSchema,
+  UsageWindowSchema,
+  type StatusSnapshot,
+} from "../gen/desk/v1/status_pb.js";
+import {
+  Activity,
+  Attention,
+  ProjectSchema,
+  TabKind,
+  TabSchema,
+  WindowLayoutSchema,
+  WorkspaceSnapshotSchema,
+  type WorkspaceSnapshot,
+} from "../gen/desk/v1/workspace_pb.js";
+import { TurnState } from "../gen/desk/v1/claude_pb.js";
+import type { SignIn } from "../gate/sign-in.ts";
+import type { Edge, Tree } from "../layout/tree.ts";
+import { strongest, type Mark } from "../attention.ts";
+import type { Tab, Workspace } from "../layout/workspace.ts";
+import { RefusedError } from "../refused.ts";
+import type { LimitLevel, Usage } from "../status/usage.ts";
+
+export const splitOf = (tree: Tree): Split =>
+  tree.kind === "leaf"
+    ? create(SplitSchema, { node: { case: "leaf", value: tree.leaf } })
+    : create(SplitSchema, {
+        node: {
+          case: "branch",
+          value: create(BranchSchema, {
+            id: tree.id,
+            axis: tree.axis === "row" ? Axis.ROW : Axis.COLUMN,
+            ratio: tree.ratio,
+            first: splitOf(tree.first),
+            second: splitOf(tree.second),
+          }),
+        },
+      });
+
+const edges: ReadonlyMap<ProtoEdge, Edge> = new Map([
+  [ProtoEdge.UNSPECIFIED, "right"],
+  [ProtoEdge.RIGHT, "right"],
+  [ProtoEdge.BELOW, "below"],
+  [ProtoEdge.LEFT, "left"],
+  [ProtoEdge.ABOVE, "above"],
+]);
+
+export const edgeOf = (edge: ProtoEdge): Edge => {
+  const known = edges.get(edge);
+  if (known === undefined) {
+    throw new RefusedError("invalid", "Unknown edge");
+  }
+  return known;
+};
+
+const attentionOf = (mark: Mark): Attention => {
+  switch (mark.kind) {
+    case "none": {
+      return Attention.NONE;
+    }
+    case "needsYou": {
+      return Attention.NEEDS_YOU;
+    }
+    case "unseen": {
+      return Attention.UNSEEN;
+    }
+  }
+};
+
+export const displayName = (tab: Tab): string => tab.customName ?? tab.name;
+
+export const activityOfTurn = (turn: TurnState, backgroundRunning: boolean): Activity => {
+  switch (turn) {
+    case TurnState.WORKING: {
+      return Activity.WORKING;
+    }
+    case TurnState.WAITING_FOR_YOU: {
+      return Activity.WAITING;
+    }
+    case TurnState.UNSPECIFIED:
+    case TurnState.IDLE:
+    case TurnState.FAILED:
+    case TurnState.STARTING: {
+      return backgroundRunning ? Activity.WORKING : Activity.IDLE;
+    }
+  }
+};
+
+export const workspaceSnapshot = (
+  workspace: Workspace,
+  markOf: (tabId: string) => Mark,
+  activityOf: (tabId: string) => Activity,
+): WorkspaceSnapshot =>
+  create(WorkspaceSnapshotSchema, {
+    projects: workspace.projects.map((project) => {
+      const marks = project.tabs.map((tab) => markOf(tab.id));
+      const activities = project.tabs.map((tab) => activityOf(tab.id));
+      return create(ProjectSchema, {
+        id: project.id,
+        folder: project.folder,
+        name: project.name,
+        tabs: project.tabs.map((tab) => {
+          const mark = markOf(tab.id);
+          return create(TabSchema, {
+            id: tab.id,
+            projectId: project.id,
+            name: displayName(tab),
+            kind: tab.binding.kind === "claude" ? TabKind.CLAUDE : TabKind.SHELL,
+            attention: attentionOf(mark),
+            ...(mark.kind === "none" ? {} : { attentionSince: timestampFromDate(mark.since) }),
+            sessionId: tab.binding.kind === "claude" ? (tab.binding.sessionId ?? "") : "",
+            activity: activityOf(tab.id),
+          });
+        }),
+        splits: project.splits.map(splitOf),
+        focusedTab: project.focusedTab ?? "",
+        zoomedTab: project.zoomedTab ?? "",
+        attention: attentionOf(strongest(marks)),
+        working: activities.filter((activity) => activity === Activity.WORKING).length,
+        waiting: activities.filter((activity) => activity === Activity.WAITING).length,
+      });
+    }),
+    window: create(WindowLayoutSchema, {
+      ...(workspace.window.root === undefined ? {} : { root: splitOf(workspace.window.root) }),
+      focusedProject: workspace.window.focused ?? "",
+      zoomedProject: workspace.window.zoomed ?? "",
+    }),
+  });
+
+const limitStatusOf = (level: LimitLevel): LimitStatus => {
+  switch (level) {
+    case "allowed": {
+      return LimitStatus.ALLOWED;
+    }
+    case "warning": {
+      return LimitStatus.WARNING;
+    }
+    case "reached": {
+      return LimitStatus.REACHED;
+    }
+  }
+};
+
+const stoppedUntil = (usage: Usage): Date | undefined => {
+  switch (usage.stop.kind) {
+    case "none": {
+      return undefined;
+    }
+    case "until": {
+      return usage.stop.until;
+    }
+    case "unknownEnd": {
+      return [...usage.windows.values()]
+        .flatMap((window) => (window.resetsAt === undefined ? [] : [window.resetsAt]))
+        .toSorted((a, b) => b.getTime() - a.getTime())
+        .at(0);
+    }
+  }
+};
+
+export const statusSnapshot = (usage: Usage, signIn: SignIn, plan: string | undefined): StatusSnapshot => {
+  const until = stoppedUntil(usage);
+  return create(StatusSnapshotSchema, {
+    usage: create(UsageSchema, {
+      windows: [...usage.windows.values()].map((window) =>
+        create(UsageWindowSchema, {
+          kind: window.kind,
+          label: window.label,
+          utilization: window.utilization,
+          ...(window.resetsAt === undefined ? {} : { resetsAt: timestampFromDate(window.resetsAt) }),
+          status: limitStatusOf(window.level),
+        }),
+      ),
+      ...(until === undefined ? {} : { sendsStoppedUntil: timestampFromDate(until) }),
+      known: usage.windows.size > 0,
+      plan: plan ?? signIn.plan ?? "",
+    }),
+    signIn: create(SignInSchema, {
+      admitted: signIn.verdict.kind === "admitted",
+      reason: signIn.verdict.kind === "refused" ? signIn.verdict.reason : "",
+      ...(signIn.expiresAt === undefined ? {} : { expiresAt: timestampFromDate(signIn.expiresAt) }),
+      expiringSoon: signIn.expiringSoon,
+    }),
+  });
+};

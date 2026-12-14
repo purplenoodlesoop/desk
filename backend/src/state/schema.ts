@@ -1,0 +1,71 @@
+import { integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+
+export const projects = sqliteTable("projects", {
+  id: text().primaryKey(),
+  folder: text().notNull(),
+  name: text().notNull(),
+  position: integer().notNull(),
+  focusedTab: text("focused_tab"),
+  zoomedTab: text("zoomed_tab"),
+});
+
+export const tabs = sqliteTable("tabs", {
+  id: text().primaryKey(),
+  projectId: text("project_id")
+    .notNull()
+    .references(() => projects.id, { onDelete: "cascade" }),
+  position: integer().notNull(),
+  kind: text({ enum: ["claude", "shell"] }).notNull(),
+  name: text().notNull(),
+  customName: text("custom_name"),
+  sessionId: text("session_id"),
+  model: text(),
+  effort: text(),
+  permissionMode: text("permission_mode"),
+  command: text(),
+  running: integer({ mode: "boolean" }).notNull().default(false),
+});
+
+export const splitNodes = sqliteTable("split_nodes", {
+  id: text().primaryKey(),
+  owner: text().notNull(),
+  parent: text(),
+  slot: integer().notNull(),
+  kind: text({ enum: ["leaf", "branch"] }).notNull(),
+  axis: text({ enum: ["row", "column"] }),
+  ratio: real(),
+  leaf: text(),
+});
+
+export const windowLayout = sqliteTable("window_layout", {
+  id: integer().primaryKey(),
+  focusedProject: text("focused_project"),
+  zoomedProject: text("zoomed_project"),
+});
+
+export const drafts = sqliteTable("drafts", {
+  tabId: text("tab_id")
+    .primaryKey()
+    .references(() => tabs.id, { onDelete: "cascade" }),
+  text: text().notNull(),
+});
+
+export const queued = sqliteTable("queued", {
+  id: text().primaryKey(),
+  tabId: text("tab_id")
+    .notNull()
+    .references(() => tabs.id, { onDelete: "cascade" }),
+  position: integer().notNull(),
+  text: text().notNull(),
+});
+
+export const attachments = sqliteTable(
+  "attachments",
+  {
+    owner: text().notNull(),
+    position: integer().notNull(),
+    mediaType: text("media_type").notNull(),
+    file: text().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.owner, table.position] })],
+);

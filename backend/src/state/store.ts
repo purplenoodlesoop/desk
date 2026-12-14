@@ -1,0 +1,252 @@
+import Database from "better-sqlite3";
+import { asc } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/better-sqlite3";
+import { migrate } from "drizzle-orm/better-sqlite3/migrator";
+import { fileURLToPath } from "node:url";
+import type { Attachment, Queue } from "../claude/queue.ts";
+import type { Tree } from "../layout/tree.ts";
+import type { Binding, Project, Tab, Workspace } from "../layout/workspace.ts";
+import { attachments, drafts, projects, queued, splitNodes, tabs, windowLayout } from "./schema.ts";
+
+export type Draft = {
+  readonly text: string;
+  readonly images: readonly Attachment[];
+};
+
+export type Stored = {
+  readonly workspace: Workspace;
+  readonly drafts: ReadonlyMap<string, Draft>;
+  readonly queues: ReadonlyMap<string, Queue>;
+};
+
+export type Store = {
+  readonly load: () => Stored;
+  readonly save: (stored: Stored) => void;
+  readonly close: () => void;
+};
+
+type NodeRow = typeof splitNodes.$inferInsert;
+
+const migrationsFolder = fileURLToPath(new URL("../../drizzle", import.meta.url));
+
+const windowOwner = "window";
+
+const nodeRows = (owner: string, tree: Tree, parent: string | null, slot: number): readonly NodeRow[] => {
+  switch (tree.kind) {
+    case "leaf": {
+      return [{ id: `${owner}/${tree.leaf}`, owner, parent, slot, kind: "leaf", leaf: tree.leaf }];
+    }
+    case "branch": {
+      return [
+        { id: tree.id, owner, parent, slot, kind: "branch", axis: tree.axis, ratio: tree.ratio },
+        ...nodeRows(owner, tree.first, tree.id, 0),
+        ...nodeRows(owner, tree.second, tree.id, 1),
+      ];
+    }
+  }
+};
+
+type NodeSelect = typeof splitNodes.$inferSelect;
+
+const treeOf = (row: NodeSelect, children: ReadonlyMap<string, readonly NodeSelect[]>): Tree | undefined => {
+  if (row.kind === "leaf") {
+    return row.leaf === null ? undefined : { kind: "leaf", leaf: row.leaf };
+  }
+  const below = children.get(row.id) ?? [];
+  const firstRow = below.find((child) => child.slot === 0);
+  const secondRow = below.find((child) => child.slot === 1);
+  const first = firstRow === undefined ? undefined : treeOf(firstRow, children);
+  const second = secondRow === undefined ? undefined : treeOf(secondRow, children);
+  if (first === undefined || second === undefined || row.axis === null || row.ratio === null) {
+    return undefined;
+  }
+  return { kind: "branch", id: row.id, axis: row.axis, ratio: row.ratio, first, second };
+};
+
+const bindingOf = (row: typeof tabs.$inferSelect): Binding =>
+  row.kind === "claude"
+    ? {
+        kind: "claude",
+        sessionId: row.sessionId ?? undefined,
+        model: row.model ?? undefined,
+        effort: row.effort ?? undefined,
+        permissionMode: row.permissionMode ?? undefined,
+        running: row.running,
+      }
+    : { kind: "shell", command: row.command ?? undefined };
+
+const tabRow = (tab: Tab, projectId: string, position: number): typeof tabs.$inferInsert => {
+  const common = { id: tab.id, projectId, position, name: tab.name, customName: tab.customName ?? null };
+  switch (tab.binding.kind) {
+    case "claude": {
+      return {
+        ...common,
+        kind: "claude",
+        sessionId: tab.binding.sessionId ?? null,
+        model: tab.binding.model ?? null,
+        effort: tab.binding.effort ?? null,
+        permissionMode: tab.binding.permissionMode ?? null,
+        running: tab.binding.running,
+      };
+    }
+    case "shell": {
+      return { ...common, kind: "shell", command: tab.binding.command ?? null };
+    }
+  }
+};
+
+const groupBy = <T>(items: readonly T[], key: (item: T) => string): ReadonlyMap<string, readonly T[]> =>
+  Map.groupBy(items, key);
+
+export const openStore = (file: string): Store => {
+  const sqlite = new Database(file);
+  sqlite.pragma("journal_mode = WAL");
+  sqlite.pragma("foreign_keys = ON");
+  const db = drizzle({ client: sqlite });
+  migrate(db, { migrationsFolder });
+
+  const load = (): Stored => {
+    const nodes = db.select().from(splitNodes).all();
+    const children = groupBy(
+      nodes.filter((node) => node.parent !== null),
+      (node) => node.parent ?? "",
+    );
+    const rootsOf = (owner: string): readonly Tree[] =>
+      nodes
+        .filter((node) => node.owner === owner && node.parent === null)
+        .toSorted((a, b) => a.slot - b.slot)
+        .flatMap((node) => {
+          const tree = treeOf(node, children);
+          return tree === undefined ? [] : [tree];
+        });
+    const tabRows = groupBy(db.select().from(tabs).orderBy(asc(tabs.position)).all(), (row) => row.projectId);
+    const loadedProjects: readonly Project[] = db
+      .select()
+      .from(projects)
+      .orderBy(asc(projects.position))
+      .all()
+      .map((row) => ({
+        id: row.id,
+        folder: row.folder,
+        name: row.name,
+        tabs: (tabRows.get(row.id) ?? []).map((tab) => ({
+          id: tab.id,
+          name: tab.name,
+          customName: tab.customName ?? undefined,
+          binding: bindingOf(tab),
+        })),
+        splits: rootsOf(row.id),
+        focusedTab: row.focusedTab ?? undefined,
+        zoomedTab: row.zoomedTab ?? undefined,
+      }));
+    const layout = db.select().from(windowLayout).all().at(0);
+    const images = groupBy(
+      db.select().from(attachments).orderBy(asc(attachments.position)).all(),
+      (row) => row.owner,
+    );
+    const imagesOf = (owner: string): readonly Attachment[] =>
+      (images.get(owner) ?? []).map((row) => ({ mediaType: row.mediaType, file: row.file }));
+    const queuedRows = groupBy(db.select().from(queued).orderBy(asc(queued.position)).all(), (row) => row.tabId);
+    return {
+      workspace: {
+        projects: loadedProjects,
+        window: {
+          root: rootsOf(windowOwner).at(0),
+          focused: layout?.focusedProject ?? undefined,
+          zoomed: layout?.zoomedProject ?? undefined,
+        },
+      },
+      drafts: new Map(
+        db
+          .select()
+          .from(drafts)
+          .all()
+          .map((row) => [row.tabId, { text: row.text, images: imagesOf(row.tabId) }]),
+      ),
+      queues: new Map(
+        [...queuedRows].map(([tabId, rows]) => [
+          tabId,
+          rows.map((row) => ({ id: row.id, text: row.text, images: imagesOf(row.id) })),
+        ]),
+      ),
+    };
+  };
+
+  const save = (stored: Stored): void => {
+    const { workspace } = stored;
+    const draftEntries = [...stored.drafts].filter(([, draft]) => draft.text !== "" || draft.images.length > 0);
+    const queueEntries = [...stored.queues].filter(([, queue]) => queue.length > 0);
+    const projectRows = workspace.projects.map((project, position) => ({
+      id: project.id,
+      folder: project.folder,
+      name: project.name,
+      position,
+      focusedTab: project.focusedTab ?? null,
+      zoomedTab: project.zoomedTab ?? null,
+    }));
+    const tabRows = workspace.projects.flatMap((project) =>
+      project.tabs.map((tab, position) => tabRow(tab, project.id, position)),
+    );
+    const treeRows = [
+      ...(workspace.window.root === undefined ? [] : nodeRows(windowOwner, workspace.window.root, null, 0)),
+      ...workspace.projects.flatMap((project) =>
+        project.splits.flatMap((tree, slot) => nodeRows(project.id, tree, null, slot)),
+      ),
+    ];
+    const attachmentRows = [
+      ...draftEntries.flatMap(([tabId, draft]) =>
+        draft.images.map((image, position) => ({ owner: tabId, position, ...image })),
+      ),
+      ...queueEntries.flatMap(([, queue]) =>
+        queue.flatMap((message) => message.images.map((image, position) => ({ owner: message.id, position, ...image }))),
+      ),
+    ];
+    const queuedRows = queueEntries.flatMap(([tabId, queue]) =>
+      queue.map((message, position) => ({ id: message.id, tabId, position, text: message.text })),
+    );
+    db.transaction((tx) => {
+      tx.delete(attachments).run();
+      tx.delete(queued).run();
+      tx.delete(drafts).run();
+      tx.delete(splitNodes).run();
+      tx.delete(tabs).run();
+      tx.delete(projects).run();
+      tx.delete(windowLayout).run();
+      if (projectRows.length > 0) {
+        tx.insert(projects).values(projectRows).run();
+      }
+      if (tabRows.length > 0) {
+        tx.insert(tabs).values(tabRows).run();
+      }
+      if (treeRows.length > 0) {
+        tx.insert(splitNodes).values([...treeRows]).run();
+      }
+      tx.insert(windowLayout)
+        .values({
+          id: 1,
+          focusedProject: workspace.window.focused ?? null,
+          zoomedProject: workspace.window.zoomed ?? null,
+        })
+        .run();
+      if (draftEntries.length > 0) {
+        tx.insert(drafts)
+          .values(draftEntries.map(([tabId, draft]) => ({ tabId, text: draft.text })))
+          .run();
+      }
+      if (queuedRows.length > 0) {
+        tx.insert(queued).values(queuedRows).run();
+      }
+      if (attachmentRows.length > 0) {
+        tx.insert(attachments).values(attachmentRows).run();
+      }
+    });
+  };
+
+  return {
+    load,
+    save,
+    close: () => {
+      sqlite.close();
+    },
+  };
+};

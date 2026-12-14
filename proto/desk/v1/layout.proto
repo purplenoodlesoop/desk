@@ -1,0 +1,32 @@
+syntax = "proto3";
+
+package desk.v1;
+
+enum Axis {
+  AXIS_UNSPECIFIED = 0;
+  AXIS_ROW = 1;
+  AXIS_COLUMN = 2;
+}
+
+enum Edge {
+  EDGE_UNSPECIFIED = 0;
+  EDGE_RIGHT = 1;
+  EDGE_BELOW = 2;
+  EDGE_LEFT = 3;
+  EDGE_ABOVE = 4;
+}
+
+message Split {
+  oneof node {
+    string leaf = 1;
+    Branch branch = 2;
+  }
+}
+
+message Branch {
+  string id = 1;
+  Axis axis = 2;
+  double ratio = 3;
+  Split first = 4;
+  Split second = 5;
+}

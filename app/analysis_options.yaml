@@ -1,0 +1,25 @@
+include: package:ai_dart_linter/ai_dart_linter.yaml
+
+analyzer:
+  errors:
+    # The ruleset enables two lints the analyzer calls incompatible, and says
+    # so on every run. The disagreement is the ruleset's, not this tree's,
+    # and a permanent warning would leave `dart analyze` unable to pass.
+    included_file_warning: ignore
+
+  # The ruleset's own exclusions, repeated because a local `exclude` replaces
+  # rather than extends it, plus the contract's generated bindings: nobody
+  # wrote them, so nobody is held to this ruleset for them.
+  exclude:
+    - build/**
+    - lib/gen/**
+    - "**/*.freezed.dart"
+    - "**/*.g.dart"
+    - "**/*.gr.dart"
+    - "**/*.gen.dart"
+    - android/**
+    - ios/**
+    - web/**
+    - windows/**
+    - macos/**
+    - linux/**

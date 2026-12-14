@@ -1,0 +1,356 @@
+syntax = "proto3";
+
+package desk.v1;
+
+import "google/protobuf/timestamp.proto";
+
+service Claude {
+  rpc Send(SendRequest) returns (SendResponse);
+  rpc EditQueued(EditQueuedRequest) returns (EditQueuedResponse);
+  rpc ReorderQueued(ReorderQueuedRequest) returns (ReorderQueuedResponse);
+  rpc DropQueued(DropQueuedRequest) returns (DropQueuedResponse);
+  rpc Interrupt(InterruptRequest) returns (InterruptResponse);
+  rpc Answer(AnswerRequest) returns (AnswerResponse);
+  rpc SetPermissionMode(SetPermissionModeRequest) returns (SetPermissionModeResponse);
+  rpc SetModel(SetModelRequest) returns (SetModelResponse);
+  rpc SetEffort(SetEffortRequest) returns (SetEffortResponse);
+  rpc ListModels(ListModelsRequest) returns (ListModelsResponse);
+  rpc ReconnectMcp(ReconnectMcpRequest) returns (ReconnectMcpResponse);
+  rpc ToggleMcp(ToggleMcpRequest) returns (ToggleMcpResponse);
+  rpc SaveDraft(SaveDraftRequest) returns (SaveDraftResponse);
+  rpc SavePaste(SavePasteRequest) returns (SavePasteResponse);
+  rpc History(HistoryRequest) returns (HistoryResponse);
+  rpc Prompts(PromptsRequest) returns (PromptsResponse);
+  rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
+}
+
+enum Priority {
+  PRIORITY_UNSPECIFIED = 0;
+  PRIORITY_NEXT = 1;
+  PRIORITY_NOW = 2;
+}
+
+enum TurnState {
+  TURN_STATE_UNSPECIFIED = 0;
+  TURN_STATE_IDLE = 1;
+  TURN_STATE_WORKING = 2;
+  TURN_STATE_WAITING_FOR_YOU = 3;
+  TURN_STATE_FAILED = 4;
+  TURN_STATE_STARTING = 5;
+}
+
+message Image {
+  string media_type = 1;
+  bytes data = 2;
+}
+
+message QueuedMessage {
+  string id = 1;
+  string text = 2;
+  repeated Image images = 3;
+}
+
+message Draft {
+  string text = 1;
+  repeated Image images = 2;
+}
+
+message ContextUsage {
+  uint64 used_tokens = 1;
+  uint64 max_tokens = 2;
+}
+
+enum McpStatus {
+  MCP_STATUS_UNSPECIFIED = 0;
+  MCP_STATUS_CONNECTED = 1;
+  MCP_STATUS_FAILED = 2;
+  MCP_STATUS_NEEDS_SIGN_IN = 3;
+  MCP_STATUS_DISABLED = 4;
+  MCP_STATUS_PENDING = 5;
+}
+
+message McpServer {
+  string name = 1;
+  McpStatus status = 2;
+  string error = 3;
+}
+
+enum TaskStatus {
+  TASK_STATUS_UNSPECIFIED = 0;
+  TASK_STATUS_PENDING = 1;
+  TASK_STATUS_IN_PROGRESS = 2;
+  TASK_STATUS_COMPLETED = 3;
+}
+
+message TaskItem {
+  string content = 1;
+  TaskStatus status = 2;
+  string active_form = 3;
+}
+
+enum Phase {
+  PHASE_UNSPECIFIED = 0;
+  PHASE_STARTING = 1;
+  PHASE_THINKING = 2;
+  PHASE_RESPONDING = 3;
+  PHASE_TOOL = 4;
+  PHASE_COMPACTING = 5;
+}
+
+message Liveness {
+  google.protobuf.Timestamp turn_started_at = 1;
+  Phase phase = 2;
+  google.protobuf.Timestamp phase_started_at = 3;
+  string tool = 4;
+  string tool_summary = 5;
+  uint64 output_tokens = 6;
+  string thought = 7;
+  uint32 running_subagents = 8;
+}
+
+message BackgroundTask {
+  string id = 1;
+  string kind = 2;
+  string description = 3;
+}
+
+message ClaudeTabState {
+  string tab_id = 1;
+  string session_id = 2;
+  TurnState turn = 3;
+  string model = 4;
+  string effort = 5;
+  string permission_mode = 6;
+  ContextUsage context = 7;
+  repeated McpServer mcp_servers = 8;
+  repeated TaskItem tasks = 9;
+  repeated QueuedMessage queue = 10;
+  Draft draft = 11;
+  string failure = 12;
+  repeated string slash_commands = 13;
+  Liveness liveness = 14;
+  repeated BackgroundTask background = 15;
+}
+
+message ToolCall {
+  string tool_use_id = 1;
+  string name = 2;
+  string summary = 3;
+  string input_json = 4;
+  string result = 5;
+  bool is_error = 6;
+  bool done = 7;
+  string diff = 8;
+}
+
+message PermissionRequest {
+  string request_id = 1;
+  string tool_name = 2;
+  string input_json = 3;
+  string summary = 4;
+  bool answered = 5;
+  bool allowed = 6;
+}
+
+message QuestionOption {
+  string label = 1;
+  string description = 2;
+}
+
+message Question {
+  string header = 1;
+  string question = 2;
+  repeated QuestionOption options = 3;
+  bool multi_select = 4;
+}
+
+message QuestionRequest {
+  string request_id = 1;
+  repeated Question questions = 2;
+  bool answered = 3;
+  map<string, string> answers = 4;
+}
+
+message PlanRequest {
+  string request_id = 1;
+  string plan = 2;
+  bool answered = 3;
+  bool approved = 4;
+}
+
+message Item {
+  string id = 1;
+  string parent_tool_use_id = 2;
+  google.protobuf.Timestamp at = 3;
+  oneof content {
+    string user_text = 10;
+    string assistant_text = 11;
+    string thinking = 12;
+    ToolCall tool_call = 13;
+    PermissionRequest permission = 14;
+    QuestionRequest question = 15;
+    PlanRequest plan = 16;
+    string compaction = 17;
+    string notice = 18;
+    string interrupted = 19;
+  }
+  uint32 user_image_count = 20;
+}
+
+message SendRequest {
+  string tab_id = 1;
+  string text = 2;
+  repeated Image images = 3;
+  Priority priority = 4;
+}
+
+message SendResponse {
+  string queued_id = 1;
+}
+
+message EditQueuedRequest {
+  string tab_id = 1;
+  string queued_id = 2;
+  string text = 3;
+}
+
+message EditQueuedResponse {}
+
+message ReorderQueuedRequest {
+  string tab_id = 1;
+  repeated string queued_ids = 2;
+}
+
+message ReorderQueuedResponse {}
+
+message DropQueuedRequest {
+  string tab_id = 1;
+  string queued_id = 2;
+}
+
+message DropQueuedResponse {}
+
+message InterruptRequest {
+  string tab_id = 1;
+}
+
+message InterruptResponse {}
+
+message Allow {}
+
+message Deny {
+  string message = 1;
+}
+
+message Answers {
+  map<string, string> answers = 1;
+}
+
+message AnswerRequest {
+  string tab_id = 1;
+  string request_id = 2;
+  oneof answer {
+    Allow allow = 3;
+    Deny deny = 4;
+    Answers answers = 5;
+  }
+}
+
+message AnswerResponse {}
+
+message SetPermissionModeRequest {
+  string tab_id = 1;
+  string mode = 2;
+}
+
+message SetPermissionModeResponse {}
+
+message SetModelRequest {
+  string tab_id = 1;
+  string model = 2;
+}
+
+message SetModelResponse {}
+
+message SetEffortRequest {
+  string tab_id = 1;
+  string effort = 2;
+}
+
+message SetEffortResponse {}
+
+message ListModelsRequest {
+  string tab_id = 1;
+}
+
+message Model {
+  string value = 1;
+  string display_name = 2;
+  repeated string efforts = 3;
+}
+
+message ListModelsResponse {
+  repeated Model models = 1;
+}
+
+message ReconnectMcpRequest {
+  string tab_id = 1;
+  string name = 2;
+}
+
+message ReconnectMcpResponse {}
+
+message ToggleMcpRequest {
+  string tab_id = 1;
+  string name = 2;
+  bool enabled = 3;
+}
+
+message ToggleMcpResponse {}
+
+message SaveDraftRequest {
+  string tab_id = 1;
+  Draft draft = 2;
+}
+
+message SaveDraftResponse {}
+
+message SavePasteRequest {
+  string text = 1;
+}
+
+message SavePasteResponse {
+  string path = 1;
+}
+
+message HistoryRequest {
+  string tab_id = 1;
+}
+
+message HistoryResponse {
+  repeated Item items = 1;
+  ClaudeTabState state = 2;
+  uint64 sequence = 3;
+}
+
+message PromptsRequest {
+  string tab_id = 1;
+}
+
+message PromptsResponse {
+  repeated string prompts = 1;
+}
+
+message ListSessionsRequest {
+  string project_id = 1;
+}
+
+message SessionSummary {
+  string session_id = 1;
+  string title = 2;
+  google.protobuf.Timestamp last_modified = 3;
+}
+
+message ListSessionsResponse {
+  repeated SessionSummary sessions = 1;
+}

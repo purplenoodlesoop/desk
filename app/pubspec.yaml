@@ -1,0 +1,64 @@
+name: desk
+description: "desk: a lean macOS workstation for Claude Code."
+publish_to: 'none'
+version: 0.1.0+1
+
+environment:
+  sdk: ^3.14.0
+  flutter: ">=3.50.1"
+
+dependencies:
+  flutter:
+    sdk: flutter
+
+  auto_route: ^11.2.0
+  caffeine: ^5.0.0
+  collection: ^1.19.1
+  desktop_drop: ^0.8.0
+  fast_immutable_collections: ^12.1.0
+  file_selector: ^1.1.0
+  fixnum: ^1.1.1
+  flterm: ^0.0.6
+  flutter_caffeine: ^5.0.0
+  flutter_local_notifications: ^23.0.4
+  freezed_annotation: ^3.1.0
+  gpt_markdown: ^1.4.2
+  grpc: ^5.2.1
+  intl: ^0.20.2
+  material_ui: ^1.13.0
+  pasteboard: ^0.6.2
+  protobuf: ^6.1.0
+
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+
+  ai_dart_linter: ^0.1.0
+  auto_route_generator: ^10.7.0
+  build_runner: ^2.10.0
+  freezed: ^4.0.3
+
+flutter:
+  fonts:
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/Inter-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/Inter-SemiBold.ttf
+          weight: 600
+    - family: FiraCode Nerd Font Mono
+      fonts:
+        - asset: assets/fonts/FiraCodeNerdFontMono-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/FiraCodeNerdFontMono-Medium.ttf
+          weight: 500
+    - family: Noto Sans Symbols 2
+      fonts:
+        - asset: assets/fonts/NotoSansSymbols2-Regular.otf
+
+hooks:
+  user_defines:
+    libghostty:
+      source: compile

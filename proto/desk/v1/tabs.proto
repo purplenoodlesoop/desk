@@ -1,0 +1,103 @@
+syntax = "proto3";
+
+package desk.v1;
+
+import "desk/v1/layout.proto";
+
+service Tabs {
+  rpc Open(OpenRequest) returns (OpenResponse);
+  rpc Close(CloseRequest) returns (CloseResponse);
+  rpc Rename(RenameRequest) returns (RenameResponse);
+  rpc Reorder(ReorderRequest) returns (ReorderResponse);
+  rpc Focus(FocusRequest) returns (FocusResponse);
+  rpc SplitInto(SplitIntoRequest) returns (SplitIntoResponse);
+  rpc Unsplit(UnsplitRequest) returns (UnsplitResponse);
+  rpc Zoom(ZoomRequest) returns (ZoomResponse);
+}
+
+message NewClaude {}
+
+message AttachClaude {
+  string session_id = 1;
+}
+
+message NewShell {
+  string command = 1;
+}
+
+message Placement {
+  oneof where {
+    Alone alone = 1;
+    Beside beside = 2;
+  }
+}
+
+message Alone {}
+
+message Beside {
+  string tab_id = 1;
+  Edge edge = 2;
+}
+
+message OpenRequest {
+  string project_id = 1;
+  oneof what {
+    NewClaude new_claude = 2;
+    AttachClaude attach_claude = 3;
+    NewShell new_shell = 4;
+  }
+  Placement placement = 5;
+}
+
+message OpenResponse {
+  string tab_id = 1;
+}
+
+message CloseRequest {
+  string tab_id = 1;
+  bool during_turn_confirmed = 2;
+}
+
+message CloseResponse {
+  bool needs_confirmation = 1;
+}
+
+message RenameRequest {
+  string tab_id = 1;
+  string name = 2;
+}
+
+message RenameResponse {}
+
+message ReorderRequest {
+  string project_id = 1;
+  repeated string tab_ids = 2;
+}
+
+message ReorderResponse {}
+
+message FocusRequest {
+  string tab_id = 1;
+}
+
+message FocusResponse {}
+
+message SplitIntoRequest {
+  string tab_id = 1;
+  string target_tab_id = 2;
+  Edge edge = 3;
+}
+
+message SplitIntoResponse {}
+
+message UnsplitRequest {
+  string tab_id = 1;
+}
+
+message UnsplitResponse {}
+
+message ZoomRequest {
+  string tab_id = 1;
+}
+
+message ZoomResponse {}

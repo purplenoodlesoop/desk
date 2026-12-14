@@ -1,0 +1,68 @@
+# desk
+
+A lean macOS workstation for Claude Code. Projects run down a sidebar; each
+project card has one strip of tabs — Claude sessions and shells — that can be
+split to show side by side. Sessions and shells keep running when the window
+closes and come back after a reboot.
+
+desk drives the `claude` you already have installed, with your own settings,
+hooks, plugins, skills and `CLAUDE.md`. It runs only on a claude.ai
+subscription sign-in: API keys, auth tokens and provider variables are removed
+before Claude Code starts, the account is checked before the first message, and
+sends stop when Claude Code reports extra usage.
+
+See [SPEC.md](SPEC.md) for the full design.
+
+## Parts
+
+- **deskd** — the backend (TypeScript on Node). It runs Claude sessions through
+  the Claude Agent SDK and shells through node-pty, keeps state in SQLite, and
+  serves the app over gRPC on a Unix socket. It runs as a launchd user agent.
+- **desk.app** — the macOS app (Flutter). It renders what deskd reports and
+  collects input.
+
+## Requirements
+
+- macOS with [Nix](https://nixos.org) (flakes enabled) and home-manager
+- Xcode, to build desk.app
+- [Claude Code](https://claude.com/product/claude-code), signed in with a
+  claude.ai subscription (`claude auth login`)
+
+## Install
+
+deskd comes from the home-manager module this flake exports:
+
+```nix
+{
+  inputs.desk.url = "github:purplenoodlesoop/desk";
+
+  # in your home-manager configuration
+  imports = [ inputs.desk.homeManagerModules.default ];
+  services.desk.enable = true;
+}
+```
+
+It listens on `~/Library/Application Support/desk/deskd.sock` and logs to
+`~/Library/Logs/deskd.log`.
+
+desk.app is built on the Mac itself, since Xcode links it:
+
+```sh
+git clone https://github.com/purplenoodlesoop/desk
+cd desk
+nix run .#macos-app   # builds and installs ~/Applications/desk.app
+```
+
+When a newer build is installed, the app offers "Relaunch to update".
+
+## Development
+
+- `nix run .#check` runs every check: the contract, the backend and the app.
+- `nix run .#codegen` writes the contract's generated code for editors (never
+  committed).
+- `app/tool/dev.sh <DESK_HOME>` runs the app headless with hot reload;
+  `app/tool/snap.sh out.png` reloads it and writes a snapshot.
+
+## License
+
+MIT

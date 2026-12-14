@@ -1,0 +1,115 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "ignorePatterns": [
+    "src/gen/**",
+    "drizzle/**",
+    "node_modules/**"
+  ],
+  "categories": {
+    "correctness": "error",
+    "suspicious": "error",
+    "pedantic": "error",
+    "perf": "error",
+    "style": "error",
+    "restriction": "error"
+  },
+  "rules": {
+    "no-floating-promises": [
+      "error",
+      {
+        "ignoreVoid": false,
+        "checkThenables": true
+      }
+    ],
+    "no-unnecessary-condition": [
+      "error",
+      {
+        "checkTypePredicates": true
+      }
+    ],
+    "switch-exhaustiveness-check": [
+      "error",
+      {
+        "allowDefaultCaseForExhaustiveSwitch": false,
+        "considerDefaultExhaustiveForUnions": false,
+        "requireDefaultForNonUnion": true
+      }
+    ],
+    "strict-boolean-expressions": [
+      "error",
+      {
+        "allowString": false,
+        "allowNumber": false,
+        "allowNullableObject": false
+      }
+    ],
+    "consistent-type-definitions": [
+      "error",
+      "type"
+    ],
+    "no-unsafe-class-instance-assignment": "off",
+    "one-var": "off",
+    "no-magic-numbers": "off",
+    "prefer-readonly-parameter-types": "off",
+    "no-undefined": "off",
+    "sort-imports": "off",
+    "sort-keys": "off",
+    "no-optional-chaining": "off",
+    "no-ternary": "off",
+    "no-nested-ternary": "off",
+    "no-rest-spread-properties": "off",
+    "no-async-await": "off",
+    "no-await-in-loop": "off",
+    "prefer-destructuring": "off",
+    "prefer-named-capture-group": "off",
+    "max-statements": "off",
+    "max-lines": "off",
+    "max-lines-per-function": "off",
+    "max-params": "off",
+    "max-nested-calls": "off",
+    "max-depth": "off",
+    "complexity": "off",
+    "id-length": "off",
+    "no-array-reduce": "off",
+    "no-array-callback-reference": "off",
+    "default-case": "off",
+    "no-null": "off",
+    "new-cap": "off",
+    "import-style": "off",
+    "no-await-expression-member": "off",
+    "no-useless-undefined": "off",
+    "explicit-function-return-type": "off",
+    "explicit-member-accessibility": "off",
+    "promise-function-async": "off",
+    "consistent-indexed-object-style": "off",
+    "no-void": "off",
+    "no-continue": "off",
+    "no-plusplus": "off",
+    "func-style": "off",
+    "no-process-exit": "off",
+    "no-console": "off",
+    "prefer-event-target": "off",
+    "no-map-spread": "off",
+    "consistent-return": "off",
+    "no-use-before-define": [
+      "error",
+      {
+        "functions": false,
+        "variables": false,
+        "classes": true
+      }
+    ],
+    "explicit-module-boundary-types": "off"
+  },
+  "overrides": [
+    {
+      "files": [
+        "test/**"
+      ],
+      "rules": {
+        "no-unsafe-type-assertion": "off",
+        "no-unnecessary-condition": "off"
+      }
+    }
+  ]
+}

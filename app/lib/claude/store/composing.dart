@@ -1,0 +1,198 @@
+import "dart:async";
+import "dart:convert";
+import "dart:io";
+
+import "package:caffeine/caffeine.dart";
+import "package:desk/claude/model/composer.dart";
+import "package:desk/claude/model/insert.dart";
+import "package:desk/claude/store/actions.dart";
+import "package:desk/claude/store/composers.dart";
+import "package:desk/claude/store/transcripts.dart";
+import "package:desk/gen/desk/v1/claude.pb.dart" as pb;
+import "package:desk/link/store/desk.dart";
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:flutter/services.dart";
+import "package:pasteboard/pasteboard.dart";
+
+final submitted = Event<(String, bool)>(debugLabel: "submitted");
+final pasted = Event<(String, bool)>(debugLabel: "pasted");
+final dropped = Event<(String, IList<String>)>(debugLabel: "dropped");
+final recalled = Event<(String, int)>(debugLabel: "recalled");
+final queuedPicked = Event<(String, pb.QueuedMessage)>(
+  debugLabel: "queuedPicked",
+);
+
+final composing = Store<bool>.accum((ctx) {
+  Future<void> change(String tab, Composer Function(Composer) how) =>
+      composerChanged(ctx, (tab, how));
+
+  Future<void> attach(String tab, IList<pb.Image> images) async {
+    await change(tab, (c) => c.copyWith(images: c.images.addAll(images)));
+    final composer = composers(ctx)[tab];
+    if (composer != null) {
+      unawaited(
+        draftTyped(ctx, pb.SaveDraftRequest(tabId: tab, draft: composer.draft)),
+      );
+    }
+  }
+
+  ctx
+    ..on(submitted, (submit) async* {
+      final (tab, steer) = submit;
+      final composer = composers(ctx)[tab];
+      final state = transcripts(ctx)[tab]?.known;
+      if (composer == null) {
+        return;
+      }
+      final text = composer.field.text;
+      final editing = composer.editing;
+      if (editing != null) {
+        unawaited(
+          text.trim().isEmpty
+              ? queuedDropped(
+                  ctx,
+                  pb.DropQueuedRequest(tabId: tab, queuedId: editing),
+                )
+              : queuedEdited(
+                  ctx,
+                  pb.EditQueuedRequest(
+                    tabId: tab,
+                    queuedId: editing,
+                    text: text,
+                  ),
+                ),
+        );
+        await change(tab, (c) => c.cleared);
+        unawaited(
+          draftTyped(ctx, pb.SaveDraftRequest(tabId: tab, draft: pb.Draft())),
+        );
+        return;
+      }
+      if (text.trim().isEmpty && composer.images.isEmpty) {
+        final queue = state?.queue ?? const <pb.QueuedMessage>[];
+        if (steer && queue.isNotEmpty) {
+          unawaited(queuedSteered(ctx, (tab, queue.first)));
+        }
+        return;
+      }
+      final during = switch (state?.turn) {
+        pb.TurnState.TURN_STATE_WORKING ||
+        pb.TurnState.TURN_STATE_WAITING_FOR_YOU ||
+        pb.TurnState.TURN_STATE_STARTING => true,
+        _ => false,
+      };
+      unawaited(
+        messageSent(
+          ctx,
+          pb.SendRequest(
+            tabId: tab,
+            text: text,
+            images: composer.images,
+            priority: during && !steer
+                ? pb.Priority.PRIORITY_NEXT
+                : pb.Priority.PRIORITY_NOW,
+          ),
+        ),
+      );
+      await change(tab, (c) => c.cleared);
+      unawaited(
+        draftTyped(ctx, pb.SaveDraftRequest(tabId: tab, draft: pb.Draft())),
+      );
+    }, concurrency: Concurrency.queue)
+    ..on(pasted, (paste) async* {
+      final (tab, inline) = paste;
+      final field = composers(ctx)[tab]?.field;
+      if (field == null) {
+        return;
+      }
+      if (!inline) {
+        final files = await Pasteboard.files();
+        if (files.isNotEmpty) {
+          await dropped(ctx, (tab, files.toIList()));
+          return;
+        }
+        final image = await Pasteboard.image;
+        if (image != null) {
+          await attach(
+            tab,
+            IList([pb.Image(mediaType: "image/png", data: image)]),
+          );
+          return;
+        }
+      }
+      final text = (await Clipboard.getData(Clipboard.kTextPlain))?.text ?? "";
+      if (text.isEmpty) {
+        return;
+      }
+      if (!inline && utf8.encode(text).length >= 32 * 1024) {
+        try {
+          final saved = await desk(ctx).claude
+              .savePaste(pb.SavePasteRequest(text: text));
+          field.insert(saved.path);
+        } on Object catch (_) {
+          field.insert(text);
+        }
+        return;
+      }
+      field.insert(text);
+    }, concurrency: Concurrency.queue)
+    ..on(dropped, (drop) async* {
+      final (tab, paths) = drop;
+      final images = await Future.wait(
+        paths
+            .where((path) => path.mediaType != null)
+            .map(
+              (path) async => pb.Image(
+                mediaType: path.mediaType,
+                data: await File(path).readAsBytes(),
+              ),
+            ),
+      );
+      if (images.isNotEmpty) {
+        await attach(tab, images.toIList());
+      }
+      final others = paths.where((path) => path.mediaType == null);
+      if (others.isNotEmpty) {
+        composers(ctx)[tab]?.field.insert(others.join(" "));
+      }
+    }, concurrency: Concurrency.queue)
+    ..on(recalled, (recall) async* {
+      final (tab, step) = recall;
+      if (composers(ctx)[tab]?.prompts == null) {
+        await promptsWanted(ctx, tab);
+      }
+      final composer = composers(ctx)[tab];
+      final prompts = composer?.prompts ?? const IListConst<String>([]);
+      if (composer == null || prompts.isEmpty) {
+        return;
+      }
+      final at = (composer.recalled ?? -1) + step;
+      if (at < 0) {
+        await change(tab, (c) => c.cleared);
+        unawaited(
+          draftTyped(ctx, pb.SaveDraftRequest(tabId: tab, draft: pb.Draft())),
+        );
+        return;
+      }
+      final index = at.clamp(0, prompts.length - 1);
+      composer.field.value = TextEditingValue(
+        text: prompts[index],
+        selection: TextSelection.collapsed(offset: prompts[index].length),
+      );
+      await change(tab, (c) => c.copyWith(recalled: index));
+    }, concurrency: Concurrency.queue)
+    ..on(queuedPicked, (pick) async* {
+      final (tab, message) = pick;
+      final composer = composers(ctx)[tab];
+      if (composer == null) {
+        return;
+      }
+      composer.field.value = TextEditingValue(
+        text: message.text,
+        selection: TextSelection.collapsed(offset: message.text.length),
+      );
+      composer.focus.requestFocus();
+      await change(tab, (c) => c.copyWith(editing: message.id));
+    });
+  return true;
+}, debugLabel: "composing");

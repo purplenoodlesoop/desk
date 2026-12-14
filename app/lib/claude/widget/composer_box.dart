@@ -1,0 +1,171 @@
+import "dart:async";
+
+import "package:caffeine/caffeine.dart";
+
+import "package:desk/app/tone.dart";
+import "package:desk/claude/model/composer.dart";
+import "package:desk/claude/model/labels.dart";
+import "package:desk/claude/store/actions.dart";
+import "package:desk/claude/store/composers.dart";
+import "package:desk/claude/store/composing.dart";
+import "package:desk/claude/widget/attachments.dart";
+import "package:desk/claude/widget/queue_rows.dart";
+import "package:desk/claude/widget/status_line.dart";
+import "package:desk/claude/widget/suggestions.dart";
+import "package:desk/claude/widget/tab_watch.dart";
+import "package:desk/gen/desk/v1/claude.pb.dart";
+import "package:desktop_drop/desktop_drop.dart";
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:flutter/services.dart";
+import "package:flutter_caffeine/flutter_caffeine.dart";
+import "package:material_ui/material_ui.dart";
+
+class ComposerBox extends SteadyWatch {
+  const ComposerBox({required super.tab, super.key});
+
+  @override
+  Widget show(BuildContext context, ClaudeTabState? state) {
+    final composer = context.state(composers)[tab];
+    if (composer == null) {
+      return const SizedBox.shrink();
+    }
+    final queue = state?.queue ?? const <QueuedMessage>[];
+    return DropTarget(
+      onDragDone: (details) => unawaited(
+        context.fire(dropped, (
+          tab,
+          details.files.map((file) => file.path).toIList(),
+        )),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (queue.isNotEmpty) QueueRows(tab: tab, queue: queue),
+            StatusLine(tab: tab),
+            ValueListenableBuilder(
+              valueListenable: composer.field,
+              builder: (context, _, _) => Suggestions(
+                tab: tab,
+                composer: composer,
+                commands: state?.slashCommands ?? const [],
+              ),
+            ),
+            if (composer.images.isNotEmpty)
+              Attachments(tab: tab, images: composer.images),
+            _Field(
+              tab: tab,
+              composer: composer,
+              during: state?.duringTurn ?? false,
+              commands: state?.slashCommands ?? const [],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Field extends StatelessWidget {
+  const _Field({
+    required this.tab,
+    required this.composer,
+    required this.during,
+    required this.commands,
+  });
+
+  final String tab;
+  final Composer composer;
+  final bool during;
+  final List<String> commands;
+
+  KeyEventResult _key(BuildContext context, KeyEvent event) {
+    if (event is KeyUpEvent) {
+      return KeyEventResult.ignored;
+    }
+    final keys = HardwareKeyboard.instance;
+    final key = event.logicalKey;
+    final empty = composer.field.text.isEmpty;
+    final matches = composer.slashMatches(commands);
+    void fire<T>(Event<T> what, T value) =>
+        unawaited(context.fire(what, value));
+    if (key == LogicalKeyboardKey.enter ||
+        key == LogicalKeyboardKey.numpadEnter) {
+      if (keys.isShiftPressed || keys.isMetaPressed) {
+        return KeyEventResult.ignored;
+      }
+      fire(submitted, (tab, keys.isAltPressed));
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyV && keys.isMetaPressed) {
+      fire(pasted, (tab, keys.isShiftPressed));
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.escape) {
+      if (composer.editing != null) {
+        fire(composerChanged, (tab, (Composer c) => c.cleared));
+      } else if (during) {
+        fire(interrupted, tab);
+      }
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.tab && matches.isNotEmpty) {
+      final pick = matches[composer.pick.clamp(0, matches.length - 1)];
+      composer.field.value = TextEditingValue(
+        text: "$pick ",
+        selection: TextSelection.collapsed(offset: pick.length + 1),
+      );
+      return KeyEventResult.handled;
+    }
+    final arrow = key == LogicalKeyboardKey.arrowUp
+        ? -1
+        : (key == LogicalKeyboardKey.arrowDown ? 1 : 0);
+    if (arrow != 0 && matches.isNotEmpty) {
+      fire(composerChanged, (
+        tab,
+        (Composer c) =>
+            c.copyWith(pick: (c.pick + arrow).clamp(0, matches.length - 1)),
+      ));
+      return KeyEventResult.handled;
+    }
+    if (arrow == -1 && (empty || composer.recalled != null)) {
+      fire(recalled, (tab, 1));
+      return KeyEventResult.handled;
+    }
+    if (arrow == 1 && composer.recalled != null) {
+      fire(recalled, (tab, -1));
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) => Focus(
+    canRequestFocus: false,
+    skipTraversal: true,
+    onKeyEvent: (_, event) => _key(context, event),
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 11),
+      decoration: BoxDecoration(
+        color: Tone.field.color,
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: TextField(
+        controller: composer.field,
+        focusNode: composer.focus,
+        minLines: 1,
+        maxLines: 10,
+        style: TextStyle(fontSize: 12.5, color: Tone.text.color, height: 1.45),
+        cursorColor: Tone.accent.color,
+        decoration: InputDecoration.collapsed(
+          hintText: during
+              ? "Message · ↩ queue · ⌥↩ steer · Esc interrupts"
+              : "Message",
+          hintStyle: TextStyle(fontSize: 12.5, color: Tone.quiet.color),
+        ),
+      ),
+    ),
+  );
+}

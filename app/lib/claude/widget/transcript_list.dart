@@ -1,0 +1,51 @@
+import "package:desk/claude/model/labels.dart";
+import "package:desk/claude/model/transcript.dart";
+import "package:desk/claude/widget/tab_watch.dart";
+import "package:desk/claude/widget/transcript_scroller.dart";
+import "package:desk/gen/desk/v1/claude.pb.dart";
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:material_ui/material_ui.dart";
+
+typedef TranscriptFeed = ({IList<Item> items, bool streaming});
+
+class TranscriptList extends TabWatch<TranscriptFeed?> {
+  const TranscriptList({required super.tab, required this.query, super.key});
+
+  final String? query;
+
+  @override
+  TranscriptFeed? pick(IMap<String, Transcript> value) {
+    final transcript = value[tab];
+    if (transcript is! Loaded) {
+      return null;
+    }
+    final state = transcript.state;
+    final items = transcript.items;
+    return (
+      items: items,
+      streaming:
+          state.turn == TurnState.TURN_STATE_WORKING &&
+          state.duringTurn &&
+          items.isNotEmpty &&
+          items.last.hasAssistantText(),
+    );
+  }
+
+  @override
+  bool same(TranscriptFeed? before, TranscriptFeed? after) =>
+      identical(before?.items, after?.items) &&
+      before?.streaming == after?.streaming;
+
+  @override
+  Widget show(BuildContext context, TranscriptFeed? value) => value == null
+      ? const SizedBox.shrink()
+      : SelectionArea(
+          child: TranscriptScroller(
+            key: ValueKey(query ?? ""),
+            tab: tab,
+            items: value.items,
+            streaming: value.streaming,
+            query: query,
+          ),
+        );
+}

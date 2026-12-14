@@ -1,0 +1,876 @@
+import type {
+  AccountInfo,
+  ModelInfo,
+  SDKControlGetUsageResponse,
+  SDKMessage,
+  SDKRateLimitInfo,
+  SDKUserMessage,
+} from "@anthropic-ai/claude-agent-sdk";
+import { randomUUID } from "node:crypto";
+import { isSignInError, judgeAccount, judgeInit } from "../gate/account.ts";
+import type { Environment } from "../gate/environment.ts";
+import type { Verdict } from "../gate/verdict.ts";
+import type { ClaudeTabState, Item, McpServer } from "../gen/desk/v1/claude_pb.js";
+import type { Images } from "../host/images.ts";
+import { describe, type Log } from "../host/log.ts";
+import type { ClaudeBinding } from "../layout/workspace.ts";
+import { RefusedError } from "../refused.ts";
+import type { Draft } from "../state/store.ts";
+import type { Stop } from "../status/usage.ts";
+import { apiMessageOf, blocksOf } from "./blocks.ts";
+import { createChannel, type Channel } from "./channel.ts";
+import { mcpServersOf } from "./mcp.ts";
+import { asImageMediaType, userMessage, type OutgoingImage } from "./messages.ts";
+import { asEffort, asPermissionMode, sessionOptions } from "./options.ts";
+import * as queueOps from "./queue.ts";
+import { createRequests, type Answer } from "./requests.ts";
+import type { ClaudeQuery, Sdk } from "./sdk.ts";
+import { claudeTabState, type Background, type Turn } from "./state.ts";
+import { blockItemId, createTranscript } from "./transcript.ts";
+import * as pulse from "./liveness.ts";
+
+export type SessionContext = {
+  readonly sdk: Sdk;
+  readonly env: Environment;
+  readonly claude: () => Promise<string | undefined>;
+  readonly admitNew: () => Verdict;
+  readonly stopped: () => Stop;
+  readonly onRateLimit: (info: SDKRateLimitInfo) => void;
+  readonly onAccount: (account: AccountInfo) => void;
+  readonly images: Images;
+  readonly log: Log;
+  readonly now: () => Date;
+};
+
+export type BindingPatch = Partial<Omit<ClaudeBinding, "kind">>;
+
+export type SessionEvents = {
+  readonly state: (state: ClaudeTabState) => void;
+  readonly item: (item: Item) => void;
+  readonly delta: (itemId: string, text: string) => void;
+  readonly historyReset: () => void;
+  readonly binding: (patch: BindingPatch) => void;
+  readonly queue: (queue: queueOps.Queue) => void;
+  readonly draft: (draft: Draft) => void;
+  readonly waiting: (waiting: boolean) => void;
+  readonly turnFinished: () => void;
+  readonly name: (name: string) => void;
+};
+
+export type SessionInit = {
+  readonly tabId: string;
+  readonly cwd: string;
+  readonly binding: ClaudeBinding;
+  readonly queue: queueOps.Queue;
+  readonly draft: Draft;
+};
+
+export type Session = {
+  readonly state: () => ClaudeTabState;
+  readonly history: () => Promise<void>;
+  readonly items: () => readonly Item[];
+  readonly prompts: () => Promise<readonly string[]>;
+  readonly send: (text: string, images: readonly OutgoingImage[], now: boolean) => Promise<string>;
+  readonly editQueued: (id: string, text: string) => void;
+  readonly reorderQueued: (ids: readonly string[]) => void;
+  readonly dropQueued: (id: string) => void;
+  readonly interrupt: () => Promise<void>;
+  readonly answer: (requestId: string, answer: Answer) => void;
+  readonly setPermissionMode: (mode: string) => Promise<void>;
+  readonly setModel: (model: string) => Promise<void>;
+  readonly setEffort: (effort: string) => Promise<void>;
+  readonly models: () => Promise<readonly ModelInfo[]>;
+  readonly reconnectMcp: (name: string) => Promise<void>;
+  readonly toggleMcp: (name: string, enabled: boolean) => Promise<void>;
+  readonly saveDraft: (draft: Draft) => void;
+  readonly ensureStarted: () => void;
+  readonly usage: () => Promise<SDKControlGetUsageResponse | undefined>;
+  readonly isOpen: () => boolean;
+  readonly isWorking: () => boolean;
+  readonly flushQueue: () => void;
+  readonly close: () => void;
+};
+
+type Live = {
+  readonly query: ClaudeQuery;
+  readonly input: Channel<SDKUserMessage>;
+  readonly admittedInit: { value: boolean };
+};
+
+type Phase =
+  | { readonly kind: "closed" }
+  | { readonly kind: "starting"; readonly ready: Promise<Live | undefined> }
+  | { readonly kind: "open"; readonly live: Live }
+  | { readonly kind: "failed"; readonly reason: string };
+
+type Uuid = `${string}-${string}-${string}-${string}-${string}`;
+
+const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
+
+const isUuid = (id: string): id is Uuid => uuidPattern.test(id);
+
+const isToolResult = (block: unknown): boolean =>
+  typeof block === "object" && block !== null && "type" in block && block.type === "tool_result";
+
+const toolResultsOnly = (content: unknown): unknown => (Array.isArray(content) ? content.filter(isToolResult) : []);
+
+const signInFailure = (error: string): string => `Claude Code could not sign in (${error}). Sign in again.`;
+
+const mcpSettleMs = 15_000;
+
+const liveStateMs = 150;
+
+export const createSession = (context: SessionContext, init: SessionInit, events: SessionEvents): Session => {
+  const transcript = createTranscript();
+  const streams = new Map<string, string>();
+  const self: {
+    phase: Phase;
+    working: boolean;
+    held: boolean;
+    sessionId: string | undefined;
+    model: string | undefined;
+    effort: string | undefined;
+    appliedEffort: string | undefined;
+    liveness: pulse.Liveness | undefined;
+    background: readonly Background[];
+    stateTimer: NodeJS.Timeout | undefined;
+    permissionMode: string | undefined;
+    contextUsage: { readonly used: number; readonly max: number } | undefined;
+    mcp: readonly McpServer[];
+    slash: readonly string[];
+    queue: queueOps.Queue;
+    draft: Draft;
+    history: Promise<void> | undefined;
+    interruptedAtLoad: boolean;
+  } = {
+    phase: { kind: "closed" },
+    working: false,
+    held: false,
+    sessionId: init.binding.sessionId,
+    model: init.binding.model,
+    effort: init.binding.effort,
+    appliedEffort: undefined,
+    liveness: undefined,
+    background: [],
+    stateTimer: undefined,
+    permissionMode: init.binding.permissionMode,
+    contextUsage: undefined,
+    mcp: [],
+    slash: [],
+    queue: init.queue,
+    draft: init.draft,
+    history: undefined,
+    interruptedAtLoad: init.binding.running,
+  };
+
+  const turn = (): Turn => {
+    switch (self.phase.kind) {
+      case "failed": {
+        return "failed";
+      }
+      case "starting": {
+        return "starting";
+      }
+      case "closed":
+      case "open": {
+        if (requests.waiting()) {
+          return "waiting";
+        }
+        return self.working ? "working" : "idle";
+      }
+    }
+  };
+
+  const state = (): ClaudeTabState =>
+    claudeTabState(
+      {
+        tabId: init.tabId,
+        sessionId: self.sessionId,
+        turn: turn(),
+        model: self.model,
+        effort: self.effort ?? self.appliedEffort,
+        permissionMode: self.permissionMode,
+        context: self.contextUsage,
+        mcpServers: self.mcp,
+        tasks: transcript.tasks(),
+        queue: self.queue,
+        draft: self.draft,
+        failure: self.phase.kind === "failed" ? self.phase.reason : undefined,
+        slashCommands: self.slash,
+        liveness: self.liveness,
+        background: self.background,
+      },
+      context.images,
+    );
+
+  const emitState = (): void => {
+    if (self.stateTimer !== undefined) {
+      clearTimeout(self.stateTimer);
+      self.stateTimer = undefined;
+    }
+    events.state(state());
+  };
+
+  const emitStateSoon = (): void => {
+    self.stateTimer ??= setTimeout(emitState, liveStateMs);
+  };
+
+  const living = (update: (current: pulse.Liveness) => pulse.Liveness): void => {
+    if (self.liveness !== undefined) {
+      self.liveness = update(self.liveness);
+      emitStateSoon();
+    }
+  };
+
+  const requests = createRequests({
+    transcript,
+    item: events.item,
+    changed: (waiting) => {
+      events.waiting(waiting);
+      emitState();
+    },
+    now: context.now,
+  });
+
+  const emitItems = (items: readonly Item[]): void => {
+    for (const item of items) {
+      events.item(item);
+    }
+  };
+
+  const setWorking = (working: boolean): void => {
+    if (self.working !== working) {
+      self.working = working;
+      self.liveness = working ? pulse.begin(context.now()) : undefined;
+      events.binding({ running: working });
+    }
+  };
+
+  const line = (kind: "notice" | "interrupted", text: string): void => {
+    events.item(transcript.put(randomUUID(), "", { case: kind, value: text }, context.now()));
+  };
+
+  const processGone = (why: string): void => {
+    if (self.working) {
+      line("interrupted", why);
+    }
+    setWorking(false);
+    requests.settleAll();
+  };
+
+  const refuse = (reason: string): void => {
+    self.phase = { kind: "failed", reason };
+    context.log(`claude tab ${init.tabId} refused: ${reason}`);
+    emitState();
+  };
+
+  const fail = (reason: string): void => {
+    const live = self.phase.kind === "open" ? self.phase.live : undefined;
+    self.phase = { kind: "failed", reason };
+    processGone("The session stopped during this turn.");
+    context.log(`claude tab ${init.tabId} failed: ${reason}`);
+    if (live !== undefined) {
+      live.input.end();
+      live.query.close();
+    }
+    emitState();
+  };
+
+  const failureReason = (): string => (self.phase.kind === "failed" ? self.phase.reason : "The session did not start");
+
+  const background = (what: string, task: Promise<void>): void => {
+    task.catch((error: unknown) => {
+      context.log(`claude tab ${init.tabId}: ${what} unavailable: ${describe(error)}`);
+    });
+  };
+
+  const loadHistory = (): Promise<void> => {
+    self.history ??= (async (): Promise<void> => {
+      const sessionId = self.sessionId;
+      if (sessionId !== undefined) {
+        try {
+          transcript.loadHistory(await context.sdk.getSessionMessages(sessionId, { dir: init.cwd }), context.now());
+        } catch (error) {
+          context.log(`claude tab ${init.tabId}: transcript of ${sessionId} unreadable: ${describe(error)}`);
+        }
+      }
+      if (self.interruptedAtLoad) {
+        self.interruptedAtLoad = false;
+        line("interrupted", "deskd stopped during this turn.");
+        events.binding({ running: false });
+      }
+    })();
+    return self.history;
+  };
+
+  const refreshName = async (): Promise<void> => {
+    const sessionId = self.sessionId;
+    if (sessionId === undefined) {
+      return;
+    }
+    const info = await context.sdk.getSessionInfo(sessionId, { dir: init.cwd });
+    const name = info?.customTitle ?? info?.summary;
+    if (name !== undefined && name !== "") {
+      events.name(name);
+    }
+  };
+
+  const refreshContext = async (live: Live): Promise<void> => {
+    const usage = await live.query.getContextUsage({ detail: "summary" });
+    self.contextUsage = { used: usage.totalTokens, max: usage.maxTokens };
+    emitState();
+  };
+
+  const refreshMcp = async (live: Live): Promise<void> => {
+    self.mcp = mcpServersOf(await live.query.mcpServerStatus());
+    emitState();
+  };
+
+  const bindSession = (sessionId: string): void => {
+    if (sessionId !== "" && sessionId !== self.sessionId) {
+      self.sessionId = sessionId;
+      events.binding({ sessionId });
+      emitState();
+    }
+  };
+
+  const push = (target: Live, id: string, text: string, images: readonly OutgoingImage[], priority: "now" | "next"): void => {
+    const uuid = isUuid(id) ? id : randomUUID();
+    target.input.push(userMessage(uuid, text, images, priority));
+    events.item(transcript.put(uuid, "", { case: "userText", value: text }, context.now(), images.length));
+    if (priority === "next") {
+      setWorking(true);
+    }
+    emitState();
+  };
+
+  const outgoingOf = (attachments: readonly queueOps.Attachment[]): readonly OutgoingImage[] =>
+    attachments.flatMap((attachment) => {
+      const mediaType = asImageMediaType(attachment.mediaType);
+      return mediaType === undefined ? [] : [{ mediaType, data: context.images.bytes(attachment) }];
+    });
+
+  const sendHead = (live: Live): void => {
+    if (self.held || self.working || context.stopped().kind !== "none") {
+      return;
+    }
+    const [head, rest] = queueOps.takeHead(self.queue);
+    if (head === undefined) {
+      return;
+    }
+    self.queue = rest;
+    events.queue(self.queue);
+    push(live, head.id, head.text, outgoingOf(head.images), "next");
+  };
+
+  const turnEnded = (live: Live): void => {
+    setWorking(false);
+    events.turnFinished();
+    emitState();
+    background("context usage", refreshContext(live));
+    background("MCP status", refreshMcp(live));
+    background("session name", refreshName());
+    sendHead(live);
+  };
+
+  const handleSystem = (live: Live, message: Extract<SDKMessage, { type: "system" }>): void => {
+    switch (message.subtype) {
+      case "init": {
+        const verdict = judgeInit(message.apiKeySource);
+        if (verdict.kind === "refused") {
+          fail(verdict.reason);
+          return;
+        }
+        if (!live.admittedInit.value) {
+          live.admittedInit.value = true;
+          context.log(`claude tab ${init.tabId}: session ${message.session_id} admitted, apiKeySource ${message.apiKeySource}`);
+        }
+        self.model = message.model;
+        self.permissionMode = message.permissionMode;
+        self.appliedEffort = message.effort ?? self.appliedEffort;
+        self.slash = message.slash_commands;
+        self.mcp = self.mcp.length === 0 ? mcpServersOf(message.mcp_servers) : self.mcp;
+        emitState();
+        break;
+      }
+      case "compact_boundary": {
+        const { trigger, pre_tokens: before } = message.compact_metadata;
+        events.item(transcript.put(message.uuid, "", { case: "compaction", value: `Compacted (${trigger}, ${before} tokens before)` }, context.now()));
+        break;
+      }
+      case "api_retry": {
+        if (isSignInError(message.error)) {
+          fail(signInFailure(message.error));
+        }
+        break;
+      }
+      case "status": {
+        if (message.status === "compacting") {
+          living((current) => pulse.compacting(current, context.now()));
+        }
+        if (message.permissionMode !== undefined) {
+          self.permissionMode = message.permissionMode;
+          emitState();
+        }
+        break;
+      }
+      case "commands_changed": {
+        self.slash = message.commands.map((command) => command.name);
+        emitState();
+        break;
+      }
+      case "local_command_output": {
+        line("notice", message.content);
+        break;
+      }
+      case "informational": {
+        if (message.level !== "info") {
+          line("notice", message.content);
+        }
+        break;
+      }
+      case "background_tasks_changed": {
+        self.background = message.tasks
+          .filter((task) => task.ambient !== true)
+          .map((task) => ({ id: task.task_id, kind: task.task_type, description: task.description }));
+        emitState();
+        break;
+      }
+      case "control_request_progress":
+      case "elicitation_complete":
+      case "files_persisted":
+      case "hook_progress":
+      case "hook_response":
+      case "hook_started":
+      case "memory_recall":
+      case "mirror_error":
+      case "model_refusal_fallback":
+      case "model_refusal_no_fallback":
+      case "notification":
+      case "permission_denied":
+      case "plugin_install":
+      case "session_state_changed":
+      case "session_writes_lost":
+      case "task_notification":
+      case "task_progress":
+      case "task_started":
+      case "task_updated":
+      case "thinking_tokens":
+      case "worker_shutting_down": {
+        break;
+      }
+    }
+  };
+
+  const followStream = (event: Extract<SDKMessage, { type: "stream_event" }>["event"]): void => {
+    const now = context.now();
+    switch (event.type) {
+      case "message_start": {
+        setWorking(true);
+        living(pulse.messageStarted);
+        break;
+      }
+      case "content_block_start": {
+        const block = event.content_block;
+        const kind: pulse.Block =
+          block.type === "thinking" || block.type === "text" || block.type === "tool_use" ? block.type : "other";
+        living((current) => pulse.blockStarted(current, kind, block.type === "tool_use" ? block.name : "", now));
+        break;
+      }
+      case "content_block_delta": {
+        const { delta } = event;
+        if (delta.type === "thinking_delta") {
+          living((current) => pulse.thinkingDelta(current, delta.thinking));
+        }
+        break;
+      }
+      case "message_delta": {
+        living((current) => pulse.outputTokens(current, event.usage.output_tokens));
+        break;
+      }
+      case "content_block_stop":
+      case "message_stop": {
+        break;
+      }
+    }
+  };
+
+  const handleStream = (message: Extract<SDKMessage, { type: "stream_event" }>): void => {
+    const { event } = message;
+    const parent = message.parent_tool_use_id ?? "";
+    if (parent === "") {
+      followStream(event);
+    }
+    if (event.type === "message_start") {
+      streams.set(parent, event.message.id);
+      return;
+    }
+    const messageId = streams.get(parent);
+    if (messageId === undefined) {
+      return;
+    }
+    if (event.type === "content_block_start" && event.content_block.type === "text") {
+      events.item(transcript.streamStart(messageId, event.index, parent, context.now()));
+    } else if (event.type === "content_block_delta" && event.delta.type === "text_delta") {
+      events.delta(blockItemId(messageId, event.index), event.delta.text);
+    }
+  };
+
+  const handle = (live: Live, message: SDKMessage): void => {
+    const now = context.now();
+    if (message.type !== "conversation_reset") {
+      bindSession(message.session_id ?? "");
+    }
+    switch (message.type) {
+      case "system": {
+        handleSystem(live, message);
+        break;
+      }
+      case "assistant": {
+        if (message.error !== undefined && isSignInError(message.error)) {
+          fail(signInFailure(message.error));
+          return;
+        }
+        const api = apiMessageOf(message.message);
+        if (api !== undefined) {
+          const items = transcript.assistant(api, message.parent_tool_use_id ?? "", now);
+          emitItems(items);
+          if ((message.parent_tool_use_id ?? "") === "") {
+            const calls = items.flatMap((item) =>
+              item.content.case === "toolCall"
+                ? [{ id: item.content.value.toolUseId, name: item.content.value.name, summary: item.content.value.summary }]
+                : [],
+            );
+            living((current) => pulse.toolsCalled(current, calls, now));
+          }
+          emitState();
+        }
+        break;
+      }
+      case "user": {
+        const api = apiMessageOf(message.message);
+        if (api !== undefined) {
+          const parent = message.parent_tool_use_id ?? "";
+          const content = parent === "" ? toolResultsOnly(api.content) : api.content;
+          if (parent === "") {
+            const returned = blocksOf(content).flatMap((block) => (block.type === "tool_result" ? [block.tool_use_id] : []));
+            living((current) => pulse.toolsReturned(current, returned, now));
+          }
+          emitItems(transcript.user(message.uuid ?? randomUUID(), { ...api, content }, parent, message.tool_use_result, now));
+          emitState();
+        }
+        break;
+      }
+      case "stream_event": {
+        handleStream(message);
+        break;
+      }
+      case "result": {
+        if (message.subtype !== "success") {
+          line("notice", `The turn ended with ${message.subtype.replaceAll("_", " ")}.`);
+        } else if (message.is_error) {
+          line("notice", message.result);
+        }
+        if ((message.subtype === "success" ? (message.queued_turn_count ?? 0) : 0) === 0) {
+          turnEnded(live);
+        }
+        break;
+      }
+      case "rate_limit_event": {
+        context.onRateLimit(message.rate_limit_info);
+        break;
+      }
+      case "auth_status": {
+        if (message.error !== undefined) {
+          fail(signInFailure(message.error));
+        }
+        break;
+      }
+      case "conversation_reset": {
+        transcript.reset();
+        self.sessionId = message.new_conversation_id;
+        events.binding({ sessionId: message.new_conversation_id });
+        events.historyReset();
+        emitState();
+        break;
+      }
+      case "prompt_suggestion":
+      case "tool_progress":
+      case "tool_use_summary": {
+        break;
+      }
+    }
+  };
+
+  const consume = async (live: Live): Promise<void> => {
+    try {
+      for await (const message of live.query) {
+        if (self.phase.kind !== "open" || self.phase.live !== live) {
+          break;
+        }
+        handle(live, message);
+      }
+    } catch (error) {
+      context.log(`claude tab ${init.tabId}: session ended: ${describe(error)}`);
+    }
+    if (self.phase.kind === "open" && self.phase.live === live) {
+      self.phase = { kind: "closed" };
+      processGone("The session stopped during this turn.");
+      emitState();
+    }
+  };
+
+  const start = async (): Promise<Live | undefined> => {
+    await loadHistory();
+    const admission = context.admitNew();
+    if (admission.kind === "refused") {
+      refuse(admission.reason);
+      return undefined;
+    }
+    const claude = await context.claude();
+    if (claude === undefined) {
+      refuse("Claude Code (claude) was not found on the login shell's PATH");
+      return undefined;
+    }
+    const input = createChannel<SDKUserMessage>();
+    const query = context.sdk.query({
+      prompt: input.values,
+      options: sessionOptions({
+        claude,
+        cwd: init.cwd,
+        env: context.env,
+        resume: self.sessionId,
+        permissionMode: asPermissionMode(self.permissionMode),
+        model: self.model,
+        effort: asEffort(self.effort),
+        canUseTool: requests.canUseTool,
+        stderr: (data) => {
+          context.log(`claude tab ${init.tabId} stderr: ${data.trim().slice(0, 500)}`);
+        },
+        onEffort: (level) => {
+          if (self.appliedEffort !== level) {
+            self.appliedEffort = level;
+            emitState();
+          }
+        },
+      }),
+    });
+    const account = await query.accountInfo().catch((error: unknown) => {
+      context.log(`claude tab ${init.tabId}: account info failed: ${describe(error)}`);
+      return undefined;
+    });
+    const verdict = judgeAccount(account);
+    if (verdict.kind === "refused" || account === undefined) {
+      input.end();
+      query.close();
+      refuse(verdict.kind === "refused" ? verdict.reason : "Claude Code did not report the account");
+      return undefined;
+    }
+    context.onAccount(account);
+    const live: Live = { query, input, admittedInit: { value: false } };
+    self.phase = { kind: "open", live };
+    emitState();
+    background("session", consume(live));
+    background("MCP status", refreshMcp(live));
+    setTimeout(() => {
+      background("MCP status", refreshMcp(live));
+    }, mcpSettleMs).unref();
+    return live;
+  };
+
+  const live = async (): Promise<Live> => {
+    const ready = ((): Promise<Live | undefined> => {
+      switch (self.phase.kind) {
+        case "open": {
+          return Promise.resolve(self.phase.live);
+        }
+        case "starting": {
+          return self.phase.ready;
+        }
+        case "closed":
+        case "failed": {
+          const starting = start();
+          self.phase = { kind: "starting", ready: starting };
+          emitState();
+          return starting;
+        }
+      }
+    })();
+    const started = await ready;
+    if (started === undefined) {
+      throw new RefusedError("failedPrecondition", failureReason());
+    }
+    return started;
+  };
+
+  const refuseWhenStopped = (): void => {
+    const stop = context.stopped();
+    switch (stop.kind) {
+      case "none": {
+        break;
+      }
+      case "until": {
+        throw new RefusedError("failedPrecondition", `Limit reached, resets ${stop.until.toISOString()}`);
+      }
+      case "unknownEnd": {
+        throw new RefusedError("failedPrecondition", "Limit reached, the reset time is not known yet");
+      }
+    }
+  };
+
+  const send = async (text: string, images: readonly OutgoingImage[], now: boolean): Promise<string> => {
+    refuseWhenStopped();
+    const target = await live();
+    if (self.working && now) {
+      push(target, randomUUID(), text, images, "now");
+      return "";
+    }
+    if (self.working || (self.held && self.queue.length > 0)) {
+      const id = randomUUID();
+      const attachments = images.map((image) => context.images.put(image.mediaType, image.data));
+      self.queue = queueOps.enqueue(self.queue, { id, text, images: attachments });
+      events.queue(self.queue);
+      self.held = false;
+      sendHead(target);
+      emitState();
+      return queueOps.has(self.queue, id) ? id : "";
+    }
+    self.held = false;
+    push(target, randomUUID(), text, images, "next");
+    return "";
+  };
+
+  const changeQueue = (next: queueOps.Queue): void => {
+    self.queue = next;
+    events.queue(next);
+    emitState();
+  };
+
+  const requireQueued = (id: string): void => {
+    if (!queueOps.has(self.queue, id)) {
+      throw new RefusedError("notFound", "That message is no longer queued");
+    }
+  };
+
+  const openLive = (): Live | undefined => (self.phase.kind === "open" ? self.phase.live : undefined);
+
+  return {
+    state,
+    history: loadHistory,
+    items: () => transcript.items(),
+    prompts: async () => {
+      await loadHistory();
+      return transcript.prompts();
+    },
+    send,
+    editQueued: (id, text) => {
+      requireQueued(id);
+      changeQueue(queueOps.edit(self.queue, id, text));
+    },
+    reorderQueued: (ids) => {
+      const next = queueOps.reorder(self.queue, ids);
+      if (next === undefined) {
+        throw new RefusedError("invalid", "The order must name every queued message exactly once");
+      }
+      changeQueue(next);
+    },
+    dropQueued: (id) => {
+      requireQueued(id);
+      changeQueue(queueOps.drop(self.queue, id));
+    },
+    interrupt: async () => {
+      const target = openLive();
+      if (target === undefined || !self.working) {
+        return;
+      }
+      self.held = true;
+      await target.query.interrupt();
+      line("interrupted", "Interrupted by the owner.");
+    },
+    answer: requests.answer,
+    setPermissionMode: async (mode) => {
+      const parsed = asPermissionMode(mode);
+      if (parsed === undefined) {
+        throw new RefusedError("invalid", `Unknown permission mode ${mode}`);
+      }
+      const target = openLive();
+      const applied = target === undefined ? parsed : ((await target.query.setPermissionMode(parsed))?.mode ?? parsed);
+      self.permissionMode = applied;
+      events.binding({ permissionMode: applied });
+      emitState();
+    },
+    setModel: async (model) => {
+      const chosen = model === "" ? undefined : model;
+      const target = openLive();
+      if (target !== undefined) {
+        await target.query.setModel(chosen);
+      }
+      self.model = chosen;
+      events.binding({ model: chosen });
+      emitState();
+    },
+    setEffort: async (effort) => {
+      const parsed = asEffort(effort);
+      if (parsed === undefined && effort !== "") {
+        throw new RefusedError("invalid", `Unknown effort ${effort}`);
+      }
+      const target = openLive();
+      if (target !== undefined) {
+        await target.query.applyFlagSettings({ effortLevel: parsed ?? null });
+      }
+      self.effort = parsed;
+      events.binding({ effort: parsed });
+      emitState();
+    },
+    models: async () => (await live()).query.supportedModels(),
+    reconnectMcp: async (name) => {
+      const target = await live();
+      await target.query.reconnectMcpServer(name);
+      await refreshMcp(target);
+    },
+    toggleMcp: async (name, enabled) => {
+      const target = await live();
+      await target.query.toggleMcpServer(name, enabled);
+      await refreshMcp(target);
+    },
+    saveDraft: (draft) => {
+      self.draft = draft;
+      events.draft(draft);
+      emitState();
+    },
+    ensureStarted: () => {
+      if (self.phase.kind === "closed") {
+        live().catch((error: unknown) => {
+          context.log(`claude tab ${init.tabId}: not started: ${describe(error)}`);
+        });
+      }
+    },
+    usage: () => {
+      const target = openLive();
+      if (target === undefined) {
+        return Promise.resolve(undefined);
+      }
+      return target.query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }).catch((error: unknown) => {
+        context.log(`claude tab ${init.tabId}: usage unavailable: ${describe(error)}`);
+        return undefined;
+      });
+    },
+    isOpen: () => self.phase.kind === "open",
+    isWorking: () => self.working,
+    flushQueue: () => {
+      const target = openLive();
+      if (target !== undefined) {
+        sendHead(target);
+      }
+    },
+    close: () => {
+      const target = openLive();
+      self.phase = { kind: "closed" };
+      processGone("The tab was closed during this turn.");
+      if (target !== undefined) {
+        target.input.end();
+        target.query.close();
+      }
+    },
+  };
+};

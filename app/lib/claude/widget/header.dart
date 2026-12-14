@@ -1,0 +1,173 @@
+import "package:desk/app/press.dart";
+import "package:desk/app/tone.dart";
+import "package:desk/claude/model/labels.dart";
+import "package:desk/claude/store/actions.dart";
+import "package:desk/claude/widget/mcp_menu.dart";
+import "package:desk/claude/widget/settings_menu.dart";
+import "package:desk/claude/widget/tab_watch.dart";
+import "package:desk/gen/desk/v1/claude.pb.dart";
+import "package:desk/gen/desk/v1/workspace.pb.dart";
+import "package:desk/workspace/store/tab_actions.dart";
+import "package:desk/workspace/widget/marks.dart";
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:flutter_caffeine/flutter_caffeine.dart";
+import "package:material_ui/material_ui.dart" hide Tab;
+
+class ClaudeHeader extends SteadyWatch {
+  const ClaudeHeader({
+    required this.project,
+    required this.entry,
+    required super.tab,
+    super.key,
+  });
+
+  final Project project;
+  final Tab entry;
+
+  static const compactBelow = 420.0;
+
+  @override
+  Widget show(BuildContext context, ClaudeTabState? state) {
+    final tab = entry;
+    final refused = state != null && state.failure.isNotEmpty;
+    final known = context.state(models)[tab.id] ?? const IListConst([]);
+    final percent = state?.contextPercent;
+    return SizedBox(
+      height: 36,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        child: LayoutBuilder(
+          builder: (context, constraints) => Row(
+            spacing: 8,
+            children: [
+              KindMark(
+                kind: TabKind.TAB_KIND_CLAUDE,
+                spinning: !refused && tab.activity == Activity.ACTIVITY_WORKING,
+                color: refused
+                    ? Tone.red.color
+                    : (tab.attention == Attention.ATTENTION_NEEDS_YOU
+                          ? Tone.amber.color
+                          : Tone.accent.color),
+              ),
+              Expanded(
+                child: Text(
+                  tab.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              if (state != null && state.model.isNotEmpty)
+                SettingsMenu(
+                  tab: tab.id,
+                  state: state,
+                  models: known,
+                  compact: constraints.maxWidth < compactBelow,
+                ),
+              if (percent != null) _Meter(percent: percent),
+              if (state != null && state.mcpServers.isNotEmpty)
+                McpMenu(project: project, tab: tab.id, state: state),
+              _State(tab: tab.id, state: state),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class HeaderButton extends StatelessWidget {
+  const HeaderButton({required this.label, required this.onTap, super.key});
+
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Press(
+    onTap: onTap,
+    decoration: BoxDecoration(
+      color: Tone.field.color,
+      borderRadius: BorderRadius.circular(6),
+    ),
+    child: Container(
+      height: 22,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      child: Center(
+        widthFactor: 1,
+        child: Text(
+          label,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 11.5, color: Tone.muted.color),
+        ),
+      ),
+    ),
+  );
+}
+
+class _Meter extends StatelessWidget {
+  const _Meter({required this.percent});
+
+  final int percent;
+
+  @override
+  Widget build(BuildContext context) => Tooltip(
+    message: "Context $percent% full",
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 5,
+      children: [
+        ClipRRect(
+          borderRadius: BorderRadius.circular(2),
+          child: SizedBox(
+            width: 34,
+            height: 4,
+            child: LinearProgressIndicator(
+              value: (percent / 100).clamp(0, 1),
+              backgroundColor: Tone.rule.color,
+              color: Tone.muted.color,
+            ),
+          ),
+        ),
+        Text(
+          "$percent%",
+          style: TextStyle(fontSize: 11.5, color: Tone.quiet.color),
+        ),
+      ],
+    ),
+  );
+}
+
+class _State extends StatelessWidget {
+  const _State({required this.tab, required this.state});
+
+  final String tab;
+  final ClaudeTabState? state;
+
+  @override
+  Widget build(BuildContext context) {
+    if (context.state(closingTab) == tab) {
+      return Text(
+        "⌘W again to close",
+        style: TextStyle(fontSize: 12, color: Tone.muted.color),
+      );
+    }
+    final state = this.state;
+    final (label, color) = state != null && state.failure.isNotEmpty
+        ? ("refused", Tone.red.color)
+        : switch (state?.turn) {
+            TurnState.TURN_STATE_WORKING => ("working", Tone.accent.color),
+            TurnState.TURN_STATE_WAITING_FOR_YOU => (
+              "needs you",
+              Tone.amber.color,
+            ),
+            TurnState.TURN_STATE_FAILED => ("failed", Tone.red.color),
+            TurnState.TURN_STATE_STARTING => ("starting", Tone.quiet.color),
+            _ => ("idle", Tone.quiet.color),
+          };
+    return Text("● $label", style: TextStyle(fontSize: 12, color: color));
+  }
+}

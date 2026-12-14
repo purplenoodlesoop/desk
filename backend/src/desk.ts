@@ -1,0 +1,592 @@
+import type {
+  AccountInfo,
+  SDKControlGetUsageResponse,
+  SDKRateLimitInfo,
+  SDKSessionInfo,
+} from "@anthropic-ai/claude-agent-sdk";
+import { stat, writeFile, mkdir } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { basename, isAbsolute, join } from "node:path";
+import * as attention from "./attention.ts";
+import { createSession, type Session } from "./claude/session.ts";
+import type { Sdk } from "./claude/sdk.ts";
+import type { Environment } from "./gate/environment.ts";
+import { judgeSignIn, unknownSignIn } from "./gate/sign-in.ts";
+import type { Bus } from "./events/bus.ts";
+import { readAuthStatus } from "./host/auth-status.ts";
+import type { Images } from "./host/images.ts";
+import { describe, type Log } from "./host/log.ts";
+import type { Paths } from "./host/paths.ts";
+import type { Edge } from "./layout/tree.ts";
+import * as layout from "./layout/workspace.ts";
+import { RefusedError } from "./refused.ts";
+import { activityOfTurn, displayName, statusSnapshot, workspaceSnapshot } from "./rpc/convert.ts";
+import type { TurnState } from "./gen/desk/v1/claude_pb.js";
+import { Activity, type WorkspaceSnapshot } from "./gen/desk/v1/workspace_pb.js";
+import { openTerminal, type Terminal } from "./shell/terminal.ts";
+import type { Draft, Store, Stored } from "./state/store.ts";
+import { applyRateLimit, applyUsageReport, emptyUsage, lift, sendsStopped } from "./status/usage.ts";
+import { judgeRateLimit } from "./gate/limit.ts";
+import { probeUsage } from "./status/probe.ts";
+
+export type DeskDeps = {
+  readonly store: Store;
+  readonly bus: Bus;
+  readonly sdk: Sdk;
+  readonly env: Environment;
+  readonly shell: string;
+  readonly claude: () => Promise<string | undefined>;
+  readonly images: Images;
+  readonly paths: Paths;
+  readonly log: Log;
+  readonly now: () => Date;
+};
+
+export type OpenWhat =
+  | { readonly kind: "newClaude" }
+  | { readonly kind: "attachClaude"; readonly sessionId: string }
+  | { readonly kind: "newShell"; readonly command: string | undefined };
+
+export type Desk = ReturnType<typeof createDesk>;
+
+const usagePollMs = 10 * 60 * 1000;
+
+const signInCheckMs = 60 * 60 * 1000;
+
+const emptyDraft: Draft = { text: "", images: [] };
+
+export const createDesk = (deps: DeskDeps) => {
+  const self = {
+    stored: deps.store.load(),
+    sessions: new Map<string, Session>(),
+    terminals: new Map<string, Terminal>(),
+    signals: new Map<string, attention.Signals>(),
+    activities: new Map<string, Activity>(),
+    view: attention.noView,
+    usage: emptyUsage,
+    signIn: unknownSignIn,
+    plan: undefined as string | undefined,
+    stopping: false,
+    usagePolled: false,
+    liftTimer: undefined as NodeJS.Timeout | undefined,
+  };
+
+  const background =
+    (task: () => Promise<void>) =>
+    (): void => {
+      task().catch((error: unknown) => {
+        deps.log(`background task failed: ${describe(error)}`);
+      });
+    };
+
+  const save = (stored: Stored): void => {
+    self.stored = stored;
+    deps.store.save(stored);
+  };
+
+  const markOf = (tabId: string): attention.Mark => attention.markOf(self.signals.get(tabId) ?? attention.quiet);
+
+  const activityOf = (tabId: string): Activity => self.activities.get(tabId) ?? Activity.IDLE;
+
+  const snapshot = (): WorkspaceSnapshot => workspaceSnapshot(self.stored.workspace, markOf, activityOf);
+
+  const publishWorkspace = (): void => {
+    deps.bus.publish({ case: "workspace", value: snapshot() });
+  };
+
+  const noteActivity = (tabId: string, turn: TurnState, backgroundRunning: boolean): void => {
+    const next = activityOfTurn(turn, backgroundRunning);
+    if (activityOf(tabId) !== next) {
+      self.activities.set(tabId, next);
+      publishWorkspace();
+    }
+  };
+
+  const publishStatus = (): void => {
+    deps.bus.publish({ case: "status", value: statusSnapshot(self.usage, self.signIn, self.plan) });
+  };
+
+  const apply = (change: layout.Change, rest: Partial<Pick<Stored, "drafts" | "queues">> = {}): void => {
+    if (!change.ok) {
+      switch (change.refusal.kind) {
+        case "notFound": {
+          throw new RefusedError("notFound", `No such ${change.refusal.what}`);
+        }
+        case "invalid": {
+          throw new RefusedError("invalid", change.refusal.reason);
+        }
+      }
+    }
+    save({ ...self.stored, ...rest, workspace: change.workspace });
+    publishWorkspace();
+    return undefined;
+  };
+
+  const quietly = (change: layout.Change): boolean => {
+    if (!change.ok) {
+      return false;
+    }
+    save({ ...self.stored, workspace: change.workspace });
+    return true;
+  };
+
+  const tabOrThrow = (tabId: string): layout.Tab => {
+    const tab = layout.findTab(self.stored.workspace, tabId);
+    if (tab === undefined) {
+      throw new RefusedError("notFound", "No such tab");
+    }
+    return tab;
+  };
+
+  const projectOfTab = (tabId: string): layout.Project => {
+    const project = layout.projectOfTab(self.stored.workspace, tabId);
+    if (project === undefined) {
+      throw new RefusedError("notFound", "No such tab");
+    }
+    return project;
+  };
+
+  const updateSignals = (tabId: string, update: (signals: attention.Signals) => attention.Signals): void => {
+    const before = self.signals.get(tabId) ?? attention.quiet;
+    const after = update(before);
+    if (before.pendingSince === after.pendingSince && before.unseenSince === after.unseenSince) {
+      return;
+    }
+    self.signals.set(tabId, after);
+    const [was, now] = [attention.markOf(before), attention.markOf(after)];
+    publishWorkspace();
+    const tab = layout.findTab(self.stored.workspace, tabId);
+    if (tab !== undefined && attention.shouldNotify(was, now, self.view)) {
+      const project = projectOfTab(tabId);
+      deps.bus.publish({
+        case: "notify",
+        value: {
+          tabId,
+          title: displayName(tab),
+          body: now.kind === "needsYou" ? `Claude needs you in ${project.name}` : `Claude finished in ${project.name}`,
+        },
+      });
+    }
+  };
+
+  const setAutoName = (tabId: string, name: string): void => {
+    const tab = layout.findTab(self.stored.workspace, tabId);
+    if (tab === undefined || tab.name === name) {
+      return;
+    }
+    if (quietly(layout.updateTab(self.stored.workspace, tabId, (each) => ({ ...each, name })))) {
+      publishWorkspace();
+    }
+  };
+
+  const stopTurnsEverywhere = (): void => {
+    for (const session of self.sessions.values()) {
+      if (session.isWorking()) {
+        session.interrupt().catch((error: unknown) => {
+          deps.log(`interrupt after the limit failed: ${describe(error)}`);
+        });
+      }
+    }
+  };
+
+  const scheduleLift = (): void => {
+    if (self.liftTimer !== undefined) {
+      clearTimeout(self.liftTimer);
+      self.liftTimer = undefined;
+    }
+    const stop = self.usage.stop;
+    if (stop.kind !== "until") {
+      return;
+    }
+    const delay = Math.max(0, stop.until.getTime() - deps.now().getTime()) + 1000;
+    self.liftTimer = setTimeout(() => {
+      self.usage = lift(self.usage, deps.now());
+      publishStatus();
+      for (const session of self.sessions.values()) {
+        session.flushQueue();
+      }
+      scheduleLift();
+    }, Math.min(delay, 2 ** 31 - 1));
+    self.liftTimer.unref();
+  };
+
+  const onRateLimit = (info: SDKRateLimitInfo): void => {
+    deps.log(
+      `rate limit: ${info.rateLimitType ?? "unknown"} ${info.status} utilization ${String(info.utilization)} overage ${String(info.isUsingOverage ?? info.overageInUse ?? false)}`,
+    );
+    self.usage = applyRateLimit(self.usage, info);
+    publishStatus();
+    if (judgeRateLimit(info).kind === "stop") {
+      stopTurnsEverywhere();
+      scheduleLift();
+    }
+  };
+
+  const reportFromProbe = async (): Promise<SDKControlGetUsageResponse | undefined> => {
+    if (self.signIn.verdict.kind !== "admitted") {
+      return undefined;
+    }
+    const probed = await probeUsage({ sdk: deps.sdk, env: deps.env, claude: deps.claude, cwd: deps.paths.home, log: deps.log });
+    return probed?.report;
+  };
+
+  const pollUsage = async (): Promise<void> => {
+    const open = [...self.sessions.values()].find((session) => session.isOpen());
+    const report = open === undefined ? await reportFromProbe() : await open.usage();
+    if (report !== undefined) {
+      self.usage = applyUsageReport(self.usage, report);
+      publishStatus();
+    }
+  };
+
+  const onAccount = (_account: AccountInfo): void => {
+    if (!self.usagePolled) {
+      self.usagePolled = true;
+      setTimeout(background(pollUsage), 5000).unref();
+    }
+  };
+
+  const persistBinding = (tabId: string, patch: Partial<Omit<layout.ClaudeBinding, "kind">>): void => {
+    if (self.stopping) {
+      return;
+    }
+    const tab = layout.findTab(self.stored.workspace, tabId);
+    if (tab?.binding.kind !== "claude") {
+      return;
+    }
+    const binding: layout.ClaudeBinding = { ...tab.binding, ...patch };
+    const changedSession = patch.sessionId !== undefined && patch.sessionId !== tab.binding.sessionId;
+    if (quietly(layout.updateTab(self.stored.workspace, tabId, (each) => ({ ...each, binding }))) && changedSession) {
+      publishWorkspace();
+    }
+  };
+
+  const startSession = (tab: layout.Tab, project: layout.Project): void => {
+    if (tab.binding.kind !== "claude") {
+      return;
+    }
+    const tabId = tab.id;
+    const session = createSession(
+      {
+        sdk: deps.sdk,
+        env: deps.env,
+        claude: deps.claude,
+        admitNew: () => self.signIn.verdict,
+        stopped: () => sendsStopped(self.usage, deps.now()),
+        onRateLimit,
+        onAccount,
+        images: deps.images,
+        log: deps.log,
+        now: deps.now,
+      },
+      {
+        tabId,
+        cwd: project.folder,
+        binding: tab.binding,
+        queue: self.stored.queues.get(tabId) ?? [],
+        draft: self.stored.drafts.get(tabId) ?? emptyDraft,
+      },
+      {
+        state: (value) => {
+          deps.bus.publish({ case: "claudeState", value });
+          noteActivity(tabId, value.turn, value.background.length > 0);
+        },
+        item: (item) => {
+          deps.bus.publish({ case: "item", value: { tabId, item } });
+        },
+        delta: (itemId, text) => {
+          deps.bus.publish({ case: "textDelta", value: { tabId, itemId, text } });
+        },
+        historyReset: () => {
+          deps.bus.publish({ case: "historyReset", value: { tabId } });
+        },
+        binding: (patch) => {
+          persistBinding(tabId, patch);
+        },
+        queue: (queue) => {
+          if (!self.stopping) {
+            save({ ...self.stored, queues: new Map([...self.stored.queues, [tabId, queue]]) });
+          }
+        },
+        draft: (draft) => {
+          save({ ...self.stored, drafts: new Map([...self.stored.drafts, [tabId, draft]]) });
+        },
+        waiting: (waiting) => {
+          updateSignals(tabId, (signals) => attention.pending(signals, waiting, deps.now()));
+        },
+        turnFinished: () => {
+          updateSignals(tabId, (signals) => attention.turnFinished(signals, self.view, tabId, deps.now()));
+        },
+        name: (name) => {
+          setAutoName(tabId, name);
+        },
+      },
+    );
+    self.sessions.set(tabId, session);
+  };
+
+  const startTerminal = (tab: layout.Tab, project: layout.Project, command: string | undefined): void => {
+    if (tab.binding.kind !== "shell") {
+      return;
+    }
+    const tabId = tab.id;
+    try {
+      const terminal = openTerminal(
+        { tabId, shell: deps.shell, command, cwd: project.folder, env: deps.env, log: deps.log },
+        {
+          output: (data) => {
+            deps.bus.publish({ case: "shellOutput", value: { tabId, data } });
+          },
+          exited: (exitCode) => {
+            deps.bus.publish({ case: "shellExited", value: { tabId, exitCode } });
+          },
+          title: (name) => {
+            setAutoName(tabId, name);
+          },
+        },
+      );
+      self.terminals.set(tabId, terminal);
+    } catch (error) {
+      deps.log(`shell tab ${tabId}: could not start in ${project.folder}: ${describe(error)}`);
+    }
+  };
+
+  const stopTab = (tabId: string): void => {
+    self.sessions.get(tabId)?.close();
+    self.sessions.delete(tabId);
+    self.terminals.get(tabId)?.close();
+    self.terminals.delete(tabId);
+    self.signals.delete(tabId);
+  };
+
+  const withoutTabs = (tabIds: readonly string[]): Pick<Stored, "drafts" | "queues"> => ({
+    drafts: new Map([...self.stored.drafts].filter(([tabId]) => !tabIds.includes(tabId))),
+    queues: new Map([...self.stored.queues].filter(([tabId]) => !tabIds.includes(tabId))),
+  });
+
+  const checkSignIn = async (): Promise<void> => {
+    const claude = await deps.claude();
+    const next =
+      claude === undefined
+        ? { ...unknownSignIn, verdict: { kind: "refused" as const, reason: "Claude Code (claude) was not found" } }
+        : judgeSignIn(await readAuthStatus(claude, deps.env, deps.paths.home), deps.now());
+    self.signIn = next;
+    self.plan = next.plan ?? self.plan;
+    deps.log(
+      `sign-in: ${next.verdict.kind === "admitted" ? "admitted" : `refused (${next.verdict.reason})`}${next.expiresAt === undefined ? "" : `, expires ${next.expiresAt.toISOString()}`}`,
+    );
+    publishStatus();
+  };
+
+  const sessionOrThrow = (tabId: string): Session => {
+    const session = self.sessions.get(tabId);
+    if (session === undefined) {
+      throw new RefusedError(layout.findTab(self.stored.workspace, tabId) === undefined ? "notFound" : "invalid", "Not a Claude tab");
+    }
+    return session;
+  };
+
+  const terminalOrThrow = (tabId: string): Terminal => {
+    const terminal = self.terminals.get(tabId);
+    if (terminal === undefined) {
+      throw new RefusedError(layout.findTab(self.stored.workspace, tabId) === undefined ? "notFound" : "failedPrecondition", "No shell is running in that tab");
+    }
+    return terminal;
+  };
+
+  const sessionName = async (sessionId: string, folder: string): Promise<SDKSessionInfo> => {
+    const info = await deps.sdk.getSessionInfo(sessionId, { dir: folder });
+    if (info === undefined) {
+      throw new RefusedError("notFound", "No such session in this folder");
+    }
+    return info;
+  };
+
+  const start = (): void => {
+    const referenced = new Set([
+      ...[...self.stored.drafts.values()].flatMap((draft) => draft.images.map((image) => image.file)),
+      ...[...self.stored.queues.values()].flatMap((queue) => queue.flatMap((message) => message.images.map((image) => image.file))),
+    ]);
+    deps.images.keepOnly(referenced);
+    for (const project of self.stored.workspace.projects) {
+      for (const tab of project.tabs) {
+        startSession(tab, project);
+        startTerminal(tab, project, undefined);
+      }
+    }
+    background(async () => {
+      await checkSignIn();
+      await pollUsage();
+    })();
+    setInterval(background(checkSignIn), signInCheckMs).unref();
+    setInterval(background(pollUsage), usagePollMs).unref();
+  };
+
+  const shutdown = (): void => {
+    self.stopping = true;
+    for (const tabId of [...self.sessions.keys(), ...self.terminals.keys()]) {
+      self.sessions.get(tabId)?.close();
+      self.terminals.get(tabId)?.close();
+    }
+  };
+
+  return {
+    start,
+    shutdown,
+    sequence: () => deps.bus.sequence(),
+    workspace: snapshot,
+    status: () => statusSnapshot(self.usage, self.signIn, self.plan),
+    session: sessionOrThrow,
+    terminal: terminalOrThrow,
+
+    addProject: async (folder: string): Promise<string> => {
+      if (!isAbsolute(folder)) {
+        throw new RefusedError("invalid", "The folder must be an absolute path");
+      }
+      const info = await stat(folder).catch(() => undefined);
+      if (info?.isDirectory() !== true) {
+        throw new RefusedError("invalid", "The folder does not exist");
+      }
+      const existing = self.stored.workspace.projects.find((project) => project.folder === folder);
+      if (existing !== undefined) {
+        apply(layout.showProject(self.stored.workspace, existing.id));
+        return existing.id;
+      }
+      const id = randomUUID();
+      apply(layout.addProject(self.stored.workspace, { id, folder, name: basename(folder) === "" ? folder : basename(folder) }));
+      return id;
+    },
+    renameProject: (projectId: string, name: string): void => {
+      apply(layout.renameProject(self.stored.workspace, projectId, name));
+    },
+    reorderProjects: (ids: readonly string[]): void => {
+      apply(layout.reorderProjects(self.stored.workspace, ids));
+    },
+    removeProject: (projectId: string): void => {
+      const project = layout.findProject(self.stored.workspace, projectId);
+      if (project === undefined) {
+        throw new RefusedError("notFound", "No such project");
+      }
+      const tabIds = project.tabs.map((tab) => tab.id);
+      for (const tabId of tabIds) {
+        stopTab(tabId);
+      }
+      apply(layout.removeProject(self.stored.workspace, projectId), withoutTabs(tabIds));
+    },
+    showProject: (projectId: string): void => {
+      apply(layout.showProject(self.stored.workspace, projectId));
+    },
+    openCard: (edge: Edge, target: layout.CardTarget): void => {
+      apply(layout.openCard(self.stored.workspace, edge, randomUUID(), target));
+    },
+    closeCard: (projectId: string): void => {
+      apply(layout.closeCard(self.stored.workspace, projectId));
+    },
+    focusCard: (projectId: string): void => {
+      apply(layout.focusCard(self.stored.workspace, projectId));
+    },
+    zoomCard: (projectId: string): void => {
+      apply(layout.zoomCard(self.stored.workspace, projectId));
+    },
+    resize: (branchId: string, ratio: number): void => {
+      apply(layout.resize(self.stored.workspace, branchId, ratio));
+    },
+    showNextNeedingYou: (): string => {
+      const marks = new Map(layout.allTabs(self.stored.workspace).map((tab) => [tab.id, markOf(tab.id)] as const));
+      const next = attention.longestWaiting(marks);
+      if (next !== undefined) {
+        apply(layout.focusTab(self.stored.workspace, next));
+      }
+      return next ?? "";
+    },
+    reportView: (windowFocused: boolean, shown: readonly string[]): void => {
+      self.view = { windowFocused, shown: new Set(shown) };
+      for (const tabId of shown) {
+        updateSignals(tabId, (signals) => attention.viewed(signals, self.view, tabId));
+        self.sessions.get(tabId)?.ensureStarted();
+      }
+    },
+
+    openTab: async (projectId: string, what: OpenWhat, placement: layout.Placement): Promise<string> => {
+      const project = layout.findProject(self.stored.workspace, projectId);
+      if (project === undefined) {
+        throw new RefusedError("notFound", "No such project");
+      }
+      const id = randomUUID();
+      const tab = await (async (): Promise<layout.Tab> => {
+        switch (what.kind) {
+          case "newClaude": {
+            return {
+              id,
+              name: "Claude",
+              customName: undefined,
+              binding: { kind: "claude", sessionId: undefined, model: undefined, effort: undefined, permissionMode: undefined, running: false },
+            };
+          }
+          case "attachClaude": {
+            const info = await sessionName(what.sessionId, project.folder);
+            return {
+              id,
+              name: info.customTitle ?? info.summary,
+              customName: undefined,
+              binding: { kind: "claude", sessionId: what.sessionId, model: undefined, effort: undefined, permissionMode: undefined, running: false },
+            };
+          }
+          case "newShell": {
+            return {
+              id,
+              name: what.command ?? basename(deps.shell),
+              customName: undefined,
+              binding: { kind: "shell", command: what.command },
+            };
+          }
+        }
+      })();
+      apply(layout.openTab(self.stored.workspace, projectId, tab, placement, randomUUID()));
+      startSession(tab, project);
+      startTerminal(tab, project, what.kind === "newShell" ? what.command : undefined);
+      return id;
+    },
+    closeTab: (tabId: string, confirmed: boolean): boolean => {
+      tabOrThrow(tabId);
+      if (self.sessions.get(tabId)?.isWorking() === true && !confirmed) {
+        return true;
+      }
+      stopTab(tabId);
+      apply(layout.closeTab(self.stored.workspace, tabId), withoutTabs([tabId]));
+      return false;
+    },
+    renameTab: (tabId: string, name: string): void => {
+      apply(layout.renameTab(self.stored.workspace, tabId, name));
+    },
+    reorderTabs: (projectId: string, ids: readonly string[]): void => {
+      apply(layout.reorderTabs(self.stored.workspace, projectId, ids));
+    },
+    focusTab: (tabId: string): void => {
+      apply(layout.focusTab(self.stored.workspace, tabId));
+    },
+    splitInto: (tabId: string, target: string, edge: Edge): void => {
+      apply(layout.splitInto(self.stored.workspace, tabId, target, edge, randomUUID()));
+    },
+    unsplit: (tabId: string): void => {
+      apply(layout.unsplit(self.stored.workspace, tabId));
+    },
+    zoomTab: (tabId: string): void => {
+      apply(layout.zoomTab(self.stored.workspace, tabId));
+    },
+
+    savePaste: async (text: string): Promise<string> => {
+      await mkdir(deps.paths.pastes, { recursive: true, mode: 0o700 });
+      const file = join(deps.paths.pastes, `${deps.now().toISOString().replaceAll(":", "-")}-${randomUUID().slice(0, 8)}.txt`);
+      await writeFile(file, text, { mode: 0o600 });
+      return file;
+    },
+    listSessions: (projectId: string): Promise<readonly SDKSessionInfo[]> => {
+      const project = layout.findProject(self.stored.workspace, projectId);
+      if (project === undefined) {
+        throw new RefusedError("notFound", "No such project");
+      }
+      return deps.sdk.listSessions({ dir: project.folder });
+    },
+  };
+};

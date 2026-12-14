@@ -1,0 +1,314 @@
+import "dart:convert";
+import "dart:io";
+import "dart:ui" as ui;
+
+import "package:caffeine/caffeine.dart";
+import "package:desk/app/app.dart";
+import "package:desk/attention/store/notifier.dart";
+import "package:desk/attention/store/report.dart";
+import "package:desk/claude/model/transcript.dart";
+import "package:desk/claude/store/actions.dart";
+import "package:desk/claude/store/refused.dart";
+import "package:desk/claude/store/transcripts.dart";
+import "package:desk/gen/desk/v1/claude.pb.dart";
+import "package:desk/gen/desk/v1/status.pb.dart";
+import "package:desk/gen/desk/v1/workspace.pb.dart";
+import "package:desk/keyboard/store/overlays.dart";
+import "package:desk/link/model/link.dart";
+import "package:desk/link/store/link.dart";
+import "package:desk/shell/model/feed.dart";
+import "package:desk/shell/store/shells.dart";
+import "package:desk/status/store/status.dart";
+import "package:desk/workspace/store/sessions.dart";
+import "package:desk/workspace/store/workspace.dart";
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:flterm/flterm.dart";
+import "package:flutter/gestures.dart";
+import "package:flutter/rendering.dart";
+import "package:flutter/services.dart";
+import "package:flutter_caffeine/flutter_caffeine.dart";
+import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart" hide Tab;
+import "package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart";
+
+import "scene.dart";
+
+final class Shots {
+  const Shots(this.tester);
+
+  final WidgetTester tester;
+
+  static final String out =
+      Platform.environment["DESK_SHOTS"] ?? Directory.systemTemp.path;
+
+  Future<void> fonts() async {
+    for (final (family, files) in [
+      (
+        "Inter",
+        ["Inter-Regular.ttf", "Inter-Medium.ttf", "Inter-SemiBold.ttf"],
+      ),
+      (
+        "FiraCode Nerd Font Mono",
+        ["FiraCodeNerdFontMono-Regular.ttf", "FiraCodeNerdFontMono-Medium.ttf"],
+      ),
+      ("Noto Sans Symbols 2", ["NotoSansSymbols2-Regular.otf"]),
+    ]) {
+      final loader = FontLoader(family);
+      for (final file in files) {
+        final bytes = File("assets/fonts/$file").readAsBytesSync();
+        loader.addFont(Future.value(ByteData.sublistView(bytes)));
+      }
+      await loader.load();
+    }
+  }
+
+  Future<void> take(
+    String name,
+    Set<StoreOverride> overrides, {
+    Future<void> Function()? act,
+  }) async {
+    tester.view
+      ..physicalSize = const Size(1632 * 2, 892 * 2)
+      ..devicePixelRatio = 2;
+    final key = GlobalKey();
+    await tester.pumpWidget(
+      RepaintBoundary(
+        key: key,
+        child: Caffeine(
+          scopeFactory: (_) => Scope(overrides: overrides),
+          child: const DeskApp(),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 50));
+    await act?.call();
+    final boundary = key.currentContext?.findRenderObject();
+    if (boundary is! RenderRepaintBoundary) {
+      return;
+    }
+    await tester.runAsync(() async {
+      final image = await boundary.toImage(pixelRatio: 2);
+      final png = await image.toByteData(format: ui.ImageByteFormat.png);
+      if (png != null) {
+        File("$out/$name.png").writeAsBytesSync(png.buffer.asUint8List());
+      }
+    });
+    await tester.pumpWidget(const SizedBox.shrink());
+  }
+}
+
+void main() {
+  const scene = Scene();
+
+  IMap<String, Feed> terminals() {
+    final zsh =
+        TerminalController(config: const TerminalConfig(cols: 60, rows: 12))
+          ..write(
+            utf8.encode(
+              "\x1b[38;2;179;107;255mdesk\x1b[0m "
+              "\x1b[38;2;138;138;138mmain\x1b[0m "
+              "❯ git status -s\r\n M backend/src/Desk/Layout.hs\r\n"
+              " M proto/buf.yaml\r\n\x1b[38;2;179;107;255mdesk\x1b[0m "
+              "\x1b[38;2;138;138;138mmain\x1b[0m ❯ ",
+            ),
+          );
+    return IMap({"desk/zsh": Feed.live(terminal: zsh, focus: FocusNode())});
+  }
+
+  Set<StoreOverride> base({
+    IMap<String, Transcript>? shown,
+    Link state = const Link.up(),
+    bool sheet = false,
+  }) => {
+    link.overrideWith(Store.accum((_) => state)),
+    workspace.overrideWith(Store.accum((_) => scene.workspace)),
+    status.overrideWith(Store.accum((_) => scene.status)),
+    transcripts.overrideWith(Store.accum((_) => shown ?? scene.transcripts)),
+    models.overrideWith(Store.accum((_) => scene.models)),
+    sessions.overrideWith(
+      Store.accum(
+        (_) => IMap({
+          "desk": IList([
+            SessionSummary(
+              sessionId: "s1",
+              title: "proto contract",
+              lastModified: Timestamp.fromDateTime(
+                DateTime.now().subtract(const Duration(days: 1)),
+              ),
+            ),
+            SessionSummary(
+              sessionId: "s2",
+              title: "nix darwin module",
+              lastModified: Timestamp.fromDateTime(
+                DateTime.now().subtract(const Duration(days: 3)),
+              ),
+            ),
+          ]),
+        }),
+      ),
+    ),
+    refusedTabs.overrideWith(
+      Store.accum(
+        (_) => (shown ?? scene.transcripts).entries
+            .where((entry) => entry.value.known?.failure.isNotEmpty ?? false)
+            .map((entry) => entry.key)
+            .toISet(),
+      ),
+    ),
+    notifier.overrideWith(Store.accum((_) => 0)),
+    viewReport.overrideWith(Store.accum((_) => ReportViewRequest())),
+    shells.overrideWith(Store.accum((_) => terminals())),
+    newTabFor.overrideWith(Store.accum((_) => sheet ? "desk" : null)),
+  };
+
+  testWidgets("window", (tester) async {
+    final shots = Shots(tester);
+    await shots.fonts();
+    await shots.take("window", base());
+    await shots.take("new-tab", base(sheet: true));
+    await shots.take(
+      "disconnected",
+      base(
+        state: Link.down(
+          reason: "deskd is not running.",
+          detail: "gRPC UNAVAILABLE: connection refused",
+          retryAt: DateTime(2026, 12, 14, 14, 32),
+        ),
+      ),
+    );
+    final refused = scene.transcripts.add(
+      "atlas/matters",
+      Transcript.loaded(
+        sequence: 1,
+        items: const IListConst([]),
+        state: ClaudeTabState(
+          tabId: "atlas/matters",
+          failure: "Claude Code would use an API key from apiKeyHelper",
+        ),
+      ),
+    );
+    await shots.take("refused", base(shown: refused));
+    final asking = scene.transcripts.add(
+      "atlas/matters",
+      Transcript.loaded(
+        sequence: 1,
+        state: ClaudeTabState(
+          tabId: "atlas/matters",
+          turn: TurnState.TURN_STATE_WAITING_FOR_YOU,
+        ),
+        items: IList([
+          Item(id: "1", assistantText: "Two tests pin the old ratio type."),
+          Item(
+            id: "2",
+            question: QuestionRequest(
+              requestId: "q",
+              questions: [
+                Question(
+                  question:
+                      "Rewrite the old tests for the new type, or delete them?",
+                  options: [
+                    QuestionOption(
+                      label: "Rewrite them",
+                      description: "Keep the coverage, update the type",
+                    ),
+                    QuestionOption(
+                      label: "Delete them",
+                      description: "The new property covers both",
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ]),
+      ),
+    );
+    await shots.take("question", base(shown: asking));
+    final steady = scene.transcripts;
+    final live = steady
+        .update(
+          "desk/focus",
+          (transcript) => switch (transcript) {
+            final Loaded loaded => loaded.copyWith(
+              state: loaded.state.deepCopy()
+                ..tasks.clear()
+                ..liveness = scene.live(Phase.PHASE_TOOL, agents: 2),
+            ),
+            _ => transcript,
+          },
+        )
+        .update(
+          "atlas/matters",
+          (transcript) => switch (transcript) {
+            final Loaded loaded => loaded.copyWith(
+              state: loaded.state.deepCopy()
+                ..background.addAll([
+                  BackgroundTask(
+                    id: "b1",
+                    kind: "local_agent",
+                    description: "Review the scheduler change",
+                  ),
+                  BackgroundTask(
+                    id: "b2",
+                    kind: "local_agent",
+                    description: "Search for other cancel paths",
+                  ),
+                ]),
+            ),
+            _ => transcript,
+          },
+        );
+    await shots.take("liveness", base(shown: live));
+    Future<void> Function() hover(String text, {bool press = false}) =>
+        () async {
+          final at = tester.getCenter(find.text(text).first);
+          final gesture = await tester.createGesture(
+            kind: PointerDeviceKind.mouse,
+          );
+          await gesture.addPointer(location: Offset.zero);
+          await gesture.moveTo(at);
+          if (press) {
+            await gesture.down(at);
+          }
+          await tester.pump(const Duration(milliseconds: 20));
+          await tester.pump(const Duration(milliseconds: 130));
+          if (press) {
+            await gesture.cancel();
+          } else {
+            await gesture.removePointer();
+          }
+        };
+    await shots.take("hover-row", base(), act: hover("loop"));
+    await shots.take("hover-pill", base(), act: hover("docs"));
+    await shots.take(
+      "hover-chip",
+      base(),
+      act: hover("Opus 5.5 · high · auto"),
+    );
+    await shots.take(
+      "press-add",
+      base(),
+      act: hover("Add project", press: true),
+    );
+    await shots.take(
+      "drag-project",
+      base(),
+      act: () async {
+        final from = tester.getCenter(find.text("loop").first);
+        const to = Offset(1580, 420);
+        final gesture = await tester.startGesture(
+          from,
+          kind: PointerDeviceKind.mouse,
+        );
+        for (var step = 1; step <= 5; step++) {
+          await gesture.moveTo(Offset.lerp(from, to, step / 5) ?? to);
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        await tester.pump(const Duration(milliseconds: 50));
+        await gesture.cancel();
+      },
+    );
+    expect(UsageWindow().utilization, 0);
+  });
+}
