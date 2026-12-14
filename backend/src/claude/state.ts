@@ -9,6 +9,10 @@ import {
   LivenessSchema,
   Phase,
   QueuedMessageSchema,
+  RetrySchema,
+  RunKind,
+  RunSchema,
+  RunStatus,
   TaskItemSchema,
   TaskStatus,
   TurnState,
@@ -19,7 +23,8 @@ import type { Images } from "../host/images.ts";
 import type { Draft } from "../state/store.ts";
 import type { Attachment, Queue } from "./queue.ts";
 import type { Tasks, TaskStatus as Status } from "./tasks.ts";
-import { tokens, type Liveness, type Phase as LivePhase } from "./liveness.ts";
+import { shownTool, tokens, type Liveness, type Phase as LivePhase } from "./liveness.ts";
+import { running, type Run, type RunKind as Kind, type RunStatus as RunState, type Runs } from "./runs.ts";
 
 export type Turn = "starting" | "idle" | "working" | "waiting" | "failed";
 
@@ -39,6 +44,7 @@ export type TabSnapshot = {
   readonly slashCommands: readonly string[];
   readonly liveness: Liveness | undefined;
   readonly background: readonly Background[];
+  readonly runs: Runs;
 };
 
 export type Background = { readonly id: string; readonly kind: string; readonly description: string };
@@ -60,7 +66,99 @@ const phaseOf = (phase: LivePhase): Phase => {
     case "compacting": {
       return Phase.COMPACTING;
     }
+    case "requesting": {
+      return Phase.REQUESTING;
+    }
+    case "retrying": {
+      return Phase.RETRYING;
+    }
   }
+};
+
+const runKind = (kind: Kind): RunKind => {
+  switch (kind) {
+    case "agent": {
+      return RunKind.AGENT;
+    }
+    case "shell": {
+      return RunKind.SHELL;
+    }
+    case "monitor": {
+      return RunKind.MONITOR;
+    }
+    case "workflow": {
+      return RunKind.WORKFLOW;
+    }
+    case "other": {
+      return RunKind.OTHER;
+    }
+  }
+};
+
+const runStatus = (status: RunState): RunStatus => {
+  switch (status) {
+    case "running": {
+      return RunStatus.RUNNING;
+    }
+    case "completed": {
+      return RunStatus.COMPLETED;
+    }
+    case "failed": {
+      return RunStatus.FAILED;
+    }
+    case "stopped": {
+      return RunStatus.STOPPED;
+    }
+  }
+};
+
+const runOf = (run: Run): ReturnType<typeof create<typeof RunSchema>> =>
+  create(RunSchema, {
+    id: run.id,
+    toolUseId: run.toolUseId,
+    kind: runKind(run.kind),
+    description: run.description,
+    agentType: run.agentType,
+    command: run.command,
+    background: run.background,
+    status: runStatus(run.status),
+    startedAt: timestampFromDate(run.startedAt),
+    ...(run.endedAt === undefined ? {} : { endedAt: timestampFromDate(run.endedAt) }),
+    tokens: BigInt(run.tokens),
+    toolUses: run.toolUses,
+    lastTool: run.lastTool,
+    lastSummary: run.lastSummary,
+    summary: run.summary,
+    error: run.error,
+    parentId: run.parentId,
+    hasOutput: run.outputFile !== "",
+  });
+
+const livenessOf = (live: Liveness, runs: Runs): ReturnType<typeof create<typeof LivenessSchema>> => {
+  const tool = shownTool(live);
+  return create(LivenessSchema, {
+    turnStartedAt: timestampFromDate(live.turnStartedAt),
+    phase: phaseOf(live.phase),
+    phaseStartedAt: timestampFromDate(live.phaseStartedAt),
+    tool: tool.name,
+    toolSummary: tool.summary,
+    outputTokens: BigInt(tokens(live)),
+    thought: live.thought,
+    runningSubagents: running(runs, "agent"),
+    runningTools: live.tools.length,
+    ...(tool.startedAt === undefined ? {} : { toolStartedAt: timestampFromDate(tool.startedAt) }),
+    ...(live.retry === undefined
+      ? {}
+      : {
+          retry: create(RetrySchema, {
+            attempt: live.retry.attempt,
+            maxAttempts: live.retry.maxAttempts,
+            nextAt: timestampFromDate(live.retry.nextAt),
+            error: live.retry.error,
+            httpStatus: live.retry.httpStatus,
+          }),
+        }),
+  });
 };
 
 const turnState = (turn: Turn): TurnState => {
@@ -126,19 +224,7 @@ export const claudeTabState = (snapshot: TabSnapshot, images: Images): ClaudeTab
     failure: snapshot.failure ?? "",
     slashCommands: [...snapshot.slashCommands],
     background: snapshot.background.map((task) => create(BackgroundTaskSchema, task)),
-    ...(snapshot.liveness === undefined
-      ? {}
-      : {
-          liveness: create(LivenessSchema, {
-            turnStartedAt: timestampFromDate(snapshot.liveness.turnStartedAt),
-            phase: phaseOf(snapshot.liveness.phase),
-            phaseStartedAt: timestampFromDate(snapshot.liveness.phaseStartedAt),
-            tool: snapshot.liveness.tool,
-            toolSummary: snapshot.liveness.toolSummary,
-            outputTokens: BigInt(tokens(snapshot.liveness)),
-            thought: snapshot.liveness.thought,
-            runningSubagents: snapshot.liveness.subagents.size,
-          }),
-        }),
+    runs: snapshot.runs.map(runOf),
+    ...(snapshot.liveness === undefined ? {} : { liveness: livenessOf(snapshot.liveness, snapshot.runs) }),
   });
 };

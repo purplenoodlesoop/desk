@@ -22,6 +22,7 @@ import "package:desk/status/store/status.dart";
 import "package:desk/workspace/store/sessions.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:fixnum/fixnum.dart";
 import "package:flterm/flterm.dart";
 import "package:flutter/gestures.dart";
 import "package:flutter/rendering.dart";
@@ -233,7 +234,32 @@ void main() {
             final Loaded loaded => loaded.copyWith(
               state: loaded.state.deepCopy()
                 ..tasks.clear()
+                ..runs.addAll(scene.runs)
                 ..liveness = scene.live(Phase.PHASE_TOOL, agents: 2),
+              items: loaded.items.addAll([
+                Item(
+                  id: "6",
+                  toolCall: ToolCall(
+                    toolUseId: "ta",
+                    name: "Agent",
+                    summary: "Find every path that cancels a wake-up",
+                  ),
+                ),
+                Item(
+                  id: "7",
+                  toolCall: ToolCall(
+                    toolUseId: "tp",
+                    name: "Agent",
+                    summary: "Plan the focus tree",
+                    done: true,
+                    agent: AgentUsage(
+                      toolUses: 23,
+                      tokens: Int64(45200),
+                      durationMs: Int64(70000),
+                    ),
+                  ),
+                ),
+              ]),
             ),
             _ => transcript,
           },
@@ -243,23 +269,35 @@ void main() {
           (transcript) => switch (transcript) {
             final Loaded loaded => loaded.copyWith(
               state: loaded.state.deepCopy()
-                ..background.addAll([
-                  BackgroundTask(
-                    id: "b1",
-                    kind: "local_agent",
-                    description: "Review the scheduler change",
-                  ),
-                  BackgroundTask(
-                    id: "b2",
-                    kind: "local_agent",
-                    description: "Search for other cancel paths",
-                  ),
-                ]),
+                ..runs.addAll(scene.runs.skip(1).take(2)),
             ),
             _ => transcript,
           },
         );
     await shots.take("liveness", base(shown: live));
+    await shots.take(
+      "liveness-open",
+      base(shown: live)..add(
+        expanded.overrideWith(
+          Store.accum((_) => ISet(const ["desk/focus/runs"])),
+        ),
+      ),
+    );
+    await shots.take(
+      "liveness-retry",
+      base(
+        shown: live.update(
+          "desk/focus",
+          (transcript) => switch (transcript) {
+            final Loaded loaded => loaded.copyWith(
+              state: loaded.state.deepCopy()
+                ..liveness = scene.live(Phase.PHASE_RETRYING),
+            ),
+            _ => transcript,
+          },
+        ),
+      ),
+    );
     Future<void> Function() hover(String text, {bool press = false}) =>
         () async {
           final at = tester.getCenter(find.text(text).first);

@@ -7,6 +7,7 @@ import type {
   SDKUserMessage,
 } from "@anthropic-ai/claude-agent-sdk";
 import { randomUUID } from "node:crypto";
+import { open } from "node:fs/promises";
 import { isSignInError, judgeAccount, judgeInit } from "../gate/account.ts";
 import type { Environment } from "../gate/environment.ts";
 import type { Verdict } from "../gate/verdict.ts";
@@ -17,7 +18,7 @@ import type { ClaudeBinding } from "../layout/workspace.ts";
 import { RefusedError } from "../refused.ts";
 import type { Draft } from "../state/store.ts";
 import type { Stop } from "../status/usage.ts";
-import { apiMessageOf, blocksOf } from "./blocks.ts";
+import { apiMessageOf, blocksOf, field } from "./blocks.ts";
 import { createChannel, type Channel } from "./channel.ts";
 import { mcpServersOf } from "./mcp.ts";
 import { asImageMediaType, userMessage, type OutgoingImage } from "./messages.ts";
@@ -28,6 +29,8 @@ import type { ClaudeQuery, Sdk } from "./sdk.ts";
 import { claudeTabState, type Background, type Turn } from "./state.ts";
 import { blockItemId, createTranscript } from "./transcript.ts";
 import * as pulse from "./liveness.ts";
+import { agentTools, agentUsageOf, launchedOf } from "./results.ts";
+import * as runOps from "./runs.ts";
 
 export type SessionContext = {
   readonly sdk: Sdk;
@@ -88,8 +91,12 @@ export type Session = {
   readonly isOpen: () => boolean;
   readonly isWorking: () => boolean;
   readonly flushQueue: () => void;
+  readonly readRunOutput: (runId: string) => Promise<RunOutput>;
+  readonly stopRun: (runId: string) => Promise<void>;
   readonly close: () => void;
 };
+
+export type RunOutput = { readonly text: string; readonly truncated: boolean };
 
 type Live = {
   readonly query: ClaudeQuery;
@@ -120,6 +127,21 @@ const mcpSettleMs = 15_000;
 
 const liveStateMs = 150;
 
+const outputTail = 64 * 1024;
+
+const readTail = async (path: string): Promise<RunOutput> => {
+  const file = await open(path, "r");
+  try {
+    const { size } = await file.stat();
+    const length = Math.min(size, outputTail);
+    const buffer = Buffer.alloc(length);
+    await file.read(buffer, 0, length, size - length);
+    return { text: buffer.toString("utf8"), truncated: size > length };
+  } finally {
+    await file.close();
+  }
+};
+
 export const createSession = (context: SessionContext, init: SessionInit, events: SessionEvents): Session => {
   const keepImage = (mediaType: string, data: Uint8Array): string => context.images.put(mediaType, data).file;
   const transcript = createTranscript(keepImage);
@@ -134,6 +156,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
     appliedEffort: string | undefined;
     liveness: pulse.Liveness | undefined;
     background: readonly Background[];
+    runs: runOps.Runs;
     stateTimer: NodeJS.Timeout | undefined;
     permissionMode: string | undefined;
     contextUsage: { readonly used: number; readonly max: number } | undefined;
@@ -153,6 +176,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
     appliedEffort: undefined,
     liveness: undefined,
     background: [],
+    runs: [],
     stateTimer: undefined,
     permissionMode: init.binding.permissionMode,
     contextUsage: undefined,
@@ -200,6 +224,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
         slashCommands: self.slash,
         liveness: self.liveness,
         background: self.background,
+        runs: self.runs,
       },
       context.images,
     );
@@ -222,6 +247,17 @@ export const createSession = (context: SessionContext, init: SessionInit, events
       emitStateSoon();
     }
   };
+
+  const changeRuns = (update: (current: runOps.Runs) => runOps.Runs): void => {
+    const next = update(self.runs);
+    if (next !== self.runs) {
+      self.runs = next;
+      emitStateSoon();
+    }
+  };
+
+  const commandOf = (toolUseId: string | undefined): string =>
+    toolUseId === undefined ? "" : (field(transcript.input(toolUseId), "command") ?? "");
 
   const requests = createRequests({
     transcript,
@@ -256,6 +292,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
       line("interrupted", why);
     }
     setWorking(false);
+    self.runs = runOps.settledAll(self.runs, context.now());
     requests.settleAll();
   };
 
@@ -341,6 +378,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
     const keys = images.map((image) => keepImage(image.mediaType, image.data));
     events.item(transcript.put(uuid, "", { case: "userText", value: text }, context.now(), keys));
     if (priority === "next") {
+      self.runs = runOps.finishedDropped(self.runs);
       setWorking(true);
     }
     emitState();
@@ -403,12 +441,32 @@ export const createSession = (context: SessionContext, init: SessionInit, events
       case "api_retry": {
         if (isSignInError(message.error)) {
           fail(signInFailure(message.error));
+          break;
         }
+        const now = context.now();
+        living((current) =>
+          pulse.retrying(
+            current,
+            {
+              attempt: message.attempt,
+              maxAttempts: message.max_retries,
+              nextAt: new Date(now.getTime() + message.retry_delay_ms),
+              error: message.error,
+              httpStatus: message.error_status ?? 0,
+            },
+            now,
+          ),
+        );
         break;
       }
       case "status": {
+        const now = context.now();
         if (message.status === "compacting") {
-          living((current) => pulse.compacting(current, context.now()));
+          living((current) => pulse.compacting(current, now));
+        } else if (message.status === "requesting") {
+          living((current) => pulse.requesting(current, now));
+        } else {
+          living((current) => pulse.compacted(current, now));
         }
         if (message.permissionMode !== undefined) {
           self.permissionMode = message.permissionMode;
@@ -435,7 +493,28 @@ export const createSession = (context: SessionContext, init: SessionInit, events
         self.background = message.tasks
           .filter((task) => task.ambient !== true)
           .map((task) => ({ id: task.task_id, kind: task.task_type, description: task.description }));
+        self.runs = runOps.backgroundChanged(self.runs, message.tasks, context.now());
         emitState();
+        break;
+      }
+      case "task_started": {
+        changeRuns((current) => runOps.started(current, message, commandOf(message.tool_use_id), context.now()));
+        break;
+      }
+      case "task_progress": {
+        changeRuns((current) => runOps.progressed(current, message));
+        break;
+      }
+      case "task_updated": {
+        changeRuns((current) => runOps.updated(current, message.task_id, message.patch, context.now()));
+        break;
+      }
+      case "task_notification": {
+        changeRuns((current) => runOps.notified(current, message, context.now()));
+        break;
+      }
+      case "thinking_tokens": {
+        living((current) => pulse.thinkingTokens(current, message.estimated_tokens));
         break;
       }
       case "control_request_progress":
@@ -453,11 +532,6 @@ export const createSession = (context: SessionContext, init: SessionInit, events
       case "plugin_install":
       case "session_state_changed":
       case "session_writes_lost":
-      case "task_notification":
-      case "task_progress":
-      case "task_started":
-      case "task_updated":
-      case "thinking_tokens":
       case "worker_shutting_down": {
         break;
       }
@@ -469,7 +543,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
     switch (event.type) {
       case "message_start": {
         setWorking(true);
-        living(pulse.messageStarted);
+        living((current) => pulse.messageStarted(current, now));
         break;
       }
       case "content_block_start": {
@@ -483,6 +557,10 @@ export const createSession = (context: SessionContext, init: SessionInit, events
         const { delta } = event;
         if (delta.type === "thinking_delta") {
           living((current) => pulse.thinkingDelta(current, delta.thinking));
+        } else if (delta.type === "text_delta") {
+          living((current) => pulse.streamed(current, delta.text.length));
+        } else if (delta.type === "input_json_delta") {
+          living((current) => pulse.streamed(current, delta.partial_json.length));
         }
         break;
       }
@@ -537,14 +615,31 @@ export const createSession = (context: SessionContext, init: SessionInit, events
         if (api !== undefined) {
           const items = transcript.assistant(api, message.parent_tool_use_id ?? "", now);
           emitItems(items);
-          if ((message.parent_tool_use_id ?? "") === "") {
-            const calls = items.flatMap((item) =>
-              item.content.case === "toolCall"
-                ? [{ id: item.content.value.toolUseId, name: item.content.value.name, summary: item.content.value.summary }]
-                : [],
-            );
+          const parent = message.parent_tool_use_id ?? "";
+          const calls = items.flatMap((item) =>
+            item.content.case === "toolCall"
+              ? [{ id: item.content.value.toolUseId, name: item.content.value.name, summary: item.content.value.summary }]
+              : [],
+          );
+          if (parent === "") {
             living((current) => pulse.toolsCalled(current, calls, now));
           }
+          self.runs = calls.reduce((current, call) => {
+            const input = transcript.input(call.id);
+            const opened = agentTools.has(call.name)
+              ? runOps.agentCalled(
+                  current,
+                  call.id,
+                  {
+                    description: field(input, "description") ?? call.summary,
+                    agentType: field(input, "subagent_type") ?? "",
+                    background: typeof input === "object" && input !== null && "run_in_background" in input && input.run_in_background === true,
+                  },
+                  now,
+                )
+              : current;
+            return parent === "" ? opened : runOps.subagentTool(opened, parent, call.name, call.summary);
+          }, self.runs);
           emitState();
         }
         break;
@@ -555,8 +650,24 @@ export const createSession = (context: SessionContext, init: SessionInit, events
           const parent = message.parent_tool_use_id ?? "";
           const content = parent === "" ? toolResultsOnly(api.content) : api.content;
           if (parent === "") {
-            const returned = blocksOf(content).flatMap((block) => (block.type === "tool_result" ? [block.tool_use_id] : []));
-            living((current) => pulse.toolsReturned(current, returned, now));
+            const results = blocksOf(content).flatMap((block) => (block.type === "tool_result" ? [block] : []));
+            const structured = results.length === 1 ? message.tool_use_result : undefined;
+            living((current) => pulse.toolsReturned(current, results.map((block) => block.tool_use_id), now));
+            self.runs = results.reduce((current, block) => {
+              const launched = launchedOf(structured);
+              const name = transcript.get(block.tool_use_id);
+              const isAgent = name?.content.case === "toolCall" && agentTools.has(name.content.value.name);
+              return runOps.toolReturned(
+                current,
+                {
+                  toolUseId: block.tool_use_id,
+                  isError: block.is_error === true,
+                  launched: launched === undefined ? undefined : { ...launched, command: commandOf(block.tool_use_id) },
+                  agent: isAgent ? agentUsageOf(structured, "") : undefined,
+                },
+                now,
+              );
+            }, self.runs);
           }
           emitItems(transcript.user(message.uuid ?? randomUUID(), { ...api, content }, parent, message.tool_use_result, now));
           emitState();
@@ -864,6 +975,20 @@ export const createSession = (context: SessionContext, init: SessionInit, events
       if (target !== undefined) {
         sendHead(target);
       }
+    },
+    readRunOutput: (runId) => {
+      const run = self.runs.find((each) => each.id === runId);
+      return run === undefined || run.outputFile === ""
+        ? Promise.reject(new RefusedError("notFound", "That run has no output to show"))
+        : readTail(run.outputFile);
+    },
+    stopRun: async (runId) => {
+      const target = openLive();
+      const run = self.runs.find((each) => each.id === runId);
+      if (target === undefined || run?.status !== "running") {
+        throw new RefusedError("failedPrecondition", "That run is not running");
+      }
+      await target.query.stopTask(runId);
     },
     close: () => {
       const target = openLive();

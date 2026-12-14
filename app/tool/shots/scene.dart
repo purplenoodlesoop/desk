@@ -151,19 +151,83 @@ final class Scene {
         ),
       );
 
+  Timestamp ago(int seconds) => Timestamp.fromDateTime(
+    DateTime.now().subtract(Duration(seconds: seconds)),
+  );
+
   Liveness live(Phase phase, {int agents = 0}) => Liveness(
-    turnStartedAt: Timestamp.fromDateTime(
-      DateTime.now().subtract(const Duration(seconds: 64)),
-    ),
+    turnStartedAt: ago(64),
     phase: phase,
     tool: phase == Phase.PHASE_TOOL ? "Bash" : "",
     toolSummary: phase == Phase.PHASE_TOOL ? "nix flake check" : "",
+    runningTools: phase == Phase.PHASE_TOOL ? 1 : 0,
     outputTokens: Int64(1234),
     thought:
         "Checking that every split keeps exactly one focused leaf, "
         "then the zoom case",
     runningSubagents: agents,
+    retry: phase == Phase.PHASE_RETRYING
+        ? Retry(
+            attempt: 2,
+            maxAttempts: 10,
+            nextAt: Timestamp.fromDateTime(
+              DateTime.now().add(const Duration(seconds: 4)),
+            ),
+            error: "overloaded",
+            httpStatus: 529,
+          )
+        : null,
   );
+
+  List<Run> get runs => [
+    Run(
+      id: "a1",
+      toolUseId: "ta",
+      kind: RunKind.RUN_KIND_AGENT,
+      agentType: "Explore",
+      description: "Find every path that cancels a wake-up",
+      status: RunStatus.RUN_STATUS_RUNNING,
+      startedAt: ago(42),
+      tokens: Int64(12400),
+      toolUses: 7,
+      lastTool: "Grep",
+      lastSummary: "cancelWake",
+    ),
+    Run(
+      id: "a2",
+      toolUseId: "tb",
+      kind: RunKind.RUN_KIND_AGENT,
+      agentType: "general-purpose",
+      description: "Review the scheduler change",
+      background: true,
+      status: RunStatus.RUN_STATUS_RUNNING,
+      startedAt: ago(130),
+      tokens: Int64(31800),
+      toolUses: 18,
+      summary: "Reading the claim query and its tests",
+    ),
+    Run(
+      id: "b1",
+      kind: RunKind.RUN_KIND_SHELL,
+      command: "npm run dev",
+      description: "Start the dev server",
+      background: true,
+      status: RunStatus.RUN_STATUS_RUNNING,
+      startedAt: ago(250),
+      hasOutput: true,
+    ),
+    Run(
+      id: "a3",
+      kind: RunKind.RUN_KIND_AGENT,
+      agentType: "Plan",
+      description: "Plan the focus tree",
+      status: RunStatus.RUN_STATUS_COMPLETED,
+      startedAt: ago(400),
+      endedAt: ago(330),
+      tokens: Int64(45200),
+      toolUses: 23,
+    ),
+  ];
 
   IMap<String, Transcript> get transcripts => IMap({
     "desk/focus": Transcript.loaded(

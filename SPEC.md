@@ -118,7 +118,21 @@ Nerd Font Mono 14 for shells and code. No light mode in 0.1.0.
 - Streams assistant text as it is generated, rendered as Markdown.
 - Each tool call is one collapsed line: tool name and a short summary of its input.
   Expanded, it shows the input and the result. Edits show as a unified diff.
-  Subagent messages nest under the call that started them, collapsed.
+  Subagent messages nest under the call that started them, collapsed. An Agent
+  call shows a line under it: while the subagent runs, the tool it is running now,
+  its tool uses, tokens and time; when it ends, "Done" or "Failed" with the totals.
+- **Status line.** Above the input box while a turn runs: what is happening now
+  (Thinking only while the model thinks; Writing; the running tool and its
+  summary, such as Running `npm test` or Reading `foo.ts`; Working while the
+  request waits for the model; Compacting; Retrying with the error, the attempt
+  and the wait), the turn's elapsed time and output tokens, and the latest
+  thought headline.
+- **Runs.** Subagents, background shells, monitors and workflows inside the
+  session are counted under the status line ("2 agents · 1 shell"), also when no
+  turn runs. The count opens a list: each run's type, description or command,
+  what it does now, tool uses, tokens and time; a running one can be stopped, and
+  a shell's output can be opened. Finished runs stay greyed until the next
+  message is sent.
 - Thinking, when present, is one collapsed line.
 - Input box: multi-line, Enter sends, Shift+Enter is a new line. Text starting
   with `/` is sent as typed, so skills and custom commands work. Completion for `/`

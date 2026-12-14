@@ -1,9 +1,10 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import type { SessionMessage } from "@anthropic-ai/claude-agent-sdk";
-import { ItemSchema, ToolCallSchema, type Item, type ToolCall } from "../gen/desk/v1/claude_pb.js";
+import { AgentUsageSchema, ItemSchema, ToolCallSchema, type Item, type ToolCall } from "../gen/desk/v1/claude_pb.js";
 import { apiMessageOf, blocksOf, patchOf, resultText, type ApiMessage, type Block } from "./blocks.ts";
 import { editsFiles, inputDiff, patchDiff, summarize } from "./describe.ts";
+import { agentTools, agentUsageOf } from "./results.ts";
 import { onToolCall, onToolResult, type Tasks } from "./tasks.ts";
 
 export type ItemContent = Item["content"];
@@ -12,6 +13,7 @@ export type Transcript = {
   readonly items: () => readonly Item[];
   readonly get: (id: string) => Item | undefined;
   readonly put: (id: string, parent: string, content: ItemContent, at: Date, images?: readonly string[]) => Item;
+  readonly input: (toolUseId: string) => unknown;
   readonly assistant: (message: ApiMessage, parent: string, at: Date) => readonly Item[];
   readonly user: (uuid: string, message: ApiMessage, parent: string, structured: unknown, at: Date) => readonly Item[];
   readonly streamStart: (messageId: string, index: number, parent: string, at: Date) => Item;
@@ -124,9 +126,12 @@ export const createTranscript = (keep: KeepImage): Transcript => {
     const origin = state.toolInputs.get(block.tool_use_id);
     state.tasks = onToolResult(state.tasks, call.name, origin?.input, structured);
     const patch = patchOf(structured);
+    const result = clipText(resultText(block.content));
+    const agent = agentTools.has(call.name) ? agentUsageOf(structured, result) : undefined;
     const updated = create(ToolCallSchema, {
       ...call,
-      result: clipText(resultText(block.content)),
+      result,
+      ...(agent === undefined ? {} : { agent: create(AgentUsageSchema, { ...agent, tokens: BigInt(agent.tokens), durationMs: BigInt(agent.durationMs) }) }),
       isError: block.is_error === true,
       done: true,
       diff:
@@ -192,6 +197,7 @@ export const createTranscript = (keep: KeepImage): Transcript => {
   return {
     items: () => state.order.flatMap((id) => state.byId.get(id) ?? []),
     get: (id) => state.byId.get(id),
+    input: (toolUseId) => state.toolInputs.get(toolUseId)?.input,
     put,
     assistant,
     user,

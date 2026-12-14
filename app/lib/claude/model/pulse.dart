@@ -10,16 +10,7 @@ sealed class Pulse with _$Pulse {
 
   const factory Pulse.quiet() = Quiet;
   const factory Pulse.waiting() = Waiting;
-  const factory Pulse.running({
-    required Liveness liveness,
-    required String task,
-    required int background,
-  }) = Running;
-  const factory Pulse.busy({
-    required int count,
-    required bool agents,
-    required String first,
-  }) = Busy;
+  const factory Pulse.running({required Liveness liveness}) = Running;
 }
 
 extension StatePulse on ClaudeTabState {
@@ -33,75 +24,72 @@ extension StatePulse on ClaudeTabState {
     if (hasLiveness() ||
         turn == TurnState.TURN_STATE_WORKING ||
         turn == TurnState.TURN_STATE_STARTING) {
-      return Pulse.running(
-        liveness: liveness,
-        task:
-            tasks
-                .where(
-                  (task) =>
-                      task.status == TaskStatus.TASK_STATUS_IN_PROGRESS &&
-                      task.activeForm.isNotEmpty,
-                )
-                .firstOrNull
-                ?.activeForm ??
-            "",
-        background: background.length,
-      );
-    }
-    if (background.isNotEmpty) {
-      return Pulse.busy(
-        count: background.length,
-        agents: background.every((task) => task.kind.endsWith("agent")),
-        first: background.first.description,
-      );
+      return Pulse.running(liveness: liveness);
     }
     return const Pulse.quiet();
   }
 }
 
-extension RunningWords on Running {
-  String get verb {
-    if (task.isNotEmpty) {
-      return task.endsWith("…") ? task : "$task…";
-    }
-    return switch (liveness.phase) {
-      Phase.PHASE_STARTING => "Starting…",
-      Phase.PHASE_THINKING => "Thinking…",
-      Phase.PHASE_RESPONDING => "Writing…",
-      Phase.PHASE_TOOL =>
-        liveness.tool.isEmpty ? "Running…" : "Running ${liveness.tool}…",
-      Phase.PHASE_COMPACTING => "Compacting…",
-      _ => "Working…",
-    };
-  }
+extension LivenessWords on Liveness {
+  String get verb => switch (phase) {
+    Phase.PHASE_STARTING => "Starting…",
+    Phase.PHASE_REQUESTING => "Working…",
+    Phase.PHASE_THINKING => "Thinking…",
+    Phase.PHASE_RESPONDING => "Writing…",
+    Phase.PHASE_TOOL =>
+      runningTools > 1 ? "Running $runningTools tools…" : tool.toolVerb,
+    Phase.PHASE_COMPACTING => "Compacting conversation…",
+    Phase.PHASE_RETRYING => "Retrying…",
+    _ => "Working…",
+  };
 
-  String get detail => task.isEmpty && liveness.phase == Phase.PHASE_TOOL
-      ? liveness.toolSummary
-      : "";
+  String detail(DateTime now) => switch (phase) {
+    Phase.PHASE_TOOL => toolSummary,
+    Phase.PHASE_RETRYING => retry.words(now),
+    _ => "",
+  };
 
   String meta(DateTime now) {
-    final started = liveness.turnStartedAt.time;
-    final tokens = liveness.outputTokens.toInt();
-    final agents = liveness.runningSubagents;
+    final started = turnStartedAt.time;
+    final tokens = outputTokens.toInt();
     return [
       if (started != null) now.difference(started).elapsed,
       if (tokens > 0) "↓ ${tokens.tokens} tokens",
-      if (agents == 1) "1 agent",
-      if (agents > 1) "$agents agents",
-      if (background > 0) "$background background",
       "esc to interrupt",
     ].join(" · ");
   }
 }
 
-extension BusyWords on Busy {
-  String get words {
-    final noun = agents ? "agent" : "task";
-    final counted = count == 1
-        ? "1 background $noun"
-        : "$count background ${noun}s";
-    return first.isEmpty ? counted : "$counted · $first";
+extension RetryWords on Retry {
+  String words(DateTime now) {
+    final next = nextAt.time;
+    final wait = next == null
+        ? 0
+        : (next.difference(now).inMilliseconds / 1000).ceil();
+    return [
+      if (error.isNotEmpty && httpStatus > 0)
+        "${error.replaceAll("_", " ")} ($httpStatus)"
+      else if (error.isNotEmpty)
+        error.replaceAll("_", " "),
+      if (maxAttempts > 0) "attempt $attempt/$maxAttempts",
+      if (wait > 0) "in ${wait}s",
+    ].join(" · ");
   }
+}
+
+extension ToolVerb on String {
+  String get toolVerb => switch (this) {
+    "" || "Bash" || "BashOutput" => "Running…",
+    "Read" || "NotebookRead" => "Reading…",
+    "Write" => "Writing…",
+    "Edit" || "MultiEdit" || "NotebookEdit" => "Editing…",
+    "Grep" || "Glob" || "ToolSearch" => "Searching…",
+    "WebFetch" => "Fetching…",
+    "WebSearch" => "Searching the web…",
+    "Agent" || "Task" => "Agent…",
+    _ when startsWith("mcp__") => "Running ${split("__").skip(1).join(" ")}…",
+    _ => "Running $this…",
+  };
 }
 
 extension Elapsed on Duration {

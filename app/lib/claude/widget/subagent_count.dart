@@ -1,7 +1,9 @@
 import "package:desk/app/motion.dart";
 import "package:desk/app/tone.dart";
+import "package:desk/claude/model/runs.dart";
 import "package:desk/claude/model/transcript.dart";
 import "package:desk/claude/widget/tab_watch.dart";
+import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:material_ui/material_ui.dart";
 
@@ -10,7 +12,10 @@ class SubagentCount extends TabWatch<int> {
 
   @override
   int pick(IMap<String, Transcript> value) =>
-      value[tab]?.known?.liveness.runningSubagents ?? 0;
+      value[tab]?.known?.runs
+          .where((run) => run.live && run.kind == RunKind.RUN_KIND_AGENT)
+          .length ??
+      0;
 
   @override
   Widget show(BuildContext context, int value) => AnimatedSize(

@@ -117,6 +117,11 @@ export const claudeService = (desk: Desk, images: Images): ServiceImpl<typeof Cl
     }
     return { image: { mediaType: "", data } };
   },
+  readRunOutput: (request) => desk.session(request.tabId).readRunOutput(request.runId),
+  stopRun: async (request) => {
+    await desk.session(request.tabId).stopRun(request.runId);
+    return {};
+  },
   prompts: async (request) => ({ prompts: [...(await desk.session(request.tabId).prompts())] }),
   listSessions: async (request) => ({
     sessions: (await desk.listSessions(request.projectId)).map((info) =>

@@ -7,6 +7,7 @@ import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/app/when.dart";
 import "package:desk/claude/model/threads.dart";
+import "package:desk/claude/widget/agent_progress.dart";
 import "package:desk/claude/widget/diff_text.dart";
 import "package:desk/claude/widget/item_view.dart";
 import "package:desk/claude/widget/items.dart";
@@ -31,32 +32,47 @@ class ToolCallView extends StatelessWidget {
   @override
   Widget build(BuildContext context) => call.diff.isNotEmpty
       ? _DiffBox(tab: tab, call: call)
-      : Folded(
-          foldKey: "$tab/${call.toolUseId}",
-          label: "${call.name}  ${call.summary}",
-          mono: true,
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            spacing: 8,
-            children: [
-              if (call.inputJson.isNotEmpty) _Mono(text: call.inputJson.pretty),
-              if (call.result.isNotEmpty)
-                _Mono(
-                  text: call.isError ? "error: ${call.result}" : call.result,
-                ),
-              for (final (at, child) in family.indexed)
-                if (child.parentToolUseId == call.toolUseId)
-                  ItemView(
-                    tab: tab,
-                    item: child,
-                    family: family,
-                    next: at + 1 < family.length
-                        ? family[at + 1].at.time
-                        : null,
-                  ),
-            ],
-          ),
-        );
+      : call.name == "Agent" || call.name == "Task"
+      ? Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            _Call(tab: tab, call: call, family: family),
+            AgentProgress(tab: tab, call: call),
+          ],
+        )
+      : _Call(tab: tab, call: call, family: family);
+}
+
+class _Call extends StatelessWidget {
+  const _Call({required this.tab, required this.call, required this.family});
+
+  final String tab;
+  final ToolCall call;
+  final IList<Item> family;
+
+  @override
+  Widget build(BuildContext context) => Folded(
+    foldKey: "$tab/${call.toolUseId}",
+    label: "${call.name}  ${call.summary}",
+    mono: true,
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        if (call.inputJson.isNotEmpty) _Mono(text: call.inputJson.pretty),
+        if (call.result.isNotEmpty)
+          _Mono(text: call.isError ? "error: ${call.result}" : call.result),
+        for (final (at, child) in family.indexed)
+          if (child.parentToolUseId == call.toolUseId)
+            ItemView(
+              tab: tab,
+              item: child,
+              family: family,
+              next: at + 1 < family.length ? family[at + 1].at.time : null,
+            ),
+      ],
+    ),
+  );
 }
 
 class _DiffBox extends StatelessWidget {

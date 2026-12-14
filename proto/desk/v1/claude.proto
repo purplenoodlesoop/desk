@@ -23,6 +23,8 @@ service Claude {
   rpc Prompts(PromptsRequest) returns (PromptsResponse);
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
   rpc ReadImage(ReadImageRequest) returns (ReadImageResponse);
+  rpc ReadRunOutput(ReadRunOutputRequest) returns (ReadRunOutputResponse);
+  rpc StopRun(StopRunRequest) returns (StopRunResponse);
 }
 
 enum Priority {
@@ -96,6 +98,16 @@ enum Phase {
   PHASE_RESPONDING = 3;
   PHASE_TOOL = 4;
   PHASE_COMPACTING = 5;
+  PHASE_REQUESTING = 6;
+  PHASE_RETRYING = 7;
+}
+
+message Retry {
+  uint32 attempt = 1;
+  uint32 max_attempts = 2;
+  google.protobuf.Timestamp next_at = 3;
+  string error = 4;
+  uint32 http_status = 5;
 }
 
 message Liveness {
@@ -107,12 +119,53 @@ message Liveness {
   uint64 output_tokens = 6;
   string thought = 7;
   uint32 running_subagents = 8;
+  uint32 running_tools = 9;
+  google.protobuf.Timestamp tool_started_at = 10;
+  Retry retry = 11;
 }
 
 message BackgroundTask {
   string id = 1;
   string kind = 2;
   string description = 3;
+}
+
+enum RunKind {
+  RUN_KIND_UNSPECIFIED = 0;
+  RUN_KIND_AGENT = 1;
+  RUN_KIND_SHELL = 2;
+  RUN_KIND_MONITOR = 3;
+  RUN_KIND_WORKFLOW = 4;
+  RUN_KIND_OTHER = 5;
+}
+
+enum RunStatus {
+  RUN_STATUS_UNSPECIFIED = 0;
+  RUN_STATUS_RUNNING = 1;
+  RUN_STATUS_COMPLETED = 2;
+  RUN_STATUS_FAILED = 3;
+  RUN_STATUS_STOPPED = 4;
+}
+
+message Run {
+  string id = 1;
+  string tool_use_id = 2;
+  RunKind kind = 3;
+  string description = 4;
+  string agent_type = 5;
+  string command = 6;
+  bool background = 7;
+  RunStatus status = 8;
+  google.protobuf.Timestamp started_at = 9;
+  google.protobuf.Timestamp ended_at = 10;
+  uint64 tokens = 11;
+  uint32 tool_uses = 12;
+  string last_tool = 13;
+  string last_summary = 14;
+  string summary = 15;
+  string error = 16;
+  string parent_id = 17;
+  bool has_output = 18;
 }
 
 message ClaudeTabState {
@@ -131,6 +184,14 @@ message ClaudeTabState {
   repeated string slash_commands = 13;
   Liveness liveness = 14;
   repeated BackgroundTask background = 15;
+  repeated Run runs = 16;
+}
+
+message AgentUsage {
+  uint32 tool_uses = 1;
+  uint64 tokens = 2;
+  uint64 duration_ms = 3;
+  bool background = 4;
 }
 
 message ToolCall {
@@ -142,6 +203,7 @@ message ToolCall {
   bool is_error = 6;
   bool done = 7;
   string diff = 8;
+  AgentUsage agent = 9;
 }
 
 message PermissionRequest {
@@ -364,3 +426,20 @@ message SessionSummary {
 message ListSessionsResponse {
   repeated SessionSummary sessions = 1;
 }
+
+message ReadRunOutputRequest {
+  string tab_id = 1;
+  string run_id = 2;
+}
+
+message ReadRunOutputResponse {
+  string text = 1;
+  bool truncated = 2;
+}
+
+message StopRunRequest {
+  string tab_id = 1;
+  string run_id = 2;
+}
+
+message StopRunResponse {}

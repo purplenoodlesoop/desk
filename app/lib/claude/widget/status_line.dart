@@ -1,18 +1,35 @@
-import "dart:async";
-
 import "package:desk/app/family.dart";
 import "package:desk/app/motion.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/claude/model/pulse.dart";
 import "package:desk/claude/model/transcript.dart";
+import "package:desk/claude/widget/runs_panel.dart";
 import "package:desk/claude/widget/shimmer.dart";
 import "package:desk/claude/widget/spinner.dart";
 import "package:desk/claude/widget/tab_watch.dart";
+import "package:desk/claude/widget/ticking.dart";
+import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:material_ui/material_ui.dart";
 
-class StatusLine extends TabWatch<Pulse> {
-  const StatusLine({required super.tab, super.key});
+class StatusLine extends StatelessWidget {
+  const StatusLine({required this.tab, super.key});
+
+  final String tab;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      _PulseLine(tab: tab),
+      RunsPanel(tab: tab),
+    ],
+  );
+}
+
+class _PulseLine extends TabWatch<Pulse> {
+  const _PulseLine({required super.tab});
 
   @override
   Pulse pick(IMap<String, Transcript> value) =>
@@ -35,11 +52,10 @@ class StatusLine extends TabWatch<Pulse> {
           width: double.infinity,
         ),
         Waiting() => const _Waiting(key: ValueKey("waiting")),
-        final Running running => _Running(
+        Running(:final liveness) => _Running(
           key: const ValueKey("running"),
-          pulse: running,
+          liveness: liveness,
         ),
-        final Busy busy => _Busy(key: const ValueKey("busy"), pulse: busy),
       },
     ),
   );
@@ -62,39 +78,14 @@ class _Waiting extends StatelessWidget {
   );
 }
 
-class _Busy extends StatelessWidget {
-  const _Busy({required this.pulse, super.key});
-
-  final Busy pulse;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(6, 2, 6, 8),
-    child: Row(
-      spacing: 8,
-      children: [
-        Spinner(color: Tone.muted.color),
-        Expanded(
-          child: Text(
-            pulse.words,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 12.5, color: Tone.muted.color),
-          ),
-        ),
-      ],
-    ),
-  );
-}
-
 class _Running extends StatelessWidget {
-  const _Running({required this.pulse, super.key});
+  const _Running({required this.liveness, super.key});
 
-  final Running pulse;
+  final Liveness liveness;
 
   @override
   Widget build(BuildContext context) {
-    final thought = pulse.liveness.thought.trim();
+    final thought = liveness.thought.trim();
     return Padding(
       padding: const EdgeInsets.fromLTRB(6, 2, 6, 8),
       child: Column(
@@ -104,19 +95,23 @@ class _Running extends StatelessWidget {
           Row(
             spacing: 8,
             children: [
-              Spinner(color: Tone.accent.color),
+              Spinner(
+                color: liveness.phase == Phase.PHASE_RETRYING
+                    ? Tone.amber.color
+                    : Tone.accent.color,
+              ),
               Shimmer(
                 base: Tone.soft.color,
                 highlight: Tone.bright.color,
                 child: Text(
-                  pulse.verb,
+                  liveness.verb,
                   style: const TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w500,
                   ),
                 ),
               ),
-              Expanded(child: _Tail(pulse: pulse)),
+              Expanded(child: _Tail(liveness: liveness)),
             ],
           ),
           if (thought.isNotEmpty) _Thought(thought: thought),
@@ -126,55 +121,40 @@ class _Running extends StatelessWidget {
   }
 }
 
-class _Tail extends StatefulWidget {
-  const _Tail({required this.pulse});
+class _Tail extends StatelessWidget {
+  const _Tail({required this.liveness});
 
-  final Running pulse;
-
-  @override
-  State<_Tail> createState() => _TailState();
-}
-
-class _TailState extends State<_Tail> {
-  Timer? _tick;
+  final Liveness liveness;
 
   @override
-  void initState() {
-    super.initState();
-    _tick = Timer.periodic(const Duration(seconds: 1), (_) => setState(() {}));
-  }
-
-  @override
-  void dispose() {
-    _tick?.cancel();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final detail = widget.pulse.detail.replaceAll("\n", " ");
-    return Text.rich(
-      TextSpan(
-        children: [
-          if (detail.isNotEmpty)
-            TextSpan(
-              text: detail.length > 64
-                  ? "${detail.substring(0, 63)}… "
-                  : "$detail ",
-              style: TextStyle(
-                fontFamily: Family.mono.name,
-                fontSize: 11.5,
-                color: Tone.quiet.color,
+  Widget build(BuildContext context) => Ticking(
+    builder: (context, now) {
+      final detail = liveness.detail(now).replaceAll("\n", " ");
+      return Text.rich(
+        TextSpan(
+          children: [
+            if (detail.isNotEmpty)
+              TextSpan(
+                text: detail.length > 64
+                    ? "${detail.substring(0, 63)}… "
+                    : "$detail ",
+                style: TextStyle(
+                  fontFamily: liveness.phase == Phase.PHASE_TOOL
+                      ? Family.mono.name
+                      : null,
+                  fontSize: 11.5,
+                  color: Tone.quiet.color,
+                ),
               ),
-            ),
-          TextSpan(text: "(${widget.pulse.meta(DateTime.now())})"),
-        ],
-      ),
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(fontSize: 12, color: Tone.quiet.color),
-    );
-  }
+            TextSpan(text: "(${liveness.meta(now)})"),
+          ],
+        ),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: TextStyle(fontSize: 12, color: Tone.quiet.color),
+      );
+    },
+  );
 }
 
 class _Thought extends StatelessWidget {

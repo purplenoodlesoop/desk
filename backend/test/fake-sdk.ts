@@ -72,6 +72,7 @@ export const fakeSdk = (account: AccountInfo): FakeSdk => {
         mcpServerStatus: () => Promise.resolve([]),
         reconnectMcpServer: () => Promise.resolve(),
         toggleMcpServer: () => Promise.resolve(),
+        stopTask: () => Promise.resolve(),
         usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET: () =>
           Promise.resolve({ rate_limits: null } as unknown as SDKControlGetUsageResponse),
         close: () => {
