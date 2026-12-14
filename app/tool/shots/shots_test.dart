@@ -19,7 +19,10 @@ import "package:desk/link/store/link.dart";
 import "package:desk/shell/model/feed.dart";
 import "package:desk/shell/store/shells.dart";
 import "package:desk/status/store/status.dart";
+import "package:desk/update/model/build.dart";
+import "package:desk/update/store/build.dart";
 import "package:desk/workspace/store/sessions.dart";
+import "package:desk/workspace/store/shown_sidebar.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:fixnum/fixnum.dart";
@@ -124,6 +127,10 @@ void main() {
   }) => {
     link.overrideWith(Store.accum((_) => state)),
     workspace.overrideWith(Store.accum((_) => scene.workspace)),
+    // A derived store can't read an overridden one (caffeine looks the
+    // dependency up under the original store), so the sidebar's shown
+    // state is given directly.
+    shownSidebar.overrideWith(Store.accum((_) => scene.workspace.sidebar)),
     status.overrideWith(Store.accum((_) => scene.status)),
     transcripts.overrideWith(Store.accum((_) => shown ?? scene.transcripts)),
     models.overrideWith(Store.accum((_) => scene.models)),
@@ -158,6 +165,7 @@ void main() {
       ),
     ),
     notifier.overrideWith(Store.accum((_) => 0)),
+    installedBuild.overrideWith(Store.accum((_) => const Build(running: "1"))),
     viewReport.overrideWith(Store.accum((_) => ReportViewRequest())),
     shells.overrideWith(Store.accum((_) => terminals())),
     newTabFor.overrideWith(Store.accum((_) => sheet ? "desk" : null)),
