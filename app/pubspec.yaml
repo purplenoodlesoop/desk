@@ -16,7 +16,6 @@ dependencies:
   collection: ^1.19.1
   desktop_drop: ^0.8.0
   fast_immutable_collections: ^12.1.0
-  file_selector: ^1.1.0
   fixnum: ^1.1.1
   flterm: ^0.0.6
   flutter_caffeine: ^5.0.0

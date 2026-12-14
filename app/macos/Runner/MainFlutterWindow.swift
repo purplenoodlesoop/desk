@@ -4,6 +4,7 @@ import FlutterMacOS
 class MainFlutterWindow: NSWindow {
   private let headless = ProcessInfo.processInfo.environment["DESK_HEADLESS"] == "1"
   private var awake: NSObjectProtocol?
+  private var folders: FlutterMethodChannel?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -32,6 +33,28 @@ class MainFlutterWindow: NSWindow {
     }
 
     RegisterGeneratedPlugins(registry: flutterViewController)
+
+    let folders = FlutterMethodChannel(
+      name: "desk/folder",
+      binaryMessenger: flutterViewController.engine.binaryMessenger
+    )
+    folders.setMethodCallHandler { [weak self] call, result in
+      guard call.method == "pick", let window = self else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      let panel = NSOpenPanel()
+      panel.canChooseDirectories = true
+      panel.canChooseFiles = false
+      panel.canCreateDirectories = true
+      panel.allowsMultipleSelection = false
+      panel.prompt = "Add"
+      window.makeKeyAndOrderFront(nil)
+      panel.beginSheetModal(for: window) { response in
+        result(response == .OK ? panel.url?.path : nil)
+      }
+    }
+    self.folders = folders
 
     super.awakeFromNib()
   }

@@ -9,16 +9,17 @@ import "package:desk/gen/desk/v1/tabs.pb.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/store/overlays.dart";
+import "package:desk/workspace/model/folder_picker.dart";
 import "package:desk/workspace/model/geometry.dart";
 import "package:desk/workspace/model/neighbour.dart";
 import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/store/actions.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
-import "package:file_selector/file_selector.dart";
 import "package:material_ui/material_ui.dart" hide Tab;
 
 final commanded = Event<Command>(debugLabel: "commanded");
+final folderWanted = Event<void>(debugLabel: "folderWanted");
 final projectAt = Event<int>(debugLabel: "projectAt");
 final tabAt = Event<int>(debugLabel: "tabAt");
 final escaped = Event<void>(debugLabel: "escaped");
@@ -98,13 +99,7 @@ final commands = Store<bool>.accum((ctx) {
     ..on(commanded, (command) async* {
       switch (command) {
         case Command.addProject:
-          final folder = await getDirectoryPath(
-            confirmButtonText: "Add",
-            canCreateDirectories: true,
-          );
-          if (folder != null) {
-            unawaited(projectAdded(ctx, folder));
-          }
+          unawaited(folderWanted(ctx));
         case Command.previousProject:
           stepProject(-1);
         case Command.nextProject:
@@ -153,6 +148,12 @@ final commands = Store<bool>.accum((ctx) {
           onFocusedTab((tab) => findOpened(ctx, tab));
       }
     }, concurrency: Concurrency.queue)
+    ..on(folderWanted, (_) async* {
+      final folder = await const FolderPicker().pick();
+      if (folder != null) {
+        unawaited(projectAdded(ctx, folder));
+      }
+    }, concurrency: Concurrency.drop)
     ..on(projectAt, (index) async* {
       final projects = workspace(ctx).projects;
       if (index < projects.length) {
