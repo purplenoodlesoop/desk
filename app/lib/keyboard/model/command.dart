@@ -123,7 +123,7 @@ enum Command {
     SingleActivator(LogicalKeyboardKey.keyJ, meta: true),
   ),
   sidebar(
-    "Fold the sidebar to a rail or back",
+    "Pin the sidebar, or hide it until the pointer reaches the left edge",
     "⌘B",
     SingleActivator(LogicalKeyboardKey.keyB, meta: true),
   ),

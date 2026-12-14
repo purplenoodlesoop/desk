@@ -17,10 +17,11 @@ import "package:desk/workspace/model/project_drag.dart";
 import "package:desk/workspace/model/sidebar_drag.dart";
 import "package:desk/workspace/model/sidebar_width.dart";
 import "package:desk/workspace/store/actions.dart";
+import "package:desk/workspace/store/shown_sidebar.dart";
 import "package:desk/workspace/store/sidebar_drag.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:desk/workspace/widget/project_list.dart";
-import "package:desk/workspace/widget/rail.dart";
+import "package:desk/workspace/widget/sidebar_edge.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
@@ -30,32 +31,34 @@ class Sidebar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final stored = context.state(workspace).sidebar;
-    final drag = context.state(sidebarDrag);
-    final shown = switch (drag) {
-      Dragging(:final width) => stored.draggedTo(width),
-      Sent(:final sidebar) => sidebar,
-      null => stored,
-    };
-    final width = shown.shown;
+    final shown = context.state(shownSidebar);
+    final width = shown.open + SidebarEdge.width;
     return AnimatedContainer(
-      duration: drag is Dragging ? Duration.zero : Motion.fold.duration,
+      duration: context.state(sidebarDrag) is Dragging
+          ? Duration.zero
+          : Motion.fold.duration,
       curve: Motion.curve,
-      width: width,
+      width: shown.pinned ? width : 0,
       child: ClipRect(
         child: OverflowBox(
           alignment: Alignment.topLeft,
           minWidth: width,
           maxWidth: width,
-          child: shown.collapsed ? const Rail() : const _Full(),
+          child: const Row(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Expanded(child: SidebarContent()),
+              SidebarEdge(left: 19),
+            ],
+          ),
         ),
       ),
     );
   }
 }
 
-class _Full extends StatelessWidget {
-  const _Full();
+class SidebarContent extends StatelessWidget {
+  const SidebarContent({super.key});
 
   @override
   Widget build(BuildContext context) => Column(

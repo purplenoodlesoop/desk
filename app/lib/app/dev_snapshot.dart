@@ -114,7 +114,11 @@ class _DevSnapshotState extends State<DevSnapshot> {
     if (parameters["hover"] == "1") {
       for (final at in path) {
         binding.handlePointerEvent(
-          PointerHoverEvent(pointer: 78, device: 78, position: at),
+          PointerHoverEvent(
+            kind: PointerDeviceKind.mouse,
+            device: 79,
+            position: at,
+          ),
         );
         await Future<void>.delayed(const Duration(milliseconds: 16));
       }

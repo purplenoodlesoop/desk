@@ -84,7 +84,8 @@ message WindowLayout {
 }
 
 // The sidebar's width in logical pixels, 0 until the owner drags it, and
-// whether it is folded to a rail.
+// whether it is unpinned: hidden, sliding in over the cards when the pointer
+// reaches the window's left edge.
 message Sidebar {
   double width = 1;
   bool collapsed = 2;

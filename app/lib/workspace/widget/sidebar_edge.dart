@@ -12,6 +12,8 @@ class SidebarEdge extends StatefulWidget {
 
   final double left;
 
+  static const width = 14.0;
+
   @override
   State<SidebarEdge> createState() => _SidebarEdgeState();
 }
@@ -39,7 +41,7 @@ class _SidebarEdgeState extends State<SidebarEdge> {
         onHorizontalDragCancel: () =>
             unawaited(context.fire(sidebarReleased, null)),
         child: SizedBox(
-          width: 14,
+          width: SidebarEdge.width,
           child: Center(
             child: AnimatedContainer(
               duration: Motion.hover.duration,

@@ -53,11 +53,13 @@ The README records these so they are not asked again.
   otherwise. Clicking the disclosure flips what is shown; when the result is what
   auto would show, the project goes back to auto, otherwise it is stored as open or
   closed.
-- The sidebar's right edge drags to resize it (160 to 480 points). Dragging it
-  nearly shut, or ⌘B, folds the sidebar to a rail with one mark per project: a
-  spinner while it works, the attention dot while it needs the user, a small dot
-  otherwise; hovering names it and clicking shows it. Dragging the rail's edge
-  out or ⌘B opens it again. deskd keeps the width, the rail and each folding.
+- The sidebar is pinned or unpinned; ⌘B switches. Pinned, it is docked at the
+  left and its right edge drags to resize it (160 to 480 points). Unpinned, it
+  is hidden and the cards take the whole width (kept clear of the window
+  buttons): when the pointer reaches the window's left edge it slides in over
+  the cards at the same width, with a shadow, and works fully there; it slides
+  away a moment after the pointer leaves it. deskd keeps the width, the mode and
+  each folding.
 - Selecting a project shows it in the focused project card (see *Layout*). A
   project is shown in at most one area; selecting one already shown focuses it.
   Every project keeps running while it is not shown.
@@ -207,7 +209,7 @@ reads "not known yet".
 | ⌘D / ⌘⇧D | New Claude tab split beside the focused tab, right / below |
 | ⌘E / ⌘⇧E | New shell tab split beside the focused tab, right / below |
 | ⌘1 – ⌘9, ⌘⇧[ / ⌘⇧] | Show tab N / previous / next of the focused project |
-| ⌘B | Fold the sidebar to a rail, or open it again |
+| ⌘B | Pin the sidebar, or unpin it to slide in at the left edge |
 | ⌘⌥ + arrow | Focus the neighbouring shown tab, across project cards too |
 | ⌘↩ / ⌘⇧↩ | Zoom the tab in its split / the project card in the window, or unzoom |
 | ⌘W | Close the focused tab |

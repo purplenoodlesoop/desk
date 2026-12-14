@@ -1,6 +1,7 @@
 import "dart:async";
 
 import "package:auto_route/auto_route.dart";
+import "package:desk/app/motion.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/attention/store/notifier.dart";
@@ -22,14 +23,17 @@ import "package:desk/palette/widget/palette.dart";
 import "package:desk/shell/store/shells.dart";
 import "package:desk/status/store/status.dart";
 import "package:desk/workspace/model/shown.dart";
+import "package:desk/workspace/model/sidebar_width.dart";
 import "package:desk/workspace/store/actions.dart";
 import "package:desk/workspace/store/sessions.dart";
+import "package:desk/workspace/store/shown_sidebar.dart";
 import "package:desk/workspace/store/sidebar_drag.dart";
+import "package:desk/workspace/store/sidebar_reveal.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
+import "package:desk/workspace/widget/floating_sidebar.dart";
 import "package:desk/workspace/widget/project_card.dart";
 import "package:desk/workspace/widget/sidebar.dart";
-import "package:desk/workspace/widget/sidebar_edge.dart";
 import "package:desk/workspace/widget/split_view.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
@@ -59,6 +63,7 @@ class WindowScreen extends StatelessWidget {
       viewReport,
       focusFollower,
       sidebarDrag,
+      sidebarReveal,
     ]) {
       context.state(background, listen: false);
     }
@@ -74,12 +79,12 @@ class WindowScreen extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Sidebar(),
-                    SidebarEdge(left: 19),
                     Expanded(child: _Main()),
                   ],
                 ),
               ),
             ),
+            Positioned.fill(child: FloatingSidebar()),
             Palette(),
           ],
         ),
@@ -91,6 +96,8 @@ class WindowScreen extends StatelessWidget {
 class _Main extends StatelessWidget {
   const _Main();
 
+  static const clearOfButtons = 16.0;
+
   @override
   Widget build(BuildContext context) {
     final state = context.state(link);
@@ -99,13 +106,20 @@ class _Main extends StatelessWidget {
     }
     final shown = context.state(workspace);
     final cards = shown.shownCards;
-    return cards == null
-        ? _Empty(hasProjects: shown.projects.isNotEmpty)
-        : SplitView(
-            split: cards,
-            gap: 14,
-            leaf: (id) => ProjectCard(projectId: id),
-          );
+    return AnimatedPadding(
+      duration: Motion.fold.duration,
+      curve: Motion.curve,
+      padding: EdgeInsets.only(
+        top: context.state(shownSidebar).pinned ? 0 : _Main.clearOfButtons,
+      ),
+      child: cards == null
+          ? _Empty(hasProjects: shown.projects.isNotEmpty)
+          : SplitView(
+              split: cards,
+              gap: 14,
+              leaf: (id) => ProjectCard(projectId: id),
+            ),
+    );
   }
 }
 
