@@ -12,18 +12,20 @@ import {
 import {
   Activity,
   Attention,
+  Folding as ProtoFolding,
   ProjectSchema,
+  SidebarSchema,
   TabKind,
   TabSchema,
   WindowLayoutSchema,
-  WorkspaceSnapshotSchema,
   type WorkspaceSnapshot,
+  WorkspaceSnapshotSchema,
 } from "../gen/desk/v1/workspace_pb.js";
 import { TurnState } from "../gen/desk/v1/claude_pb.js";
 import type { SignIn } from "../gate/sign-in.ts";
 import type { Edge, Tree } from "../layout/tree.ts";
 import { strongest, type Mark } from "../attention.ts";
-import type { Tab, Workspace } from "../layout/workspace.ts";
+import type { Folding, Tab, Workspace } from "../layout/workspace.ts";
 import { RefusedError } from "../refused.ts";
 import type { LimitLevel, Usage } from "../status/usage.ts";
 
@@ -57,6 +59,35 @@ export const edgeOf = (edge: ProtoEdge): Edge => {
     throw new RefusedError("invalid", "Unknown edge");
   }
   return known;
+};
+
+const foldings: ReadonlyMap<ProtoFolding, Folding> = new Map([
+  [ProtoFolding.UNSPECIFIED, "auto"],
+  [ProtoFolding.AUTO, "auto"],
+  [ProtoFolding.OPEN, "open"],
+  [ProtoFolding.CLOSED, "closed"],
+]);
+
+export const foldingOf = (folding: ProtoFolding): Folding => {
+  const known = foldings.get(folding);
+  if (known === undefined) {
+    throw new RefusedError("invalid", "Unknown folding");
+  }
+  return known;
+};
+
+const protoFolding = (folding: Folding): ProtoFolding => {
+  switch (folding) {
+    case "auto": {
+      return ProtoFolding.AUTO;
+    }
+    case "open": {
+      return ProtoFolding.OPEN;
+    }
+    case "closed": {
+      return ProtoFolding.CLOSED;
+    }
+  }
 };
 
 const attentionOf = (mark: Mark): Attention => {
@@ -124,12 +155,17 @@ export const workspaceSnapshot = (
         attention: attentionOf(strongest(marks)),
         working: activities.filter((activity) => activity === Activity.WORKING).length,
         waiting: activities.filter((activity) => activity === Activity.WAITING).length,
+        folding: protoFolding(project.folding),
       });
     }),
     window: create(WindowLayoutSchema, {
       ...(workspace.window.root === undefined ? {} : { root: splitOf(workspace.window.root) }),
       focusedProject: workspace.window.focused ?? "",
       zoomedProject: workspace.window.zoomed ?? "",
+    }),
+    sidebar: create(SidebarSchema, {
+      width: workspace.sidebar.width ?? 0,
+      collapsed: workspace.sidebar.collapsed,
     }),
   });
 

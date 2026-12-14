@@ -45,6 +45,14 @@ export type Project = {
   readonly splits: readonly Tree[];
   readonly focusedTab: string | undefined;
   readonly zoomedTab: string | undefined;
+  readonly folding: Folding;
+};
+
+export type Folding = "auto" | "open" | "closed";
+
+export type Sidebar = {
+  readonly width: number | undefined;
+  readonly collapsed: boolean;
 };
 
 export type WindowLayout = {
@@ -56,6 +64,7 @@ export type WindowLayout = {
 export type Workspace = {
   readonly projects: readonly Project[];
   readonly window: WindowLayout;
+  readonly sidebar: Sidebar;
 };
 
 export type Refusal =
@@ -73,7 +82,10 @@ export type Placement =
 export const emptyWorkspace: Workspace = {
   projects: [],
   window: { root: undefined, focused: undefined, zoomed: undefined },
+  sidebar: { width: undefined, collapsed: false },
 };
+
+export const sidebarWidths = { min: 160, max: 480 } as const;
 
 const notFound = (what: string): Change => ({ ok: false, refusal: { kind: "notFound", what } });
 
@@ -93,6 +105,7 @@ export const shownTabs = shownGroupOf;
 const normalize = (workspace: Workspace): Workspace => {
   const shownProjects = workspace.window.root === undefined ? [] : leaves(workspace.window.root);
   return {
+    ...workspace,
     projects: workspace.projects.map((project) =>
       project.zoomedTab !== undefined && !shownGroupOf(project).includes(project.zoomedTab)
         ? { ...project, zoomedTab: undefined }
@@ -173,6 +186,28 @@ export const showProject = (workspace: Workspace, projectId: string): Change => 
   });
 };
 
+export const setSidebar = (workspace: Workspace, sidebar: Sidebar): Change =>
+  sidebar.width !== undefined && !Number.isFinite(sidebar.width)
+    ? invalid("The sidebar width must be a number")
+    : done({
+        ...workspace,
+        sidebar: {
+          width:
+            sidebar.width === undefined
+              ? undefined
+              : Math.min(sidebarWidths.max, Math.max(sidebarWidths.min, sidebar.width)),
+          collapsed: sidebar.collapsed,
+        },
+      });
+
+export const foldProject = (workspace: Workspace, projectId: string, folding: Folding): Change =>
+  findProject(workspace, projectId) === undefined
+    ? notFound("project")
+    : done({
+        ...workspace,
+        projects: workspace.projects.map((project) => (project.id === projectId ? { ...project, folding } : project)),
+      });
+
 export const addProject = (
   workspace: Workspace,
   project: { readonly id: string; readonly folder: string; readonly name: string },
@@ -181,7 +216,7 @@ export const addProject = (
     ...workspace,
     projects: [
       ...workspace.projects,
-      { ...project, tabs: [], splits: [], focusedTab: undefined, zoomedTab: undefined },
+      { ...project, tabs: [], splits: [], focusedTab: undefined, zoomedTab: undefined, folding: "auto" },
     ],
   };
   return workspace.window.root === undefined ? showProject(added, project.id) : done(added);
@@ -260,6 +295,7 @@ export const resize = (workspace: Workspace, branchId: string, ratio: number): C
     return notFound("divider");
   }
   return done({
+    ...workspace,
     projects: workspace.projects.map((project) => ({
       ...project,
       splits: project.splits.map((tree) => resizeTree(tree, branchId, clampRatio(ratio))),

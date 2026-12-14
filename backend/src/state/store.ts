@@ -138,6 +138,7 @@ export const openStore = (file: string): Store => {
         splits: rootsOf(row.id),
         focusedTab: row.focusedTab ?? undefined,
         zoomedTab: row.zoomedTab ?? undefined,
+        folding: row.folding,
       }));
     const layout = db.select().from(windowLayout).all().at(0);
     const images = groupBy(
@@ -154,6 +155,10 @@ export const openStore = (file: string): Store => {
           root: rootsOf(windowOwner).at(0),
           focused: layout?.focusedProject ?? undefined,
           zoomed: layout?.zoomedProject ?? undefined,
+        },
+        sidebar: {
+          width: layout?.sidebarWidth ?? undefined,
+          collapsed: layout?.sidebarCollapsed ?? false,
         },
       },
       drafts: new Map(
@@ -183,6 +188,7 @@ export const openStore = (file: string): Store => {
       position,
       focusedTab: project.focusedTab ?? null,
       zoomedTab: project.zoomedTab ?? null,
+      folding: project.folding,
     }));
     const tabRows = workspace.projects.flatMap((project) =>
       project.tabs.map((tab, position) => tabRow(tab, project.id, position)),
@@ -226,6 +232,8 @@ export const openStore = (file: string): Store => {
           id: 1,
           focusedProject: workspace.window.focused ?? null,
           zoomedProject: workspace.window.zoomed ?? null,
+          sidebarWidth: workspace.sidebar.width ?? null,
+          sidebarCollapsed: workspace.sidebar.collapsed,
         })
         .run();
       if (draftEntries.length > 0) {

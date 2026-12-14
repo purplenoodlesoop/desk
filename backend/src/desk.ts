@@ -491,6 +491,12 @@ export const createDesk = (deps: DeskDeps) => {
     resize: (branchId: string, ratio: number): void => {
       apply(layout.resize(self.stored.workspace, branchId, ratio));
     },
+    setSidebar: (sidebar: layout.Sidebar): void => {
+      apply(layout.setSidebar(self.stored.workspace, sidebar));
+    },
+    foldProject: (projectId: string, folding: layout.Folding): void => {
+      apply(layout.foldProject(self.stored.workspace, projectId, folding));
+    },
     showNextNeedingYou: (): string => {
       const marks = new Map(layout.allTabs(self.stored.workspace).map((tab) => [tab.id, markOf(tab.id)] as const));
       const next = attention.longestWaiting(marks);

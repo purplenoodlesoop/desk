@@ -28,6 +28,10 @@ const violations = (workspace: Workspace): readonly string[] => {
     ...(unique(allBranches.map((branch) => branch.id)) ? [] : ["two dividers share an id"]),
     ...(allBranches.every((branch) => branch.ratio > 0 && branch.ratio < 1) ? [] : ["a ratio is outside (0, 1)"]),
     ...(unique(tabIds) ? [] : ["a tab is in two strips"]),
+    ...(workspace.sidebar.width === undefined ||
+    (workspace.sidebar.width >= layout.sidebarWidths.min && workspace.sidebar.width <= layout.sidebarWidths.max)
+      ? []
+      : ["the sidebar is wider or narrower than it may be"]),
     ...workspace.projects.flatMap((project) => {
       const strip = project.tabs.map((tab) => tab.id);
       const split = project.splits.flatMap(leaves);

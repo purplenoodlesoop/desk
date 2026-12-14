@@ -7,6 +7,7 @@ export const projects = sqliteTable("projects", {
   position: integer().notNull(),
   focusedTab: text("focused_tab"),
   zoomedTab: text("zoomed_tab"),
+  folding: text({ enum: ["auto", "open", "closed"] }).notNull().default("auto"),
 });
 
 export const tabs = sqliteTable("tabs", {
@@ -41,6 +42,8 @@ export const windowLayout = sqliteTable("window_layout", {
   id: integer().primaryKey(),
   focusedProject: text("focused_project"),
   zoomedProject: text("zoomed_project"),
+  sidebarWidth: real("sidebar_width"),
+  sidebarCollapsed: integer("sidebar_collapsed", { mode: "boolean" }).notNull().default(false),
 });
 
 export const drafts = sqliteTable("drafts", {

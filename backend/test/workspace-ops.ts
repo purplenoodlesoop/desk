@@ -18,7 +18,9 @@ export type Op =
   | { readonly kind: "unsplit"; readonly pick: number }
   | { readonly kind: "resize"; readonly pick: number; readonly ratio: number }
   | { readonly kind: "reorderTabs"; readonly pick: number; readonly keys: readonly number[] }
-  | { readonly kind: "renameTab"; readonly pick: number; readonly name: string };
+  | { readonly kind: "renameTab"; readonly pick: number; readonly name: string }
+  | { readonly kind: "setSidebar"; readonly width: number | undefined; readonly collapsed: boolean }
+  | { readonly kind: "foldProject"; readonly pick: number; readonly folding: layout.Folding };
 
 const pick = fc.nat({ max: 50 });
 
@@ -51,6 +53,18 @@ export const opArbitrary: fc.Arbitrary<Op> = fc.oneof(
     arbitrary: fc.record({ pick, keys: fc.array(fc.nat(), { maxLength: 20 }) }).map<Op>((value) => ({ kind: "reorderTabs", ...value })),
   },
   { weight: 1, arbitrary: fc.record({ pick, name: fc.string({ maxLength: 12 }) }).map<Op>((value) => ({ kind: "renameTab", ...value })) },
+  {
+    weight: 1,
+    arbitrary: fc
+      .record({ width: fc.option(fc.double(), { nil: undefined }), collapsed: fc.boolean() })
+      .map<Op>((value) => ({ kind: "setSidebar", ...value })),
+  },
+  {
+    weight: 2,
+    arbitrary: fc
+      .record({ pick, folding: fc.constantFrom<layout.Folding>("auto", "open", "closed") })
+      .map<Op>((value) => ({ kind: "foldProject", ...value })),
+  },
 );
 
 const at = <T>(items: readonly T[], index: number): T | undefined =>
@@ -153,6 +167,12 @@ export const step = (workspace: layout.Workspace, op: Op, ids: Ids): layout.Chan
     }
     case "renameTab": {
       return layout.renameTab(workspace, tab(op.pick), op.name);
+    }
+    case "setSidebar": {
+      return layout.setSidebar(workspace, { width: op.width, collapsed: op.collapsed });
+    }
+    case "foldProject": {
+      return layout.foldProject(workspace, project(op.pick), op.folding);
     }
   }
 };

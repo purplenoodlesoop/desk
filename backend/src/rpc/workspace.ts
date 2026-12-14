@@ -1,7 +1,7 @@
 import type { ServiceImpl } from "@connectrpc/connect";
 import type { Desk } from "../desk.ts";
 import type { Workspace } from "../gen/desk/v1/workspace_pb.js";
-import { edgeOf } from "./convert.ts";
+import { edgeOf, foldingOf } from "./convert.ts";
 
 export const workspaceService = (desk: Desk): ServiceImpl<typeof Workspace> => ({
   get: () => ({ workspace: desk.workspace(), sequence: desk.sequence() }),
@@ -43,6 +43,15 @@ export const workspaceService = (desk: Desk): ServiceImpl<typeof Workspace> => (
   },
   resize: (request) => {
     desk.resize(request.branchId, request.ratio);
+    return {};
+  },
+  setSidebar: (request) => {
+    const width = request.sidebar?.width ?? 0;
+    desk.setSidebar({ width: width > 0 ? width : undefined, collapsed: request.sidebar?.collapsed ?? false });
+    return {};
+  },
+  foldProject: (request) => {
+    desk.foldProject(request.projectId, foldingOf(request.folding));
     return {};
   },
   showNextNeedingYou: () => ({ tabId: desk.showNextNeedingYou() }),
