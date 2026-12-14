@@ -6,6 +6,8 @@ import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
 void main() {
+  WidgetsFlutterBinding.ensureInitialized();
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 16 << 20;
   runApp(
     Caffeine(
       scopeFactory: (_) => Scope(),
