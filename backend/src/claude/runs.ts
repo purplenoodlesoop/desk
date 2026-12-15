@@ -121,9 +121,40 @@ const byToolUse =
   (run: Run): boolean =>
     toolUseId !== "" && run.toolUseId === toolUseId;
 
+/// One run per task, however its reports arrive. Claude Code names a
+/// subagent by its Agent tool call, by its task id in background_tasks_changed
+/// (which carries no tool call), and by both in task_started; whichever comes
+/// first, the runs that match either id are folded into one before the update.
+const merged = (a: Run, b: Run): Run => ({
+  ...a,
+  id: a.id === a.toolUseId && b.id !== b.toolUseId ? b.id : a.id,
+  toolUseId: nonEmpty(b.toolUseId, a.toolUseId),
+  kind: a.kind === "other" ? b.kind : a.kind,
+  description: nonEmpty(b.description, a.description),
+  agentType: nonEmpty(b.agentType, a.agentType),
+  command: nonEmpty(b.command, a.command),
+  background: a.background || b.background,
+  startedAt: a.startedAt <= b.startedAt ? a.startedAt : b.startedAt,
+  tokens: Math.max(a.tokens, b.tokens),
+  toolUses: Math.max(a.toolUses, b.toolUses),
+  lastTool: nonEmpty(b.lastTool, a.lastTool),
+  lastSummary: nonEmpty(b.lastSummary, a.lastSummary),
+  summary: nonEmpty(b.summary, a.summary),
+  error: nonEmpty(b.error, a.error),
+  parentId: nonEmpty(b.parentId, a.parentId),
+  outputFile: nonEmpty(b.outputFile, a.outputFile),
+});
+
 const upsert = (runs: Runs, id: string, toolUseId: string, fresh: () => Run, update: (run: Run) => Run): Runs => {
   const found = (run: Run): boolean => run.id === id || byToolUse(toolUseId)(run);
-  return runs.some(found) ? change(runs, found, update) : [...runs, update(fresh())];
+  const matches = runs.filter(found);
+  const [first, ...rest] = matches;
+  if (first === undefined) {
+    return [...runs, update(fresh())];
+  }
+  const one = update(rest.reduce(merged, first));
+  const at = runs.indexOf(first);
+  return [...runs.slice(0, at).filter((run) => !found(run)), one, ...runs.slice(at + 1).filter((run) => !found(run))];
 };
 
 const ended = (run: Run, status: RunStatus, now: Date): Run =>
@@ -222,10 +253,10 @@ export const notified = (runs: Runs, task: Notified, now: Date): Runs => {
 };
 
 export const backgroundChanged = (runs: Runs, live: readonly Live[], now: Date): Runs => {
-  const shown = live.filter((task) => task.ambient !== true);
-  const alive = new Set(shown.map((task) => task.task_id));
+  const active = live.filter((task) => task.ambient !== true);
+  const alive = new Set(active.map((task) => task.task_id));
   const kept = runs.map((run) => (run.background && !alive.has(run.id) ? ended(run, "completed", now) : run));
-  return shown.reduce<Runs>(
+  return active.reduce<Runs>(
     (current, task) =>
       upsert(
         current,
@@ -296,5 +327,12 @@ export const settledAll = (runs: Runs, now: Date): Runs => runs.map((run) => end
 
 export const finishedDropped = (runs: Runs): Runs => runs.filter((run) => run.status === "running");
 
+/// What the session shows as running inside it: every subagent, and the
+/// shells, monitors and workflows that run in the background. A subagent's
+/// foreground Bash call is also registered as a task (local_bash, not
+/// backgrounded); it is that agent's current tool, already on its row, not a
+/// run of its own, as in Claude Code's own task list.
+export const shown = (runs: Runs): Runs => runs.filter((run) => run.kind === "agent" || run.background);
+
 export const running = (runs: Runs, kind: RunKind): number =>
-  runs.filter((run) => run.kind === kind && run.status === "running").length;
+  shown(runs).filter((run) => run.kind === kind && run.status === "running").length;

@@ -25,7 +25,7 @@ import type { Draft } from "../state/store.ts";
 import type { Attachment, Queue } from "./queue.ts";
 import type { Tasks, TaskStatus as Status } from "./tasks.ts";
 import { shownTool, tokens, type Liveness, type Phase as LivePhase } from "./liveness.ts";
-import { running, type Run, type RunKind as Kind, type RunStatus as RunState, type Runs } from "./runs.ts";
+import { running, shown, type Run, type RunKind as Kind, type RunStatus as RunState, type Runs } from "./runs.ts";
 
 export type Turn = "starting" | "idle" | "working" | "waiting" | "failed";
 
@@ -229,6 +229,6 @@ export const claudeTabState = (snapshot: TabSnapshot): ClaudeTabState =>
     failure: snapshot.failure ?? "",
     slashCommands: [...snapshot.slashCommands],
     background: snapshot.background.map((task) => create(BackgroundTaskSchema, task)),
-    runs: snapshot.runs.map(runOf),
+    runs: shown(snapshot.runs).map(runOf),
     ...(snapshot.liveness === undefined ? {} : { liveness: livenessOf(snapshot.liveness, snapshot.runs) }),
   });
