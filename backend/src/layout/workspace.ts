@@ -426,12 +426,23 @@ export const focusTab = (workspace: Workspace, tabId: string): Change => {
   return project === undefined ? notFound("tab") : focusIn(workspace, project, tabId);
 };
 
+/// The tab fills the window: its card zoomed over the other cards and the tab
+/// over the rest of its split. Again, and everything comes back. A tab alone
+/// in its card zooms with the card, so zooming it always shows.
 export const zoomTab = (workspace: Workspace, tabId: string): Change => {
   const project = projectOfTab(workspace, tabId);
   if (project === undefined) {
     return notFound("tab");
   }
-  return focusIn(workspace, { ...project, zoomedTab: project.zoomedTab === tabId ? undefined : tabId }, tabId);
+  const alone = shownGroupOf({ ...project, focusedTab: tabId }).length <= 1;
+  const zoomed = workspace.window.zoomed === project.id && (alone || project.zoomedTab === tabId);
+  const focused = focusIn(workspace, { ...project, zoomedTab: zoomed || alone ? undefined : tabId }, tabId);
+  return focused.ok
+    ? done({
+        ...focused.workspace,
+        window: { ...focused.workspace.window, focused: project.id, zoomed: zoomed ? undefined : project.id },
+      })
+    : focused;
 };
 
 export const splitInto = (
