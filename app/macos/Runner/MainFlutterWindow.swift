@@ -1,10 +1,12 @@
 import Cocoa
+import CoreVideo
 import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
   private let headless = ProcessInfo.processInfo.environment["DESK_HEADLESS"] == "1"
   private var awake: NSObjectProtocol?
   private var folders: FlutterMethodChannel?
+  private var vsyncProbe: VsyncProbe?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -55,6 +57,9 @@ class MainFlutterWindow: NSWindow {
       }
     }
     self.folders = folders
+    if !headless {
+      vsyncProbe = VsyncProbe(window: self)
+    }
 
     super.awakeFromNib()
   }
@@ -72,4 +77,93 @@ class MainFlutterWindow: NSWindow {
   override var canBecomeKey: Bool { headless ? false : super.canBecomeKey }
 
   override var canBecomeMain: Bool { headless ? false : super.canBecomeMain }
+}
+
+/// Diagnostics for the choppy episodes: Flutter's engine starts every frame
+/// on a CVDisplayLink tick, so this keeps its own CVDisplayLink on the same
+/// display and writes, once a second, how many ticks it delivered and the
+/// display's actual refresh period to ~/Library/Logs/desk-vsync.log. It only
+/// observes; a CVDisplayLink asks the display for nothing.
+final class VsyncProbe {
+  private var link: CVDisplayLink?
+  private var display: CGDirectDisplayID = 0
+  private var ticks = 0
+  private var lock = os_unfair_lock()
+  private var timer: Timer?
+  private let file: URL
+  private static let limit = 5_000_000
+
+  init(window: NSWindow) {
+    file = FileManager.default.homeDirectoryForCurrentUser
+      .appendingPathComponent("Library/Logs/desk-vsync.log")
+    attach(to: window.screen)
+    NotificationCenter.default.addObserver(
+      forName: NSWindow.didChangeScreenNotification, object: window, queue: .main
+    ) { [weak self, weak window] _ in
+      self?.attach(to: window?.screen)
+    }
+    timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
+      self?.write()
+    }
+  }
+
+  private func attach(to screen: NSScreen?) {
+    if let link { CVDisplayLinkStop(link) }
+    link = nil
+    guard
+      let number = screen?.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")]
+        as? NSNumber
+    else { return }
+    display = CGDirectDisplayID(number.uint32Value)
+    var created: CVDisplayLink?
+    CVDisplayLinkCreateWithCGDisplay(display, &created)
+    guard let created else { return }
+    CVDisplayLinkSetOutputHandler(created) { [weak self] _, _, _, _, _ in
+      guard let self else { return kCVReturnSuccess }
+      os_unfair_lock_lock(&self.lock)
+      self.ticks += 1
+      os_unfair_lock_unlock(&self.lock)
+      return kCVReturnSuccess
+    }
+    CVDisplayLinkStart(created)
+    link = created
+  }
+
+  private func write() {
+    os_unfair_lock_lock(&lock)
+    let counted = ticks
+    ticks = 0
+    os_unfair_lock_unlock(&lock)
+    let actual = link.map { CVDisplayLinkGetActualOutputVideoRefreshPeriod($0) } ?? 0
+    let nominal = link.map { CVDisplayLinkGetNominalOutputVideoRefreshPeriod($0) }
+    let nominalMs = nominal.map {
+      $0.timeScale == 0 ? 0 : Double($0.timeValue) / Double($0.timeScale) * 1000
+    } ?? 0
+    let stamp = ISO8601DateFormatter.string(
+      from: Date(), timeZone: .current,
+      formatOptions: [.withFullDate, .withFullTime, .withFractionalSeconds])
+    let line = String(
+      format: "%@ ticks=%d actual=%.2fms nominal=%.2fms display=%u running=%d\n",
+      stamp, counted, actual * 1000, nominalMs, display,
+      link.map { CVDisplayLinkIsRunning($0) ? 1 : 0 } ?? 0)
+    append(line)
+  }
+
+  private func append(_ line: String) {
+    let manager = FileManager.default
+    if let size = try? manager.attributesOfItem(atPath: file.path)[.size] as? Int,
+      size > VsyncProbe.limit
+    {
+      try? manager.removeItem(at: file.appendingPathExtension("1"))
+      try? manager.moveItem(at: file, to: file.appendingPathExtension("1"))
+    }
+    guard let data = line.data(using: .utf8) else { return }
+    if let handle = try? FileHandle(forWritingTo: file) {
+      handle.seekToEndOfFile()
+      handle.write(data)
+      try? handle.close()
+    } else {
+      try? data.write(to: file)
+    }
+  }
 }
