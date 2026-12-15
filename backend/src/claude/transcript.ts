@@ -1,11 +1,13 @@
 import { create } from "@bufbuild/protobuf";
 import { timestampFromDate } from "@bufbuild/protobuf/wkt";
 import type { SessionMessage } from "@anthropic-ai/claude-agent-sdk";
-import { AgentUsageSchema, ItemSchema, ToolCallSchema, type Item, type ToolCall } from "../gen/desk/v1/claude_pb.js";
-import { apiMessageOf, blocksOf, patchOf, resultText, type ApiMessage, type Block } from "./blocks.ts";
+import { z } from "zod";
+import { AgentUsageSchema, ClaudeNoticeSchema, ItemSchema, ToolCallSchema, type Item, type ToolCall } from "../gen/desk/v1/claude_pb.js";
+import { apiMessageOf, blocksOf, field, patchOf, resultText, type ApiMessage, type Block } from "./blocks.ts";
 import { editsFiles, inputDiff, patchDiff, summarize } from "./describe.ts";
 import { agentTools, agentUsageOf } from "./results.ts";
 import { onToolCall, onToolResult, type Tasks } from "./tasks.ts";
+import { voiceOf, type Notice } from "./voice.ts";
 
 export type ItemContent = Item["content"];
 
@@ -15,7 +17,9 @@ export type Transcript = {
   readonly put: (id: string, parent: string, content: ItemContent, at: Date, images?: readonly string[]) => Item;
   readonly input: (toolUseId: string) => unknown;
   readonly assistant: (message: ApiMessage, parent: string, at: Date) => readonly Item[];
-  readonly user: (uuid: string, message: ApiMessage, parent: string, structured: unknown, at: Date) => readonly Item[];
+  readonly user: (uuid: string, message: ApiMessage, parent: string, structured: unknown, at: Date, marks?: unknown) => readonly Item[];
+  readonly notice: (id: string, parent: string, notice: Notice, at: Date) => Item;
+  readonly describe: (toolUseId: string) => string | undefined;
   readonly streamStart: (messageId: string, index: number, parent: string, at: Date) => Item;
   readonly loadHistory: (messages: readonly SessionMessage[], at: Date) => void;
   readonly tasks: () => Tasks;
@@ -33,6 +37,13 @@ const json = (value: unknown): string => {
   } catch {
     return "";
   }
+};
+
+const stamped = z.looseObject({ timestamp: z.iso.datetime({ offset: true }) });
+
+const stampOf = (message: unknown, fallback: Date): Date => {
+  const parsed = stamped.safeParse(message);
+  return parsed.success ? new Date(parsed.data.timestamp) : fallback;
 };
 
 export const blockItemId = (messageId: string, index: number): string => `${messageId}#${index}`;
@@ -85,7 +96,7 @@ export const createTranscript = (keep: KeepImage): Transcript => {
         return put(id, parent, { case: "assistantText", value: block.text }, at);
       }
       case "thinking": {
-        return block.thinking === "" ? undefined : put(id, parent, { case: "thinking", value: block.thinking }, at);
+        return block.thinking.trim() === "" ? undefined : put(id, parent, { case: "thinking", value: block.thinking }, at);
       }
       case "tool_use":
       case "server_tool_use":
@@ -142,7 +153,35 @@ export const createTranscript = (keep: KeepImage): Transcript => {
     return put(existing.id, existing.parentToolUseId, { case: "toolCall", value: updated }, at);
   };
 
-  const user = (uuid: string, message: ApiMessage, parent: string, structured: unknown, at: Date): readonly Item[] => {
+  const describe = (toolUseId: string): string | undefined => field(state.toolInputs.get(toolUseId)?.input, "description");
+
+  const notice = (id: string, parent: string, said: Notice, at: Date): Item =>
+    put(
+      said.key ?? id,
+      parent,
+      { case: "claudeNotice", value: create(ClaudeNoticeSchema, { summary: said.summary, text: said.text === said.summary ? "" : clipText(said.text) }) },
+      at,
+    );
+
+  const spoken = (uuid: string, parent: string, text: string, images: readonly string[], at: Date, marks: unknown): readonly Item[] => {
+    const voice = voiceOf(marks, text);
+    switch (voice.kind) {
+      case "owner": {
+        return [put(uuid, parent, { case: "userText", value: text }, at, images)];
+      }
+      case "notice": {
+        return [notice(uuid, parent, voice, at)];
+      }
+      case "compaction": {
+        return [put(uuid, parent, { case: "compaction", value: "" }, at)];
+      }
+      case "hidden": {
+        return [];
+      }
+    }
+  };
+
+  const user = (uuid: string, message: ApiMessage, parent: string, structured: unknown, at: Date, marks?: unknown): readonly Item[] => {
     const blocks = blocksOf(message.content);
     const results = blocks.flatMap((block) => {
       if (block.type !== "tool_result") {
@@ -153,9 +192,7 @@ export const createTranscript = (keep: KeepImage): Transcript => {
     });
     const text = blocks.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
     const images = imageKeys(blocks, keep);
-    return text === "" && images.length === 0
-      ? results
-      : [...results, put(uuid, parent, { case: "userText", value: text }, at, images)];
+    return text === "" && images.length === 0 ? results : [...results, ...spoken(uuid, parent, text, images, at, marks)];
   };
 
   const streamStart = (messageId: string, index: number, parent: string, at: Date): Item =>
@@ -168,10 +205,11 @@ export const createTranscript = (keep: KeepImage): Transcript => {
         continue;
       }
       const parent = message.parent_tool_use_id ?? "";
+      const when = stampOf(message, at);
       if (message.type === "assistant") {
-        assistant(api, parent, at);
+        assistant(api, parent, when);
       } else if (message.type === "user") {
-        user(message.uuid, api, parent, undefined, at);
+        user(message.uuid, api, parent, undefined, when, message);
       }
     }
   };
@@ -201,6 +239,8 @@ export const createTranscript = (keep: KeepImage): Transcript => {
     put,
     assistant,
     user,
+    notice,
+    describe,
     streamStart,
     loadHistory,
     tasks: () => state.tasks,

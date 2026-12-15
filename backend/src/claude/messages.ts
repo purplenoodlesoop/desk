@@ -17,6 +17,7 @@ export const userMessage = (
   type: "user",
   uuid,
   priority,
+  origin: { kind: "human" },
   parent_tool_use_id: null,
   message: {
     role: "user",

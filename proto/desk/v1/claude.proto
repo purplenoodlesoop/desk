@@ -251,6 +251,11 @@ message PlanRequest {
   bool approved = 4;
 }
 
+message ClaudeNotice {
+  string summary = 1;
+  string text = 2;
+}
+
 message Item {
   string id = 1;
   string parent_tool_use_id = 2;
@@ -266,6 +271,7 @@ message Item {
     string compaction = 17;
     string notice = 18;
     string interrupted = 19;
+    ClaudeNotice claude_notice = 22;
   }
   uint32 user_image_count = 20;
   repeated string user_image_keys = 21;

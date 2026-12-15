@@ -1,12 +1,7 @@
-import "package:desk/app/when.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 
-typedef Threaded = ({
-  IList<Item> top,
-  IMap<String, IList<Item>> family,
-  IMap<String, DateTime> next,
-});
+typedef Threaded = ({IList<Item> top, IMap<String, IList<Item>> family});
 
 extension Threads on IList<Item> {
   IList<Item> get topLevel =>
@@ -19,14 +14,7 @@ extension Threads on IList<Item> {
     final top = <Item>[];
     final family = <String, List<Item>>{};
     final roots = <String, String>{};
-    final next = <String, DateTime>{};
-    Item? previous;
     for (final item in this) {
-      final at = item.at.time;
-      if (previous != null && at != null) {
-        next[previous.id] = at;
-      }
-      previous = item;
       final parent = item.parentToolUseId;
       final root = parent.isEmpty ? item.id : roots[parent];
       if (parent.isEmpty) {
@@ -41,7 +29,6 @@ extension Threads on IList<Item> {
     return (
       top: top.lock,
       family: family.map((id, items) => MapEntry(id, items.lock)).lock,
-      next: next.lock,
     );
   }
 
@@ -67,6 +54,7 @@ extension ItemText on Item {
     Item_Content.compaction => compaction,
     Item_Content.notice => notice,
     Item_Content.interrupted => interrupted,
+    Item_Content.claudeNotice => "${claudeNotice.summary} ${claudeNotice.text}",
     Item_Content.notSet => "",
   };
 }

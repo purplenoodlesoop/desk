@@ -5,7 +5,6 @@ import "package:desk/app/family.dart";
 import "package:desk/app/motion.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
-import "package:desk/app/when.dart";
 import "package:desk/claude/model/threads.dart";
 import "package:desk/claude/widget/agent_progress.dart";
 import "package:desk/claude/widget/diff_text.dart";
@@ -62,14 +61,9 @@ class _Call extends StatelessWidget {
         if (call.inputJson.isNotEmpty) _Mono(text: call.inputJson.pretty),
         if (call.result.isNotEmpty)
           _Mono(text: call.isError ? "error: ${call.result}" : call.result),
-        for (final (at, child) in family.indexed)
+        for (final child in family)
           if (child.parentToolUseId == call.toolUseId)
-            ItemView(
-              tab: tab,
-              item: child,
-              family: family,
-              next: at + 1 < family.length ? family[at + 1].at.time : null,
-            ),
+            ItemView(tab: tab, item: child, family: family),
       ],
     ),
   );

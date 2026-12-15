@@ -27,7 +27,7 @@ class TranscriptScroller extends StatefulWidget {
   State<TranscriptScroller> createState() => _TranscriptScrollerState();
 }
 
-typedef _Built = ({Item item, IList<Item> family, DateTime? next, Widget row});
+typedef _Built = ({Item item, IList<Item> family, Widget row});
 
 typedef _Turn = ({List<Widget> rows, Widget sliver});
 
@@ -44,11 +44,9 @@ class _TranscriptScrollerState extends State<TranscriptScroller> {
 
   Widget _row(Threaded threaded, Item item) {
     final family = threaded.family[item.id] ?? const IListConst<Item>([]);
-    final next = threaded.next[item.id];
     final built = _built[item.id];
     if (built != null &&
         identical(built.item, item) &&
-        built.next == next &&
         built.family.length == family.length &&
         built.family.indexed.every(
           (entry) => identical(entry.$2, family[entry.$1]),
@@ -58,9 +56,9 @@ class _TranscriptScrollerState extends State<TranscriptScroller> {
     final row = Padding(
       key: ValueKey(item.id),
       padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 6),
-      child: ItemView(tab: widget.tab, item: item, family: family, next: next),
+      child: ItemView(tab: widget.tab, item: item, family: family),
     );
-    _built[item.id] = (item: item, family: family, next: next, row: row);
+    _built[item.id] = (item: item, family: family, row: row);
     return row;
   }
 

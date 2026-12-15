@@ -31,6 +31,7 @@ import { blockItemId, createTranscript } from "./transcript.ts";
 import * as pulse from "./liveness.ts";
 import { agentTools, agentUsageOf, launchedOf } from "./results.ts";
 import * as runOps from "./runs.ts";
+import { notificationNotice, voiceOf } from "./voice.ts";
 
 export type SessionContext = {
   readonly sdk: Sdk;
@@ -507,6 +508,10 @@ export const createSession = (context: SessionContext, init: SessionInit, events
         break;
       }
       case "task_notification": {
+        const notice = notificationNotice(message, transcript.describe);
+        if (notice !== undefined) {
+          events.item(transcript.notice(message.uuid, "", notice, context.now()));
+        }
         changeRuns((current) => runOps.notified(current, message, context.now()));
         break;
       }
@@ -645,7 +650,8 @@ export const createSession = (context: SessionContext, init: SessionInit, events
         const api = apiMessageOf(message.message);
         if (api !== undefined) {
           const parent = message.parent_tool_use_id ?? "";
-          const content = parent === "" ? toolResultsOnly(api.content) : api.content;
+          const echoed = parent === "" && voiceOf(message, "").kind !== "notice";
+          const content = echoed ? toolResultsOnly(api.content) : api.content;
           if (parent === "") {
             const results = blocksOf(content).flatMap((block) => (block.type === "tool_result" ? [block] : []));
             const structured = results.length === 1 ? message.tool_use_result : undefined;
@@ -666,7 +672,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
               );
             }, self.runs);
           }
-          emitItems(transcript.user(message.uuid ?? randomUUID(), { ...api, content }, parent, message.tool_use_result, now));
+          emitItems(transcript.user(message.uuid ?? randomUUID(), { ...api, content }, parent, message.tool_use_result, now, message));
           emitState();
         }
         break;

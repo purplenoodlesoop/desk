@@ -1,4 +1,4 @@
-import "package:desk/app/when.dart";
+import "package:desk/claude/widget/claude_notice.dart";
 import "package:desk/claude/widget/items.dart";
 import "package:desk/claude/widget/plan.dart";
 import "package:desk/claude/widget/requests.dart";
@@ -13,23 +13,12 @@ class ItemView extends StatelessWidget {
     required this.tab,
     required this.item,
     required this.family,
-    this.next,
     super.key,
   });
 
   final String tab;
   final Item item;
   final IList<Item> family;
-  final DateTime? next;
-
-  String get _thought {
-    final start = item.at.time;
-    final end = next;
-    if (start == null || end == null) {
-      return "thought";
-    }
-    return "thought ${end.difference(start).inSeconds} s";
-  }
 
   @override
   Widget build(BuildContext context) => switch (item.whichContent()) {
@@ -37,7 +26,7 @@ class ItemView extends StatelessWidget {
     Item_Content.assistantText => Prose(text: item.assistantText),
     Item_Content.thinking => Folded(
       foldKey: "$tab/${item.id}",
-      label: _thought,
+      label: "thought",
       child: Prose(text: item.thinking, color: const Color(0xFFA3A3A3)),
     ),
     Item_Content.toolCall => ToolCallView(
@@ -58,6 +47,7 @@ class ItemView extends StatelessWidget {
     Item_Content.interrupted => NoteLine(
       text: item.interrupted.isEmpty ? "Interrupted" : item.interrupted,
     ),
+    Item_Content.claudeNotice => ClaudeNoticeView(tab: tab, item: item),
     Item_Content.notSet => const SizedBox.shrink(),
   };
 }
