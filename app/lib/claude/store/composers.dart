@@ -7,6 +7,7 @@ import "package:desk/claude/store/transcripts.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart" as pb;
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/link/store/desk.dart";
+import "package:desk/workspace/model/kind.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:material_ui/material_ui.dart";
@@ -36,7 +37,7 @@ final composers = Store<IMap<String, Composer>>.accum((ctx) {
 
   ISet<String> claudeTabs(WorkspaceSnapshot snapshot) => snapshot.projects
       .expand((project) => project.tabs)
-      .where((tab) => tab.kind == TabKind.TAB_KIND_CLAUDE)
+      .where((tab) => tab.kind.converses)
       .map((tab) => tab.id)
       .toISet();
 

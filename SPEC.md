@@ -2,7 +2,8 @@
 
 A lean macOS workstation for working with Claude Code. Projects are listed down a
 sidebar, each with all its tabs listed under it like a folder's contents. The window
-shows projects side by side. A tab is one Claude session or one shell, and tabs can be split
+shows projects side by side. A tab is one Claude session, one shell, or one session
+of another coding agent spoken to over ACP, and tabs can be split
 together to show side by side. Sessions
 and shells keep running when the window closes, and come back after a reboot.
 
@@ -37,6 +38,11 @@ The README records these so they are not asked again.
    between sessions behave exactly as they do in a terminal. desk's code contains
    nothing about them.
 4. **Local only.** Sessions and shells run on the Mac desk runs on.
+5. **Claude only on the subscription, in agent tabs too.** Nothing desk runs may
+   use Claude through an API key or Console billing. Agent tabs are started
+   without any Anthropic or Claude credential or endpoint in their environment,
+   and an agent that reports an Anthropic or Claude model is refused. See
+   *Agent tabs*.
 
 ## What 0.1.0 does
 
@@ -74,8 +80,9 @@ The README records these so they are not asked again.
    project; its tabs keep running.
 2. **Project.** The sidebar lists **all** of its tabs under the project's row, in
    the order the user drags them into.
-3. **Tab.** One **Claude tab** (one session) or one **shell tab** (one shell), in
-   the project's folder, marked ✳ or `>_` before its name. A Claude tab's name is
+3. **Tab.** One **Claude tab** (one session), one **shell tab** (one shell) or one
+   **agent tab** (one ACP agent session), in the project's folder, marked ✳, `>_`
+   or ◆ before its name. A Claude tab's name is
    its session's name; a shell tab's is the command running in it; either can be
    renamed.
 4. **Split.** Tabs can be split together, as in Arc's split view: a tree of
@@ -184,6 +191,79 @@ Nerd Font Mono 14 for shells and code. No light mode in 0.1.0.
 - The shell keeps running when the window closes. Reopening the window redraws its
   recent output (deskd keeps the last 2 MiB of each shell's output in memory).
 
+### Agent tabs
+
+An agent tab runs a coding agent other than Claude Code through the Agent Client
+Protocol (ACP), so desk never talks to a model API itself: the agent's own harness
+does, with the provider and keys it is configured with. The point is to use other
+models (abliteration.ai, through its OpenAI-compatible API) in harnesses built for
+them.
+
+- **Agents are configured, not built in.** deskd knows a short list, each with an
+  id, a name, the command that starts its ACP server and its own sign-in command:
+
+  | id | name | ACP command | sign-in |
+  |---|---|---|---|
+  | `opencode` | OpenCode | `opencode acp` | `opencode auth login` |
+  | `omp` | oh-my-pi | `omp acp` | `omp login` |
+
+  `~/Library/Application Support/desk/agents.json` (`{"agents": [...]}`) adds
+  agents or changes these by id: `name`, `command`, `args`, `signIn`, or
+  `disabled: true`. An agent is available when its command resolves on deskd's
+  PATH: the login shell's PATH, then the directories the home-manager module
+  passes in `DESK_AGENT_PATH` (`services.desk.agents.packages`, the profile, and
+  `~/.local/bin`). deskd looks again every minute and when a tab opens.
+- The new-tab sheet lists the available agents under Claude and the shell. The
+  tab is marked ◆ and named after the agent until the agent gives the session a
+  title; the header shows the agent and its current model.
+- **Protocol.** Per tab, deskd starts the agent in the project folder through the
+  official ACP TypeScript SDK (`@agentclientprotocol/sdk`), sends `initialize`
+  without the file-system or terminal client capabilities (the agent uses its own
+  tools), then `session/new`. The ACP session ID is stored with the tab; after a
+  restart deskd sends `session/load` when the agent advertises `loadSession`, and
+  the agent replays the conversation. Messages go as `session/prompt`, with
+  images when the agent's `promptCapabilities.image` is set. Esc sends
+  `session/cancel`.
+- **What shows.** `session/update` notifications fold into the Claude tab's
+  pieces: message chunks stream as assistant text, thought chunks as thinking,
+  `tool_call` and `tool_call_update` as one collapsed tool line (title, input,
+  result, diffs as a unified diff), `plan` as the task list, `usage_update` as the
+  context meter, `available_commands_update` as the `/` completions and
+  `session_info_update` as the tab's name. The status line, queue, drafts,
+  recall, attention, the working and waiting counts and notifications work as in
+  a Claude tab. Messages sent during a turn are queued for the next one: ACP has
+  no steering. The model can be switched from the header when the agent reports a
+  model option; effort, permission modes, MCP servers and runs are Claude Code's
+  and not shown.
+- **Permission requests** (`session/request_permission`) appear inline with
+  Allow and Deny, answered with the agent's allow-once or reject-once option.
+  Until answered, the turn waits.
+- **Sign-in.** When the agent answers that it needs authentication, the tab says
+  so with a **Sign in** button that opens a shell tab running the agent's own
+  sign-in command in the project. Keys stay with the agent; desk never sees or
+  stores them.
+
+#### The subscription rule in agent tabs
+
+What deskd enforces:
+
+1. **Environment.** Agent processes get the cleaned login environment (the
+   gate's list, see check 1) with every other `ANTHROPIC_*` and `CLAUDE_CODE_*`
+   variable removed too, so no Anthropic key, token or endpoint reaches them
+   from the environment.
+2. **Reported model.** When the agent reports its model (an ACP session config
+   option of category `model`, after `session/new` or `session/load` and on
+   every `config_option_update`), a model whose provider is Anthropic or whose
+   name is a Claude model refuses the tab before the first prompt, or stops it
+   during a turn. A Claude model is never offered in the header's model list.
+   An agent's own `anthropic` provider pointed at another vendor's endpoint is
+   refused too: give that provider its own id in the agent's config.
+
+What it cannot enforce: desk cannot read an agent's private configuration or
+key store. An agent that does not report its model, or reports a model under a
+name that hides what it is, or keeps an Anthropic key in its own config files,
+is out of desk's sight. The rule then rests on how the agent is configured.
+
 ### Attention
 
 A tab needs the user when its session waits on a permission request or a
@@ -290,7 +370,7 @@ The one source of truth for both languages. Services:
 
 - `Workspace`: list, add, rename, reorder and remove projects; split, close,
   resize, zoom and focus the window's project cards.
-- `Tabs`: open (a new Claude session, an existing one, or a shell), reorder,
+- `Tabs`: open (a new Claude session, an existing one, a shell, or an agent), reorder,
   rename and close tabs; split tabs together, unsplit, resize and zoom.
 - `Claude`: send a message (now or queued, with images), edit, reorder or drop a
   queued message, interrupt, answer a permission request, question or plan, set
@@ -389,8 +469,8 @@ that changes, the README must say so; desk cannot detect it.
   through better-sqlite3 and drizzle-orm, with drizzle-kit's migrations for the
   schema. Tables: projects (folder, name,
   order), the window's split tree of project cards, tabs (project, order, name,
-  kind and binding: Claude session ID, model, effort and permission mode, or shell
-  command), each project's splits of tabs with their ratios, each Claude tab's
+  kind and binding: Claude session ID, model, effort and permission mode; agent
+  id, ACP session ID and model; or shell command), each project's splits of tabs with their ratios, each Claude tab's
   draft and its queued messages. Each change the app asks for is
   one transaction.
 - Conversations live only in Claude Code's own transcripts, read through the SDK.
@@ -510,5 +590,5 @@ subscription.
   per tab, quoting a selection into the input box.
 - File tree, editor, git UI, worktrees.
 - Any board, ticket or orchestration view.
-- Agents other than Claude Code.
+- An agent tab attaching to an agent's earlier session from a list.
 - Any API-key, Console, cloud-provider or gateway path, ever.

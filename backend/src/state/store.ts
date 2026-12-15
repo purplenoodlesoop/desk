@@ -63,17 +63,32 @@ const treeOf = (row: NodeSelect, children: ReadonlyMap<string, readonly NodeSele
   return { kind: "branch", id: row.id, axis: row.axis, ratio: row.ratio, first, second };
 };
 
-const bindingOf = (row: typeof tabs.$inferSelect): Binding =>
-  row.kind === "claude"
-    ? {
+const bindingOf = (row: typeof tabs.$inferSelect): Binding => {
+  switch (row.kind) {
+    case "claude": {
+      return {
         kind: "claude",
         sessionId: row.sessionId ?? undefined,
         model: row.model ?? undefined,
         effort: row.effort ?? undefined,
         permissionMode: row.permissionMode ?? undefined,
         running: row.running,
-      }
-    : { kind: "shell", command: row.command ?? undefined };
+      };
+    }
+    case "agent": {
+      return {
+        kind: "agent",
+        agentId: row.agent ?? "",
+        sessionId: row.sessionId ?? undefined,
+        model: row.model ?? undefined,
+        running: row.running,
+      };
+    }
+    case "shell": {
+      return { kind: "shell", command: row.command ?? undefined };
+    }
+  }
+};
 
 const tabRow = (tab: Tab, projectId: string, position: number): typeof tabs.$inferInsert => {
   const common = { id: tab.id, projectId, position, name: tab.name, customName: tab.customName ?? null };
@@ -86,6 +101,16 @@ const tabRow = (tab: Tab, projectId: string, position: number): typeof tabs.$inf
         model: tab.binding.model ?? null,
         effort: tab.binding.effort ?? null,
         permissionMode: tab.binding.permissionMode ?? null,
+        running: tab.binding.running,
+      };
+    }
+    case "agent": {
+      return {
+        ...common,
+        kind: "agent",
+        agent: tab.binding.agentId,
+        sessionId: tab.binding.sessionId ?? null,
+        model: tab.binding.model ?? null,
         running: tab.binding.running,
       };
     }

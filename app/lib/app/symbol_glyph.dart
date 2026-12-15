@@ -20,6 +20,7 @@ class SymbolGlyph extends StatelessWidget {
     "✶": 0.25,
     "✻": 0.202,
     "✽": 0.202,
+    "◆": 0.24,
   };
 
   @override

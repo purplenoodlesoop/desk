@@ -50,6 +50,7 @@ enum TabKind {
   TAB_KIND_UNSPECIFIED = 0;
   TAB_KIND_CLAUDE = 1;
   TAB_KIND_SHELL = 2;
+  TAB_KIND_AGENT = 3;
 }
 
 message Tab {
@@ -61,6 +62,9 @@ message Tab {
   google.protobuf.Timestamp attention_since = 6;
   string session_id = 7;
   Activity activity = 8;
+  // For an agent tab: which configured ACP agent it runs, and its name.
+  string agent_id = 9;
+  string agent_name = 10;
 }
 
 message Project {
@@ -91,10 +95,21 @@ message Sidebar {
   bool collapsed = 2;
 }
 
+// An ACP coding agent desk knows how to run. It is available when its
+// command resolves on deskd's PATH; sign_in is the agent's own sign-in
+// command, run in a shell tab.
+message Agent {
+  string id = 1;
+  string name = 2;
+  bool available = 3;
+  string sign_in = 4;
+}
+
 message WorkspaceSnapshot {
   repeated Project projects = 1;
   WindowLayout window = 2;
   Sidebar sidebar = 3;
+  repeated Agent agents = 4;
 }
 
 message GetRequest {}

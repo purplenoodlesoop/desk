@@ -26,6 +26,14 @@ const claudeBinding = fc.record({
   running: fc.boolean(),
 }, plain);
 
+const agentBinding = fc.record({
+  kind: fc.constant("agent" as const),
+  agentId: fc.constantFrom("opencode", "omp"),
+  sessionId: maybe(fc.string({ minLength: 1, maxLength: 30 })),
+  model: maybe(text),
+  running: fc.boolean(),
+}, plain);
+
 const shellBinding = fc.record({ kind: fc.constant("shell" as const), command: maybe(text) }, plain);
 
 const draft: fc.Arbitrary<Draft> = fc
@@ -39,7 +47,7 @@ const queue: fc.Arbitrary<Queue> = fc.uniqueArray(
 
 type Extras = {
   readonly names: readonly (string | undefined)[];
-  readonly claude: readonly Extract<Binding, { kind: "claude" }>[];
+  readonly claude: readonly Extract<Binding, { kind: "claude" | "agent" }>[];
   readonly shell: readonly Extract<Binding, { kind: "shell" }>[];
   readonly drafts: readonly (Draft | undefined)[];
   readonly queues: readonly (Queue | undefined)[];
@@ -47,7 +55,7 @@ type Extras = {
 
 const extras: fc.Arbitrary<Extras> = fc.record({
   names: fc.array(maybe(text), { maxLength: 60 }),
-  claude: fc.array(claudeBinding, { maxLength: 60 }),
+  claude: fc.array(fc.oneof(claudeBinding, agentBinding), { maxLength: 60 }),
   shell: fc.array(shellBinding, { maxLength: 60 }),
   drafts: fc.array(maybe(draft), { maxLength: 60 }),
   queues: fc.array(maybe(queue), { maxLength: 60 }),
@@ -67,7 +75,7 @@ const decorate = (workspace: Workspace, more: Extras): Stored => {
       }),
     })),
   };
-  const claudeTabs = decorated.projects.flatMap((project) => project.tabs).filter((tab) => tab.binding.kind === "claude");
+  const claudeTabs = decorated.projects.flatMap((project) => project.tabs).filter((tab) => tab.binding.kind !== "shell");
   return {
     workspace: decorated,
     drafts: new Map(claudeTabs.flatMap((tab, index) => {

@@ -11,6 +11,7 @@ import {
 } from "../gen/desk/v1/status_pb.js";
 import {
   Activity,
+  AgentSchema,
   Attention,
   Folding as ProtoFolding,
   ProjectSchema,
@@ -25,7 +26,8 @@ import { TurnState } from "../gen/desk/v1/claude_pb.js";
 import type { SignIn } from "../gate/sign-in.ts";
 import type { Edge, Tree } from "../layout/tree.ts";
 import { strongest, type Mark } from "../attention.ts";
-import type { Folding, Tab, Workspace } from "../layout/workspace.ts";
+import type { Binding, Folding, Tab, Workspace } from "../layout/workspace.ts";
+import type { KnownAgent } from "../agent/registry.ts";
 import { RefusedError } from "../refused.ts";
 import type { LimitLevel, Usage } from "../status/usage.ts";
 
@@ -123,10 +125,35 @@ export const activityOfTurn = (turn: TurnState, backgroundRunning: boolean): Act
   }
 };
 
+const kindOf = (binding: Binding): TabKind => {
+  switch (binding.kind) {
+    case "claude": {
+      return TabKind.CLAUDE;
+    }
+    case "shell": {
+      return TabKind.SHELL;
+    }
+    case "agent": {
+      return TabKind.AGENT;
+    }
+  }
+};
+
+const agentFields = (binding: Binding, agents: readonly KnownAgent[]): { readonly agentId?: string; readonly agentName?: string } => {
+  if (binding.kind !== "agent") {
+    return {};
+  }
+  const { agentId } = binding;
+  return { agentId, agentName: agents.find((agent) => agent.id === agentId)?.name ?? agentId };
+};
+
+const sessionOf = (binding: Binding): string => (binding.kind === "shell" ? "" : (binding.sessionId ?? ""));
+
 export const workspaceSnapshot = (
   workspace: Workspace,
   markOf: (tabId: string) => Mark,
   activityOf: (tabId: string) => Activity,
+  agents: readonly KnownAgent[],
 ): WorkspaceSnapshot =>
   create(WorkspaceSnapshotSchema, {
     projects: workspace.projects.map((project) => {
@@ -142,11 +169,12 @@ export const workspaceSnapshot = (
             id: tab.id,
             projectId: project.id,
             name: displayName(tab),
-            kind: tab.binding.kind === "claude" ? TabKind.CLAUDE : TabKind.SHELL,
+            kind: kindOf(tab.binding),
             attention: attentionOf(mark),
             ...(mark.kind === "none" ? {} : { attentionSince: timestampFromDate(mark.since) }),
-            sessionId: tab.binding.kind === "claude" ? (tab.binding.sessionId ?? "") : "",
+            sessionId: sessionOf(tab.binding),
             activity: activityOf(tab.id),
+            ...agentFields(tab.binding, agents),
           });
         }),
         splits: project.splits.map(splitOf),
@@ -167,6 +195,9 @@ export const workspaceSnapshot = (
       width: workspace.sidebar.width ?? 0,
       collapsed: workspace.sidebar.collapsed,
     }),
+    agents: agents.map((agent) =>
+      create(AgentSchema, { id: agent.id, name: agent.name, available: agent.path !== undefined, signIn: agent.signIn }),
+    ),
   });
 
 const limitStatusOf = (level: LimitLevel): LimitStatus => {

@@ -7,6 +7,7 @@ export type Paths = {
   readonly database: string;
   readonly pastes: string;
   readonly images: string;
+  readonly agents: string;
 };
 
 export const pathsFrom = (env: Readonly<Record<string, string | undefined>>): Paths => {
@@ -17,5 +18,6 @@ export const pathsFrom = (env: Readonly<Record<string, string | undefined>>): Pa
     database: join(home, "desk.sqlite"),
     pastes: join(home, "pastes"),
     images: join(home, "images"),
+    agents: join(home, "agents.json"),
   };
 };

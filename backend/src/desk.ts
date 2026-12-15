@@ -8,9 +8,11 @@ import { stat, writeFile, mkdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
 import { basename, isAbsolute, join } from "node:path";
 import * as attention from "./attention.ts";
+import { createAgentSession } from "./agent/session.ts";
+import { loadAgents, type KnownAgent } from "./agent/registry.ts";
 import { createSession, type Session } from "./claude/session.ts";
 import type { Sdk } from "./claude/sdk.ts";
-import type { Environment } from "./gate/environment.ts";
+import { agentEnvironment, type Environment } from "./gate/environment.ts";
 import { judgeSignIn, unknownSignIn } from "./gate/sign-in.ts";
 import type { Bus } from "./events/bus.ts";
 import { readAuthStatus } from "./host/auth-status.ts";
@@ -34,6 +36,7 @@ export type DeskDeps = {
   readonly bus: Bus;
   readonly sdk: Sdk;
   readonly env: Environment;
+  readonly agentPath: readonly string[];
   readonly shell: string;
   readonly claude: () => Promise<string | undefined>;
   readonly images: Images;
@@ -45,7 +48,8 @@ export type DeskDeps = {
 export type OpenWhat =
   | { readonly kind: "newClaude" }
   | { readonly kind: "attachClaude"; readonly sessionId: string }
-  | { readonly kind: "newShell"; readonly command: string | undefined };
+  | { readonly kind: "newShell"; readonly command: string | undefined }
+  | { readonly kind: "newAgent"; readonly agentId: string };
 
 export type Desk = ReturnType<typeof createDesk>;
 
@@ -53,12 +57,16 @@ const usagePollMs = 10 * 60 * 1000;
 
 const signInCheckMs = 60 * 60 * 1000;
 
+const agentsCheckMs = 60 * 1000;
+
 const emptyDraft: Draft = { text: "", images: [] };
 
 export const createDesk = (deps: DeskDeps) => {
   const self = {
     stored: deps.store.load(),
     sessions: new Map<string, Session>(),
+    agentSessions: new Map<string, Session>(),
+    agents: [] as readonly KnownAgent[],
     terminals: new Map<string, Terminal>(),
     signals: new Map<string, attention.Signals>(),
     activities: new Map<string, Activity>(),
@@ -88,7 +96,11 @@ export const createDesk = (deps: DeskDeps) => {
 
   const activityOf = (tabId: string): Activity => self.activities.get(tabId) ?? Activity.IDLE;
 
-  const snapshot = (): WorkspaceSnapshot => workspaceSnapshot(self.stored.workspace, markOf, activityOf);
+  const agentEnv = agentEnvironment(deps.env, deps.agentPath);
+
+  const agentOf = (agentId: string): KnownAgent | undefined => self.agents.find((agent) => agent.id === agentId);
+
+  const snapshot = (): WorkspaceSnapshot => workspaceSnapshot(self.stored.workspace, markOf, activityOf, self.agents);
 
   const publishWorkspace = (): void => {
     deps.bus.publish({ case: "workspace", value: snapshot() });
@@ -163,11 +175,14 @@ export const createDesk = (deps: DeskDeps) => {
         value: {
           tabId,
           title: displayName(tab),
-          body: now.kind === "needsYou" ? `Claude needs you in ${project.name}` : `Claude finished in ${project.name}`,
+          body: `${who(tab)} ${now.kind === "needsYou" ? "needs you" : "finished"} in ${project.name}`,
         },
       });
     }
   };
+
+  const who = (tab: layout.Tab): string =>
+    tab.binding.kind === "agent" ? (agentOf(tab.binding.agentId)?.name ?? tab.binding.agentId) : "Claude";
 
   const setAutoName = (tabId: string, name: string): void => {
     const tab = layout.findTab(self.stored.workspace, tabId);
@@ -325,6 +340,84 @@ export const createDesk = (deps: DeskDeps) => {
     self.sessions.set(tabId, session);
   };
 
+  const persistAgentBinding = (tabId: string, patch: Partial<Omit<layout.AgentBinding, "kind" | "agentId">>): void => {
+    if (self.stopping) {
+      return;
+    }
+    const tab = layout.findTab(self.stored.workspace, tabId);
+    if (tab?.binding.kind !== "agent") {
+      return;
+    }
+    const binding: layout.AgentBinding = { ...tab.binding, ...patch };
+    const changedSession = patch.sessionId !== undefined && patch.sessionId !== tab.binding.sessionId;
+    if (quietly(layout.updateTab(self.stored.workspace, tabId, (each) => ({ ...each, binding }))) && changedSession) {
+      publishWorkspace();
+    }
+  };
+
+  const startAgentSession = (tab: layout.Tab, project: layout.Project): void => {
+    if (tab.binding.kind !== "agent") {
+      return;
+    }
+    const tabId = tab.id;
+    const { agentId } = tab.binding;
+    const session = createAgentSession(
+      { agent: () => agentOf(agentId), env: agentEnv, images: deps.images, log: deps.log, now: deps.now },
+      {
+        tabId,
+        cwd: project.folder,
+        binding: tab.binding,
+        queue: self.stored.queues.get(tabId) ?? [],
+        draft: self.stored.drafts.get(tabId) ?? emptyDraft,
+      },
+      {
+        state: (value) => {
+          deps.bus.publish({ case: "claudeState", value });
+          noteActivity(tabId, value.turn, false);
+        },
+        item: (item) => {
+          deps.bus.publish({ case: "item", value: { tabId, item } });
+        },
+        delta: (itemId, text) => {
+          deps.bus.publish({ case: "textDelta", value: { tabId, itemId, text } });
+        },
+        historyReset: () => {
+          deps.bus.publish({ case: "historyReset", value: { tabId } });
+        },
+        binding: (patch) => {
+          persistAgentBinding(tabId, patch);
+        },
+        queue: (queue) => {
+          if (!self.stopping) {
+            save({ ...self.stored, queues: new Map([...self.stored.queues, [tabId, queue]]) });
+          }
+        },
+        draft: (draft) => {
+          save({ ...self.stored, drafts: new Map([...self.stored.drafts, [tabId, draft]]) });
+        },
+        waiting: (waiting) => {
+          updateSignals(tabId, (signals) => attention.pending(signals, waiting, deps.now()));
+        },
+        turnFinished: () => {
+          updateSignals(tabId, (signals) => attention.turnFinished(signals, self.view, tabId, deps.now()));
+        },
+        name: (name) => {
+          setAutoName(tabId, name);
+        },
+      },
+    );
+    self.agentSessions.set(tabId, session);
+  };
+
+  const refreshAgents = async (): Promise<void> => {
+    const agents = await loadAgents({ file: deps.paths.agents, env: agentEnv, log: deps.log });
+    if (JSON.stringify(agents) !== JSON.stringify(self.agents)) {
+      self.agents = agents;
+      deps.log(`agents: ${agents.map((agent) => `${agent.id} ${agent.path ?? "not found"}`).join(", ")}`);
+      publishWorkspace();
+    }
+  };
+
   const startTerminal = (tab: layout.Tab, project: layout.Project, command: string | undefined): void => {
     if (tab.binding.kind !== "shell") {
       return;
@@ -354,6 +447,8 @@ export const createDesk = (deps: DeskDeps) => {
   const stopTab = (tabId: string): void => {
     self.sessions.get(tabId)?.close();
     self.sessions.delete(tabId);
+    self.agentSessions.get(tabId)?.close();
+    self.agentSessions.delete(tabId);
     self.terminals.get(tabId)?.close();
     self.terminals.delete(tabId);
     self.signals.delete(tabId);
@@ -379,7 +474,7 @@ export const createDesk = (deps: DeskDeps) => {
   };
 
   const sessionOrThrow = (tabId: string): Session => {
-    const session = self.sessions.get(tabId);
+    const session = self.sessions.get(tabId) ?? self.agentSessions.get(tabId);
     if (session === undefined) {
       throw new RefusedError(layout.findTab(self.stored.workspace, tabId) === undefined ? "notFound" : "invalid", "Not a Claude tab");
     }
@@ -411,9 +506,12 @@ export const createDesk = (deps: DeskDeps) => {
     for (const project of self.stored.workspace.projects) {
       for (const tab of project.tabs) {
         startSession(tab, project);
+        startAgentSession(tab, project);
         startTerminal(tab, project, undefined);
       }
     }
+    background(refreshAgents)();
+    setInterval(background(refreshAgents), agentsCheckMs).unref();
     background(async () => {
       await checkSignIn();
       await pollUsage();
@@ -424,8 +522,9 @@ export const createDesk = (deps: DeskDeps) => {
 
   const shutdown = (): void => {
     self.stopping = true;
-    for (const tabId of [...self.sessions.keys(), ...self.terminals.keys()]) {
+    for (const tabId of [...self.sessions.keys(), ...self.agentSessions.keys(), ...self.terminals.keys()]) {
       self.sessions.get(tabId)?.close();
+      self.agentSessions.get(tabId)?.close();
       self.terminals.get(tabId)?.close();
     }
   };
@@ -510,6 +609,7 @@ export const createDesk = (deps: DeskDeps) => {
       for (const tabId of shown) {
         updateSignals(tabId, (signals) => attention.viewed(signals, self.view, tabId));
         self.sessions.get(tabId)?.ensureStarted();
+        self.agentSessions.get(tabId)?.ensureStarted();
       }
     },
 
@@ -546,16 +646,33 @@ export const createDesk = (deps: DeskDeps) => {
               binding: { kind: "shell", command: what.command },
             };
           }
+          case "newAgent": {
+            await refreshAgents();
+            const agent = agentOf(what.agentId);
+            if (agent === undefined) {
+              throw new RefusedError("notFound", "No such agent");
+            }
+            if (agent.path === undefined) {
+              throw new RefusedError("failedPrecondition", `${agent.name} (${agent.command}) was not found on deskd's PATH`);
+            }
+            return {
+              id,
+              name: agent.name,
+              customName: undefined,
+              binding: { kind: "agent", agentId: agent.id, sessionId: undefined, model: undefined, running: false },
+            };
+          }
         }
       })();
       apply(layout.openTab(self.stored.workspace, projectId, tab, placement, randomUUID()));
       startSession(tab, project);
+      startAgentSession(tab, project);
       startTerminal(tab, project, what.kind === "newShell" ? what.command : undefined);
       return id;
     },
     closeTab: (tabId: string, confirmed: boolean): boolean => {
       tabOrThrow(tabId);
-      if (self.sessions.get(tabId)?.isWorking() === true && !confirmed) {
+      if ((self.sessions.get(tabId) ?? self.agentSessions.get(tabId))?.isWorking() === true && !confirmed) {
         return true;
       }
       stopTab(tabId);

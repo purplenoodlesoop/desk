@@ -21,7 +21,9 @@ import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
 class ComposerBox extends SteadyWatch {
-  const ComposerBox({required super.tab, super.key});
+  const ComposerBox({required super.tab, this.steers = true, super.key});
+
+  final bool steers;
 
   @override
   Widget show(BuildContext context, ClaudeTabState? state) {
@@ -43,7 +45,8 @@ class ComposerBox extends SteadyWatch {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (queue.isNotEmpty) QueueRows(tab: tab, queue: queue),
+            if (queue.isNotEmpty)
+              QueueRows(tab: tab, queue: queue, steers: steers),
             StatusLine(tab: tab),
             ValueListenableBuilder(
               valueListenable: composer.field,
@@ -59,6 +62,7 @@ class ComposerBox extends SteadyWatch {
               tab: tab,
               composer: composer,
               during: state?.duringTurn ?? false,
+              steers: steers,
               commands: state?.slashCommands ?? const [],
             ),
           ],
@@ -73,12 +77,14 @@ class _Field extends StatelessWidget {
     required this.tab,
     required this.composer,
     required this.during,
+    required this.steers,
     required this.commands,
   });
 
   final String tab;
   final Composer composer;
   final bool during;
+  final bool steers;
   final List<String> commands;
 
   KeyEventResult _key(BuildContext context, KeyEvent event) {
@@ -160,9 +166,11 @@ class _Field extends StatelessWidget {
         style: TextStyle(fontSize: 12.5, color: Tone.text.color, height: 1.45),
         cursorColor: Tone.accent.color,
         decoration: InputDecoration.collapsed(
-          hintText: during
-              ? "Message · ↩ queue · ⌥↩ steer · Esc interrupts"
-              : "Message",
+          hintText: switch ((during, steers)) {
+            (true, true) => "Message · ↩ queue · ⌥↩ steer · Esc interrupts",
+            (true, false) => "Message · ↩ queue · Esc interrupts",
+            _ => "Message",
+          },
           hintStyle: TextStyle(fontSize: 12.5, color: Tone.quiet.color),
         ),
       ),

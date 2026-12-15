@@ -14,12 +14,16 @@ class Refused extends StatelessWidget {
     required this.project,
     required this.reason,
     required this.signIn,
+    this.agent = "",
+    this.signInCommand = "claude auth login",
     super.key,
   });
 
   final Project project;
   final String reason;
   final bool signIn;
+  final String agent;
+  final String signInCommand;
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +39,7 @@ class Refused extends StatelessWidget {
             lines.first,
             style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w600),
           ),
-          if (signIn)
+          if (signIn && agent.isEmpty)
             Text(
               "desk runs Claude only on your Claude subscription, "
               "so nothing was sent.",
@@ -79,7 +83,7 @@ class Refused extends StatelessWidget {
                     tabOpened,
                     OpenRequest(
                       projectId: project.id,
-                      newShell: NewShell(command: "claude auth login"),
+                      newShell: NewShell(command: signInCommand),
                       placement: Placement(alone: Alone()),
                     ),
                   ),
@@ -88,15 +92,18 @@ class Refused extends StatelessWidget {
                   height: 34,
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   alignment: Alignment.center,
-                  child: const Text(
-                    "Sign in with claude.ai",
-                    style: TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+                  child: Text(
+                    agent.isEmpty ? "Sign in with claude.ai" : "Sign in",
+                    style: const TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
+                    ),
                   ),
                 ),
               ),
             ),
             Text(
-              "Opens a shell tab running claude auth login.",
+              "Opens a shell tab running $signInCommand.",
               style: TextStyle(fontSize: 12, color: Tone.quiet.color),
             ),
           ],

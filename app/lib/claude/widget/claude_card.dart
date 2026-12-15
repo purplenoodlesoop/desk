@@ -48,10 +48,11 @@ class ClaudeCard extends StatelessWidget {
           _Tasks(tab: tab.id),
           if (query != null) _Find(tab: tab.id, query: query),
           Expanded(
-            child: _Body(project: project, tab: tab.id, query: query),
+            child: _Body(project: project, entry: tab, query: query),
           ),
-          _Limits(project: project, tab: tab.id),
-          ComposerBox(tab: tab.id),
+          if (tab.kind == TabKind.TAB_KIND_CLAUDE)
+            _Limits(project: project, tab: tab.id),
+          ComposerBox(tab: tab.id, steers: tab.kind == TabKind.TAB_KIND_CLAUDE),
         ],
       ),
     );
@@ -91,28 +92,40 @@ class _Find extends TabWatch<IList<Item>?> {
   );
 }
 
-class _Body extends TabWatch<(String, bool)> {
-  const _Body({required this.project, required super.tab, required this.query});
+class _Body extends TabWatch<(String, String, bool)> {
+  _Body({required this.project, required this.entry, required this.query})
+    : super(tab: entry.id);
 
   final Project project;
+  final Tab entry;
   final String? query;
 
   @override
-  (String, bool) pick(IMap<String, Transcript> value) {
+  (String, String, bool) pick(IMap<String, Transcript> value) {
     final transcript = value[tab];
-    return (transcript?.known?.failure ?? "", transcript is Loaded);
+    return (
+      transcript?.known?.failure ?? "",
+      transcript?.known?.signIn ?? "",
+      transcript is Loaded,
+    );
   }
 
   @override
-  Widget show(BuildContext context, (String, bool) value) => switch (value) {
-    (final failure, _) when failure.isNotEmpty => Refused(
-      project: project,
-      reason: failure,
-      signIn: true,
-    ),
-    (_, true) => TranscriptList(tab: tab, query: query),
-    _ => const SizedBox.shrink(),
-  };
+  Widget show(BuildContext context, (String, String, bool) value) =>
+      switch (value) {
+        (final failure, final signIn, _) when failure.isNotEmpty =>
+          entry.kind == TabKind.TAB_KIND_AGENT
+              ? Refused(
+                  project: project,
+                  reason: failure,
+                  signIn: signIn.isNotEmpty,
+                  agent: entry.agentName,
+                  signInCommand: signIn,
+                )
+              : Refused(project: project, reason: failure, signIn: true),
+        (_, _, true) => TranscriptList(tab: tab, query: query),
+        _ => const SizedBox.shrink(),
+      };
 }
 
 class _Limits extends SteadyWatch {

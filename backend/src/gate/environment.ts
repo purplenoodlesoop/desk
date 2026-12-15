@@ -47,3 +47,14 @@ export const cleanEnvironment = (
       value === undefined || isScrubbed(name) ? [] : [[name, value]],
     ),
   );
+
+const agentScrubbedPrefixes = ["ANTHROPIC_", "CLAUDE_CODE_"] as const;
+
+export const isScrubbedForAgents = (name: string): boolean =>
+  isScrubbed(name) || agentScrubbedPrefixes.some((prefix) => name.startsWith(prefix));
+
+export const agentEnvironment = (env: Environment, extraPath: readonly string[]): Environment => {
+  const kept = Object.fromEntries(Object.entries(env).filter(([name]) => !isScrubbedForAgents(name)));
+  const path = [...(env["PATH"] ?? "").split(":"), ...extraPath].filter((dir) => dir !== "");
+  return { ...kept, PATH: [...new Set(path)].join(":") };
+};

@@ -43,7 +43,7 @@ export const readLoginEnvironment = async (
   return ran.ok ? parse(ran.stdout) : undefined;
 };
 
-const executable = async (file: string): Promise<boolean> => {
+export const executable = async (file: string): Promise<boolean> => {
   try {
     await access(file, constants.X_OK);
     return true;

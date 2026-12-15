@@ -11,6 +11,7 @@ import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/workspace/store/sessions.dart";
 import "package:desk/workspace/store/tab_actions.dart";
+import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
@@ -33,6 +34,10 @@ class NewTabSheet extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final open = project.tabs.map((tab) => tab.sessionId).toSet();
+    final agents = context
+        .state(workspace)
+        .agents
+        .where((agent) => agent.available);
     final continuing =
         (context.state(sessions)[project.id] ??
                 const IListConst<SessionSummary>([]))
@@ -77,6 +82,16 @@ class NewTabSheet extends StatelessWidget {
                   primary: false,
                   onTap: () => _open(context, _alone..newShell = NewShell()),
                 ),
+                for (final agent in agents)
+                  _Choice(
+                    label: "New ${agent.name} session",
+                    keys: "",
+                    primary: false,
+                    onTap: () => _open(
+                      context,
+                      _alone..newAgent = NewAgent(agentId: agent.id),
+                    ),
+                  ),
                 if (continuing.isNotEmpty)
                   Padding(
                     padding: const EdgeInsets.only(top: 10),

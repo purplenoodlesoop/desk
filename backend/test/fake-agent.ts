@@ -1,0 +1,96 @@
+import { Readable, Writable } from "node:stream";
+import { agent, ndJsonStream, PROTOCOL_VERSION, RequestError, type AgentContext, type SessionUpdate } from "@agentclientprotocol/sdk";
+
+const scenario = process.argv[2] ?? "turn";
+
+const sessionId = "fake-session";
+
+const model = scenario === "anthropic" ? "anthropic/claude-sonnet-4" : "abliteration/abliterated-model";
+
+const configOptions = [
+  {
+    id: "model",
+    name: "Model",
+    category: "model",
+    type: "select" as const,
+    currentValue: model,
+    options: [
+      { value: model, name: model },
+      { value: "other/model", name: "Other / Model" },
+    ],
+  },
+];
+
+const cancelled: { resolve: () => void } = { resolve: () => undefined };
+
+const say = (client: AgentContext, update: SessionUpdate): Promise<void> => client.notify("session/update", { sessionId, update });
+
+const text = (value: string): SessionUpdate => ({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: value } });
+
+const scenarios: Readonly<Record<string, (client: AgentContext) => Promise<"end_turn" | "cancelled">>> = {
+  turn: async (client) => {
+    await say(client, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Looking at the files" } });
+    await say(client, { sessionUpdate: "tool_call", toolCallId: "call-1", title: "ls src", kind: "execute", status: "pending", rawInput: { command: "ls src" } });
+    await say(client, {
+      sessionUpdate: "tool_call_update",
+      toolCallId: "call-1",
+      status: "completed",
+      content: [{ type: "content", content: { type: "text", text: "main.ts" } }],
+    });
+    await say(client, {
+      sessionUpdate: "plan",
+      entries: [
+        { content: "Read main.ts", priority: "high", status: "completed" },
+        { content: "Answer", priority: "medium", status: "in_progress" },
+      ],
+    });
+    await say(client, text("There is "));
+    await say(client, text("one file."));
+    return "end_turn";
+  },
+  permission: async (client) => {
+    await say(client, { sessionUpdate: "tool_call", toolCallId: "call-2", title: "rm -rf build", kind: "execute", status: "pending" });
+    const answer = await client.request("session/request_permission", {
+      sessionId,
+      toolCall: { toolCallId: "call-2", title: "rm -rf build" },
+      options: [
+        { optionId: "yes", name: "Allow", kind: "allow_once" },
+        { optionId: "no", name: "Reject", kind: "reject_once" },
+      ],
+    });
+    await say(client, text(answer.outcome.outcome === "selected" ? `chose ${answer.outcome.optionId}` : "cancelled"));
+    return "end_turn";
+  },
+  cancel: async (client) => {
+    await say(client, text("working"));
+    await new Promise<void>((resolve) => {
+      cancelled.resolve = resolve;
+    });
+    return "cancelled";
+  },
+  env: async (client) => {
+    const names = Object.keys(process.env).filter((name) => /ANTHROPIC|CLAUDE/u.test(name));
+    await say(client, text(JSON.stringify(names)));
+    return "end_turn";
+  },
+};
+
+const respond = scenarios[scenario] ?? scenarios["turn"];
+
+agent({ name: "fake" })
+  .onRequest("initialize", () => ({
+    protocolVersion: PROTOCOL_VERSION,
+    agentCapabilities: { loadSession: false, promptCapabilities: { image: true } },
+    authMethods: [{ id: "login", name: "Log in" }],
+  }))
+  .onRequest("session/new", () => {
+    if (scenario === "auth") {
+      throw RequestError.authRequired();
+    }
+    return { sessionId, configOptions };
+  })
+  .onRequest("session/prompt", async ({ client }) => ({ stopReason: respond === undefined ? "end_turn" : await respond(client) }))
+  .onNotification("session/cancel", () => {
+    cancelled.resolve();
+  })
+  .connect(ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin)));

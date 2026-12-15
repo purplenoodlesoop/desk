@@ -10,10 +10,16 @@ import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
 class QueueRows extends StatelessWidget {
-  const QueueRows({required this.tab, required this.queue, super.key});
+  const QueueRows({
+    required this.tab,
+    required this.queue,
+    required this.steers,
+    super.key,
+  });
 
   final String tab;
   final List<QueuedMessage> queue;
+  final bool steers;
 
   @override
   Widget build(BuildContext context) => ReorderableListView(
@@ -38,17 +44,18 @@ class QueueRows extends StatelessWidget {
         ReorderableDragStartListener(
           key: ValueKey(message.id),
           index: index,
-          child: _Row(tab: tab, message: message),
+          child: _Row(tab: tab, message: message, steers: steers),
         ),
     ],
   );
 }
 
 class _Row extends StatelessWidget {
-  const _Row({required this.tab, required this.message});
+  const _Row({required this.tab, required this.message, required this.steers});
 
   final String tab;
   final QueuedMessage message;
+  final bool steers;
 
   @override
   Widget build(BuildContext context) => Container(
@@ -78,14 +85,15 @@ class _Row extends StatelessWidget {
             ),
           ),
         ),
-        Press(
-          onTap: () => unawaited(context.fire(queuedSteered, (tab, message))),
-          decoration: BoxDecoration(borderRadius: BorderRadius.circular(5)),
-          child: Text(
-            "⌥↩ steer now",
-            style: TextStyle(fontSize: 12, color: Tone.quiet.color),
+        if (steers)
+          Press(
+            onTap: () => unawaited(context.fire(queuedSteered, (tab, message))),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(5)),
+            child: Text(
+              "⌥↩ steer now",
+              style: TextStyle(fontSize: 12, color: Tone.quiet.color),
+            ),
           ),
-        ),
       ],
     ),
   );

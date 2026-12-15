@@ -16,6 +16,9 @@ const whatOf = (what: OpenRequest["what"]): OpenWhat => {
     case "newShell": {
       return { kind: "newShell", command: what.value.command === "" ? undefined : what.value.command };
     }
+    case "newAgent": {
+      return { kind: "newAgent", agentId: what.value.agentId };
+    }
     case undefined: {
       throw new RefusedError("invalid", "Say what the tab opens");
     }

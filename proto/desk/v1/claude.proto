@@ -190,6 +190,11 @@ message ClaudeTabState {
   Liveness liveness = 14;
   repeated BackgroundTask background = 15;
   repeated Run runs = 16;
+  // Agent tabs only: the provider of the agent's current model when the
+  // agent reports it, and the agent's own sign-in command once the agent
+  // has said it needs authentication.
+  string provider = 17;
+  string sign_in = 18;
 }
 
 message AgentUsage {

@@ -31,6 +31,7 @@ const main = async (): Promise<void> => {
     bus,
     sdk: agentSdk,
     env,
+    agentPath: (process.env["DESK_AGENT_PATH"] ?? "").split(":").filter((dir) => dir.startsWith("/")),
     shell,
     claude: () => resolveExecutable("claude", env),
     images,

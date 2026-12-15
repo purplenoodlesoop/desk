@@ -45,6 +45,7 @@ final commands = Store<bool>.accum((ctx) {
         request.newShell = NewShell();
       case OpenRequest_What.newClaude ||
           OpenRequest_What.attachClaude ||
+          OpenRequest_What.newAgent ||
           OpenRequest_What.notSet:
         request.newClaude = NewClaude();
     }

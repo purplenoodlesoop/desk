@@ -51,7 +51,8 @@ class SettingsMenu extends StatelessWidget {
               ),
             ),
           ),
-        for (final mode in Mode.values)
+        for (final mode
+            in state.permissionMode.isEmpty ? const <Mode>[] : Mode.values)
           _Choice(
             label: mode.label,
             chosen: mode.value == state.permissionMode,

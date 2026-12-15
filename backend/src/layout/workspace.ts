@@ -28,7 +28,15 @@ export type ShellBinding = {
   readonly command: string | undefined;
 };
 
-export type Binding = ClaudeBinding | ShellBinding;
+export type AgentBinding = {
+  readonly kind: "agent";
+  readonly agentId: string;
+  readonly sessionId: string | undefined;
+  readonly model: string | undefined;
+  readonly running: boolean;
+};
+
+export type Binding = ClaudeBinding | ShellBinding | AgentBinding;
 
 export type Tab = {
   readonly id: string;

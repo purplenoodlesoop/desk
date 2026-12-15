@@ -3,9 +3,9 @@ import "dart:async";
 import "package:caffeine/caffeine.dart";
 import "package:desk/claude/model/transcript.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
-import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/link/store/desk.dart";
 import "package:desk/link/store/link.dart";
+import "package:desk/workspace/model/kind.dart";
 import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
@@ -17,7 +17,7 @@ final transcripts = Store<IMap<String, Transcript>>.accum((ctx) {
     final snapshot = workspace(ctx);
     for (final id in snapshot.shownTabs) {
       final kind = snapshot.tab(id)?.kind;
-      if (kind == TabKind.TAB_KIND_CLAUDE && now[id] is! Loading) {
+      if ((kind?.converses ?? false) && now[id] is! Loading) {
         if (now[id] is! Loaded) {
           unawaited(historyWanted(ctx, id));
         }

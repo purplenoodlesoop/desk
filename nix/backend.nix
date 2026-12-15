@@ -22,7 +22,7 @@ let
   npmDeps = pkgs.fetchNpmDeps {
     name = "deskd-npm-deps";
     src = manifests;
-    hash = "sha256-MHXBcOvkA0Jmd8mX2thRHIYG4vDP/drPDf5WS1ymtfU=";
+    hash = "sha256-92Nl2Z7WzkCLG3B3Vksk+zrlVlO1kb20TroPIBWMcOw=";
   };
 
   # Install scripts stay off: the two native addons are compiled here from

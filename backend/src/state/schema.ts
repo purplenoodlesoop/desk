@@ -16,7 +16,7 @@ export const tabs = sqliteTable("tabs", {
     .notNull()
     .references(() => projects.id, { onDelete: "cascade" }),
   position: integer().notNull(),
-  kind: text({ enum: ["claude", "shell"] }).notNull(),
+  kind: text({ enum: ["claude", "shell", "agent"] }).notNull(),
   name: text().notNull(),
   customName: text("custom_name"),
   sessionId: text("session_id"),
@@ -24,6 +24,7 @@ export const tabs = sqliteTable("tabs", {
   effort: text(),
   permissionMode: text("permission_mode"),
   command: text(),
+  agent: text(),
   running: integer({ mode: "boolean" }).notNull().default(false),
 });
 

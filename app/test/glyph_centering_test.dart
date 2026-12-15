@@ -107,11 +107,15 @@ void main() {
   testWidgets("symbol marks sit centred on their label", (tester) async {
     final probe = _Probe(tester);
     await probe.fonts();
-    for (final char in ["·", "✢", "✳", "✶", "✻", "✽"]) {
+    for (final char in ["·", "✢", "✳", "✶", "✻", "✽", "◆"]) {
       final (mark, label) = await probe.measure(
         SymbolGlyph(char, color: const Color(0xFFFF0000)),
       );
-      expect((mark.middle - label.middle).abs(), lessThanOrEqualTo(0.5));
+      expect(
+        (mark.middle - label.middle).abs(),
+        lessThanOrEqualTo(0.5),
+        reason: "$char is off by ${mark.middle - label.middle}",
+      );
     }
   });
 }

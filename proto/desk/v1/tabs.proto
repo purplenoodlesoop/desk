@@ -25,6 +25,10 @@ message NewShell {
   string command = 1;
 }
 
+message NewAgent {
+  string agent_id = 1;
+}
+
 message Placement {
   oneof where {
     Alone alone = 1;
@@ -45,6 +49,7 @@ message OpenRequest {
     NewClaude new_claude = 2;
     AttachClaude attach_claude = 3;
     NewShell new_shell = 4;
+    NewAgent new_agent = 6;
   }
   Placement placement = 5;
 }

@@ -46,15 +46,18 @@ class KindMark extends StatelessWidget {
   final bool spinning;
 
   @override
-  Widget build(BuildContext context) => kind == TabKind.TAB_KIND_SHELL
-      ? Text(
-          ">_",
-          style: TextStyle(
-            fontFamily: Family.mono.name,
-            fontSize: 11,
-            color: color,
-            height: 1,
-          ),
-        )
-      : (spinning ? Spinner(color: color) : SymbolGlyph("✳", color: color));
+  Widget build(BuildContext context) => switch (kind) {
+    TabKind.TAB_KIND_SHELL => Text(
+      ">_",
+      style: TextStyle(
+        fontFamily: Family.mono.name,
+        fontSize: 11,
+        color: color,
+        height: 1,
+      ),
+    ),
+    _ when spinning => Spinner(color: color),
+    TabKind.TAB_KIND_AGENT => SymbolGlyph("◆", color: color, size: 11),
+    _ => SymbolGlyph("✳", color: color),
+  };
 }

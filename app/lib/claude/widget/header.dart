@@ -41,7 +41,7 @@ class ClaudeHeader extends SteadyWatch {
             spacing: 8,
             children: [
               KindMark(
-                kind: TabKind.TAB_KIND_CLAUDE,
+                kind: tab.kind,
                 spinning: !refused && tab.activity == Activity.ACTIVITY_WORKING,
                 color: refused
                     ? Tone.red.color
@@ -60,6 +60,13 @@ class ClaudeHeader extends SteadyWatch {
                   ),
                 ),
               ),
+              if (tab.kind == TabKind.TAB_KIND_AGENT &&
+                  tab.agentName != tab.name)
+                Text(
+                  tab.agentName,
+                  maxLines: 1,
+                  style: TextStyle(fontSize: 12, color: Tone.quiet.color),
+                ),
               if (state != null && state.model.isNotEmpty)
                 SettingsMenu(
                   tab: tab.id,
