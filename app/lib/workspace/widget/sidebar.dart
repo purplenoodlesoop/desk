@@ -1,14 +1,18 @@
 import "dart:async";
 
 import "package:auto_route/auto_route.dart";
+import "package:desk/app/glyph.dart";
 import "package:desk/app/motion.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/ring.dart";
 import "package:desk/app/router.gr.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/app/when.dart";
+import "package:desk/attention/store/needing_you.dart";
 import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/store/commands.dart";
+import "package:desk/keyboard/widget/command_button.dart";
+import "package:desk/keyboard/widget/keystroke.dart";
 import "package:desk/link/store/calls.dart";
 import "package:desk/status/store/status.dart";
 import "package:desk/status/widget/usage_card.dart";
@@ -61,29 +65,54 @@ class SidebarContent extends StatelessWidget {
   const SidebarContent({super.key});
 
   @override
-  Widget build(BuildContext context) => Column(
+  Widget build(BuildContext context) => const Column(
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
-      const SizedBox(height: 28),
-      Padding(
-        padding: const EdgeInsets.fromLTRB(12, 14, 12, 8),
-        child: Text(
-          "PROJECTS",
-          style: TextStyle(
-            fontSize: 11,
-            fontWeight: FontWeight.w600,
-            letterSpacing: 1.1,
-            color: Tone.quiet.color,
+      SizedBox(height: 28),
+      _Top(),
+      Expanded(child: ProjectList()),
+      _AddProject(),
+      _SignInReminder(),
+      RelaunchNotice(),
+      _FaultLine(),
+      UsageCard(),
+    ],
+  );
+}
+
+class _Top extends StatelessWidget {
+  const _Top();
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 8, 6, 4),
+    child: Row(
+      spacing: 4,
+      children: [
+        Expanded(
+          child: Text(
+            "PROJECTS",
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w600,
+              letterSpacing: 1.1,
+              color: Tone.quiet.color,
+            ),
           ),
         ),
-      ),
-      const Expanded(child: ProjectList()),
-      const _AddProject(),
-      const _SignInReminder(),
-      const RelaunchNotice(),
-      const _FaultLine(),
-      const UsageCard(),
-    ],
+        const CommandButton(command: Command.palette, glyph: Glyph.search),
+        CommandButton(
+          command: Command.nextNeedingYou,
+          glyph: Glyph.waiting,
+          badge: context.state(needingYou),
+        ),
+        CommandButton(
+          command: Command.sidebar,
+          glyph: Glyph.sidebar,
+          lit: context.state(shownSidebar).pinned,
+        ),
+      ],
+    ),
   );
 }
 
@@ -122,10 +151,7 @@ class _AddProject extends StatelessWidget {
                   style: TextStyle(fontSize: 13, color: Tone.muted.color),
                 ),
               ),
-              Text(
-                Command.addProject.keys,
-                style: TextStyle(fontSize: 11, color: Tone.muted.color),
-              ),
+              const Keystroke(Command.addProject),
             ],
           ),
         ),

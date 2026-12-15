@@ -4,6 +4,7 @@ import "package:desk/app/press.dart";
 import "package:desk/app/ring.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/keyboard/store/overlays.dart";
+import "package:desk/keyboard/widget/keystroke.dart";
 import "package:desk/palette/model/jump.dart";
 import "package:desk/palette/store/palette.dart";
 import "package:flutter/services.dart";
@@ -143,10 +144,13 @@ class _Row extends StatelessWidget {
               ),
             ),
           ),
-          Text(
-            entry.detail,
-            style: TextStyle(fontSize: 11.5, color: Tone.quiet.color),
-          ),
+          switch (entry) {
+            CommandJump(:final command) => Keystroke(command),
+            _ => Text(
+              entry.detail,
+              style: TextStyle(fontSize: 11.5, color: Tone.quiet.color),
+            ),
+          },
         ],
       ),
     ),

@@ -315,6 +315,18 @@ reads "not known yet".
 | ⌘⇧V | Paste inline, even 32 KiB or more |
 | Esc (Claude tab) | Interrupt the turn |
 
+Every shortcut is also a control, and hovering a control shows its short
+name and its keys (in neon purple) after half a second, so the keys are learnt
+by using the buttons: the sidebar's top has Palette, Next waiting (with an
+amber count of tabs that need you) and Pin sidebar; a project row shows, on
+hover, a new-tab menu and a menu with Card right, Card below and Close card; a
+tab row shows Close tab on hover; a project card's header has Card right, Card
+below, Zoom card and Close card; a tab's header has a new-tab menu (Claude,
+shell and each agent, right or below), Find, Zoom tab and Close tab; a Claude
+tab's input has Send and, during a turn, Interrupt. Rows and panes are clicked
+to move between projects, tabs and splits, and their hover names the
+shortcuts that do the same. Menus and the palette show each entry's keys.
+
 Closing a Claude tab during a turn asks for ⌘W a second time. Closing stops the
 session's process; the session can be attached again later.
 

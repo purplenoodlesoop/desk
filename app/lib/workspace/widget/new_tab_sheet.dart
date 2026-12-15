@@ -7,8 +7,11 @@ import "package:desk/app/when.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:desk/gen/desk/v1/tabs.pb.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
+import "package:desk/keyboard/model/aim.dart";
 import "package:desk/keyboard/model/command.dart";
+import "package:desk/keyboard/store/commands.dart";
 import "package:desk/keyboard/store/overlays.dart";
+import "package:desk/keyboard/widget/keystroke.dart";
 import "package:desk/workspace/store/sessions.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
@@ -23,6 +26,11 @@ class NewTabSheet extends StatelessWidget {
 
   void _open(BuildContext context, OpenRequest request) {
     unawaited(context.fire(tabOpened, request));
+    unawaited(context.fire(newTabClosed, null));
+  }
+
+  void _run(BuildContext context, Command command) {
+    unawaited(context.fire(aimed, (command, Aim.project(project.id))));
     unawaited(context.fire(newTabClosed, null));
   }
 
@@ -70,22 +78,19 @@ class NewTabSheet extends StatelessWidget {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               spacing: 8,
               children: [
-                _Choice(
-                  label: "New Claude session",
-                  keys: Command.newClaude.keys,
-                  primary: true,
-                  onTap: () => _open(context, _alone..newClaude = NewClaude()),
-                ),
-                _Choice(
-                  label: "New shell",
-                  keys: Command.newShell.keys,
-                  primary: false,
-                  onTap: () => _open(context, _alone..newShell = NewShell()),
-                ),
+                for (final command in const [
+                  Command.newClaude,
+                  Command.newShell,
+                ])
+                  _Choice(
+                    label: command.label,
+                    command: command,
+                    primary: command == Command.newClaude,
+                    onTap: () => _run(context, command),
+                  ),
                 for (final agent in agents)
                   _Choice(
-                    label: "New ${agent.name} session",
-                    keys: "",
+                    label: "New ${agent.name}",
                     primary: false,
                     onTap: () => _open(
                       context,
@@ -128,13 +133,13 @@ class NewTabSheet extends StatelessWidget {
 class _Choice extends StatelessWidget {
   const _Choice({
     required this.label,
-    required this.keys,
     required this.primary,
     required this.onTap,
+    this.command,
   });
 
   final String label;
-  final String keys;
+  final Command? command;
   final bool primary;
   final VoidCallback onTap;
 
@@ -162,7 +167,7 @@ class _Choice extends StatelessWidget {
               ),
             ),
           ),
-          Text(keys, style: TextStyle(fontSize: 11, color: Tone.quiet.color)),
+          if (command case final command?) Keystroke(command),
         ],
       ),
     ),

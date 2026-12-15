@@ -8,6 +8,7 @@ import "package:desk/shell/store/shells.dart";
 import "package:desk/shell/widget/terminal_look.dart";
 import "package:desk/workspace/model/folder.dart";
 import "package:desk/workspace/widget/marks.dart";
+import "package:desk/workspace/widget/pane_actions.dart";
 import "package:flterm/flterm.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart" hide Tab;
@@ -53,14 +54,16 @@ class ShellCard extends StatelessWidget {
                     kind: TabKind.TAB_KIND_SHELL,
                     color: Tone.muted.color,
                   ),
-                  Text(
-                    tab.name,
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
+                  PaneTitle(
+                    child: Text(
+                      tab.name,
+                      style: const TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
-                  Flexible(
+                  Expanded(
                     child: Text(
                       "Shell · ${project.folder.abbreviated}$exited",
                       maxLines: 1,
@@ -68,6 +71,7 @@ class ShellCard extends StatelessWidget {
                       style: TextStyle(fontSize: 12, color: Tone.quiet.color),
                     ),
                   ),
+                  PaneActions(project: project, tab: tab.id),
                 ],
               ),
             ),

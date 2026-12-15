@@ -9,6 +9,7 @@ import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/widget/marks.dart";
+import "package:desk/workspace/widget/pane_actions.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart" hide Tab;
@@ -25,6 +26,7 @@ class ClaudeHeader extends SteadyWatch {
   final Tab entry;
 
   static const compactBelow = 420.0;
+  static const tightBelow = 340.0;
 
   @override
   Widget show(BuildContext context, ClaudeTabState? state) {
@@ -50,13 +52,15 @@ class ClaudeHeader extends SteadyWatch {
                           : Tone.accent.color),
               ),
               Expanded(
-                child: Text(
-                  tab.name,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w600,
+                child: PaneTitle(
+                  child: Text(
+                    tab.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
                 ),
               ),
@@ -74,10 +78,21 @@ class ClaudeHeader extends SteadyWatch {
                   models: known,
                   compact: constraints.maxWidth < compactBelow,
                 ),
-              if (percent != null) _Meter(percent: percent),
-              if (state != null && state.mcpServers.isNotEmpty)
+              if (percent != null && constraints.maxWidth >= tightBelow)
+                _Meter(
+                  percent: percent,
+                  compact: constraints.maxWidth < compactBelow,
+                ),
+              if (state != null &&
+                  state.mcpServers.isNotEmpty &&
+                  constraints.maxWidth >= tightBelow)
                 McpMenu(project: project, tab: tab.id, state: state),
-              _State(tab: tab.id, state: state),
+              _State(
+                tab: tab.id,
+                state: state,
+                compact: constraints.maxWidth < compactBelow,
+              ),
+              PaneActions(project: project, tab: tab.id),
             ],
           ),
         ),
@@ -116,9 +131,10 @@ class HeaderButton extends StatelessWidget {
 }
 
 class _Meter extends StatelessWidget {
-  const _Meter({required this.percent});
+  const _Meter({required this.percent, required this.compact});
 
   final int percent;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) => Tooltip(
@@ -127,18 +143,19 @@ class _Meter extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       spacing: 5,
       children: [
-        ClipRRect(
-          borderRadius: BorderRadius.circular(2),
-          child: SizedBox(
-            width: 34,
-            height: 4,
-            child: LinearProgressIndicator(
-              value: (percent / 100).clamp(0, 1),
-              backgroundColor: Tone.rule.color,
-              color: Tone.muted.color,
+        if (!compact)
+          ClipRRect(
+            borderRadius: BorderRadius.circular(2),
+            child: SizedBox(
+              width: 34,
+              height: 4,
+              child: LinearProgressIndicator(
+                value: (percent / 100).clamp(0, 1),
+                backgroundColor: Tone.rule.color,
+                color: Tone.muted.color,
+              ),
             ),
           ),
-        ),
         Text(
           "$percent%",
           style: TextStyle(fontSize: 11.5, color: Tone.quiet.color),
@@ -149,10 +166,11 @@ class _Meter extends StatelessWidget {
 }
 
 class _State extends StatelessWidget {
-  const _State({required this.tab, required this.state});
+  const _State({required this.tab, required this.state, required this.compact});
 
   final String tab;
   final ClaudeTabState? state;
+  final bool compact;
 
   @override
   Widget build(BuildContext context) {
@@ -175,6 +193,12 @@ class _State extends StatelessWidget {
             TurnState.TURN_STATE_STARTING => ("starting", Tone.quiet.color),
             _ => ("idle", Tone.quiet.color),
           };
-    return Text("● $label", style: TextStyle(fontSize: 12, color: color));
+    return Tooltip(
+      message: compact ? label : "",
+      child: Text(
+        compact ? "●" : "● $label",
+        style: TextStyle(fontSize: 12, color: color),
+      ),
+    );
   }
 }

@@ -2,10 +2,16 @@ import "package:desk/app/motion.dart";
 import "package:material_ui/material_ui.dart";
 
 class MenuEntry extends StatefulWidget {
-  const MenuEntry({required this.onPressed, required this.child, super.key});
+  const MenuEntry({
+    required this.onPressed,
+    required this.child,
+    this.trailing,
+    super.key,
+  });
 
-  final VoidCallback onPressed;
+  final VoidCallback? onPressed;
   final Widget child;
+  final Widget? trailing;
 
   @override
   State<MenuEntry> createState() => _MenuEntryState();
@@ -32,6 +38,7 @@ class _MenuEntryState extends State<MenuEntry> {
     child: MenuItemButton(
       statesController: _states,
       onPressed: widget.onPressed,
+      trailingIcon: widget.trailing,
       child: widget.child,
     ),
   );

@@ -8,6 +8,7 @@ import "package:desk/gen/desk/v1/layout.pb.dart" as layout;
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/shell/widget/shell_card.dart";
 import "package:desk/workspace/model/shown.dart";
+import "package:desk/workspace/store/hovered_pane.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
@@ -25,31 +26,35 @@ class TabCard extends StatelessWidget {
     if (tab == null) {
       return const SizedBox.shrink();
     }
-    return Listener(
-      behavior: HitTestBehavior.translucent,
-      onPointerDown: (_) {
-        if (project.focusedTab != tabId) {
-          unawaited(context.fire(tabFocused, tabId));
-        }
-      },
-      child: Stack(
-        children: [
-          Positioned.fill(
-            child: tab.kind == TabKind.TAB_KIND_SHELL
-                ? ShellCard(project: project, tab: tab)
-                : ClaudeCard(project: project, tab: tab),
-          ),
-          Positioned.fill(
-            child: _PaneFrame(project: project, tabId: tabId),
-          ),
-          for (final edge in const [
-            layout.Edge.EDGE_LEFT,
-            layout.Edge.EDGE_RIGHT,
-            layout.Edge.EDGE_ABOVE,
-            layout.Edge.EDGE_BELOW,
-          ])
-            _EdgeZone(project: project, target: tabId, edge: edge),
-        ],
+    return MouseRegion(
+      onEnter: (_) => unawaited(context.fire(paneHovered, (tabId, true))),
+      onExit: (_) => unawaited(context.fire(paneHovered, (tabId, false))),
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (_) {
+          if (project.focusedTab != tabId) {
+            unawaited(context.fire(tabFocused, tabId));
+          }
+        },
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: tab.kind == TabKind.TAB_KIND_SHELL
+                  ? ShellCard(project: project, tab: tab)
+                  : ClaudeCard(project: project, tab: tab),
+            ),
+            Positioned.fill(
+              child: _PaneFrame(project: project, tabId: tabId),
+            ),
+            for (final edge in const [
+              layout.Edge.EDGE_LEFT,
+              layout.Edge.EDGE_RIGHT,
+              layout.Edge.EDGE_ABOVE,
+              layout.Edge.EDGE_BELOW,
+            ])
+              _EdgeZone(project: project, target: tabId, edge: edge),
+          ],
+        ),
       ),
     );
   }

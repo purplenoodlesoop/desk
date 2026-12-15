@@ -45,36 +45,46 @@ extension DeskTheme on Brightness {
       ),
       menuTheme: MenuThemeData(
         style: MenuStyle(
-          backgroundColor: WidgetStatePropertyAll(Tone.well.color),
+          backgroundColor: WidgetStatePropertyAll(Tone.chip.color),
           surfaceTintColor: const WidgetStatePropertyAll(Colors.transparent),
-          elevation: const WidgetStatePropertyAll(0),
+          elevation: const WidgetStatePropertyAll(10),
+          shadowColor: WidgetStatePropertyAll(
+            Tone.ground.color.withValues(alpha: 0.7),
+          ),
           shape: WidgetStatePropertyAll(
             RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(9),
+              borderRadius: BorderRadius.circular(10),
               side: BorderSide(color: Tone.rule.color),
             ),
           ),
-          padding: const WidgetStatePropertyAll(EdgeInsets.all(4)),
+          padding: const WidgetStatePropertyAll(EdgeInsets.all(5)),
         ),
       ),
       menuButtonTheme: MenuButtonThemeData(
         style: ButtonStyle(
-          foregroundColor: WidgetStatePropertyAll(Tone.text.color),
-          overlayColor: WidgetStateProperty.resolveWith(
-            (states) => states.contains(WidgetState.pressed)
-                ? Tone.bright.color.withValues(alpha: 0.1)
+          foregroundColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.disabled)
+                ? Tone.faint.color
                 : (states.contains(WidgetState.hovered) ||
                           states.contains(WidgetState.focused)
-                      ? Tone.bright.color.withValues(alpha: 0.06)
+                      ? Tone.text.color
+                      : Tone.soft.color),
+          ),
+          overlayColor: WidgetStateProperty.resolveWith(
+            (states) => states.contains(WidgetState.pressed)
+                ? Tone.accent.color.withValues(alpha: 0.3)
+                : (states.contains(WidgetState.hovered) ||
+                          states.contains(WidgetState.focused)
+                      ? Tone.accentWash.color
                       : null),
           ),
           mouseCursor: const WidgetStatePropertyAll(SystemMouseCursors.click),
           textStyle: WidgetStatePropertyAll(
-            TextStyle(fontFamily: Family.inter.name, fontSize: 12.5),
+            TextStyle(fontFamily: Family.inter.name, fontSize: 13),
           ),
           minimumSize: const WidgetStatePropertyAll(Size(0, 30)),
           padding: const WidgetStatePropertyAll(
-            EdgeInsets.symmetric(horizontal: 10),
+            EdgeInsets.symmetric(horizontal: 9),
           ),
           shape: WidgetStatePropertyAll(
             RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
@@ -82,11 +92,21 @@ extension DeskTheme on Brightness {
         ),
       ),
       tooltipTheme: TooltipThemeData(
+        waitDuration: const Duration(milliseconds: 500),
+        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
         decoration: BoxDecoration(
-          color: Tone.well.color,
-          borderRadius: BorderRadius.circular(6),
+          color: Tone.chip.color,
+          borderRadius: BorderRadius.circular(7),
+          border: Border.all(color: Tone.rule.color),
+          boxShadow: [
+            BoxShadow(
+              color: Tone.ground.color.withValues(alpha: 0.6),
+              blurRadius: 18,
+              offset: const Offset(0, 6),
+            ),
+          ],
         ),
-        textStyle: TextStyle(fontSize: 11.5, color: Tone.soft.color),
+        textStyle: TextStyle(fontSize: 12, color: Tone.text.color),
       ),
       extensions: [
         GptMarkdownThemeData(

@@ -3,7 +3,7 @@ import "package:material_ui/material_ui.dart";
 
 enum Command {
   addProject(
-    "Add a project",
+    "Add project",
     "⌘N",
     SingleActivator(LogicalKeyboardKey.keyN, meta: true),
   ),
@@ -18,12 +18,12 @@ enum Command {
     SingleActivator(LogicalKeyboardKey.bracketRight, meta: true),
   ),
   cardRight(
-    "New project card to the right",
+    "Card right",
     "⌘⌥D",
     SingleActivator(LogicalKeyboardKey.keyD, meta: true, alt: true),
   ),
   cardBelow(
-    "New project card below",
+    "Card below",
     "⌘⌥⇧D",
     SingleActivator(
       LogicalKeyboardKey.keyD,
@@ -33,12 +33,12 @@ enum Command {
     ),
   ),
   closeCard(
-    "Close the project card",
+    "Close card",
     "⌘⌥W",
     SingleActivator(LogicalKeyboardKey.keyW, meta: true, alt: true),
   ),
   newClaude(
-    "New Claude session",
+    "New Claude",
     "⌘T",
     SingleActivator(LogicalKeyboardKey.keyT, meta: true),
   ),
@@ -48,22 +48,22 @@ enum Command {
     SingleActivator(LogicalKeyboardKey.keyT, meta: true, shift: true),
   ),
   claudeRight(
-    "New Claude tab to the right",
+    "Claude right",
     "⌘D",
     SingleActivator(LogicalKeyboardKey.keyD, meta: true),
   ),
   claudeBelow(
-    "New Claude tab below",
+    "Claude below",
     "⌘⇧D",
     SingleActivator(LogicalKeyboardKey.keyD, meta: true, shift: true),
   ),
   shellRight(
-    "New shell tab to the right",
+    "Shell right",
     "⌘E",
     SingleActivator(LogicalKeyboardKey.keyE, meta: true),
   ),
   shellBelow(
-    "New shell tab below",
+    "Shell below",
     "⌘⇧E",
     SingleActivator(LogicalKeyboardKey.keyE, meta: true, shift: true),
   ),
@@ -78,37 +78,37 @@ enum Command {
     SingleActivator(LogicalKeyboardKey.bracketRight, meta: true, shift: true),
   ),
   focusLeft(
-    "Focus the tab to the left",
+    "Focus left",
     "⌘⌥←",
     SingleActivator(LogicalKeyboardKey.arrowLeft, meta: true, alt: true),
   ),
   focusRight(
-    "Focus the tab to the right",
+    "Focus right",
     "⌘⌥→",
     SingleActivator(LogicalKeyboardKey.arrowRight, meta: true, alt: true),
   ),
   focusUp(
-    "Focus the tab above",
+    "Focus up",
     "⌘⌥↑",
     SingleActivator(LogicalKeyboardKey.arrowUp, meta: true, alt: true),
   ),
   focusDown(
-    "Focus the tab below",
+    "Focus down",
     "⌘⌥↓",
     SingleActivator(LogicalKeyboardKey.arrowDown, meta: true, alt: true),
   ),
   zoomTab(
-    "Zoom the tab",
+    "Zoom tab",
     "⌘↩",
     SingleActivator(LogicalKeyboardKey.enter, meta: true),
   ),
   zoomCard(
-    "Zoom the project card",
+    "Zoom card",
     "⌘⇧↩",
     SingleActivator(LogicalKeyboardKey.enter, meta: true, shift: true),
   ),
   closeTab(
-    "Close the tab",
+    "Close tab",
     "⌘W",
     SingleActivator(LogicalKeyboardKey.keyW, meta: true),
   ),
@@ -118,20 +118,16 @@ enum Command {
     SingleActivator(LogicalKeyboardKey.keyK, meta: true),
   ),
   nextNeedingYou(
-    "Show the next tab that needs you",
+    "Next waiting",
     "⌘J",
     SingleActivator(LogicalKeyboardKey.keyJ, meta: true),
   ),
   sidebar(
-    "Pin the sidebar, or hide it until the pointer reaches the left edge",
+    "Pin sidebar",
     "⌘B",
     SingleActivator(LogicalKeyboardKey.keyB, meta: true),
   ),
-  find(
-    "Find in the tab",
-    "⌘F",
-    SingleActivator(LogicalKeyboardKey.keyF, meta: true),
-  );
+  find("Find", "⌘F", SingleActivator(LogicalKeyboardKey.keyF, meta: true));
 
   const Command(this.label, this.keys, this.activator);
 

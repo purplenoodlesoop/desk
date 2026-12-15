@@ -1,7 +1,6 @@
 import "dart:async";
 
 import "package:caffeine/caffeine.dart";
-import "package:desk/gen/desk/v1/layout.pb.dart";
 import "package:desk/gen/desk/v1/tabs.pb.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/link/model/call.dart";
@@ -16,7 +15,6 @@ final projectRenamed = Event<(String, String)>(debugLabel: "projectRenamed");
 final projectRemoved = Event<String>(debugLabel: "projectRemoved");
 final projectsReordered = Event<IList<String>>(debugLabel: "projectsReordered");
 final projectShown = Event<String>(debugLabel: "projectShown");
-final cardOpened = Event<Edge>(debugLabel: "cardOpened");
 final projectPlaced = Event<OpenCardRequest>(debugLabel: "projectPlaced");
 final cardClosed = Event<String>(debugLabel: "cardClosed");
 final cardFocused = Event<String>(debugLabel: "cardFocused");
@@ -64,12 +62,6 @@ final workspaceActions = Store<bool>.accum((ctx) {
       send(
         "show the project",
         (d) => d.workspace.showProject(ShowProjectRequest(projectId: id)),
-      );
-    })
-    ..on(cardOpened, (edge) async* {
-      send(
-        "open a project card",
-        (d) => d.workspace.openCard(OpenCardRequest(edge: edge)),
       );
     })
     ..on(projectPlaced, (request) async* {

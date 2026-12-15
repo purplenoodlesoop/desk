@@ -1,9 +1,14 @@
 import "dart:async";
 
+import "package:desk/app/glyph.dart";
 import "package:desk/app/menu_entry.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/gen/desk/v1/layout.pb.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
+import "package:desk/keyboard/model/aim.dart";
+import "package:desk/keyboard/model/command.dart";
+import "package:desk/keyboard/widget/command_button.dart";
+import "package:desk/keyboard/widget/command_entry.dart";
 import "package:desk/workspace/model/drop_spot.dart";
 import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/model/tab_move.dart";
@@ -94,10 +99,7 @@ class TabRow extends StatelessWidget {
                 onPressed: () => unawaited(context.fire(tabUnsplit, tab.id)),
                 child: const Text("Unsplit"),
               ),
-            MenuEntry(
-              onPressed: () => unawaited(context.fire(tabClosed, tab.id)),
-              child: const Text("Close"),
-            ),
+            CommandEntry(command: Command.closeTab, aim: Aim.tab(tab.id)),
           ],
           builder: (context, menu, _) => TabFace(
             tab: tab,
@@ -106,6 +108,12 @@ class TabRow extends StatelessWidget {
             onTap: () => unawaited(context.fire(tabRevealed, tab.id)),
             onSecondaryTapDown: (details) =>
                 menu.open(position: details.localPosition),
+            close: CommandButton(
+              command: Command.closeTab,
+              glyph: Glyph.close,
+              aim: Aim.tab(tab.id),
+              small: true,
+            ),
           ),
         ),
       ),

@@ -1,5 +1,6 @@
 import "dart:async";
 
+import "package:desk/app/hover.dart";
 import "package:desk/app/motion.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/ring.dart";
@@ -7,11 +8,15 @@ import "package:desk/app/tone.dart";
 import "package:desk/claude/store/refused.dart";
 import "package:desk/claude/widget/subagent_count.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
+import "package:desk/keyboard/model/command.dart";
+import "package:desk/keyboard/model/hint.dart";
+import "package:desk/keyboard/widget/tip.dart";
 import "package:desk/workspace/model/drop_spot.dart";
 import "package:desk/workspace/store/renaming.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/widget/marks.dart";
 import "package:desk/workspace/widget/rename_field.dart";
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart" hide Tab;
 
@@ -22,6 +27,7 @@ class TabFace extends StatelessWidget {
     this.spot,
     this.onTap,
     this.onSecondaryTapDown,
+    this.close,
     super.key,
   });
 
@@ -30,6 +36,12 @@ class TabFace extends StatelessWidget {
   final Spot? spot;
   final VoidCallback? onTap;
   final GestureTapDownCallback? onSecondaryTapDown;
+  final Widget? close;
+
+  static const _steps = IListConst([
+    Hint.command(Command.previousTab),
+    Hint.command(Command.nextTab),
+  ]);
 
   @override
   Widget build(BuildContext context) {
@@ -38,51 +50,69 @@ class TabFace extends StatelessWidget {
       color: focused ? Tone.bright.color : Tone.soft.color,
     );
     final editing = context.state(renaming) == tab.id;
-    return Stack(
-      clipBehavior: Clip.none,
-      children: [
-        Press(
-          onTap: onTap,
-          onSecondaryTapDown: onSecondaryTapDown,
-          decoration: BoxDecoration(
-            color: focused
-                ? Tone.accentWash.color
-                : Tone.accentWash.color.withValues(alpha: 0),
-            borderRadius: BorderRadius.circular(7),
-          ),
-          foreground: spot == Spot.onto ? Tone.accent.color.inset(7) : null,
-          child: Container(
-            height: 28,
-            padding: const EdgeInsets.only(left: 10, right: 8),
-            child: Row(
-              spacing: 8,
-              children: [
-                _Mark(tab: tab),
-                Expanded(
-                  child: editing
-                      ? RenameField(
-                          name: tab.name,
-                          style: style,
-                          onRenamed: (name) => unawaited(
-                            context.fire(tabRenamed, (tab.id, name)),
-                          ),
-                        )
-                      : Text(
-                          tab.name,
-                          style: style,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
+    final close = this.close;
+    return Tip(
+      hints: _steps,
+      child: Hover(
+        builder: (context, hovered) => Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Press(
+              onTap: onTap,
+              onSecondaryTapDown: onSecondaryTapDown,
+              decoration: BoxDecoration(
+                color: focused
+                    ? Tone.accentWash.color
+                    : Tone.accentWash.color.withValues(alpha: 0),
+                borderRadius: BorderRadius.circular(7),
+              ),
+              foreground: spot == Spot.onto ? Tone.accent.color.inset(7) : null,
+              child: Container(
+                height: 28,
+                padding: const EdgeInsets.only(left: 10, right: 8),
+                child: Row(
+                  spacing: 8,
+                  children: [
+                    _Mark(tab: tab),
+                    Expanded(
+                      child: editing
+                          ? RenameField(
+                              name: tab.name,
+                              style: style,
+                              onRenamed: (name) => unawaited(
+                                context.fire(tabRenamed, (tab.id, name)),
+                              ),
+                            )
+                          : Text(
+                              tab.name,
+                              style: style,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                    ),
+                    Stack(
+                      alignment: Alignment.centerRight,
+                      children: [
+                        Reveal(
+                          shown: !hovered || close == null,
+                          child: tab.attention == Attention.ATTENTION_UNSEEN
+                              ? const AttentionDot(
+                                  attention: Attention.ATTENTION_UNSEEN,
+                                )
+                              : const SizedBox.shrink(),
                         ),
+                        if (close != null) Reveal(shown: hovered, child: close),
+                      ],
+                    ),
+                  ],
                 ),
-                if (tab.attention == Attention.ATTENTION_UNSEEN)
-                  const AttentionDot(attention: Attention.ATTENTION_UNSEEN),
-              ],
+              ),
             ),
-          ),
+            _Line(shown: spot == Spot.before, top: true),
+            _Line(shown: spot == Spot.after, top: false),
+          ],
         ),
-        _Line(shown: spot == Spot.before, top: true),
-        _Line(shown: spot == Spot.after, top: false),
-      ],
+      ),
     );
   }
 }

@@ -1,17 +1,25 @@
 import "dart:async";
 
+import "package:desk/app/glyph.dart";
+import "package:desk/app/hover.dart";
+import "package:desk/app/menu_button.dart";
 import "package:desk/app/menu_entry.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/ring.dart";
 import "package:desk/app/tone.dart";
-import "package:desk/gen/desk/v1/layout.pb.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
+import "package:desk/keyboard/model/aim.dart";
+import "package:desk/keyboard/model/command.dart";
+import "package:desk/keyboard/model/hint.dart";
+import "package:desk/keyboard/widget/command_entry.dart";
+import "package:desk/keyboard/widget/tip.dart";
 import "package:desk/workspace/model/folding.dart";
 import "package:desk/workspace/model/project_drag.dart";
 import "package:desk/workspace/store/actions.dart";
 import "package:desk/workspace/store/renaming.dart";
 import "package:desk/workspace/widget/counts.dart";
 import "package:desk/workspace/widget/disclosure.dart";
+import "package:desk/workspace/widget/new_tab_menu.dart";
 import "package:desk/workspace/widget/rename_field.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
@@ -43,68 +51,85 @@ class ProjectRow extends StatelessWidget {
     );
   }
 
-  void _place(BuildContext context, Edge edge) => unawaited(
-    context.fire(
-      projectPlaced,
-      OpenCardRequest(edge: edge, projectId: project.id),
-    ),
-  );
-
   @override
-  Widget build(BuildContext context) => DragTarget<ProjectDrag>(
-    onWillAcceptWithDetails: (details) => details.data.id != project.id,
-    onAcceptWithDetails: (details) => _droppedOn(context, details.data.id),
-    builder: (context, candidates, _) => Draggable<ProjectDrag>(
-      data: ProjectDrag(project.id),
-      feedback: SizedBox(
-        width: 156,
-        child: Opacity(
-          opacity: 0.85,
-          child: _Face(project: project, look: RowLook.shown, listed: listed),
+  Widget build(BuildContext context) {
+    final aim = Aim.project(project.id);
+    final entries = [
+      CommandEntry(command: Command.cardRight, aim: aim),
+      CommandEntry(command: Command.cardBelow, aim: aim),
+      if (look != RowLook.hidden)
+        CommandEntry(command: Command.closeCard, aim: aim),
+      const MenuRule(),
+      MenuEntry(
+        onPressed: () => unawaited(context.fire(renameStarted, project.id)),
+        child: const Text("Rename"),
+      ),
+      MenuEntry(
+        onPressed: () => unawaited(context.fire(projectRemoved, project.id)),
+        child: const Text("Remove"),
+      ),
+    ];
+    return DragTarget<ProjectDrag>(
+      onWillAcceptWithDetails: (details) => details.data.id != project.id,
+      onAcceptWithDetails: (details) => _droppedOn(context, details.data.id),
+      builder: (context, candidates, _) => Draggable<ProjectDrag>(
+        data: ProjectDrag(project.id),
+        feedback: SizedBox(
+          width: 156,
+          child: Opacity(
+            opacity: 0.85,
+            child: _Face(project: project, look: RowLook.shown, listed: listed),
+          ),
+        ),
+        childWhenDragging: Opacity(
+          opacity: 0.4,
+          child: _Face(project: project, look: look, listed: listed),
+        ),
+        child: Hover(
+          builder: (context, hovered) => Stack(
+            children: [
+              MenuAnchor(
+                menuChildren: entries,
+                builder: (context, menu, _) => _Face(
+                  project: project,
+                  look: look,
+                  listed: listed,
+                  hovered: hovered,
+                  reserve: true,
+                  dropping: candidates.isNotEmpty,
+                  onTap: () =>
+                      unawaited(context.fire(projectShown, project.id)),
+                  onFold: () => unawaited(
+                    context.fire(projectFolded, (
+                      project.id,
+                      project.flipped(shown: look != RowLook.hidden),
+                    )),
+                  ),
+                  onSecondaryTapDown: (details) =>
+                      menu.open(position: details.localPosition),
+                ),
+              ),
+              Positioned(
+                top: 0,
+                bottom: 0,
+                right: 5,
+                child: Reveal(
+                  shown: hovered,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      NewTabMenu(aim: aim, alone: true),
+                      MenuButton(glyph: Glyph.more, entries: entries),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
-      childWhenDragging: Opacity(
-        opacity: 0.4,
-        child: _Face(project: project, look: look, listed: listed),
-      ),
-      child: MenuAnchor(
-        menuChildren: [
-          MenuEntry(
-            onPressed: () => _place(context, Edge.EDGE_RIGHT),
-            child: const Text("Open to the right"),
-          ),
-          MenuEntry(
-            onPressed: () => _place(context, Edge.EDGE_BELOW),
-            child: const Text("Open below"),
-          ),
-          MenuEntry(
-            onPressed: () => unawaited(context.fire(renameStarted, project.id)),
-            child: const Text("Rename"),
-          ),
-          MenuEntry(
-            onPressed: () =>
-                unawaited(context.fire(projectRemoved, project.id)),
-            child: const Text("Remove"),
-          ),
-        ],
-        builder: (context, menu, _) => _Face(
-          project: project,
-          look: look,
-          listed: listed,
-          dropping: candidates.isNotEmpty,
-          onTap: () => unawaited(context.fire(projectShown, project.id)),
-          onFold: () => unawaited(
-            context.fire(projectFolded, (
-              project.id,
-              project.flipped(shown: look != RowLook.hidden),
-            )),
-          ),
-          onSecondaryTapDown: (details) =>
-              menu.open(position: details.localPosition),
-        ),
-      ),
-    ),
-  );
+    );
+  }
 }
 
 class _Face extends StatelessWidget {
@@ -116,6 +141,8 @@ class _Face extends StatelessWidget {
     this.onTap,
     this.onFold,
     this.onSecondaryTapDown,
+    this.hovered = false,
+    this.reserve = false,
   });
 
   final Project project;
@@ -125,6 +152,13 @@ class _Face extends StatelessWidget {
   final VoidCallback? onTap;
   final VoidCallback? onFold;
   final GestureTapDownCallback? onSecondaryTapDown;
+  final bool hovered;
+  final bool reserve;
+
+  static const _steps = IListConst([
+    Hint.command(Command.previousProject),
+    Hint.command(Command.nextProject),
+  ]);
 
   @override
   Widget build(BuildContext context) {
@@ -138,43 +172,56 @@ class _Face extends StatelessWidget {
       },
     );
     final editing = context.state(renaming) == project.id;
-    return Press(
-      onTap: onTap,
-      onSecondaryTapDown: onSecondaryTapDown,
-      decoration: BoxDecoration(
-        color: look == RowLook.hidden
-            ? Tone.raised.color.withValues(alpha: 0)
-            : Tone.raised.color,
-        borderRadius: BorderRadius.circular(9),
-      ),
-      foreground: Tone.accent.color
-          .withValues(alpha: look == RowLook.focused || dropping ? 1 : 0)
-          .inset(9, dropping ? 2 : 1),
-      child: Container(
-        height: 34,
-        padding: const EdgeInsets.only(left: 6, right: 10),
-        child: Row(
-          spacing: 6,
-          children: [
-            Disclosure(open: listed, onTap: onFold),
-            Expanded(
-              child: editing
-                  ? RenameField(
-                      name: project.name,
-                      style: style,
-                      onRenamed: (name) => unawaited(
-                        context.fire(projectRenamed, (project.id, name)),
+    return Tip(
+      hints: _steps,
+      child: Press(
+        onTap: onTap,
+        onSecondaryTapDown: onSecondaryTapDown,
+        decoration: BoxDecoration(
+          color: look == RowLook.hidden
+              ? Tone.raised.color.withValues(alpha: 0)
+              : Tone.raised.color,
+          borderRadius: BorderRadius.circular(9),
+        ),
+        foreground: Tone.accent.color
+            .withValues(alpha: look == RowLook.focused || dropping ? 1 : 0)
+            .inset(9, dropping ? 2 : 1),
+        child: Container(
+          height: 34,
+          padding: const EdgeInsets.only(left: 6, right: 10),
+          child: Row(
+            spacing: 6,
+            children: [
+              Disclosure(open: listed, onTap: onFold),
+              Expanded(
+                child: editing
+                    ? RenameField(
+                        name: project.name,
+                        style: style,
+                        onRenamed: (name) => unawaited(
+                          context.fire(projectRenamed, (project.id, name)),
+                        ),
+                      )
+                    : Text(
+                        project.name,
+                        style: style,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                    )
-                  : Text(
-                      project.name,
-                      style: style,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-            ),
-            ProjectCounts(project: project),
-          ],
+              ),
+              Stack(
+                alignment: Alignment.centerRight,
+                children: [
+                  Reveal(
+                    shown: !hovered,
+                    child: ProjectCounts(project: project),
+                  ),
+                  if (reserve)
+                    const SizedBox(width: 2 * GlyphButton.extent - 5),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     );

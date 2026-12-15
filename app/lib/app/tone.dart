@@ -23,6 +23,7 @@ enum Tone {
   faint(Color(0xFF6B6B6B)),
   accent(Color(0xFFB36BFF)),
   accentWash(Color(0xFF2A1844)),
+  neon(Color(0xFFC77DFF)),
   amber(Color(0xFFFFB800)),
   amberRing(Color(0xFF4D3A10)),
   red(Color(0xFFFF4D5E)),

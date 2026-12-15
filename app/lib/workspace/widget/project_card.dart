@@ -1,11 +1,15 @@
 import "dart:async";
 
-import "package:desk/app/menu_entry.dart";
+import "package:desk/app/glyph.dart";
 import "package:desk/app/motion.dart";
 import "package:desk/app/ring.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
+import "package:desk/keyboard/model/aim.dart";
+import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/store/overlays.dart";
+import "package:desk/keyboard/widget/command_button.dart";
+import "package:desk/keyboard/widget/command_entry.dart";
 import "package:desk/workspace/model/folder.dart";
 import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/store/actions.dart";
@@ -76,10 +80,7 @@ class _Header extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MenuAnchor(
     menuChildren: [
-      MenuEntry(
-        onPressed: () => unawaited(context.fire(cardClosed, project.id)),
-        child: const Text("Close card"),
-      ),
+      CommandEntry(command: Command.closeCard, aim: Aim.card(project.id)),
     ],
     builder: (context, menu, _) => GestureDetector(
       behavior: HitTestBehavior.opaque,
@@ -99,7 +100,7 @@ class _Header extends StatelessWidget {
                   fontWeight: FontWeight.w600,
                 ),
               ),
-              Flexible(
+              Expanded(
                 child: Text(
                   project.folder.abbreviated,
                   maxLines: 1,
@@ -107,11 +108,33 @@ class _Header extends StatelessWidget {
                   style: TextStyle(fontSize: 12, color: Tone.quiet.color),
                 ),
               ),
+              _CardActions(aim: Aim.card(project.id)),
             ],
           ),
         ),
       ),
     ),
+  );
+}
+
+class _CardActions extends StatelessWidget {
+  const _CardActions({required this.aim});
+
+  final Aim aim;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    mainAxisSize: MainAxisSize.min,
+    spacing: 2,
+    children: [
+      for (final (command, glyph) in const [
+        (Command.cardRight, Glyph.right),
+        (Command.cardBelow, Glyph.below),
+        (Command.zoomCard, Glyph.zoom),
+        (Command.closeCard, Glyph.close),
+      ])
+        CommandButton(command: command, glyph: glyph, aim: aim),
+    ],
   );
 }
 

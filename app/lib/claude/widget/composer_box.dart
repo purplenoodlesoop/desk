@@ -1,7 +1,7 @@
 import "dart:async";
 
 import "package:caffeine/caffeine.dart";
-
+import "package:desk/app/glyph.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/claude/model/composer.dart";
 import "package:desk/claude/model/labels.dart";
@@ -9,11 +9,13 @@ import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/store/composers.dart";
 import "package:desk/claude/store/composing.dart";
 import "package:desk/claude/widget/attachments.dart";
+import "package:desk/claude/widget/composer_button.dart";
 import "package:desk/claude/widget/queue_rows.dart";
 import "package:desk/claude/widget/status_line.dart";
 import "package:desk/claude/widget/suggestions.dart";
 import "package:desk/claude/widget/tab_watch.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
+import "package:desk/keyboard/model/hint.dart";
 import "package:desktop_drop/desktop_drop.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter/services.dart";
@@ -158,21 +160,45 @@ class _Field extends StatelessWidget {
         color: Tone.field.color,
         borderRadius: BorderRadius.circular(9),
       ),
-      child: TextField(
-        controller: composer.field,
-        focusNode: composer.focus,
-        minLines: 1,
-        maxLines: 10,
-        style: TextStyle(fontSize: 12.5, color: Tone.text.color, height: 1.45),
-        cursorColor: Tone.accent.color,
-        decoration: InputDecoration.collapsed(
-          hintText: switch ((during, steers)) {
-            (true, true) => "Message · ↩ queue · ⌥↩ steer · Esc interrupts",
-            (true, false) => "Message · ↩ queue · Esc interrupts",
-            _ => "Message",
-          },
-          hintStyle: TextStyle(fontSize: 12.5, color: Tone.quiet.color),
-        ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.end,
+        spacing: 4,
+        children: [
+          Expanded(
+            child: TextField(
+              controller: composer.field,
+              focusNode: composer.focus,
+              minLines: 1,
+              maxLines: 10,
+              style: TextStyle(
+                fontSize: 12.5,
+                color: Tone.text.color,
+                height: 1.45,
+              ),
+              cursorColor: Tone.accent.color,
+              decoration: InputDecoration.collapsed(
+                hintText: switch ((during, steers)) {
+                  (true, true) =>
+                    "Message · ↩ queue · ⌥↩ steer · Esc interrupts",
+                  (true, false) => "Message · ↩ queue · Esc interrupts",
+                  _ => "Message",
+                },
+                hintStyle: TextStyle(fontSize: 12.5, color: Tone.quiet.color),
+              ),
+            ),
+          ),
+          ComposerButton(
+            hint: Hint.key(during ? "Queue" : "Send", "↩"),
+            glyph: Glyph.send,
+            onTap: () => unawaited(context.fire(submitted, (tab, false))),
+          ),
+          if (during)
+            ComposerButton(
+              hint: const Hint.key("Interrupt", "Esc"),
+              glyph: Glyph.stop,
+              onTap: () => unawaited(context.fire(interrupted, tab)),
+            ),
+        ],
       ),
     ),
   );
