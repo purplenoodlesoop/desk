@@ -1,5 +1,4 @@
 import "package:caffeine/caffeine.dart";
-import "package:desk/app/scroll/pan_resampling.dart";
 import "package:desk/claude/widget/prompt_header.dart";
 import "package:desk/claude/widget/transcript_scroller.dart";
 import "package:desk/claude/widget/user_message.dart";
@@ -10,8 +9,6 @@ import "package:flutter/rendering.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
-
-class _Binding extends AutomatedTestWidgetsFlutterBinding with PanResampling {}
 
 final class _Chat {
   _Chat(this.tester);
@@ -118,8 +115,6 @@ final class _Chat {
 }
 
 void main() {
-  _Binding();
-
   testWidgets(
     "at the bottom, the view follows every kind of growth",
     variant: TargetPlatformVariant.only(TargetPlatform.macOS),

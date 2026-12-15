@@ -101,13 +101,6 @@ final class FrameRecord {
     _beginAt++;
   }
 
-  /// An event as macOS delivered it, before any resampling.
-  void arrived(PointerEvent event) {
-    if (_armed) {
-      _note(event, 0);
-    }
-  }
-
   void _pointed(PointerEvent event) => _note(event, 1);
 
   void _note(PointerEvent event, int stage) {
@@ -197,7 +190,7 @@ final class FrameRecord {
       ..writeAll(_rows(_begin, _beginAt, 3, _begins).map((row) => "B\t$row\n"))
       ..writeln(
         "# events: kind osTime handledAt dyOrX*1000 "
-        "stage(0 arrived, 1 dispatched)",
+        "stage(1)",
       )
       ..writeAll(_rows(_event, _eventAt, 5, _events).map((row) => "E\t$row\n"))
       ..writeln("# stalls: since length")

@@ -1,4 +1,4 @@
-import "package:desk/app/scroll/pan_resampling.dart";
+import "package:desk/app/frame_keep_alive.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 
