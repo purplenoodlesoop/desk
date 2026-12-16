@@ -3,6 +3,7 @@ import "dart:async";
 import "package:caffeine/caffeine.dart";
 import "package:desk/claude/model/labels.dart";
 import "package:desk/claude/store/actions.dart";
+import "package:desk/claude/store/prose_mode.dart";
 import "package:desk/claude/store/transcripts.dart";
 import "package:desk/gen/desk/v1/layout.pb.dart";
 import "package:desk/gen/desk/v1/tabs.pb.dart";
@@ -180,6 +181,8 @@ final commands = Store<bool>.accum((ctx) {
         unawaited(sidebarSet(ctx, workspace(ctx).sidebar.toggled));
       case Command.find:
         onTab(aim, (tab) => findOpened(ctx, tab));
+      case Command.plainText:
+        unawaited(plainToggled(ctx));
     }
   }
 

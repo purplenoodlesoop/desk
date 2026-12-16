@@ -4,6 +4,7 @@ import "package:desk/app/family.dart";
 import "package:desk/app/motion.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
+import "package:desk/claude/store/prose_mode.dart";
 import "package:desk/keyboard/store/overlays.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:gpt_markdown/gpt_markdown.dart";
@@ -24,6 +25,16 @@ class _ProseState extends State<Prose> {
 
   @override
   Widget build(BuildContext context) {
+    if (context.state(plainProse)) {
+      return SelectableText(
+        widget.text,
+        style: TextStyle(
+          fontSize: 13.5,
+          height: 1.6,
+          color: widget.color ?? Tone.text.color,
+        ),
+      );
+    }
     final parsed = _parsed;
     if (parsed != null &&
         parsed.$1 == widget.text &&
