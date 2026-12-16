@@ -48,7 +48,6 @@ class _RenameFieldState extends State<RenameField> {
           unawaited(context.fire(renameEnded, null)),
     },
     child: TextField(
-      cursorOpacityAnimates: false,
       controller: _field,
       autofocus: true,
       style: widget.style,

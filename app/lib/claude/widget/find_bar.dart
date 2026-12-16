@@ -45,7 +45,6 @@ class FindBar extends StatelessWidget {
         children: [
           Expanded(
             child: TextField(
-              cursorOpacityAnimates: false,
               autofocus: true,
               style: const TextStyle(fontSize: 12.5),
               decoration: InputDecoration.collapsed(
