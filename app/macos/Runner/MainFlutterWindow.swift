@@ -7,6 +7,7 @@ class MainFlutterWindow: NSWindow {
   private var awake: NSObjectProtocol?
   private var folders: FlutterMethodChannel?
   private var vsyncProbe: VsyncProbe?
+  private var fullRate: AnyObject?
 
   override func awakeFromNib() {
     let flutterViewController = FlutterViewController()
@@ -59,6 +60,9 @@ class MainFlutterWindow: NSWindow {
     self.folders = folders
     if !headless {
       vsyncProbe = VsyncProbe(window: self, content: flutterViewController.view)
+      if #available(macOS 14.0, *) {
+        fullRate = FullRate(view: flutterViewController.view)
+      }
     }
 
     super.awakeFromNib()
@@ -203,4 +207,36 @@ final class VsyncProbe {
       try? data.write(to: file)
     }
   }
+}
+
+/// Asks the system to show this window at the display's full rate while desk
+/// is the active app. On a ProMotion display macOS picks the refresh rate from
+/// what apps ask for through a display link's preferred frame-rate range;
+/// Flutter's engine never asks, and measured on the owner's MacBook the
+/// compositor then showed desk's window 10 times a second while desk put 120
+/// new frames a second into it. A view display link with a preferred range
+/// is Apple's way to ask; it stops asking when desk goes to the background.
+@available(macOS 14.0, *)
+final class FullRate: NSObject {
+  private var link: CADisplayLink?
+
+  init(view: NSView) {
+    super.init()
+    let link = view.displayLink(target: self, selector: #selector(tick))
+    let top = Float(view.window?.screen?.maximumFramesPerSecond ?? 120)
+    link.preferredFrameRateRange = CAFrameRateRange(
+      minimum: min(80, top), maximum: top, preferred: top)
+    link.add(to: .main, forMode: .common)
+    link.isPaused = !NSApp.isActive
+    self.link = link
+    let center = NotificationCenter.default
+    center.addObserver(
+      forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main
+    ) { [weak self] _ in self?.link?.isPaused = false }
+    center.addObserver(
+      forName: NSApplication.didResignActiveNotification, object: nil, queue: .main
+    ) { [weak self] _ in self?.link?.isPaused = true }
+  }
+
+  @objc private func tick(_ link: CADisplayLink) {}
 }
