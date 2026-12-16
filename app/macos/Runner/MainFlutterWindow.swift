@@ -74,6 +74,40 @@ class MainFlutterWindow: NSWindow {
     headless ? frameRect : super.constrainFrameRect(frameRect, to: screen)
   }
 
+  /// While a Flutter text field has focus, the engine inserts a native
+  /// NSTextView into this window as first responder (FlutterTextInputPlugin)
+  /// and removes it when focus leaves. Since macOS 14 an NSTextView animates
+  /// its own insertion point with an NSTextInsertionIndicator, a Core
+  /// Animation view that keeps running for as long as the field has focus —
+  /// and the owner saw the whole window stutter exactly while the composer had
+  /// focus. Flutter draws the visible cursor itself, so the native one is
+  /// hidden.
+  override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+    let made = super.makeFirstResponder(responder)
+    if made, let text = responder as? NSTextView {
+      let now = MainFlutterWindow.hideIndicator(in: text)
+      DispatchQueue.main.async {
+        let later = MainFlutterWindow.hideIndicator(in: text)
+        NSLog("desk: text view focused, insertion indicators hidden: %d now, %d after a turn", now, later)
+      }
+    }
+    return made
+  }
+
+  @discardableResult
+  private static func hideIndicator(in view: NSView) -> Int {
+    guard #available(macOS 14.0, *) else { return 0 }
+    var hidden = 0
+    for subview in view.subviews {
+      if let indicator = subview as? NSTextInsertionIndicator {
+        indicator.displayMode = .hidden
+        hidden += 1
+      }
+      hidden += hideIndicator(in: subview)
+    }
+    return hidden
+  }
+
   override var canBecomeKey: Bool { headless ? false : super.canBecomeKey }
 
   override var canBecomeMain: Bool { headless ? false : super.canBecomeMain }
