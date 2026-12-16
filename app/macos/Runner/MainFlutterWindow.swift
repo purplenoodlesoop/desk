@@ -94,7 +94,9 @@ final class VsyncProbe {
   private static let limit = 5_000_000
   private weak var content: NSView?
   private var presents = 0
-  private var shown: [ObjectIdentifier] = []
+  private var skips = 0
+  private var lastPresent: CFTimeInterval = 0
+  private var watched: [CALayer: NSKeyValueObservation] = [:]
 
   init(window: NSWindow, content: NSView) {
     self.content = content
@@ -127,7 +129,6 @@ final class VsyncProbe {
       os_unfair_lock_lock(&self.lock)
       self.ticks += 1
       os_unfair_lock_unlock(&self.lock)
-      DispatchQueue.main.async { self.look() }
       return kCVReturnSuccess
     }
     CVDisplayLinkStart(created)
@@ -135,23 +136,33 @@ final class VsyncProbe {
   }
 
   /// What the screen gets is the contents of the Flutter view's layers (the
-  /// IOSurfaces the engine presents); a frame reached the window when one of
-  /// them changed since the last tick.
-  private func look() {
-    var now: [ObjectIdentifier] = []
+  /// IOSurfaces the engine presents). Every change of them is counted as it
+  /// happens, and a present later than 1.5 display periods after the one
+  /// before is a skip: a repeated frame on screen.
+  private func watch() {
     func collect(_ layer: CALayer?, _ depth: Int) {
       guard let layer, depth < 4 else { return }
-      if let contents = layer.contents { now.append(ObjectIdentifier(contents as AnyObject)) }
+      if watched[layer] == nil {
+        watched[layer] = layer.observe(\.contents, options: [.new]) { [weak self] _, _ in
+          self?.presented()
+        }
+      }
       for sublayer in layer.sublayers ?? [] { collect(sublayer, depth + 1) }
     }
     collect(content?.layer, 0)
-    if now != shown {
-      presents += 1
-      shown = now
+  }
+
+  private func presented() {
+    let now = CACurrentMediaTime()
+    if lastPresent > 0, now - lastPresent > 0.0125, now - lastPresent < 0.25 {
+      skips += 1
     }
+    lastPresent = now
+    presents += 1
   }
 
   private func write() {
+    watch()
     os_unfair_lock_lock(&lock)
     let counted = ticks
     ticks = 0
@@ -164,11 +175,13 @@ final class VsyncProbe {
     let stamp = ISO8601DateFormatter.string(
       from: Date(), timeZone: .current,
       formatOptions: [.withFullDate, .withFullTime, .withFractionalSeconds])
-    let presented = presents
+    let presentCount = presents
+    let skipCount = skips
     presents = 0
+    skips = 0
     let line = String(
-      format: "%@ ticks=%d presents=%d actual=%.2fms nominal=%.2fms display=%u running=%d\n",
-      stamp, counted, presented, actual * 1000, nominalMs, display,
+      format: "%@ ticks=%d presents=%d skips=%d actual=%.2fms nominal=%.2fms display=%u running=%d\n",
+      stamp, counted, presentCount, skipCount, actual * 1000, nominalMs, display,
       link.map { CVDisplayLinkIsRunning($0) ? 1 : 0 } ?? 0)
     append(line)
   }
