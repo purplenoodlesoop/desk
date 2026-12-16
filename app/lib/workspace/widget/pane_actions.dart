@@ -1,6 +1,5 @@
 import "package:desk/app/glyph.dart";
 import "package:desk/app/hover.dart";
-import "package:desk/claude/store/prose_mode.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/keyboard/model/aim.dart";
 import "package:desk/keyboard/model/command.dart";
@@ -33,12 +32,6 @@ class PaneActions extends StatelessWidget {
         spacing: 2,
         children: [
           NewTabMenu(aim: aim),
-          CommandButton(
-            command: Command.plainText,
-            glyph: Glyph.markdown,
-            aim: aim,
-            lit: context.state(plainProse),
-          ),
           for (final (command, glyph) in const [
             (Command.find, Glyph.search),
             (Command.zoomTab, Glyph.zoom),

@@ -127,12 +127,7 @@ enum Command {
     "⌘B",
     SingleActivator(LogicalKeyboardKey.keyB, meta: true),
   ),
-  find("Find", "⌘F", SingleActivator(LogicalKeyboardKey.keyF, meta: true)),
-  plainText(
-    "Plain text",
-    "⌘⇧M",
-    SingleActivator(LogicalKeyboardKey.keyM, meta: true, shift: true),
-  );
+  find("Find", "⌘F", SingleActivator(LogicalKeyboardKey.keyF, meta: true));
 
   const Command(this.label, this.keys, this.activator);
 

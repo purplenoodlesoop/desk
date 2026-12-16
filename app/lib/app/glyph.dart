@@ -15,7 +15,6 @@ enum Glyph {
   zoom(0xF0616, 12),
   send(0xEBEA),
   up(0xEAB7),
-  markdown(0xEB1D),
   down(0xEAB4),
   stop(0xF04DB, 11);
 
