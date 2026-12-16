@@ -1,3 +1,4 @@
+import "package:desk/app/scroll/pan_resampling.dart";
 import "package:flutter/scheduler.dart";
 import "package:flutter/widgets.dart";
 
@@ -34,4 +35,5 @@ mixin FrameKeepAlive on SchedulerBinding {
   }
 }
 
-class DeskBinding extends WidgetsFlutterBinding with FrameKeepAlive {}
+class DeskBinding extends WidgetsFlutterBinding
+    with PanResampling, FrameKeepAlive {}
