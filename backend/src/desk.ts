@@ -464,7 +464,9 @@ export const createDesk = (deps: DeskDeps) => {
     const next =
       claude === undefined
         ? { ...unknownSignIn, verdict: { kind: "refused" as const, reason: "Claude Code (claude) was not found" } }
-        : judgeSignIn(await readAuthStatus(claude, deps.env, deps.paths.home), deps.now());
+        : await readAuthStatus(claude, deps.env, deps.paths.home).then((ran) =>
+            judgeSignIn(ran.stdout, deps.now(), ran.ok ? undefined : ran.failure),
+          );
     self.signIn = next;
     self.plan = next.plan ?? self.plan;
     deps.log(

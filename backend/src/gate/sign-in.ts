@@ -6,7 +6,7 @@ const authStatus = z.object({
   authMethod: z.string().optional(),
   apiProvider: z.string().optional(),
   apiKeySource: z.unknown().optional(),
-  loginExpiresAt: z.iso.datetime().optional(),
+  loginExpiresAt: z.string().optional(),
   subscriptionType: z.string().optional(),
 });
 
@@ -42,19 +42,49 @@ const verdictOf = (status: z.infer<typeof authStatus>): Verdict => {
   return admitted;
 };
 
-export const judgeSignIn = (output: string, now: Date): SignIn => {
-  const parsed = authStatus.safeParse(((): unknown => {
-    try {
-      return JSON.parse(output);
-    } catch {
-      return undefined;
-    }
-  })());
-  if (!parsed.success) {
-    return { ...unknownSignIn, verdict: refused("claude auth status was unreadable") };
+/** The status object in what `claude auth status --json` printed, even when
+ * other text (an update notice, a warning) comes before or after it. */
+const parse = (text: string): unknown => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return undefined;
   }
-  const expiresAt =
-    parsed.data.loginExpiresAt === undefined ? undefined : new Date(parsed.data.loginExpiresAt);
+};
+
+const statusIn = (output: string): unknown => {
+  const whole = parse(output);
+  if (whole !== undefined) {
+    return whole;
+  }
+  const start = output.indexOf("{");
+  const end = output.lastIndexOf("}");
+  return start !== -1 && end > start ? parse(output.slice(start, end + 1)) : undefined;
+};
+
+const dateOf = (text: string | undefined): Date | undefined => {
+  if (text === undefined) {
+    return undefined;
+  }
+  const date = new Date(text);
+  return Number.isNaN(date.getTime()) ? undefined : date;
+};
+
+/** Why the status couldn't be judged, said so the reason can be acted on. */
+const unreadable = (output: string, failure: string | undefined): string => {
+  if (failure !== undefined) {
+    return `claude auth status failed (${failure})`;
+  }
+  const said = output.trim().split("\n")[0]?.slice(0, 120) ?? "";
+  return said === "" ? "claude auth status printed nothing" : `claude auth status printed no sign-in status: ${said}`;
+};
+
+export const judgeSignIn = (output: string, now: Date, failure?: string): SignIn => {
+  const parsed = authStatus.safeParse(statusIn(output));
+  if (!parsed.success) {
+    return { ...unknownSignIn, verdict: refused(unreadable(output, failure)) };
+  }
+  const expiresAt = dateOf(parsed.data.loginExpiresAt);
   return {
     verdict: verdictOf(parsed.data),
     expiresAt,

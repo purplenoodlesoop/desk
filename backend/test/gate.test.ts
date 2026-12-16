@@ -82,6 +82,19 @@ await test("claude auth status admits new sessions exactly for a claude.ai sign-
   );
 });
 
+await test("a sign-in status is read around other output and with any date form, and a failure says why", () => {
+  const now = new Date("2026-12-14T00:00:00Z");
+  const status = { loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", loginExpiresAt: "2027-01-10T10:26:25+02:00" };
+  const noisy = judgeSignIn(`A new version is available.\n${JSON.stringify(status)}\n`, now);
+  assert.equal(noisy.verdict.kind, "admitted");
+  assert.equal(noisy.expiresAt?.toISOString(), "2027-01-10T08:26:25.000Z");
+  const failed = judgeSignIn("", now, "exit 1: error: unknown option '--json'");
+  assert.equal(failed.verdict.kind, "refused");
+  assert.match(failed.verdict.kind === "refused" ? failed.verdict.reason : "", /unknown option '--json'/u);
+  const odd = judgeSignIn("Not logged in. Run claude to sign in.", now);
+  assert.match(odd.verdict.kind === "refused" ? odd.verdict.reason : "", /Not logged in/u);
+});
+
 await test("sends stop exactly when extra usage is in use or the status is anything but allowed", () => {
   const info: fc.Arbitrary<SDKRateLimitInfo> = fc.record(
     {
