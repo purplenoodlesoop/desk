@@ -166,6 +166,7 @@ class _Field extends StatelessWidget {
         children: [
           Expanded(
             child: TextField(
+              cursorOpacityAnimates: false,
               controller: composer.field,
               focusNode: composer.focus,
               minLines: 1,

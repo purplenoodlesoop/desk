@@ -88,6 +88,7 @@ class _Panel extends StatelessWidget {
               ),
               alignment: Alignment.centerLeft,
               child: TextField(
+                cursorOpacityAnimates: false,
                 controller: context.state(paletteQuery, listen: false),
                 autofocus: true,
                 style: const TextStyle(fontSize: 13.5),

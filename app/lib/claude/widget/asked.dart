@@ -87,6 +87,7 @@ class Asked extends StatelessWidget {
           ),
         if (other)
           TextField(
+            cursorOpacityAnimates: false,
             autofocus: true,
             style: const TextStyle(fontSize: 13),
             decoration: InputDecoration.collapsed(
