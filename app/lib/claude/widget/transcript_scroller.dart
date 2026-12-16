@@ -1,4 +1,3 @@
-import "package:desk/app/scroll/follow_end_physics.dart";
 import "package:desk/app/scroll/smooth_scroll.dart";
 import "package:desk/claude/model/threads.dart";
 import "package:desk/claude/widget/item_view.dart";
@@ -103,7 +102,6 @@ class _TranscriptScrollerState extends State<TranscriptScroller> {
     }
     return CustomScrollView(
       controller: _controller,
-      physics: const FollowEndPhysics(),
       slivers: [
         const SliverToBoxAdapter(child: SizedBox(height: 4)),
         for (final turn in rows.turns) _turn(threaded, turn),

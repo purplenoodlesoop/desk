@@ -1,3 +1,5 @@
+import "dart:math";
+
 import "package:caffeine/caffeine.dart";
 import "package:desk/claude/widget/prompt_header.dart";
 import "package:desk/claude/widget/transcript_scroller.dart";
@@ -125,13 +127,38 @@ void main() {
       expect(chat.atEnd, isTrue);
       for (var at = 0; at < 20; at++) {
         await chat.grow(" streamed words $at" * 3);
+        await chat.frames(30);
         expect(chat.atEnd, isTrue, reason: "growth $at");
       }
       await chat.add(Item(id: "new", assistantText: "A new step.\n\n" * 6));
+      await chat.frames(30);
       expect(chat.atEnd, isTrue, reason: "new item");
       await chat.add(Item(id: "u-new", userText: "Another prompt"));
       await chat.add(Item(id: "new2", assistantText: "Its reply.\n\n" * 6));
+      await chat.frames(30);
       expect(chat.atEnd, isTrue, reason: "new turn");
+    },
+  );
+
+  testWidgets(
+    "at the bottom, a new line slides in over several frames, never snaps",
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    (tester) async {
+      final chat = _Chat(tester);
+      await chat.show();
+      await chat.frames(2);
+      final before = chat.position.maxScrollExtent;
+      final from = chat.painted.length;
+      await chat.add(Item(id: "line", assistantText: "One more line."));
+      await chat.frames(30);
+      final grown = chat.position.maxScrollExtent - before;
+      final moves = chat.painted.sublist(from);
+      final steps = [
+        for (var at = 1; at < moves.length; at++) moves[at] - moves[at - 1],
+      ];
+      expect(chat.atEnd, isTrue);
+      expect(grown, greaterThan(10));
+      expect(steps.reduce(max), lessThan(grown * 0.5), reason: "$steps");
     },
   );
 
@@ -174,6 +201,7 @@ void main() {
       await chat.frames(120);
       expect(chat.atEnd, isTrue);
       await chat.grow(" after");
+      await chat.frames(30);
       expect(chat.atEnd, isTrue);
     },
   );
@@ -199,6 +227,7 @@ void main() {
       await chat.frames(240);
       expect(chat.atEnd, isTrue);
       await chat.grow(" resumed" * 8);
+      await chat.frames(30);
       expect(chat.atEnd, isTrue);
     },
   );
