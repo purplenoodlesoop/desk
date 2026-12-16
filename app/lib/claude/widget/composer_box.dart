@@ -166,10 +166,6 @@ class _Field extends StatelessWidget {
         children: [
           Expanded(
             child: TextField(
-              autocorrect: false,
-              enableSuggestions: false,
-              smartDashesType: SmartDashesType.disabled,
-              smartQuotesType: SmartQuotesType.disabled,
               controller: composer.field,
               focusNode: composer.focus,
               minLines: 1,
