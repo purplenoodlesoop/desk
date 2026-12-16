@@ -74,6 +74,39 @@ class MainFlutterWindow: NSWindow {
     headless ? frameRect : super.constrainFrameRect(frameRect, to: screen)
   }
 
+  /// Flutter draws its own text fields; while one has focus, the engine makes
+  /// a hidden NSTextView the first responder so macOS can deliver typing to
+  /// it. macOS then runs its text services against that view — inline
+  /// predictions, Writing Tools, spelling and grammar checks, completion —
+  /// none of which can show in a Flutter-drawn field. With the composer
+  /// focused the owner saw the whole app stutter, and it stopped the moment
+  /// focus left it; so those services are switched off on that view.
+  override func makeFirstResponder(_ responder: NSResponder?) -> Bool {
+    let made = super.makeFirstResponder(responder)
+    if made, let text = responder as? NSTextView {
+      MainFlutterWindow.quiet(text)
+    }
+    return made
+  }
+
+  static func quiet(_ text: NSTextView) {
+    text.isAutomaticTextCompletionEnabled = false
+    text.isContinuousSpellCheckingEnabled = false
+    text.isGrammarCheckingEnabled = false
+    text.isAutomaticSpellingCorrectionEnabled = false
+    text.isAutomaticTextReplacementEnabled = false
+    text.isAutomaticQuoteSubstitutionEnabled = false
+    text.isAutomaticDashSubstitutionEnabled = false
+    text.isAutomaticDataDetectionEnabled = false
+    text.isAutomaticLinkDetectionEnabled = false
+    if #available(macOS 14.0, *) {
+      text.inlinePredictionType = .no
+    }
+    if #available(macOS 15.0, *) {
+      text.writingToolsBehavior = .none
+    }
+  }
+
   override var canBecomeKey: Bool { headless ? false : super.canBecomeKey }
 
   override var canBecomeMain: Bool { headless ? false : super.canBecomeMain }
