@@ -86,42 +86,56 @@ class MainFlutterWindow: NSWindow {
 /// NSTextInsertionIndicator, which keeps running inside the window and
 /// disrupts the pacing of Flutter's frame presentation: the whole window
 /// stutters for as long as a field has focus (flutter/flutter#194947). Flutter
-/// draws its own caret, so every indicator is hidden as it enters a window.
-/// AppKit adds it lazily, after the view became first responder, so it is
-/// caught where it attaches rather than looked for when focus moves.
+/// draws its own caret, so every indicator stays hidden: AppKit sets its
+/// display mode itself whenever focus changes, so whatever it sets becomes
+/// hidden, and a new indicator is hidden as it enters a window.
 @available(macOS 14.0, *)
 enum NativeCaret {
   static func hide() {
     let indicator: AnyClass = NSTextInsertionIndicator.self
-    let selector = #selector(NSView.viewDidMoveToWindow)
-    guard let method = class_getInstanceMethod(indicator, selector) else { return }
-    typealias Moved = @convention(c) (AnyObject, Selector) -> Void
-    let original = unsafeBitCast(method_getImplementation(method), to: Moved.self)
-    let moved: @convention(block) (NSTextInsertionIndicator) -> Void = { view in
-      original(view, selector)
-      if view.window != nil { view.displayMode = .hidden }
+
+    let setter = #selector(setter: NSTextInsertionIndicator.displayMode)
+    guard let setMethod = class_getInstanceMethod(indicator, setter) else { return }
+    typealias SetMode = @convention(c) (AnyObject, Selector, Int) -> Void
+    let set = unsafeBitCast(method_getImplementation(setMethod), to: SetMode.self)
+    let hidden = NSTextInsertionIndicator.DisplayMode.hidden.rawValue
+    let forced: @convention(block) (NSTextInsertionIndicator, Int) -> Void = { view, _ in
+      set(view, setter, hidden)
     }
-    let replacement = imp_implementationWithBlock(moved)
-    if !class_addMethod(indicator, selector, replacement, method_getTypeEncoding(method)) {
-      method_setImplementation(method, replacement)
+    method_setImplementation(setMethod, imp_implementationWithBlock(forced))
+
+    let moved = #selector(NSView.viewDidMoveToWindow)
+    guard let movedMethod = class_getInstanceMethod(indicator, moved) else { return }
+    typealias Moved = @convention(c) (AnyObject, Selector) -> Void
+    let original = unsafeBitCast(method_getImplementation(movedMethod), to: Moved.self)
+    let attached: @convention(block) (NSTextInsertionIndicator) -> Void = { view in
+      original(view, moved)
+      set(view, setter, hidden)
+    }
+    let replacement = imp_implementationWithBlock(attached)
+    if !class_addMethod(indicator, moved, replacement, method_getTypeEncoding(movedMethod)) {
+      method_setImplementation(movedMethod, replacement)
     }
   }
 
   /// Insertion indicators in the view tree, and how many are not hidden.
-  static func count(in view: NSView?) -> (all: Int, shown: Int) {
-    guard let view else { return (0, 0) }
+  static func count(in view: NSView?) -> (all: Int, shown: Int, kind: String) {
+    guard let view else { return (0, 0, "-") }
     var all = 0
     var shown = 0
+    var kind = "-"
     if let indicator = view as? NSTextInsertionIndicator {
       all += 1
+      kind = NSStringFromClass(type(of: indicator))
       if indicator.displayMode != .hidden { shown += 1 }
     }
     for subview in view.subviews {
       let inner = count(in: subview)
       all += inner.all
       shown += inner.shown
+      if inner.kind != "-" { kind = inner.kind }
     }
-    return (all, shown)
+    return (all, shown, kind)
   }
 }
 
@@ -225,12 +239,12 @@ final class VsyncProbe {
     let skipCount = skips
     presents = 0
     skips = 0
-    var carets = (all: 0, shown: 0)
+    var carets = (all: 0, shown: 0, kind: "-")
     if #available(macOS 14.0, *) { carets = NativeCaret.count(in: content?.window?.contentView) }
     let line = String(
-      format: "%@ ticks=%d presents=%d skips=%d actual=%.2fms nominal=%.2fms display=%u running=%d carets=%d shown=%d\n",
+      format: "%@ ticks=%d presents=%d skips=%d actual=%.2fms nominal=%.2fms display=%u running=%d carets=%d shown=%d kind=%@\n",
       stamp, counted, presentCount, skipCount, actual * 1000, nominalMs, display,
-      link.map { CVDisplayLinkIsRunning($0) ? 1 : 0 } ?? 0, carets.all, carets.shown)
+      link.map { CVDisplayLinkIsRunning($0) ? 1 : 0 } ?? 0, carets.all, carets.shown, carets.kind)
     append(line)
   }
 
