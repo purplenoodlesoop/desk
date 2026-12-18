@@ -9,6 +9,7 @@ class MainFlutterWindow: NSWindow {
   private var vsyncProbe: VsyncProbe?
 
   override func awakeFromNib() {
+    if #available(macOS 14.0, *) { NativeCaret.hide() }
     let flutterViewController = FlutterViewController()
     flutterViewController.backgroundColor = .black
     self.contentViewController = flutterViewController
@@ -77,6 +78,51 @@ class MainFlutterWindow: NSWindow {
   override var canBecomeKey: Bool { headless ? false : super.canBecomeKey }
 
   override var canBecomeMain: Bool { headless ? false : super.canBecomeMain }
+}
+
+/// While a Flutter text field has focus, the engine makes a hidden zero-size
+/// NSTextView (FlutterTextInputPlugin) the window's first responder. Since
+/// macOS 14 AppKit animates that view's insertion point with an
+/// NSTextInsertionIndicator, which keeps running inside the window and
+/// disrupts the pacing of Flutter's frame presentation: the whole window
+/// stutters for as long as a field has focus (flutter/flutter#194947). Flutter
+/// draws its own caret, so every indicator is hidden as it enters a window.
+/// AppKit adds it lazily, after the view became first responder, so it is
+/// caught where it attaches rather than looked for when focus moves.
+@available(macOS 14.0, *)
+enum NativeCaret {
+  static func hide() {
+    let indicator: AnyClass = NSTextInsertionIndicator.self
+    let selector = #selector(NSView.viewDidMoveToWindow)
+    guard let method = class_getInstanceMethod(indicator, selector) else { return }
+    typealias Moved = @convention(c) (AnyObject, Selector) -> Void
+    let original = unsafeBitCast(method_getImplementation(method), to: Moved.self)
+    let moved: @convention(block) (NSTextInsertionIndicator) -> Void = { view in
+      original(view, selector)
+      if view.window != nil { view.displayMode = .hidden }
+    }
+    let replacement = imp_implementationWithBlock(moved)
+    if !class_addMethod(indicator, selector, replacement, method_getTypeEncoding(method)) {
+      method_setImplementation(method, replacement)
+    }
+  }
+
+  /// Insertion indicators in the view tree, and how many are not hidden.
+  static func count(in view: NSView?) -> (all: Int, shown: Int) {
+    guard let view else { return (0, 0) }
+    var all = 0
+    var shown = 0
+    if let indicator = view as? NSTextInsertionIndicator {
+      all += 1
+      if indicator.displayMode != .hidden { shown += 1 }
+    }
+    for subview in view.subviews {
+      let inner = count(in: subview)
+      all += inner.all
+      shown += inner.shown
+    }
+    return (all, shown)
+  }
 }
 
 /// Diagnostics for the choppy episodes: Flutter's engine starts every frame
@@ -179,10 +225,12 @@ final class VsyncProbe {
     let skipCount = skips
     presents = 0
     skips = 0
+    var carets = (all: 0, shown: 0)
+    if #available(macOS 14.0, *) { carets = NativeCaret.count(in: content?.window?.contentView) }
     let line = String(
-      format: "%@ ticks=%d presents=%d skips=%d actual=%.2fms nominal=%.2fms display=%u running=%d\n",
+      format: "%@ ticks=%d presents=%d skips=%d actual=%.2fms nominal=%.2fms display=%u running=%d carets=%d shown=%d\n",
       stamp, counted, presentCount, skipCount, actual * 1000, nominalMs, display,
-      link.map { CVDisplayLinkIsRunning($0) ? 1 : 0 } ?? 0)
+      link.map { CVDisplayLinkIsRunning($0) ? 1 : 0 } ?? 0, carets.all, carets.shown)
     append(line)
   }
 
