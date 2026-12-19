@@ -186,12 +186,16 @@ void main() {
   testWidgets("window", (tester) async {
     final shots = Shots(tester);
     await shots.fonts();
+    // Tests default to the light appearance; desk's shots are dark unless
+    // named otherwise.
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     await shots.take("window", base());
     await shots.take("zoomed", base(zoomed: true));
     await shots.take("zoomed-tab", base(zoomedTab: true));
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
     await shots.take("window-light", base());
-    tester.platformDispatcher.clearPlatformBrightnessTestValue();
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
     await shots.take("new-tab", base(sheet: true));
     await shots.take(
       "disconnected",
