@@ -14,6 +14,7 @@ import * as queueOps from "../claude/queue.ts";
 import type { Answer } from "../claude/requests.ts";
 import type { RunOutput, Session, SessionEvents } from "../claude/session.ts";
 import { claudeTabState } from "../claude/state.ts";
+import type { Runs } from "../claude/runs.ts";
 import type { Tasks } from "../claude/tasks.ts";
 import { createTranscript } from "../claude/transcript.ts";
 import * as pulse from "../claude/liveness.ts";
@@ -24,6 +25,7 @@ import { describe, type Log } from "../host/log.ts";
 import type { AgentBinding } from "../layout/workspace.ts";
 import { RefusedError } from "../refused.ts";
 import type { Draft } from "../state/store.ts";
+import { commandsUnder, treeOf, type Proc } from "./commands.ts";
 import { connectAgent, type AgentLink } from "./connection.ts";
 import { createPermissions } from "./permissions.ts";
 import { anthropicRefusal, isAnthropic, nothingReported, reportedOf, type Reported } from "./provider.ts";
@@ -36,7 +38,13 @@ export type AgentSessionContext = {
   readonly images: Images;
   readonly log: Log;
   readonly now: () => Date;
+  /** The machine's processes, to find the commands the agent left running. */
+  readonly processes: () => Promise<readonly Proc[]>;
+  readonly kill: (pid: number) => void;
 };
+
+/* How often the commands running under an agent are looked up. */
+const commandsEveryMs = 2000;
 
 export type AgentSessionEvents = Omit<SessionEvents, "binding"> & {
   readonly binding: (patch: Partial<Omit<AgentBinding, "kind" | "agentId">>) => void;
@@ -106,6 +114,9 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
     draft: Draft;
     skipReplay: boolean;
     interruptedAtLoad: boolean;
+    commands: Runs;
+    procs: readonly Proc[];
+    watching: NodeJS.Timeout | undefined;
   } = {
     phase: { kind: "closed" },
     working: false,
@@ -121,6 +132,9 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
     draft: init.draft,
     skipReplay: false,
     interruptedAtLoad: init.binding.running,
+    commands: [],
+    procs: [],
+    watching: undefined,
   };
 
   const agentName = (): string => context.agent()?.name ?? init.binding.agentId;
@@ -144,7 +158,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
         suggestion: "",
         liveness: self.liveness,
         background: [],
-        runs: [],
+        runs: self.commands,
       }),
       provider: self.reported.provider ?? "",
       signIn: self.phase.kind === "failed" && self.phase.signIn ? (context.agent()?.signIn ?? "") : "",
@@ -152,6 +166,43 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
 
   const emitState = (): void => {
     events.state(state());
+  };
+
+  const sameCommands = (next: Runs): boolean =>
+    next.length === self.commands.length && next.every((run, at) => run.id === self.commands[at]?.id);
+
+  /* The commands running under the agent's process, looked up while it runs. */
+  const lookCommands = async (pid: number): Promise<void> => {
+    const procs = await context.processes();
+    self.procs = procs;
+    const next = commandsUnder(procs, pid, context.now());
+    if (!sameCommands(next)) {
+      self.commands = next;
+      emitState();
+    }
+  };
+
+  const watchCommands = (link: AgentLink): void => {
+    clearInterval(self.watching);
+    const pid = link.pid;
+    if (pid === undefined) {
+      return;
+    }
+    self.watching = setInterval(() => {
+      lookCommands(pid).catch((error: unknown) => {
+        context.log(`agent tab ${init.tabId}: commands not read: ${describe(error)}`);
+      });
+    }, commandsEveryMs);
+    self.watching.unref();
+  };
+
+  const unwatchCommands = (): void => {
+    clearInterval(self.watching);
+    self.watching = undefined;
+    if (self.commands.length > 0) {
+      self.commands = [];
+      emitState();
+    }
   };
 
   const permissions = createPermissions({
@@ -211,6 +262,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
   const fail = (reason: string, signIn: boolean): void => {
     const live = openLive();
     self.phase = { kind: "failed", reason, signIn };
+    unwatchCommands();
     processGone("The agent stopped during this turn.");
     live?.link.close();
     context.log(`agent tab ${init.tabId} refused: ${reason.split("\n")[0] ?? ""}`);
@@ -399,6 +451,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
           context.log(`agent tab ${init.tabId}: ${agent.name} ${why}`);
           if (openLive()?.link === link) {
             self.phase = { kind: "closed" };
+            unwatchCommands();
             processGone("The agent stopped during this turn.");
             emitState();
           }
@@ -429,6 +482,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
       }
       const live: Live = { link, sessionId, images: initialized.agentCapabilities?.promptCapabilities?.image === true };
       self.phase = { kind: "open", live };
+      watchCommands(live.link);
       context.log(`agent tab ${init.tabId}: ${agent.name} session ${sessionId} open${self.reported.model === undefined ? "" : `, model ${self.reported.model.value}`}`);
       if (self.interruptedAtLoad) {
         self.interruptedAtLoad = false;
@@ -584,10 +638,20 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
       }
     },
     readRunOutput: (): Promise<RunOutput> => Promise.reject(notHere("runs")),
-    stopRun: () => Promise.reject(notHere("runs")),
+    stopRun: (runId) => {
+      const pid = Number(runId.replace(/^proc:/u, ""));
+      if (!runId.startsWith("proc:") || !self.commands.some((run) => run.id === runId)) {
+        return Promise.reject(notHere("runs"));
+      }
+      for (const each of treeOf(self.procs, pid)) {
+        context.kill(each);
+      }
+      return Promise.resolve();
+    },
     close: () => {
       const target = openLive();
       self.phase = { kind: "closed" };
+      unwatchCommands();
       processGone("The tab was closed during this turn.");
       target?.link.close();
     },

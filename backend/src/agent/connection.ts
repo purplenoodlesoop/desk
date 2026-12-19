@@ -27,6 +27,8 @@ export type ConnectionHandlers = {
 export type AgentLink = {
   readonly agent: ClientContext;
   readonly close: () => void;
+  /** The agent's process, under which the commands it runs appear. */
+  readonly pid: number | undefined;
 };
 
 const stderrKept = 500;
@@ -72,6 +74,7 @@ export const connectAgent = (launch: Launch, handlers: ConnectionHandlers): Agen
   );
   return {
     agent: connection.agent,
+    pid: child.pid,
     close: () => {
       state.ended = true;
       connection.close();

@@ -1,3 +1,5 @@
+import { runFile } from "./host/run.ts";
+import { parsePs } from "./agent/commands.ts";
 import type {
   AccountInfo,
   SDKControlGetUsageResponse,
@@ -362,7 +364,21 @@ export const createDesk = (deps: DeskDeps) => {
     const tabId = tab.id;
     const { agentId } = tab.binding;
     const session = createAgentSession(
-      { agent: () => agentOf(agentId), env: agentEnv, images: deps.images, log: deps.log, now: deps.now },
+      {
+        agent: () => agentOf(agentId),
+        env: agentEnv,
+        images: deps.images,
+        log: deps.log,
+        now: deps.now,
+        processes: () => runFile("ps", ["-axo", "pid=,ppid=,etime=,command="], { timeout: 5000, maxBuffer: 8_388_608 }).then((ran) => parsePs(ran.stdout)),
+        kill: (pid) => {
+          try {
+            process.kill(pid, "SIGTERM");
+          } catch {
+            /* Gone already. */
+          }
+        },
+      },
       {
         tabId,
         cwd: project.folder,

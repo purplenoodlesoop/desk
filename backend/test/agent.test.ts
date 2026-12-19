@@ -37,6 +37,8 @@ const open = (scenario: string, env: Readonly<Record<string, string>> = {}): Run
       images,
       log: () => undefined,
       now: () => new Date(),
+      processes: () => Promise.resolve([]),
+      kill: () => undefined,
     },
     {
       tabId: "tab",
