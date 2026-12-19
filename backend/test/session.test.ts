@@ -8,7 +8,7 @@ import { claudePath, freshBinding, harness } from "./session-harness.ts";
 
 const maybe = <T>(arbitrary: fc.Arbitrary<T>): fc.Arbitrary<T | undefined> => fc.option(arbitrary, { nil: undefined });
 
-await test("every session is opened with the installed claude, every setting source, the claude.ai login and the cleaned environment", async () => {
+await test("every session is opened with the installed claude, every setting source, the claude.ai login, the cleaned environment, and auto mode unless another was chosen", async () => {
   await fc.assert(
     fc.asyncProperty(
       maybe(fc.uuid()),
@@ -32,7 +32,7 @@ await test("every session is opened with the installed claude, every setting sou
         assert.equal(typeof options.canUseTool, "function");
         assert.equal(options.cwd, cwd);
         assert.equal(options.resume, sessionId);
-        assert.equal(options.permissionMode, permissionMode);
+        assert.equal(options.permissionMode, permissionMode ?? "auto");
         assert.equal(options.model, model);
         assert.equal(options.effort, effort);
         assert.equal(options.env?.["CLAUDE_AGENT_SDK_CLIENT_APP"], "desk/0.1.0");

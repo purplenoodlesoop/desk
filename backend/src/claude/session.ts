@@ -124,6 +124,9 @@ const toolResultsOnly = (content: unknown): unknown => (Array.isArray(content) ?
 
 const signInFailure = (error: string): string => `Claude Code could not sign in (${error}). Sign in again.`;
 
+// A tab whose mode was never chosen runs in auto: the owner's default for every tab.
+const defaultMode = "auto";
+
 const mcpSettleMs = 15_000;
 
 const liveStateMs = 150;
@@ -179,7 +182,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
     background: [],
     runs: [],
     stateTimer: undefined,
-    permissionMode: init.binding.permissionMode,
+    permissionMode: init.binding.permissionMode ?? defaultMode,
     contextUsage: undefined,
     mcp: [],
     slash: [],
