@@ -195,6 +195,9 @@ message ClaudeTabState {
   // has said it needs authentication.
   string provider = 17;
   string sign_in = 18;
+  // Claude Code's guess at the owner's next prompt, sent after a turn ends;
+  // empty once the owner sends anything.
+  string suggestion = 19;
 }
 
 message AgentUsage {

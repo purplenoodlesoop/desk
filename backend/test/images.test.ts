@@ -60,6 +60,7 @@ const stateOf = (draft: Draft): ReturnType<typeof claudeTabState> =>
     draft,
     failure: undefined,
     slashCommands: [],
+    suggestion: "",
     liveness: undefined,
     background: [],
     runs: [],

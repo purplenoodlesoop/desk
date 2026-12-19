@@ -166,6 +166,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
     contextUsage: { readonly used: number; readonly max: number } | undefined;
     mcp: readonly McpServer[];
     slash: readonly string[];
+    suggestion: string;
     queue: queueOps.Queue;
     draft: Draft;
     history: Promise<void> | undefined;
@@ -186,6 +187,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
     contextUsage: undefined,
     mcp: [],
     slash: [],
+    suggestion: "",
     queue: init.queue,
     draft: init.draft,
     history: undefined,
@@ -225,6 +227,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
       draft: self.draft,
       failure: self.phase.kind === "failed" ? self.phase.reason : undefined,
       slashCommands: self.slash,
+      suggestion: self.suggestion,
       liveness: self.liveness,
       background: self.background,
       runs: self.runs,
@@ -702,6 +705,11 @@ export const createSession = (context: SessionContext, init: SessionInit, events
         }
         break;
       }
+      case "prompt_suggestion": {
+        self.suggestion = message.suggestion;
+        emitState();
+        break;
+      }
       case "rate_limit_event": {
         context.onRateLimit(message.rate_limit_info);
         break;
@@ -720,7 +728,6 @@ export const createSession = (context: SessionContext, init: SessionInit, events
         emitState();
         break;
       }
-      case "prompt_suggestion":
       case "tool_progress":
       case "tool_use_summary": {
         break;
@@ -847,6 +854,10 @@ export const createSession = (context: SessionContext, init: SessionInit, events
 
   const send = async (text: string, images: readonly OutgoingImage[], now: boolean): Promise<string> => {
     refuseWhenStopped();
+    if (self.suggestion !== "") {
+      self.suggestion = "";
+      emitState();
+    }
     const target = await live();
     if (self.working && now) {
       push(target, randomUUID(), text, images, "now");

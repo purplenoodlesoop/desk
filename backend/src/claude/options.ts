@@ -37,6 +37,7 @@ export const sessionOptions = (spec: SessionSpec): Options => ({
   includePartialMessages: true,
   forwardSubagentText: true,
   agentProgressSummaries: true,
+  promptSuggestions: true,
   canUseTool: spec.canUseTool,
   env: { ...spec.env, CLAUDE_AGENT_SDK_CLIENT_APP: clientApp },
   stderr: spec.stderr,

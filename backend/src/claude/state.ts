@@ -43,6 +43,7 @@ export type TabSnapshot = {
   readonly draft: Draft;
   readonly failure: string | undefined;
   readonly slashCommands: readonly string[];
+  readonly suggestion: string;
   readonly liveness: Liveness | undefined;
   readonly background: readonly Background[];
   readonly runs: Runs;
@@ -228,6 +229,7 @@ export const claudeTabState = (snapshot: TabSnapshot): ClaudeTabState =>
     draft: draftMessage(snapshot.draft),
     failure: snapshot.failure ?? "",
     slashCommands: [...snapshot.slashCommands],
+    suggestion: snapshot.suggestion,
     background: snapshot.background.map((task) => create(BackgroundTaskSchema, task)),
     runs: shown(snapshot.runs).map(runOf),
     ...(snapshot.liveness === undefined ? {} : { liveness: livenessOf(snapshot.liveness, snapshot.runs) }),

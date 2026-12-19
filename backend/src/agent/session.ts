@@ -141,6 +141,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
         draft: self.draft,
         failure: self.phase.kind === "failed" ? self.phase.reason : undefined,
         slashCommands: self.slash,
+        suggestion: "",
         liveness: self.liveness,
         background: [],
         runs: [],

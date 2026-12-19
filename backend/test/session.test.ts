@@ -3,7 +3,7 @@ import { test } from "node:test";
 import type { AccountInfo } from "@anthropic-ai/claude-agent-sdk";
 import fc from "fast-check";
 import { cleanEnvironment, scrubbed } from "../src/gate/environment.ts";
-import { initMessage, settle } from "./fake-sdk.ts";
+import { initMessage, resultMessage, sdkMessage, settle } from "./fake-sdk.ts";
 import { claudePath, freshBinding, harness } from "./session-harness.ts";
 
 const maybe = <T>(arbitrary: fc.Arbitrary<T>): fc.Arbitrary<T | undefined> => fc.option(arbitrary, { nil: undefined });
@@ -92,4 +92,20 @@ await test("nothing is sent unless the account is a first-party subscription, an
     }),
     { numRuns: 100 },
   );
+});
+
+await test("Claude Code's guess at the next prompt shows after a turn and clears once the owner sends", async () => {
+  const { session, processes } = harness({});
+  await session.send("hello", [], false);
+  const [opened] = processes;
+  assert.ok(opened !== undefined);
+  assert.equal(opened.options.promptSuggestions, true);
+  opened.emit(initMessage("s-1", "none"));
+  opened.emit(resultMessage("s-1"));
+  opened.emit(sdkMessage({ type: "prompt_suggestion", suggestion: "run the tests", uuid: crypto.randomUUID(), session_id: "s-1" }));
+  await settle();
+  assert.equal(session.state().suggestion, "run the tests");
+  await session.send("something else", [], false);
+  assert.equal(session.state().suggestion, "");
+  session.close();
 });

@@ -59,6 +59,7 @@ class ComposerBox extends SteadyWatch {
             during: state?.duringTurn ?? false,
             steers: steers,
             commands: state?.slashCommands ?? const [],
+            suggestion: state?.suggestion ?? "",
           ),
         ],
       ),
@@ -93,6 +94,7 @@ class _Field extends StatelessWidget {
     required this.during,
     required this.steers,
     required this.commands,
+    required this.suggestion,
   });
 
   final String tab;
@@ -100,6 +102,12 @@ class _Field extends StatelessWidget {
   final bool during;
   final bool steers;
   final List<String> commands;
+
+  /// Claude Code's guess at the next prompt: shown in the empty field,
+  /// taken with Tab.
+  final String suggestion;
+
+  bool get _suggesting => suggestion.isNotEmpty && !during;
 
   KeyEventResult _key(BuildContext context, KeyEvent event) {
     if (event is KeyUpEvent) {
@@ -129,6 +137,13 @@ class _Field extends StatelessWidget {
       } else if (during) {
         fire(interrupted, tab);
       }
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.tab && empty && _suggesting) {
+      composer.field.value = TextEditingValue(
+        text: suggestion,
+        selection: TextSelection.collapsed(offset: suggestion.length),
+      );
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.tab && matches.isNotEmpty) {
@@ -190,6 +205,7 @@ class _Field extends StatelessWidget {
               cursorColor: Tone.accent.color,
               decoration: InputDecoration.collapsed(
                 hintText: switch ((during, steers)) {
+                  _ when _suggesting => "$suggestion  ⇥",
                   (true, true) =>
                     "Message · ↩ queue · ⌥↩ steer · Esc interrupts",
                   (true, false) => "Message · ↩ queue · Esc interrupts",
