@@ -1,4 +1,5 @@
 import "package:caffeine/caffeine.dart";
+import "package:desk/app/appearance.dart";
 import "package:desk/app/family.dart";
 import "package:desk/app/router.dart";
 import "package:desk/app/theme.dart";
@@ -13,9 +14,12 @@ class DeskApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // desk follows the macOS appearance. Colours are read from Tone wherever
-    // they are used, so a change rebuilds the whole app under a new key.
-    final brightness = MediaQuery.platformBrightnessOf(context);
+    // desk follows the macOS appearance unless a look is chosen. Colours are
+    // read from Tone wherever they are used, so a change rebuilds the whole
+    // app under a new key.
+    final brightness = context
+        .state(appearance)
+        .brightness(MediaQuery.platformBrightnessOf(context));
     Tone.brightness = brightness;
     return KeyedSubtree(
       key: ValueKey(brightness),

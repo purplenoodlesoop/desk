@@ -41,8 +41,11 @@ class _ProseState extends State<Prose> {
       codeBuilder: (context, name, code, closed) => CodeBlock(code: code),
       onLinkTap: (url, _) => unawaited(openLink(url)),
     );
-    _parsed = (widget.text, widget.color, markdown);
-    return markdown;
+    // Replies are selectable: the text cursor shows over them, and links
+    // inside keep their own pointer.
+    final shown = MouseRegion(cursor: SystemMouseCursors.text, child: markdown);
+    _parsed = (widget.text, widget.color, shown);
+    return shown;
   }
 }
 

@@ -1,6 +1,7 @@
 import "dart:async";
 
 import "package:caffeine/caffeine.dart";
+import "package:desk/app/appearance.dart";
 import "package:desk/claude/model/labels.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/store/transcripts.dart";
@@ -180,6 +181,8 @@ final commands = Store<bool>.accum((ctx) {
         unawaited(nextNeedingYou(ctx));
       case Command.sidebar:
         unawaited(sidebarSet(ctx, workspace(ctx).sidebar.toggled));
+      case Command.theme:
+        unawaited(appearanceCycled(ctx));
       case Command.find:
         onTab(aim, (tab) => findOpened(ctx, tab));
     }

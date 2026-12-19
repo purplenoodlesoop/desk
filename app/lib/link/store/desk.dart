@@ -31,13 +31,15 @@ final class Desk {
 
   static final _unary = CallOptions(timeout: const Duration(seconds: 15));
 
-  static String get socketPath {
+  /// desk's own directory: DESK_HOME, or Application Support.
+  static String get home {
     final home = Platform.environment["DESK_HOME"];
-    final base = home == null || home.isEmpty
+    return home == null || home.isEmpty
         ? "${Platform.environment["HOME"]}/Library/Application Support/desk"
         : home;
-    return "$base/deskd.sock";
   }
+
+  static String get socketPath => "$home/deskd.sock";
 
   final ClientChannel channel;
   final WorkspaceClient workspace;

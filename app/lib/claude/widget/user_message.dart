@@ -102,10 +102,17 @@ class _Text extends StatelessWidget {
   final int? lines;
 
   @override
-  Widget build(BuildContext context) => Text(
-    text,
-    maxLines: lines,
-    overflow: lines == null ? null : TextOverflow.ellipsis,
-    style: TextStyle(fontSize: 13.5, height: 1.6, color: Tone.text.color),
-  );
+  Widget build(BuildContext context) {
+    final shown = Text(
+      text,
+      maxLines: lines,
+      overflow: lines == null ? null : TextOverflow.ellipsis,
+      style: TextStyle(fontSize: 13.5, height: 1.6, color: Tone.text.color),
+    );
+    // The whole message is selectable text; the pinned two-line copy is a
+    // button that goes to the turn.
+    return lines == null
+        ? MouseRegion(cursor: SystemMouseCursors.text, child: shown)
+        : shown;
+  }
 }

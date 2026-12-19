@@ -1,6 +1,7 @@
 import "dart:async";
 
 import "package:auto_route/auto_route.dart";
+import "package:desk/app/appearance.dart";
 import "package:desk/app/glyph.dart";
 import "package:desk/app/motion.dart";
 import "package:desk/app/press.dart";
@@ -99,6 +100,10 @@ class _Top extends StatelessWidget {
               color: Tone.quiet.color,
             ),
           ),
+        ),
+        CommandButton(
+          command: Command.theme,
+          glyph: context.state(appearance).glyph,
         ),
         const CommandButton(command: Command.palette, glyph: Glyph.search),
         CommandButton(

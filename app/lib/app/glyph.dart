@@ -18,7 +18,10 @@ enum Glyph {
   send(0xEBEA),
   up(0xEAB7),
   down(0xEAB4),
-  stop(0xF04DB, 11);
+  stop(0xF04DB, 11),
+  system(0xEAC6),
+  dark(0xF0594, 12),
+  light(0xF0599, 12);
 
   const Glyph(this.point, [this.size = 14]);
 
