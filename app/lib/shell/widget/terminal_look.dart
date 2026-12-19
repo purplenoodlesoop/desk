@@ -25,7 +25,7 @@ extension TerminalLook on Family {
     Color(0xFFA86A00),
     Color(0xFF2F5FD0),
     Color(0xFFD63A8C),
-    Color(0xFF0A8F85),
+    Color(0xFF138CA0),
     Color(0xFFD4D4D8),
     Color(0xFF71717A),
     Color(0xFFE0344A),
@@ -33,7 +33,7 @@ extension TerminalLook on Family {
     Color(0xFFC27C00),
     Color(0xFF3B6FE8),
     Color(0xFFFF4FA3),
-    Color(0xFF0FA89C),
+    Color(0xFF1BA3B8),
     Color(0xFFFFFFFF),
   ];
 

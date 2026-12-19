@@ -23,8 +23,8 @@ enum Tone {
   muted(Color(0xFFA3A3A3), Color(0xFF52525B)),
   quiet(Color(0xFF8A8A8A), Color(0xFF71717A)),
   faint(Color(0xFF6B6B6B), Color(0xFFA1A1AA)),
-  accent(Color(0xFFB36BFF), Color(0xFF0FA89C)),
-  accentWash(Color(0xFF2A1844), Color(0xFFD6F4F0)),
+  accent(Color(0xFFB36BFF), Color(0xFF1597AC)),
+  accentWash(Color(0xFF2A1844), Color(0xFFD3F0F5)),
   neon(Color(0xFFC77DFF), Color(0xFFFF4FA3)),
   amber(Color(0xFFFFB800), Color(0xFFC27C00)),
   amberRing(Color(0xFF4D3A10), Color(0xFFF5DFAE)),
@@ -37,7 +37,7 @@ enum Tone {
   removedWash(Color(0xFF260B0E), Color(0xFFFDECEC)),
   shadow(Color(0xA6000000), Color(0x26000000)),
   amberHover(Color(0xFFFFC633), Color(0xFFD98C00)),
-  linkHover(Color(0xFFD4A8FF), Color(0xFF0B857B));
+  linkHover(Color(0xFFD4A8FF), Color(0xFF0E7C8F));
 
   const Tone(this.dark, this.light);
 
