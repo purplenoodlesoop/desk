@@ -688,7 +688,9 @@ export const createSession = (context: SessionContext, init: SessionInit, events
       }
       case "result": {
         if (message.subtype !== "success") {
-          line("notice", `The turn ended with ${message.subtype.replaceAll("_", " ")}.`);
+          const why = message.errors.filter((error) => error !== "").join("; ");
+          line("notice", `The turn ended with ${message.subtype.replaceAll("_", " ")}${why === "" ? "." : `: ${why}`}`);
+          context.log(`claude tab ${init.tabId}: turn ended with ${message.subtype}${why === "" ? "" : `: ${why}`}`);
         } else if (message.is_error) {
           line("notice", message.result);
         }

@@ -139,3 +139,26 @@ await test("live: a task's notice and a peer's hand-back arrive as notices, neve
   assert.deepEqual(process.received[0]?.origin, { kind: "human" });
   session.close();
 });
+
+await test("live: a turn that ends with an error says why", async () => {
+  const { session, processes } = harness({});
+  await session.send("Compare the products", [], false);
+  const [process] = processes;
+  assert.ok(process !== undefined);
+  process.emit(initMessage(sessionId, "none"));
+  process.emit(
+    sdkMessage({
+      type: "result",
+      subtype: "error_during_execution",
+      is_error: true,
+      errors: ["", "Tool permission stream closed"],
+      duration_ms: 900,
+      session_id: sessionId,
+      uuid: crypto.randomUUID(),
+    }),
+  );
+  await settle();
+  const notices = session.items().flatMap((item) => (item.content.case === "notice" ? [item.content.value] : []));
+  assert.deepEqual(notices, ["The turn ended with error during execution: Tool permission stream closed"]);
+  session.close();
+});
