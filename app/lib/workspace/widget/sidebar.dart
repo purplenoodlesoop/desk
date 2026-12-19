@@ -93,6 +93,9 @@ class _Top extends StatelessWidget {
         Expanded(
           child: Text(
             "PROJECTS",
+            maxLines: 1,
+            softWrap: false,
+            overflow: TextOverflow.fade,
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w600,

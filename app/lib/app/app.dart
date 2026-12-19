@@ -1,4 +1,3 @@
-import "package:caffeine/caffeine.dart";
 import "package:desk/app/appearance.dart";
 import "package:desk/app/family.dart";
 import "package:desk/app/router.dart";
@@ -7,33 +6,40 @@ import "package:desk/app/tone.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
-final router = Store<AppRouter>.accum((_) => AppRouter(), debugLabel: "router");
-
-class DeskApp extends StatelessWidget {
+class DeskApp extends StatefulWidget {
   const DeskApp({super.key});
+
+  @override
+  State<DeskApp> createState() => _DeskAppState();
+}
+
+class _DeskAppState extends State<DeskApp> {
+  Brightness? _look;
+  AppRouter? _router;
 
   @override
   Widget build(BuildContext context) {
     // desk follows the macOS appearance unless a look is chosen. Colours are
-    // read from Tone wherever they are used, so a change rebuilds the whole
-    // app under a new key.
+    // read from Tone where they are used, so a new look mounts every screen
+    // again: a new key alone is not enough, since the router's navigator
+    // keeps its screens under a global key and would carry them over, half
+    // in the old colours. A new router has a new navigator.
     final brightness = context
         .state(appearance)
         .brightness(MediaQuery.platformBrightnessOf(context));
     Tone.brightness = brightness;
+    if (brightness != _look || _router == null) {
+      _look = brightness;
+      _router = AppRouter();
+    }
     return KeyedSubtree(
       key: ValueKey(brightness),
-      child: _app(context, brightness),
-    );
-  }
-
-  Widget _app(BuildContext context, Brightness brightness) =>
-      MaterialApp.router(
+      child: MaterialApp.router(
         title: "desk",
         debugShowCheckedModeBanner: false,
         theme: brightness.desk,
         themeMode: ThemeMode.light,
-        routerConfig: context.state(router, listen: false).config(),
+        routerConfig: _router!.config(),
         builder: (context, child) => Material(
           color: Tone.ground.color,
           textStyle: TextStyle(
@@ -44,5 +50,7 @@ class DeskApp extends StatelessWidget {
           ),
           child: child,
         ),
-      );
+      ),
+    );
+  }
 }
