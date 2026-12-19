@@ -70,6 +70,19 @@ class MainFlutterWindow: NSWindow {
     headless ? frameRect : super.constrainFrameRect(frameRect, to: screen)
   }
 
+  /// Esc belongs to desk (interrupt, close search): AppKit would take one the
+  /// app left unused as "leave full screen". Flutter has seen the key before
+  /// either of these; it arrives as a cancel command from a focused text
+  /// field, and as a key press otherwise.
+  override func cancelOperation(_ sender: Any?) {}
+
+  override func keyDown(with event: NSEvent) {
+    let escape: UInt16 = 53
+    let modifiers = event.modifierFlags.intersection([.command, .control, .option, .shift])
+    if event.keyCode == escape, modifiers.isEmpty { return }
+    super.keyDown(with: event)
+  }
+
   override var canBecomeKey: Bool { headless ? false : super.canBecomeKey }
 
   override var canBecomeMain: Bool { headless ? false : super.canBecomeMain }
