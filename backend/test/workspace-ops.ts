@@ -6,16 +6,14 @@ export type Op =
   | { readonly kind: "addProject" }
   | { readonly kind: "removeProject"; readonly pick: number }
   | { readonly kind: "showProject"; readonly pick: number }
-  | { readonly kind: "openCard"; readonly edge: Edge; readonly project: number | undefined; readonly beside: number | undefined }
-  | { readonly kind: "closeCard"; readonly pick: number }
-  | { readonly kind: "focusCard"; readonly pick: number }
-  | { readonly kind: "zoomCard"; readonly pick: number }
+  | { readonly kind: "hideProject"; readonly pick: number }
   | { readonly kind: "openTab"; readonly pick: number; readonly claude: boolean; readonly beside: number | undefined; readonly edge: Edge }
   | { readonly kind: "closeTab"; readonly pick: number }
   | { readonly kind: "focusTab"; readonly pick: number }
   | { readonly kind: "zoomTab"; readonly pick: number }
   | { readonly kind: "splitInto"; readonly pick: number; readonly target: number; readonly edge: Edge }
   | { readonly kind: "unsplit"; readonly pick: number }
+  | { readonly kind: "hideTab"; readonly pick: number }
   | { readonly kind: "resize"; readonly pick: number; readonly ratio: number }
   | { readonly kind: "reorderTabs"; readonly pick: number; readonly keys: readonly number[] }
   | { readonly kind: "renameTab"; readonly pick: number; readonly name: string }
@@ -32,21 +30,14 @@ export const opArbitrary: fc.Arbitrary<Op> = fc.oneof(
   { weight: 6, arbitrary: fc.constant<Op>({ kind: "addProject" }) },
   { weight: 1, arbitrary: pick.map<Op>((value) => ({ kind: "removeProject", pick: value })) },
   { weight: 2, arbitrary: pick.map<Op>((value) => ({ kind: "showProject", pick: value })) },
-  {
-    weight: 4,
-    arbitrary: fc
-      .record({ edge, project: fc.option(pick, { nil: undefined }), beside: fc.option(pick, { nil: undefined }) })
-      .map<Op>((value) => ({ kind: "openCard", ...value })),
-  },
-  { weight: 2, arbitrary: pick.map<Op>((value) => ({ kind: "closeCard", pick: value })) },
-  { weight: 2, arbitrary: pick.map<Op>((value) => ({ kind: "focusCard", pick: value })) },
-  { weight: 2, arbitrary: pick.map<Op>((value) => ({ kind: "zoomCard", pick: value })) },
+  { weight: 2, arbitrary: pick.map<Op>((value) => ({ kind: "hideProject", pick: value })) },
   { weight: 12, arbitrary: tabSpec.map<Op>((value) => ({ kind: "openTab", ...value })) },
   { weight: 2, arbitrary: pick.map<Op>((value) => ({ kind: "closeTab", pick: value })) },
   { weight: 2, arbitrary: pick.map<Op>((value) => ({ kind: "focusTab", pick: value })) },
   { weight: 2, arbitrary: pick.map<Op>((value) => ({ kind: "zoomTab", pick: value })) },
   { weight: 6, arbitrary: fc.record({ pick, target: pick, edge }).map<Op>((value) => ({ kind: "splitInto", ...value })) },
   { weight: 2, arbitrary: pick.map<Op>((value) => ({ kind: "unsplit", pick: value })) },
+  { weight: 2, arbitrary: pick.map<Op>((value) => ({ kind: "hideTab", pick: value })) },
   { weight: 2, arbitrary: fc.record({ pick, ratio: fc.double() }).map<Op>((value) => ({ kind: "resize", ...value })) },
   {
     weight: 2,
@@ -91,10 +82,7 @@ export const counter = (prefix: string): Ids => {
 const branchIdsOf = (workspace: layout.Workspace): readonly string[] => {
   const collect = (tree: Tree): readonly string[] =>
     tree.kind === "leaf" ? [] : [tree.id, ...collect(tree.first), ...collect(tree.second)];
-  return [
-    ...(workspace.window.root === undefined ? [] : collect(workspace.window.root)),
-    ...workspace.projects.flatMap((project) => project.splits.flatMap(collect)),
-  ];
+  return workspace.window.root === undefined ? [] : collect(workspace.window.root);
 };
 
 export const step = (workspace: layout.Workspace, op: Op, ids: Ids): layout.Change => {
@@ -111,22 +99,10 @@ export const step = (workspace: layout.Workspace, op: Op, ids: Ids): layout.Chan
       return layout.removeProject(workspace, project(op.pick));
     }
     case "showProject": {
-      return layout.showProject(workspace, project(op.pick));
+      return layout.showProject(workspace, project(op.pick), ids.next());
     }
-    case "openCard": {
-      return layout.openCard(workspace, op.edge, ids.next(), {
-        project: op.project === undefined ? undefined : project(op.project),
-        beside: op.beside === undefined ? undefined : project(op.beside),
-      });
-    }
-    case "closeCard": {
-      return layout.closeCard(workspace, project(op.pick));
-    }
-    case "focusCard": {
-      return layout.focusCard(workspace, project(op.pick));
-    }
-    case "zoomCard": {
-      return layout.zoomCard(workspace, project(op.pick));
+    case "hideProject": {
+      return layout.hideProject(workspace, project(op.pick));
     }
     case "openTab": {
       const owner = at(projects, op.pick);
@@ -134,7 +110,7 @@ export const step = (workspace: layout.Workspace, op: Op, ids: Ids): layout.Chan
       const binding: layout.Binding = op.claude
         ? { kind: "claude", sessionId: undefined, model: undefined, effort: undefined, permissionMode: undefined, running: false }
         : { kind: "shell", command: undefined };
-      const target = op.beside === undefined || owner === undefined ? undefined : at(owner.tabs, op.beside)?.id;
+      const target = op.beside === undefined ? undefined : at(tabs, op.beside)?.id;
       return layout.openTab(
         workspace,
         owner?.id ?? "missing",
@@ -147,16 +123,19 @@ export const step = (workspace: layout.Workspace, op: Op, ids: Ids): layout.Chan
       return layout.closeTab(workspace, tab(op.pick));
     }
     case "focusTab": {
-      return layout.focusTab(workspace, tab(op.pick));
+      return layout.focusTab(workspace, tab(op.pick), ids.next());
     }
     case "zoomTab": {
-      return layout.zoomTab(workspace, tab(op.pick));
+      return layout.zoomTab(workspace, tab(op.pick), ids.next());
     }
     case "splitInto": {
       return layout.splitInto(workspace, tab(op.pick), tab(op.target), op.edge, ids.next());
     }
     case "unsplit": {
       return layout.unsplit(workspace, tab(op.pick));
+    }
+    case "hideTab": {
+      return layout.hideTab(workspace, tab(op.pick));
     }
     case "resize": {
       return layout.resize(workspace, at(branchIdsOf(workspace), op.pick) ?? "missing", op.ratio);

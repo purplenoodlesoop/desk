@@ -6,6 +6,7 @@ export const projects = sqliteTable("projects", {
   name: text().notNull(),
   position: integer().notNull(),
   focusedTab: text("focused_tab"),
+  /* Read only to bring an old workspace over (see fromLegacy). */
   zoomedTab: text("zoomed_tab"),
   folding: text({ enum: ["auto", "open", "closed"] }).notNull().default("auto"),
 });
@@ -41,8 +42,11 @@ export const splitNodes = sqliteTable("split_nodes", {
 
 export const windowLayout = sqliteTable("window_layout", {
   id: integer().primaryKey(),
+  /* Read only to bring an old workspace over (see fromLegacy). */
   focusedProject: text("focused_project"),
   zoomedProject: text("zoomed_project"),
+  focusedTab: text("focused_tab"),
+  zoomedTab: text("zoomed_tab"),
   sidebarWidth: real("sidebar_width"),
   sidebarCollapsed: integer("sidebar_collapsed", { mode: "boolean" }).notNull().default(false),
 });

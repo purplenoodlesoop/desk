@@ -177,9 +177,7 @@ export const workspaceSnapshot = (
             ...agentFields(tab.binding, agents),
           });
         }),
-        splits: project.splits.map(splitOf),
         focusedTab: project.focusedTab ?? "",
-        zoomedTab: project.zoomedTab ?? "",
         attention: attentionOf(strongest(marks)),
         working: activities.filter((activity) => activity === Activity.WORKING).length,
         waiting: activities.filter((activity) => activity === Activity.WAITING).length,
@@ -188,8 +186,8 @@ export const workspaceSnapshot = (
     }),
     window: create(WindowLayoutSchema, {
       ...(workspace.window.root === undefined ? {} : { root: splitOf(workspace.window.root) }),
-      focusedProject: workspace.window.focused ?? "",
-      zoomedProject: workspace.window.zoomed ?? "",
+      focusedTab: workspace.window.focused ?? "",
+      zoomedTab: workspace.window.zoomed ?? "",
     }),
     sidebar: create(SidebarSchema, {
       width: workspace.sidebar.width ?? 0,

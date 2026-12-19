@@ -12,10 +12,8 @@ service Workspace {
   rpc ReorderProjects(ReorderProjectsRequest) returns (ReorderProjectsResponse);
   rpc RemoveProject(RemoveProjectRequest) returns (RemoveProjectResponse);
   rpc ShowProject(ShowProjectRequest) returns (ShowProjectResponse);
-  rpc OpenCard(OpenCardRequest) returns (OpenCardResponse);
-  rpc CloseCard(CloseCardRequest) returns (CloseCardResponse);
-  rpc FocusCard(FocusCardRequest) returns (FocusCardResponse);
-  rpc ZoomCard(ZoomCardRequest) returns (ZoomCardResponse);
+  // Takes every tab of the project off the screen; their sessions go on.
+  rpc HideProject(HideProjectRequest) returns (HideProjectResponse);
   rpc Resize(ResizeRequest) returns (ResizeResponse);
   rpc ShowNextNeedingYou(ShowNextNeedingYouRequest) returns (ShowNextNeedingYouResponse);
   rpc ReportView(ReportViewRequest) returns (ReportViewResponse);
@@ -38,7 +36,7 @@ enum Activity {
 }
 
 // Whether a project's tabs are listed under it in the sidebar. Auto lists
-// them while the project is shown in a card and folds them otherwise.
+// them while one of its tabs is on screen and folds them otherwise.
 enum Folding {
   FOLDING_UNSPECIFIED = 0;
   FOLDING_AUTO = 1;
@@ -67,24 +65,30 @@ message Tab {
   string agent_name = 10;
 }
 
+// A folder and its tabs. focused_tab is the tab last focused in it, where a
+// jump to the project lands; which tabs are on screen is the window's.
 message Project {
+  reserved 5, 7;
+  reserved "splits", "zoomed_tab";
   string id = 1;
   string folder = 2;
   string name = 3;
   repeated Tab tabs = 4;
-  repeated Split splits = 5;
   string focused_tab = 6;
-  string zoomed_tab = 7;
   Attention attention = 8;
   uint32 working = 9;
   uint32 waiting = 10;
   Folding folding = 11;
 }
 
+// The screen: one split of tabs from any project, the focused tab, and the
+// tab zoomed over the rest, if any.
 message WindowLayout {
+  reserved 2, 3;
+  reserved "focused_project", "zoomed_project";
   Split root = 1;
-  string focused_project = 2;
-  string zoomed_project = 3;
+  string focused_tab = 4;
+  string zoomed_tab = 5;
 }
 
 // The sidebar's width in logical pixels, 0 until the owner drags it, and
@@ -152,31 +156,11 @@ message ShowProjectRequest {
 
 message ShowProjectResponse {}
 
-message OpenCardRequest {
-  Edge edge = 1;
-  string project_id = 2;
-  string beside_project_id = 3;
-}
-
-message OpenCardResponse {}
-
-message CloseCardRequest {
+message HideProjectRequest {
   string project_id = 1;
 }
 
-message CloseCardResponse {}
-
-message FocusCardRequest {
-  string project_id = 1;
-}
-
-message FocusCardResponse {}
-
-message ZoomCardRequest {
-  string project_id = 1;
-}
-
-message ZoomCardResponse {}
+message HideProjectResponse {}
 
 message ResizeRequest {
   string branch_id = 1;

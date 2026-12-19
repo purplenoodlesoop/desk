@@ -566,7 +566,7 @@ export const createDesk = (deps: DeskDeps) => {
       }
       const existing = self.stored.workspace.projects.find((project) => project.folder === folder);
       if (existing !== undefined) {
-        apply(layout.showProject(self.stored.workspace, existing.id));
+        apply(layout.showProject(self.stored.workspace, existing.id, randomUUID()));
         return existing.id;
       }
       const id = randomUUID();
@@ -591,19 +591,10 @@ export const createDesk = (deps: DeskDeps) => {
       apply(layout.removeProject(self.stored.workspace, projectId), withoutTabs(tabIds));
     },
     showProject: (projectId: string): void => {
-      apply(layout.showProject(self.stored.workspace, projectId));
+      apply(layout.showProject(self.stored.workspace, projectId, randomUUID()));
     },
-    openCard: (edge: Edge, target: layout.CardTarget): void => {
-      apply(layout.openCard(self.stored.workspace, edge, randomUUID(), target));
-    },
-    closeCard: (projectId: string): void => {
-      apply(layout.closeCard(self.stored.workspace, projectId));
-    },
-    focusCard: (projectId: string): void => {
-      apply(layout.focusCard(self.stored.workspace, projectId));
-    },
-    zoomCard: (projectId: string): void => {
-      apply(layout.zoomCard(self.stored.workspace, projectId));
+    hideProject: (projectId: string): void => {
+      apply(layout.hideProject(self.stored.workspace, projectId));
     },
     resize: (branchId: string, ratio: number): void => {
       apply(layout.resize(self.stored.workspace, branchId, ratio));
@@ -618,7 +609,7 @@ export const createDesk = (deps: DeskDeps) => {
       const marks = new Map(layout.allTabs(self.stored.workspace).map((tab) => [tab.id, markOf(tab.id)] as const));
       const next = attention.longestWaiting(marks);
       if (next !== undefined) {
-        apply(layout.focusTab(self.stored.workspace, next));
+        apply(layout.focusTab(self.stored.workspace, next, randomUUID()));
       }
       return next ?? "";
     },
@@ -704,7 +695,7 @@ export const createDesk = (deps: DeskDeps) => {
       apply(layout.reorderTabs(self.stored.workspace, projectId, ids));
     },
     focusTab: (tabId: string): void => {
-      apply(layout.focusTab(self.stored.workspace, tabId));
+      apply(layout.focusTab(self.stored.workspace, tabId, randomUUID()));
     },
     splitInto: (tabId: string, target: string, edge: Edge): void => {
       apply(layout.splitInto(self.stored.workspace, tabId, target, edge, randomUUID()));
@@ -716,7 +707,7 @@ export const createDesk = (deps: DeskDeps) => {
       apply(layout.hideTab(self.stored.workspace, tabId));
     },
     zoomTab: (tabId: string): void => {
-      apply(layout.zoomTab(self.stored.workspace, tabId));
+      apply(layout.zoomTab(self.stored.workspace, tabId, randomUUID()));
     },
 
     savePaste: async (text: string): Promise<string> => {

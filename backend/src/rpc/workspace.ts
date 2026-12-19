@@ -1,7 +1,7 @@
 import type { ServiceImpl } from "@connectrpc/connect";
 import type { Desk } from "../desk.ts";
 import type { Workspace } from "../gen/desk/v1/workspace_pb.js";
-import { edgeOf, foldingOf } from "./convert.ts";
+import { foldingOf } from "./convert.ts";
 
 export const workspaceService = (desk: Desk): ServiceImpl<typeof Workspace> => ({
   get: () => ({ workspace: desk.workspace(), sequence: desk.sequence() }),
@@ -22,23 +22,8 @@ export const workspaceService = (desk: Desk): ServiceImpl<typeof Workspace> => (
     desk.showProject(request.projectId);
     return {};
   },
-  openCard: (request) => {
-    desk.openCard(edgeOf(request.edge), {
-      project: request.projectId === "" ? undefined : request.projectId,
-      beside: request.besideProjectId === "" ? undefined : request.besideProjectId,
-    });
-    return {};
-  },
-  closeCard: (request) => {
-    desk.closeCard(request.projectId);
-    return {};
-  },
-  focusCard: (request) => {
-    desk.focusCard(request.projectId);
-    return {};
-  },
-  zoomCard: (request) => {
-    desk.zoomCard(request.projectId);
+  hideProject: (request) => {
+    desk.hideProject(request.projectId);
     return {};
   },
   resize: (request) => {

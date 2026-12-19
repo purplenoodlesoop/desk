@@ -72,6 +72,30 @@ export const remove = (tree: Tree, id: string): Tree | undefined => {
   return { ...tree, first, second };
 };
 
+/** The tree with only leaves in `keep`, each once (its first place). */
+export const prune = (tree: Tree, keep: ReadonlySet<string>): Tree | undefined => {
+  const seen = new Set<string>();
+  const walk = (node: Tree): Tree | undefined => {
+    if (node.kind === "leaf") {
+      if (!keep.has(node.leaf) || seen.has(node.leaf)) {
+        return undefined;
+      }
+      seen.add(node.leaf);
+      return node;
+    }
+    const first = walk(node.first);
+    const second = walk(node.second);
+    if (first === undefined) {
+      return second;
+    }
+    if (second === undefined) {
+      return first;
+    }
+    return { ...node, first, second };
+  };
+  return walk(tree);
+};
+
 export const resize = (tree: Tree, branchId: string, ratio: number): Tree => {
   if (tree.kind === "leaf") {
     return tree;

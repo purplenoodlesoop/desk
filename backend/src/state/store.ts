@@ -4,8 +4,8 @@ import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { fileURLToPath } from "node:url";
 import type { Attachment, Queue } from "../claude/queue.ts";
-import type { Tree } from "../layout/tree.ts";
-import type { Binding, Project, Tab, Workspace } from "../layout/workspace.ts";
+import { leaves, type Tree } from "../layout/tree.ts";
+import { fromLegacy, type Binding, type LegacyProject, type Tab, type Workspace } from "../layout/workspace.ts";
 import { attachments, drafts, projects, queued, splitNodes, tabs, windowLayout } from "./schema.ts";
 
 export type Draft = {
@@ -145,7 +145,7 @@ export const openStore = (file: string): Store => {
           return tree === undefined ? [] : [tree];
         });
     const tabRows = groupBy(db.select().from(tabs).orderBy(asc(tabs.position)).all(), (row) => row.projectId);
-    const loadedProjects: readonly Project[] = db
+    const loadedProjects: readonly LegacyProject[] = db
       .select()
       .from(projects)
       .orderBy(asc(projects.position))
@@ -166,6 +166,28 @@ export const openStore = (file: string): Store => {
         folding: row.folding,
       }));
     const layout = db.select().from(windowLayout).all().at(0);
+    const root = rootsOf(windowOwner).at(0);
+    const sidebar = { width: layout?.sidebarWidth ?? undefined, collapsed: layout?.sidebarCollapsed ?? false };
+    const projectIds = new Set(loadedProjects.map((project) => project.id));
+    /* A workspace stored before the window held tabs: its window split
+       projects, and projects kept splits of their own. */
+    const legacy =
+      nodes.some((node) => node.owner !== windowOwner) ||
+      (root !== undefined && leaves(root).some((id) => projectIds.has(id))) ||
+      (layout !== undefined && layout.focusedTab === null && layout.focusedProject !== null);
+    const workspace: Workspace = legacy
+      ? fromLegacy({
+          projects: loadedProjects,
+          root,
+          focusedProject: layout?.focusedProject ?? undefined,
+          zoomedProject: layout?.zoomedProject ?? undefined,
+          sidebar,
+        })
+      : {
+          projects: loadedProjects.map(({ splits: _splits, zoomedTab: _zoomed, ...project }) => project),
+          window: { root, focused: layout?.focusedTab ?? undefined, zoomed: layout?.zoomedTab ?? undefined },
+          sidebar,
+        };
     const images = groupBy(
       db.select().from(attachments).orderBy(asc(attachments.position)).all(),
       (row) => row.owner,
@@ -174,18 +196,7 @@ export const openStore = (file: string): Store => {
       (images.get(owner) ?? []).map((row) => ({ mediaType: row.mediaType, file: row.file }));
     const queuedRows = groupBy(db.select().from(queued).orderBy(asc(queued.position)).all(), (row) => row.tabId);
     return {
-      workspace: {
-        projects: loadedProjects,
-        window: {
-          root: rootsOf(windowOwner).at(0),
-          focused: layout?.focusedProject ?? undefined,
-          zoomed: layout?.zoomedProject ?? undefined,
-        },
-        sidebar: {
-          width: layout?.sidebarWidth ?? undefined,
-          collapsed: layout?.sidebarCollapsed ?? false,
-        },
-      },
+      workspace,
       drafts: new Map(
         db
           .select()
@@ -212,18 +223,13 @@ export const openStore = (file: string): Store => {
       name: project.name,
       position,
       focusedTab: project.focusedTab ?? null,
-      zoomedTab: project.zoomedTab ?? null,
+      zoomedTab: null,
       folding: project.folding,
     }));
     const tabRows = workspace.projects.flatMap((project) =>
       project.tabs.map((tab, position) => tabRow(tab, project.id, position)),
     );
-    const treeRows = [
-      ...(workspace.window.root === undefined ? [] : nodeRows(windowOwner, workspace.window.root, null, 0)),
-      ...workspace.projects.flatMap((project) =>
-        project.splits.flatMap((tree, slot) => nodeRows(project.id, tree, null, slot)),
-      ),
-    ];
+    const treeRows = workspace.window.root === undefined ? [] : nodeRows(windowOwner, workspace.window.root, null, 0);
     const attachmentRows = [
       ...draftEntries.flatMap(([tabId, draft]) =>
         draft.images.map((image, position) => ({ owner: tabId, position, ...image })),
@@ -255,8 +261,10 @@ export const openStore = (file: string): Store => {
       tx.insert(windowLayout)
         .values({
           id: 1,
-          focusedProject: workspace.window.focused ?? null,
-          zoomedProject: workspace.window.zoomed ?? null,
+          focusedProject: null,
+          zoomedProject: null,
+          focusedTab: workspace.window.focused ?? null,
+          zoomedTab: workspace.window.zoomed ?? null,
           sidebarWidth: workspace.sidebar.width ?? null,
           sidebarCollapsed: workspace.sidebar.collapsed,
         })

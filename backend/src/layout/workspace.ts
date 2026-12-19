@@ -1,5 +1,4 @@
 import {
-  beside,
   branchIds,
   clampRatio,
   contains,
@@ -7,6 +6,7 @@ import {
   leaf,
   leaves,
   neighbour,
+  prune,
   remove,
   replaceLeaf,
   resize as resizeTree,
@@ -45,14 +45,15 @@ export type Tab = {
   readonly binding: Binding;
 };
 
+/* A project is a folder and its tabs. Which tabs are on screen, and how,
+   is the window's: one split tree of tabs from any project. focusedTab is
+   the project's last focused tab, where a jump to the project lands. */
 export type Project = {
   readonly id: string;
   readonly folder: string;
   readonly name: string;
   readonly tabs: readonly Tab[];
-  readonly splits: readonly Tree[];
   readonly focusedTab: string | undefined;
-  readonly zoomedTab: string | undefined;
   readonly folding: Folding;
 };
 
@@ -63,6 +64,8 @@ export type Sidebar = {
   readonly collapsed: boolean;
 };
 
+/* The screen: a split tree whose leaves are tab ids, the focused tab, and
+   the tab zoomed over the rest, if any. */
 export type WindowLayout = {
   readonly root: Tree | undefined;
   readonly focused: string | undefined;
@@ -99,35 +102,6 @@ const notFound = (what: string): Change => ({ ok: false, refusal: { kind: "notFo
 
 const invalid = (reason: string): Change => ({ ok: false, refusal: { kind: "invalid", reason } });
 
-const shownGroupOf = (project: Project): readonly string[] => {
-  const focused = project.focusedTab;
-  if (focused === undefined) {
-    return [];
-  }
-  const split = project.splits.find((tree) => contains(tree, focused));
-  return split === undefined ? [focused] : leaves(split);
-};
-
-export const shownTabs = shownGroupOf;
-
-const normalize = (workspace: Workspace): Workspace => {
-  const shownProjects = workspace.window.root === undefined ? [] : leaves(workspace.window.root);
-  return {
-    ...workspace,
-    projects: workspace.projects.map((project) =>
-      project.zoomedTab !== undefined && !shownGroupOf(project).includes(project.zoomedTab)
-        ? { ...project, zoomedTab: undefined }
-        : project,
-    ),
-    window:
-      workspace.window.zoomed !== undefined && !shownProjects.includes(workspace.window.zoomed)
-        ? { ...workspace.window, zoomed: undefined }
-        : workspace.window,
-  };
-};
-
-const done = (workspace: Workspace): Change => ({ ok: true, workspace: normalize(workspace) });
-
 export const findProject = (workspace: Workspace, projectId: string): Project | undefined =>
   workspace.projects.find((project) => project.id === projectId);
 
@@ -140,6 +114,40 @@ export const findTab = (workspace: Workspace, tabId: string): Tab | undefined =>
 export const allTabs = (workspace: Workspace): readonly Tab[] =>
   workspace.projects.flatMap((project) => project.tabs);
 
+/** The tabs on screen, in the window tree's order. */
+export const shownTabs = (workspace: Workspace): readonly string[] =>
+  workspace.window.root === undefined ? [] : leaves(workspace.window.root);
+
+/** The projects with a tab on screen, in the order their first tab shows. */
+export const shownProjects = (workspace: Workspace): readonly string[] => [
+  ...new Set(shownTabs(workspace).flatMap((tabId) => projectOfTab(workspace, tabId)?.id ?? [])),
+];
+
+const onScreen = (workspace: Workspace, tabId: string): boolean => shownTabs(workspace).includes(tabId);
+
+/* Every tab on screen exists and shows once; the focus is on screen whenever
+   anything is; the zoomed tab is on screen; each project's last focused tab
+   is one of its tabs. */
+const normalize = (workspace: Workspace): Workspace => {
+  const known = new Set(allTabs(workspace).map((tab) => tab.id));
+  const root = workspace.window.root === undefined ? undefined : prune(workspace.window.root, known);
+  const shown = root === undefined ? [] : leaves(root);
+  const focused =
+    workspace.window.focused !== undefined && shown.includes(workspace.window.focused) ? workspace.window.focused : shown[0];
+  const zoomed = workspace.window.zoomed !== undefined && shown.includes(workspace.window.zoomed) ? workspace.window.zoomed : undefined;
+  return {
+    ...workspace,
+    projects: workspace.projects.map((project) =>
+      project.focusedTab !== undefined && project.tabs.some((tab) => tab.id === project.focusedTab)
+        ? project
+        : { ...project, focusedTab: project.tabs.find((tab) => shown.includes(tab.id))?.id ?? project.tabs[0]?.id },
+    ),
+    window: { root, focused, zoomed },
+  };
+};
+
+const done = (workspace: Workspace): Change => ({ ok: true, workspace: normalize(workspace) });
+
 const withProject = (workspace: Workspace, project: Project): Workspace => ({
   ...workspace,
   projects: workspace.projects.map((each) => (each.id === project.id ? project : each)),
@@ -151,8 +159,52 @@ const isPermutation = (ids: readonly string[], of: readonly string[]): boolean =
 const reorderBy = <T extends { readonly id: string }>(items: readonly T[], ids: readonly string[]): readonly T[] =>
   ids.flatMap((id) => items.filter((item) => item.id === id));
 
-export const shownProjects = (workspace: Workspace): readonly string[] =>
-  workspace.window.root === undefined ? [] : leaves(workspace.window.root);
+/* The window's focus moves to an on-screen tab, which becomes its project's
+   last focused tab too. */
+const focusOn = (workspace: Workspace, tabId: string): Workspace => {
+  const project = projectOfTab(workspace, tabId);
+  const moved = { ...workspace, window: { ...workspace.window, focused: tabId } };
+  return project === undefined ? moved : withProject(moved, { ...project, focusedTab: tabId });
+};
+
+/* Tabs off the screen: out of the tree, the focus going to a neighbour of
+   the focused tab when it leaves, the zoom ending when its tab leaves. */
+const takeOff = (workspace: Workspace, tabIds: readonly string[]): Workspace => {
+  let { root, focused } = workspace.window;
+  for (const tabId of tabIds) {
+    if (root === undefined || !contains(root, tabId)) {
+      continue;
+    }
+    if (focused === tabId) {
+      focused = neighbour(root, tabId);
+    }
+    root = remove(root, tabId);
+  }
+  const left = root === undefined ? [] : leaves(root);
+  const nextFocus = focused !== undefined && left.includes(focused) ? focused : left[0];
+  const zoomed = workspace.window.zoomed !== undefined && left.includes(workspace.window.zoomed) ? workspace.window.zoomed : undefined;
+  const taken = { ...workspace, window: { root, focused: nextFocus, zoomed } };
+  return nextFocus === undefined ? taken : focusOn(taken, nextFocus);
+};
+
+/* A tab comes on screen: a tab of the focused tab's project takes the
+   focused tab's place (the way switching tabs works), a tab of another
+   project opens to the right of the focused tab. On an empty screen it fills
+   it. Either way it is focused. */
+const reveal = (workspace: Workspace, tabId: string, branchId: string): Workspace => {
+  if (onScreen(workspace, tabId)) {
+    return focusOn(workspace, tabId);
+  }
+  const { root, focused, zoomed } = workspace.window;
+  if (root === undefined || focused === undefined) {
+    return focusOn({ ...workspace, window: { root: leaf(tabId), focused: tabId, zoomed: undefined } }, tabId);
+  }
+  const sameProject = projectOfTab(workspace, focused)?.id === projectOfTab(workspace, tabId)?.id;
+  const window = sameProject
+    ? { root: replaceLeaf(root, focused, tabId), focused: tabId, zoomed: zoomed === focused ? tabId : zoomed }
+    : { root: insertBeside(root, focused, tabId, "right", branchId), focused: tabId, zoomed: undefined };
+  return focusOn({ ...workspace, window }, tabId);
+};
 
 export const renameProject = (workspace: Workspace, projectId: string, name: string): Change => {
   const project = findProject(workspace, projectId);
@@ -170,28 +222,34 @@ export const reorderProjects = (workspace: Workspace, ids: readonly string[]): C
     ? done({ ...workspace, projects: reorderBy(workspace.projects, ids) })
     : invalid("The order must name every project exactly once");
 
-export const showProject = (workspace: Workspace, projectId: string): Change => {
-  if (findProject(workspace, projectId) === undefined) {
+/** Focuses the project: its last focused tab on screen, any of its tabs on
+ screen, or its last focused tab brought on screen. A project without tabs
+ has nothing to show. */
+export const showProject = (workspace: Workspace, projectId: string, branchId: string): Change => {
+  const project = findProject(workspace, projectId);
+  if (project === undefined) {
     return notFound("project");
   }
-  const { root, focused, zoomed } = workspace.window;
-  if (root !== undefined && contains(root, projectId)) {
-    return done({ ...workspace, window: { ...workspace.window, focused: projectId } });
+  const shown = project.tabs.map((tab) => tab.id).filter((tabId) => onScreen(workspace, tabId));
+  const target =
+    project.focusedTab !== undefined && shown.includes(project.focusedTab)
+      ? project.focusedTab
+      : (shown[0] ?? project.focusedTab ?? project.tabs[0]?.id);
+  return target === undefined ? done(workspace) : done(reveal(workspace, target, branchId));
+};
+
+/** Takes every tab of the project off the screen; their sessions go on. */
+export const hideProject = (workspace: Workspace, projectId: string): Change => {
+  const project = findProject(workspace, projectId);
+  if (project === undefined) {
+    return notFound("project");
   }
-  if (root === undefined || focused === undefined) {
-    return done({
-      ...workspace,
-      window: { root: leaf(projectId), focused: projectId, zoomed: undefined },
-    });
-  }
-  return done({
-    ...workspace,
-    window: {
-      root: replaceLeaf(root, focused, projectId),
-      focused: projectId,
-      zoomed: zoomed === focused ? projectId : zoomed,
-    },
-  });
+  return done(
+    takeOff(
+      workspace,
+      project.tabs.map((tab) => tab.id),
+    ),
+  );
 };
 
 export const setSidebar = (workspace: Workspace, sidebar: Sidebar): Change =>
@@ -219,138 +277,34 @@ export const foldProject = (workspace: Workspace, projectId: string, folding: Fo
 export const addProject = (
   workspace: Workspace,
   project: { readonly id: string; readonly folder: string; readonly name: string },
-): Change => {
-  const added: Workspace = {
+): Change =>
+  done({
     ...workspace,
-    projects: [
-      ...workspace.projects,
-      { ...project, tabs: [], splits: [], focusedTab: undefined, zoomedTab: undefined, folding: "auto" },
-    ],
-  };
-  return workspace.window.root === undefined ? showProject(added, project.id) : done(added);
-};
-
-export type CardTarget = { readonly project: string | undefined; readonly beside: string | undefined };
-
-export const openCard = (
-  workspace: Workspace,
-  edge: Edge,
-  branchId: string,
-  target: CardTarget,
-): Change => {
-  const shown = shownProjects(workspace);
-  const next =
-    target.project === undefined
-      ? workspace.projects.find((project) => !shown.includes(project.id))
-      : workspace.projects.find((project) => project.id === target.project);
-  if (next === undefined) {
-    return invalid(target.project === undefined ? "Every project is already shown" : "No such project");
-  }
-  const { root, focused } = workspace.window;
-  const anchor = target.beside ?? focused;
-  if (anchor === next.id) {
-    return shown.includes(next.id)
-      ? done({ ...workspace, window: { ...workspace.window, focused: next.id } })
-      : showProject(workspace, next.id);
-  }
-  const rest = root === undefined ? undefined : remove(root, next.id);
-  if (rest === undefined || anchor === undefined || !contains(rest, anchor)) {
-    return showProject(workspace, next.id);
-  }
-  return done({
-    ...workspace,
-    window: { root: insertBeside(rest, anchor, next.id, edge, branchId), focused: next.id, zoomed: undefined },
+    projects: [...workspace.projects, { ...project, tabs: [], focusedTab: undefined, folding: "auto" }],
   });
-};
-
-export const closeCard = (workspace: Workspace, projectId: string): Change => {
-  const { root, focused, zoomed } = workspace.window;
-  if (root === undefined || !contains(root, projectId)) {
-    return notFound("card");
-  }
-  const rest = remove(root, projectId);
-  const nextFocus =
-    focused === projectId ? (neighbour(root, projectId) ?? (rest === undefined ? undefined : leaves(rest)[0])) : focused;
-  return done({
-    ...workspace,
-    window: { root: rest, focused: rest === undefined ? undefined : nextFocus, zoomed: zoomed === projectId ? undefined : zoomed },
-  });
-};
-
-export const focusCard = (workspace: Workspace, projectId: string): Change =>
-  shownProjects(workspace).includes(projectId)
-    ? done({ ...workspace, window: { ...workspace.window, focused: projectId } })
-    : notFound("card");
-
-export const zoomCard = (workspace: Workspace, projectId: string): Change =>
-  shownProjects(workspace).includes(projectId)
-    ? done({
-        ...workspace,
-        window: {
-          ...workspace.window,
-          focused: projectId,
-          zoomed: workspace.window.zoomed === projectId ? undefined : projectId,
-        },
-      })
-    : notFound("card");
 
 export const resize = (workspace: Workspace, branchId: string, ratio: number): Change => {
-  const inWindow = workspace.window.root !== undefined && branchIds(workspace.window.root).includes(branchId);
-  const inProjects = workspace.projects.some((project) =>
-    project.splits.some((tree) => branchIds(tree).includes(branchId)),
-  );
-  if (!inWindow && !inProjects) {
+  const { root } = workspace.window;
+  if (root === undefined || !branchIds(root).includes(branchId)) {
     return notFound("divider");
   }
-  return done({
-    ...workspace,
-    projects: workspace.projects.map((project) => ({
-      ...project,
-      splits: project.splits.map((tree) => resizeTree(tree, branchId, clampRatio(ratio))),
-    })),
-    window: {
-      ...workspace.window,
-      root: workspace.window.root === undefined ? undefined : resizeTree(workspace.window.root, branchId, clampRatio(ratio)),
-    },
-  });
+  return done({ ...workspace, window: { ...workspace.window, root: resizeTree(root, branchId, clampRatio(ratio)) } });
 };
 
 export const removeProject = (workspace: Workspace, projectId: string): Change => {
-  if (findProject(workspace, projectId) === undefined) {
+  const project = findProject(workspace, projectId);
+  if (project === undefined) {
     return notFound("project");
   }
-  const hidden = shownProjects(workspace).includes(projectId) ? closeCard(workspace, projectId) : done(workspace);
-  if (!hidden.ok) {
-    return hidden;
-  }
-  return done({
-    ...hidden.workspace,
-    projects: hidden.workspace.projects.filter((project) => project.id !== projectId),
-  });
+  const hidden = takeOff(
+    workspace,
+    project.tabs.map((tab) => tab.id),
+  );
+  return done({ ...hidden, projects: hidden.projects.filter((each) => each.id !== projectId) });
 };
 
-const detach = (project: Project, tabId: string): Project => ({
-  ...project,
-  splits: project.splits.flatMap((tree) => {
-    const rest = remove(tree, tabId);
-    return rest === undefined || rest.kind === "leaf" ? [] : [rest];
-  }),
-});
-
-const placeBeside = (project: Project, tabId: string, target: string, edge: Edge, branchId: string): Project => {
-  const existing = project.splits.find((tree) => contains(tree, target));
-  return {
-    ...project,
-    splits:
-      existing === undefined
-        ? [...project.splits, beside(leaf(target), tabId, edge, branchId)]
-        : project.splits.map((tree) => (tree === existing ? insertBeside(tree, target, tabId, edge, branchId) : tree)),
-  };
-};
-
-const focusIn = (workspace: Workspace, project: Project, tabId: string): Change =>
-  showProject(withProject(workspace, { ...project, focusedTab: tabId }), project.id);
-
+/** A new tab, focused: alone it comes on screen as any revealed tab does,
+ beside a tab on screen it splits that tab. */
 export const openTab = (
   workspace: Workspace,
   projectId: string,
@@ -362,16 +316,28 @@ export const openTab = (
   if (project === undefined) {
     return notFound("project");
   }
-  const appended: Project = { ...project, tabs: [...project.tabs, tab] };
+  const appended = withProject(workspace, { ...project, tabs: [...project.tabs, tab] });
   switch (placement.kind) {
     case "alone": {
-      return focusIn(workspace, appended, tab.id);
+      return done(reveal(appended, tab.id, branchId));
     }
     case "beside": {
-      if (!project.tabs.some((each) => each.id === placement.target)) {
+      if (findTab(workspace, placement.target) === undefined) {
         return notFound("tab to split beside");
       }
-      return focusIn(workspace, placeBeside(appended, tab.id, placement.target, placement.edge, branchId), tab.id);
+      const { root } = appended.window;
+      if (root === undefined || !contains(root, placement.target)) {
+        return done(reveal(appended, tab.id, branchId));
+      }
+      return done(
+        focusOn(
+          {
+            ...appended,
+            window: { root: insertBeside(root, placement.target, tab.id, placement.edge, branchId), focused: tab.id, zoomed: undefined },
+          },
+          tab.id,
+        ),
+      );
     }
   }
 };
@@ -382,14 +348,17 @@ export const closeTab = (workspace: Workspace, tabId: string): Change => {
     return notFound("tab");
   }
   const index = project.tabs.findIndex((tab) => tab.id === tabId);
-  const split = project.splits.find((tree) => contains(tree, tabId));
   const remaining = project.tabs.filter((tab) => tab.id !== tabId);
   const stripNeighbour = (remaining[index] ?? remaining[index - 1])?.id;
-  const focusedTab =
-    project.focusedTab === tabId
-      ? ((split === undefined ? undefined : neighbour(split, tabId)) ?? stripNeighbour)
-      : project.focusedTab;
-  return done(withProject(workspace, { ...detach(project, tabId), tabs: remaining, focusedTab }));
+  const off = takeOff(workspace, [tabId]);
+  const after = findProject(off, project.id) ?? project;
+  return done(
+    withProject(off, {
+      ...after,
+      tabs: remaining,
+      focusedTab: after.focusedTab === tabId ? stripNeighbour : after.focusedTab,
+    }),
+  );
 };
 
 export const updateTab = (workspace: Workspace, tabId: string, update: (tab: Tab) => Tab): Change => {
@@ -421,51 +390,30 @@ export const reorderTabs = (workspace: Workspace, projectId: string, ids: readon
     : invalid("The order must name every tab of the project exactly once");
 };
 
-export const focusTab = (workspace: Workspace, tabId: string): Change => {
-  const project = projectOfTab(workspace, tabId);
-  return project === undefined ? notFound("tab") : focusIn(workspace, project, tabId);
-};
+/** Focuses the tab, bringing it on screen first if it is not. */
+export const focusTab = (workspace: Workspace, tabId: string, branchId: string): Change =>
+  findTab(workspace, tabId) === undefined ? notFound("tab") : done(reveal(workspace, tabId, branchId));
 
-/// The tab fills the window: its card zoomed over the other cards and the tab
-/// over the rest of its split. Again, and everything comes back. A tab alone
-/// in its card zooms with the card, so zooming it always shows.
-export const zoomTab = (workspace: Workspace, tabId: string): Change => {
-  const project = projectOfTab(workspace, tabId);
-  if (project === undefined) {
+/** The tab fills the window; again, and the split comes back. */
+export const zoomTab = (workspace: Workspace, tabId: string, branchId: string): Change => {
+  if (findTab(workspace, tabId) === undefined) {
     return notFound("tab");
   }
-  const alone = shownGroupOf({ ...project, focusedTab: tabId }).length <= 1;
-  const zoomed = workspace.window.zoomed === project.id && (alone || project.zoomedTab === tabId);
-  const focused = focusIn(workspace, { ...project, zoomedTab: zoomed || alone ? undefined : tabId }, tabId);
-  return focused.ok
-    ? done({
-        ...focused.workspace,
-        window: { ...focused.workspace.window, focused: project.id, zoomed: zoomed ? undefined : project.id },
-      })
-    : focused;
+  const zoomed = workspace.window.zoomed === tabId;
+  const shown = reveal(workspace, tabId, branchId);
+  return done({ ...shown, window: { ...shown.window, zoomed: zoomed ? undefined : tabId } });
 };
 
-/// Takes the tab off the screen and keeps it: out of its split, the focus
-/// going to the split's neighbour, or, when the tab was all its card showed,
-/// the card closed. Its session goes on and it stays in the sidebar.
+/** Takes the tab off the screen and keeps it: its session goes on and it
+ stays in the sidebar. */
 export const hideTab = (workspace: Workspace, tabId: string): Change => {
-  const project = projectOfTab(workspace, tabId);
-  if (project === undefined) {
+  if (findTab(workspace, tabId) === undefined) {
     return notFound("tab");
   }
-  const group = shownGroupOf(project);
-  if (!shownProjects(workspace).includes(project.id) || !group.includes(tabId)) {
-    return invalid("The tab is not on screen");
-  }
-  if (group.length <= 1) {
-    return closeCard(workspace, project.id);
-  }
-  const split = project.splits.find((tree) => contains(tree, tabId));
-  const focusedTab =
-    project.focusedTab === tabId && split !== undefined ? (neighbour(split, tabId) ?? project.focusedTab) : project.focusedTab;
-  return done(withProject(workspace, { ...detach(project, tabId), focusedTab }));
+  return onScreen(workspace, tabId) ? done(takeOff(workspace, [tabId])) : invalid("The tab is not on screen");
 };
 
+/** Moves the tab beside a tab on screen, from any project. */
 export const splitInto = (
   workspace: Workspace,
   tabId: string,
@@ -473,20 +421,81 @@ export const splitInto = (
   edge: Edge,
   branchId: string,
 ): Change => {
-  const project = projectOfTab(workspace, tabId);
-  if (project === undefined) {
+  if (findTab(workspace, tabId) === undefined) {
     return notFound("tab");
   }
   if (tabId === target) {
     return invalid("A tab cannot be split beside itself");
   }
-  if (!project.tabs.some((tab) => tab.id === target)) {
-    return invalid("Tabs split together must belong to the same project");
+  if (!onScreen(workspace, target)) {
+    return invalid("The tab to split beside is not on screen");
   }
-  return focusIn(workspace, placeBeside(detach(project, tabId), tabId, target, edge, branchId), tabId);
+  const rest = workspace.window.root === undefined ? undefined : remove(workspace.window.root, tabId);
+  if (rest === undefined) {
+    return invalid("The tab to split beside is not on screen");
+  }
+  return done(
+    focusOn({ ...workspace, window: { root: insertBeside(rest, target, tabId, edge, branchId), focused: tabId, zoomed: undefined } }, tabId),
+  );
 };
 
-export const unsplit = (workspace: Workspace, tabId: string): Change => {
-  const project = projectOfTab(workspace, tabId);
-  return project === undefined ? notFound("tab") : done(withProject(workspace, detach(project, tabId)));
+/** Takes the tab out of the split, off the screen; nothing when it is not on it. */
+export const unsplit = (workspace: Workspace, tabId: string): Change =>
+  findTab(workspace, tabId) === undefined ? notFound("tab") : done(takeOff(workspace, [tabId]));
+
+/* The shape stored before the window held tabs: the window split projects,
+   and each project showed the split of its own tabs that held its focused
+   tab (or that tab alone). */
+export type LegacyProject = Project & {
+  readonly splits: readonly Tree[];
+  readonly zoomedTab: string | undefined;
+};
+
+export type Legacy = {
+  readonly projects: readonly LegacyProject[];
+  readonly root: Tree | undefined;
+  readonly focusedProject: string | undefined;
+  readonly zoomedProject: string | undefined;
+  readonly sidebar: Sidebar;
+};
+
+const shownGroup = (project: LegacyProject): Tree | undefined => {
+  const focused = project.focusedTab;
+  if (focused === undefined) {
+    return undefined;
+  }
+  return project.splits.find((tree) => contains(tree, focused)) ?? leaf(focused);
+};
+
+const substitute = (tree: Tree, groups: ReadonlyMap<string, Tree | undefined>): Tree | undefined => {
+  if (tree.kind === "leaf") {
+    return groups.get(tree.leaf);
+  }
+  const first = substitute(tree.first, groups);
+  const second = substitute(tree.second, groups);
+  if (first === undefined) {
+    return second;
+  }
+  if (second === undefined) {
+    return first;
+  }
+  return { ...tree, first, second };
+};
+
+/** The old shape in the new one, the screen kept as it was: each project in
+ the window replaced by the tabs it showed, the focus on the focused project's
+ tab, and a zoomed project's zoomed tab still zoomed. */
+export const fromLegacy = (legacy: Legacy): Workspace => {
+  const groups = new Map(legacy.projects.map((project) => [project.id, shownGroup(project)] as const));
+  const focusedProject = legacy.projects.find((project) => project.id === legacy.focusedProject);
+  const zoomedProject = legacy.projects.find((project) => project.id === legacy.zoomedProject);
+  return normalize({
+    projects: legacy.projects.map(({ splits: _splits, zoomedTab: _zoomed, ...project }) => project),
+    window: {
+      root: legacy.root === undefined ? undefined : substitute(legacy.root, groups),
+      focused: focusedProject?.focusedTab,
+      zoomed: zoomedProject?.zoomedTab,
+    },
+    sidebar: legacy.sidebar,
+  });
 };
