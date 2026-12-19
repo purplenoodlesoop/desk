@@ -1,9 +1,12 @@
 import "package:caffeine/caffeine.dart";
 import "package:desk/app/theme.dart";
 import "package:desk/claude/store/actions.dart";
+import "package:desk/claude/widget/mcp_menu.dart";
 import "package:desk/claude/widget/settings_menu.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
+import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:flutter/gestures.dart";
 import "package:flutter/services.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:flutter_test/flutter_test.dart";
@@ -34,6 +37,9 @@ Future<void> _pump(WidgetTester tester, Widget child, List<Object> ran) async {
                 })
                 ..on(modeSet, (request) async* {
                   ran.add(request.mode);
+                })
+                ..on(mcpReconnected, (request) async* {
+                  ran.add(("reconnect", request.name));
                 });
               return true;
             }),
@@ -102,6 +108,53 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.text("Model"), findsNothing);
+    },
+  );
+
+  testWidgets(
+    "MCP servers show their short name and status, and their actions on hover",
+    (tester) async {
+      final ran = <Object>[];
+      await _pump(
+        tester,
+        McpMenu(
+          project: Project(id: "p"),
+          tab: "t",
+          state: ClaudeTabState(
+            mcpServers: [
+              McpServer(
+                name: "plugin:github:github",
+                status: McpStatus.MCP_STATUS_FAILED,
+              ),
+              McpServer(
+                name: "claude.ai Gmail",
+                status: McpStatus.MCP_STATUS_NEEDS_SIGN_IN,
+              ),
+              McpServer(
+                name: "linear",
+                status: McpStatus.MCP_STATUS_CONNECTED,
+              ),
+            ],
+          ),
+        ),
+        ran,
+      );
+      await tester.tap(find.text("MCP 1"));
+      await tester.pumpAndSettle();
+      expect(find.text("github"), findsOneWidget);
+      expect(find.text("Gmail"), findsOneWidget);
+      expect(find.text("claude.ai"), findsOneWidget);
+      expect(find.byType(Icon), findsNothing);
+      expect(find.text("Reconnect").hitTestable(), findsNothing);
+
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.addPointer(location: Offset.zero);
+      addTearDown(mouse.removePointer);
+      await mouse.moveTo(tester.getCenter(find.text("github")));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text("Reconnect").hitTestable());
+      await tester.pumpAndSettle();
+      expect(ran, [("reconnect", "plugin:github:github")]);
     },
   );
 }
