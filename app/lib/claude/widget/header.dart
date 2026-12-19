@@ -78,6 +78,7 @@ class ClaudeHeader extends SteadyWatch {
                   style: TextStyle(fontSize: 12, color: Tone.quiet.color),
                 ),
               if (tab.kind == TabKind.TAB_KIND_AGENT &&
+                  (state?.signIn.isNotEmpty ?? false) &&
                   constraints.maxWidth >= tightBelow)
                 _AgentSignIn(project: project, tab: tab),
               if (state != null && state.model.isNotEmpty)
@@ -86,6 +87,11 @@ class ClaudeHeader extends SteadyWatch {
                   state: state,
                   models: known,
                   compact: constraints.maxWidth < compactBelow,
+                  onSignIn:
+                      tab.kind == TabKind.TAB_KIND_AGENT &&
+                          _signInOf(context, tab).isNotEmpty
+                      ? () => _openSignIn(context, project, tab)
+                      : null,
                 ),
               if (percent != null && constraints.maxWidth >= tightBelow)
                 _Meter(
@@ -110,9 +116,41 @@ class ClaudeHeader extends SteadyWatch {
   }
 }
 
-/// An agent's own sign-in (OpenCode's providers and keys), opened in a shell
-/// tab below the agent tab, so a key goes from the owner to the agent and
-/// never through desk.
+/// The agent's own sign-in command (OpenCode's providers and keys), empty
+/// when it has none.
+String _signInOf(BuildContext context, Tab tab) =>
+    context
+        .state(workspace)
+        .agents
+        .where((agent) => agent.id == tab.agentId)
+        .firstOrNull
+        ?.signIn ??
+    "";
+
+/// Opens the agent's sign-in in a shell tab below the agent tab, so a key
+/// goes from the owner to the agent and never through desk.
+void _openSignIn(BuildContext context, Project project, Tab tab) {
+  final command = _signInOf(context, tab);
+  if (command.isEmpty) {
+    return;
+  }
+  unawaited(
+    context.fire(
+      tabOpened,
+      OpenRequest(
+        projectId: project.id,
+        newShell: NewShell(command: command),
+        placement: Placement(
+          beside: Beside(tabId: tab.id, edge: Edge.EDGE_BELOW),
+        ),
+      ),
+    ),
+  );
+}
+
+/// Shown only once the agent has said it needs a sign-in: desk cannot see
+/// which providers an agent holds keys for. Otherwise the sign-in is the
+/// last entry of the model menu.
 class _AgentSignIn extends StatelessWidget {
   const _AgentSignIn({required this.project, required this.tab});
 
@@ -120,37 +158,12 @@ class _AgentSignIn extends StatelessWidget {
   final Tab tab;
 
   @override
-  Widget build(BuildContext context) {
-    final command =
-        context
-            .state(workspace)
-            .agents
-            .where((agent) => agent.id == tab.agentId)
-            .firstOrNull
-            ?.signIn ??
-        "";
-    if (command.isEmpty) {
-      return const SizedBox.shrink();
-    }
-    return Tooltip(
-      message: "Opens a shell tab running $command",
-      child: HeaderButton(
-        label: "Sign in",
-        onTap: () => unawaited(
-          context.fire(
-            tabOpened,
-            OpenRequest(
-              projectId: project.id,
-              newShell: NewShell(command: command),
-              placement: Placement(
-                beside: Beside(tabId: tab.id, edge: Edge.EDGE_BELOW),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
+  Widget build(BuildContext context) => _signInOf(context, tab).isEmpty
+      ? const SizedBox.shrink()
+      : HeaderButton(
+          label: "Sign in",
+          onTap: () => _openSignIn(context, project, tab),
+        );
 }
 
 class HeaderButton extends StatelessWidget {

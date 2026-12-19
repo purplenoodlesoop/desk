@@ -20,6 +20,7 @@ class SettingsMenu extends StatelessWidget {
     required this.state,
     required this.models,
     required this.compact,
+    this.onSignIn,
     super.key,
   });
 
@@ -27,6 +28,10 @@ class SettingsMenu extends StatelessWidget {
   final ClaudeTabState state;
   final IList<Model> models;
   final bool compact;
+
+  /// An agent tab's own sign-in, for adding a provider's key: the last entry
+  /// under the models.
+  final VoidCallback? onSignIn;
 
   @override
   Widget build(BuildContext context) {
@@ -53,6 +58,14 @@ class SettingsMenu extends StatelessWidget {
                         modelSet,
                         SetModelRequest(tabId: tab, model: model.value),
                       ),
+                    ),
+                  ),
+                if (onSignIn case final signIn?)
+                  MenuEntry(
+                    onPressed: signIn,
+                    child: Text(
+                      "Sign in…",
+                      style: TextStyle(color: Tone.muted.color),
                     ),
                   ),
               ],
