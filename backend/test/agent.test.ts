@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import fc from "fast-check";
+import { signInAt } from "../src/agent/registry.ts";
 import { createAgentSession } from "../src/agent/session.ts";
 import type { Session } from "../src/claude/session.ts";
 import { agentEnvironment, scrubbed } from "../src/gate/environment.ts";
@@ -203,4 +204,12 @@ await test("agent processes never see an Anthropic or Claude credential or endpo
     }),
     { numRuns: 5 },
   );
+});
+
+await test("an agent's sign-in runs the agent where deskd found it, so a shell tab without it on PATH still signs in", () => {
+  const path = "/nix/store/x-opencode/bin/opencode";
+  assert.equal(signInAt("opencode auth login", "opencode", path), `${path} auth login`);
+  assert.equal(signInAt("opencode", "opencode", path), path);
+  assert.equal(signInAt("opencode auth login", "opencode", undefined), "opencode auth login");
+  assert.equal(signInAt("opencodex login", "opencode", path), "opencodex login");
 });

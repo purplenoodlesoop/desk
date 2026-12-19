@@ -1,3 +1,5 @@
+import "dart:async";
+
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/claude/model/labels.dart";
@@ -6,9 +8,12 @@ import "package:desk/claude/widget/mcp_menu.dart";
 import "package:desk/claude/widget/settings_menu.dart";
 import "package:desk/claude/widget/tab_watch.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
+import "package:desk/gen/desk/v1/layout.pbenum.dart";
+import "package:desk/gen/desk/v1/tabs.pb.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/keyboard/model/command.dart";
 import "package:desk/workspace/store/tab_actions.dart";
+import "package:desk/workspace/store/workspace.dart";
 import "package:desk/workspace/widget/marks.dart";
 import "package:desk/workspace/widget/pane_actions.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
@@ -72,6 +77,9 @@ class ClaudeHeader extends SteadyWatch {
                   maxLines: 1,
                   style: TextStyle(fontSize: 12, color: Tone.quiet.color),
                 ),
+              if (tab.kind == TabKind.TAB_KIND_AGENT &&
+                  constraints.maxWidth >= tightBelow)
+                _AgentSignIn(project: project, tab: tab),
               if (state != null && state.model.isNotEmpty)
                 SettingsMenu(
                   tab: tab.id,
@@ -95,6 +103,49 @@ class ClaudeHeader extends SteadyWatch {
               ),
               PaneActions(project: project, tab: tab.id),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// An agent's own sign-in (OpenCode's providers and keys), opened in a shell
+/// tab below the agent tab, so a key goes from the owner to the agent and
+/// never through desk.
+class _AgentSignIn extends StatelessWidget {
+  const _AgentSignIn({required this.project, required this.tab});
+
+  final Project project;
+  final Tab tab;
+
+  @override
+  Widget build(BuildContext context) {
+    final command =
+        context
+            .state(workspace)
+            .agents
+            .where((agent) => agent.id == tab.agentId)
+            .firstOrNull
+            ?.signIn ??
+        "";
+    if (command.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    return Tooltip(
+      message: "Opens a shell tab running $command",
+      child: HeaderButton(
+        label: "Sign in",
+        onTap: () => unawaited(
+          context.fire(
+            tabOpened,
+            OpenRequest(
+              projectId: project.id,
+              newShell: NewShell(command: command),
+              placement: Placement(
+                beside: Beside(tabId: tab.id, edge: Edge.EDGE_BELOW),
+              ),
+            ),
           ),
         ),
       ),

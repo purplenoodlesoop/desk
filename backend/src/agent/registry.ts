@@ -91,7 +91,17 @@ const readOverrides = async (deps: RegistryDeps): Promise<readonly Override[]> =
 const located = async (spec: AgentSpec, env: Environment): Promise<string | undefined> =>
   isAbsolute(spec.command) ? ((await executable(spec.command)) ? spec.command : undefined) : resolveExecutable(spec.command, env);
 
+/* The sign-in runs in a shell tab, whose PATH need not hold the agent: the
+   agent's own command word is replaced by the path deskd found it at. */
+export const signInAt = (signIn: string, command: string, path: string | undefined): string =>
+  path !== undefined && (signIn === command || signIn.startsWith(`${command} `)) ? `${path}${signIn.slice(command.length)}` : signIn;
+
 export const loadAgents = async (deps: RegistryDeps): Promise<readonly KnownAgent[]> => {
   const specs = mergeAgents(defaultAgents, await readOverrides(deps));
-  return Promise.all(specs.map(async (spec) => ({ ...spec, path: await located(spec, deps.env) })));
+  return Promise.all(
+    specs.map(async (spec) => {
+      const path = await located(spec, deps.env);
+      return { ...spec, path, signIn: signInAt(spec.signIn, spec.command, path) };
+    }),
+  );
 };
