@@ -64,8 +64,9 @@ The README records these so they are not asked again.
   is hidden and the cards take the whole width (kept clear of the window
   buttons): when the pointer reaches the window's left edge it slides in over
   the cards at the same width, with a shadow, and works fully there; it slides
-  away a moment after the pointer leaves it. deskd keeps the width, the mode and
-  each folding.
+  away a moment after the pointer leaves it, but stays while a name in it is
+  being edited or a menu is open. deskd keeps the width, the mode and each
+  folding.
 - Selecting a project shows it in the focused project card (see *Layout*). A
   project is shown in at most one area; selecting one already shown focuses it.
   Every project keeps running while it is not shown.
@@ -87,6 +88,8 @@ The README records these so they are not asked again.
    **agent tab** (one ACP agent session), in the project's folder, marked ✳, `>_`
    or ◆ before its name. A Claude tab's name is its session's name; a shell
    tab's is the command running in it; either can be renamed.
+   A double click on a project's or a tab's name, in the sidebar or in the tab's
+   header, edits it in place.
 4. **Showing a tab.** Choosing a tab that is off screen shows it: a tab of the
    focused tab's project takes the focused tab's place, a tab of another project
    opens to its right, and on an empty screen it fills the window.
