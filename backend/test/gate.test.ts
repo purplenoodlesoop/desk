@@ -95,6 +95,13 @@ await test("a sign-in status is read around other output and with any date form,
   assert.match(odd.verdict.kind === "refused" ? odd.verdict.reason : "", /Not logged in/u);
 });
 
+await test("children run in a UTF-8 locale unless one is already set", () => {
+  assert.equal(cleanEnvironment({ PATH: "/bin" })["LANG"], "en_US.UTF-8");
+  assert.equal(cleanEnvironment({ LANG: "" })["LANG"], "en_US.UTF-8");
+  assert.equal(cleanEnvironment({ LANG: "ru_RU.UTF-8" })["LANG"], "ru_RU.UTF-8");
+  assert.equal(cleanEnvironment({ LC_ALL: "de_DE.UTF-8" })["LANG"], undefined);
+});
+
 await test("the plan is named as claude.ai sells it: the 20× Max tier is Ultra", () => {
   const now = new Date("2026-12-14T00:00:00Z");
   const status = { loggedIn: true, apiProvider: "firstParty", subscriptionType: "max" };

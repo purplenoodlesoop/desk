@@ -39,14 +39,24 @@ export const isScrubbed = (name: string): boolean =>
 
 export type Environment = Readonly<Record<string, string>>;
 
+const localeNames = ["LC_ALL", "LC_CTYPE", "LANG"] as const;
+
+/* Terminals set a UTF-8 locale for what they run; deskd starts under launchd,
+   which sets none, so without this every child ran in the C locale and tools
+   such as pbcopy read UTF-8 text as Mac Roman. */
+const utf8Locale = "en_US.UTF-8";
+
 export const cleanEnvironment = (
   env: Readonly<Record<string, string | undefined>>,
-): Environment =>
-  Object.fromEntries(
+): Environment => {
+  const kept: Environment = Object.fromEntries(
     Object.entries(env).flatMap(([name, value]) =>
       value === undefined || isScrubbed(name) ? [] : [[name, value]],
     ),
   );
+  const hasLocale = localeNames.some((name) => (kept[name] ?? "") !== "");
+  return hasLocale ? kept : { ...kept, LANG: utf8Locale };
+};
 
 const agentScrubbedPrefixes = ["ANTHROPIC_", "CLAUDE_CODE_"] as const;
 

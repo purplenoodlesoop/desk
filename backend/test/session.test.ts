@@ -46,6 +46,16 @@ await test("every session is opened with the installed claude, every setting sou
   );
 });
 
+await test("a tab that has not run a turn yet shows its model and context once it opens", async () => {
+  const { session } = harness({});
+  session.ensureStarted();
+  await settle();
+  const state = session.state();
+  assert.equal(state.model, "claude-opus-5-5");
+  assert.equal(state.context?.maxTokens, 100n);
+  session.close();
+});
+
 await test("nothing is sent unless the account is a first-party subscription, and a later init with an API key stops the process", async () => {
   const account: fc.Arbitrary<AccountInfo> = fc.record(
     {

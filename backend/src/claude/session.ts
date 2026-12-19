@@ -357,6 +357,8 @@ export const createSession = (context: SessionContext, init: SessionInit, events
   const refreshContext = async (live: Live): Promise<void> => {
     const usage = await live.query.getContextUsage({ detail: "summary" });
     self.contextUsage = { used: usage.totalTokens, max: usage.maxTokens };
+    // A tab that has not run a turn yet knows its model only from this.
+    self.model ??= usage.model;
     emitState();
   };
 
@@ -794,6 +796,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
     emitState();
     background("session", consume(live));
     background("MCP status", refreshMcp(live));
+    background("context usage", refreshContext(live));
     setTimeout(() => {
       background("MCP status", refreshMcp(live));
     }, mcpSettleMs).unref();

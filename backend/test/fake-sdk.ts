@@ -68,7 +68,8 @@ export const fakeSdk = (account: AccountInfo): FakeSdk => {
         setModel: () => Promise.resolve(),
         applyFlagSettings: () => Promise.resolve(),
         supportedModels: () => Promise.resolve([]),
-        getContextUsage: () => Promise.resolve({ totalTokens: 10, maxTokens: 100 } as unknown as SDKControlGetContextUsageResponse),
+        getContextUsage: () =>
+          Promise.resolve({ totalTokens: 10, maxTokens: 100, model: "claude-opus-5-5" } as unknown as SDKControlGetContextUsageResponse),
         mcpServerStatus: () => Promise.resolve([]),
         reconnectMcpServer: () => Promise.resolve(),
         toggleMcpServer: () => Promise.resolve(),
