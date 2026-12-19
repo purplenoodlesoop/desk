@@ -27,6 +27,7 @@ dependencies:
   material_ui: ^1.13.0
   pasteboard: ^0.6.2
   protobuf: ^6.1.0
+  url_launcher: ^6.3.3
 
 dev_dependencies:
   flutter_test:

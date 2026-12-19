@@ -8,6 +8,7 @@ import "package:desk/keyboard/store/overlays.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:gpt_markdown/gpt_markdown.dart";
 import "package:material_ui/material_ui.dart";
+import "package:url_launcher/url_launcher.dart";
 
 class Prose extends StatefulWidget {
   const Prose({required this.text, this.color, super.key});
@@ -38,9 +39,20 @@ class _ProseState extends State<Prose> {
         color: widget.color ?? Tone.text.color,
       ),
       codeBuilder: (context, name, code, closed) => CodeBlock(code: code),
+      onLinkTap: (url, _) => unawaited(openLink(url)),
     );
     _parsed = (widget.text, widget.color, markdown);
     return markdown;
+  }
+}
+
+/// Opens a link from a reply in the default browser or mail app. Links
+/// without a scheme (a relative path in a reply) have nowhere to go and are
+/// left alone.
+Future<void> openLink(String url) async {
+  final uri = Uri.tryParse(url);
+  if (uri != null && uri.hasScheme) {
+    await launchUrl(uri);
   }
 }
 
