@@ -65,6 +65,8 @@ class PaneTitle extends StatelessWidget {
     Hint.command(Command.focusRight),
     Hint.command(Command.focusUp),
     Hint.command(Command.focusDown),
+    Hint.command(Command.focusNext),
+    Hint.command(Command.focusPrevious),
   ]);
 
   @override

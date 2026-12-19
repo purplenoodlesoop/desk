@@ -94,6 +94,15 @@ final commands = Store<bool>.accum((ctx) {
     }
   }
 
+  void stepShown(int step) {
+    final snapshot = workspace(ctx);
+    final shown = snapshot.shownTabs;
+    if (shown.length > 1) {
+      final at = shown.indexOf(snapshot.focusedTab);
+      unawaited(tabRevealed(ctx, shown[(at + step) % shown.length]));
+    }
+  }
+
   void onTab(Aim aim, Future<void> Function(String tab) act) {
     final tab = tabOf(aim);
     if (tab.isNotEmpty) {
@@ -133,6 +142,10 @@ final commands = Store<bool>.accum((ctx) {
         neighbour(AxisDirection.up);
       case Command.focusDown:
         neighbour(AxisDirection.down);
+      case Command.focusNext:
+        stepShown(1);
+      case Command.focusPrevious:
+        stepShown(-1);
       case Command.zoomTab:
         onTab(aim, (tab) => tabZoomed(ctx, tab));
       case Command.hideTab:

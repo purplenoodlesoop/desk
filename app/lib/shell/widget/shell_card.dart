@@ -2,6 +2,7 @@ import "package:desk/app/family.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/claude/widget/find_bar.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
+import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/shell/model/feed.dart";
 import "package:desk/shell/store/shells.dart";
@@ -93,6 +94,7 @@ class ShellCard extends StatelessWidget {
                     autofocus: focused && !searching,
                     padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
                     theme: Family.mono.terminal,
+                    shortcuts: Command.overTerminal,
                   ),
           ),
         ],

@@ -115,6 +115,10 @@ class _Field extends StatelessWidget {
     }
     final keys = HardwareKeyboard.instance;
     final key = event.logicalKey;
+    // Control with Tab moves between the tabs on screen.
+    if (key == LogicalKeyboardKey.tab && keys.isControlPressed) {
+      return KeyEventResult.ignored;
+    }
     final empty = composer.field.text.isEmpty;
     final matches = composer.slashMatches(commands);
     void fire<T>(Event<T> what, T value) =>

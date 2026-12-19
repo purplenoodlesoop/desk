@@ -114,6 +114,9 @@ Set<StoreOverride> _overrides(List<Object> ran, [WorkspaceSnapshot? snapshot]) {
         ctx.on(_moved, (next) async* {
           yield next;
         });
+        ctx.on(tabRevealed, (id) async* {
+          yield ctx.current.deepCopy()..window.focusedTab = id;
+        });
         return snapshot ?? _snapshot;
       }),
     ),
@@ -232,6 +235,7 @@ extension on WidgetTester {
   Future<void> chord(SingleActivator keys) async {
     final modifiers = [
       if (keys.meta) LogicalKeyboardKey.metaLeft,
+      if (keys.control) LogicalKeyboardKey.controlLeft,
       if (keys.alt) LogicalKeyboardKey.altLeft,
       if (keys.shift) LogicalKeyboardKey.shiftLeft,
     ];
@@ -387,6 +391,50 @@ void main() {
       }
     },
   );
+
+  testWidgets("Control-Tab goes round the tabs of the split, and each one's "
+      "input box takes the keyboard", (tester) async {
+    final three = _snapshot.deepCopy();
+    for (final tab in three.projects.first.tabs) {
+      tab.kind = TabKind.TAB_KIND_CLAUDE;
+    }
+    three.window.root = layout.Split(
+      branch: layout.Branch(
+        id: "a-bc",
+        axis: layout.Axis.AXIS_ROW,
+        ratio: 0.5,
+        first: layout.Split(leaf: "a"),
+        second: layout.Split(
+          branch: layout.Branch(
+            id: "bc",
+            axis: layout.Axis.AXIS_COLUMN,
+            ratio: 0.5,
+            first: layout.Split(leaf: "b"),
+            second: layout.Split(leaf: "c"),
+          ),
+        ),
+      ),
+    );
+    await tester.window([], three);
+    final context = tester.element(find.byType(SidebarContent));
+    String? typing() => context
+        .state(composers, listen: false)
+        .entries
+        .where((entry) => entry.value.focus.hasFocus)
+        .map((entry) => entry.key)
+        .singleOrNull;
+    for (final (command, tab) in const [
+      (Command.focusNext, "b"),
+      (Command.focusNext, "c"),
+      (Command.focusNext, "a"),
+      (Command.focusPrevious, "c"),
+      (Command.focusPrevious, "b"),
+    ]) {
+      await tester.chord(command.activator);
+      await tester.pump();
+      expect(typing(), tab);
+    }
+  });
 
   testWidgets(
     "a double click renames a project, a tab, and a tab in its own header; "

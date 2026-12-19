@@ -306,6 +306,7 @@ reads "not known yet".
 | ⌘E / ⌘⇧E | New shell tab split beside the focused tab, right / below |
 | ⌘1 – ⌘9, ⌘⇧[ / ⌘⇧] | Show tab N / previous / next of the focused project |
 | ⌘B | Pin the sidebar, or unpin it to slide in at the left edge |
+| ⌃⇥ / ⌃⇧⇥ | Focus the next / previous tab of the split, its input box or shell ready to type in |
 | ⌘⌥ + arrow | Focus the neighbouring shown tab, across project cards too |
 | ⌘↩ / ⌘⇧↩ | Zoom the tab in its split / the project card in the window, or unzoom |
 | ⌘W | Close the focused tab |

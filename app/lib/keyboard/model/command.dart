@@ -1,6 +1,14 @@
 import "package:flutter/services.dart";
 import "package:material_ui/material_ui.dart";
 
+/// Asks for a command from inside something that takes keys itself, such as
+/// a terminal.
+class CommandIntent extends Intent {
+  const CommandIntent(this.command);
+
+  final Command command;
+}
+
 enum Command {
   addProject(
     "Add project",
@@ -77,6 +85,16 @@ enum Command {
     "⌘⌥↓",
     SingleActivator(LogicalKeyboardKey.arrowDown, meta: true, alt: true),
   ),
+  focusNext(
+    "Focus next",
+    "⌃⇥",
+    SingleActivator(LogicalKeyboardKey.tab, control: true),
+  ),
+  focusPrevious(
+    "Focus previous",
+    "⌃⇧⇥",
+    SingleActivator(LogicalKeyboardKey.tab, control: true, shift: true),
+  ),
   zoomTab(
     "Zoom tab",
     "⌘↩",
@@ -119,4 +137,11 @@ enum Command {
   final String label;
   final String keys;
   final SingleActivator activator;
+
+  /// The commands a terminal would otherwise send to its shell as Control
+  /// keys.
+  static final Map<ShortcutActivator, Intent> overTerminal = {
+    for (final command in values)
+      if (command.activator.control) command.activator: CommandIntent(command),
+  };
 }

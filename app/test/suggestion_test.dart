@@ -47,6 +47,10 @@ void main() {
     expect(find.textContaining("run the tests"), findsOneWidget);
     composer.focus.requestFocus();
     await tester.pump();
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    expect(composer.field.text, isEmpty, reason: "that moves to the next tab");
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pump();
     expect(composer.field.text, "run the tests");

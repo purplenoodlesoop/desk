@@ -37,6 +37,16 @@ class Keys extends StatelessWidget {
             unawaited(context.fire(tabAt, index)),
       },
     },
-    child: Focus(autofocus: true, child: child),
+    child: Actions(
+      actions: {
+        CommandIntent: CallbackAction<CommandIntent>(
+          onInvoke: (intent) {
+            unawaited(context.fire(commanded, intent.command));
+            return null;
+          },
+        ),
+      },
+      child: Focus(autofocus: true, child: child),
+    ),
   );
 }
