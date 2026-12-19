@@ -124,8 +124,11 @@ const toolResultsOnly = (content: unknown): unknown => (Array.isArray(content) ?
 
 const signInFailure = (error: string): string => `Claude Code could not sign in (${error}). Sign in again.`;
 
-// A tab whose mode was never chosen runs in auto: the owner's default for every tab.
+/* A tab that was never given a model, effort or mode runs on the owner's
+   defaults for every tab: Opus 5.5, high effort, auto mode. */
 const defaultMode = "auto";
+const defaultModel = "claude-opus-5-5";
+const defaultEffort = "high";
 
 const mcpSettleMs = 15_000;
 
@@ -176,8 +179,8 @@ export const createSession = (context: SessionContext, init: SessionInit, events
     working: false,
     held: false,
     sessionId: init.binding.sessionId,
-    model: init.binding.model,
-    effort: init.binding.effort,
+    model: init.binding.model ?? defaultModel,
+    effort: init.binding.effort ?? defaultEffort,
     appliedEffort: undefined,
     liveness: undefined,
     background: [],
