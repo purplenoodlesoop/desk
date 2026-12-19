@@ -108,6 +108,7 @@ class TabRow extends StatelessWidget {
           builder: (context, menu, _) => TabFace(
             tab: tab,
             focused: focused,
+            onScreen: onScreen,
             spot: candidates.isEmpty ? null : spot,
             onTap: () => unawaited(context.fire(tabRevealed, tab.id)),
             onSecondaryTapDown: (details) =>

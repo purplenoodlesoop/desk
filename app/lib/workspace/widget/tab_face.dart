@@ -24,6 +24,7 @@ class TabFace extends StatelessWidget {
   const TabFace({
     required this.tab,
     required this.focused,
+    this.onScreen = true,
     this.spot,
     this.onTap,
     this.onSecondaryTapDown,
@@ -33,6 +34,10 @@ class TabFace extends StatelessWidget {
 
   final Tab tab;
   final bool focused;
+
+  /// Whether the tab is on screen: on-screen tabs read bright with a thin
+  /// accent bar, the rest are dimmed, so the sidebar shows what is visible.
+  final bool onScreen;
   final Spot? spot;
   final VoidCallback? onTap;
   final GestureTapDownCallback? onSecondaryTapDown;
@@ -47,7 +52,9 @@ class TabFace extends StatelessWidget {
   Widget build(BuildContext context) {
     final style = TextStyle(
       fontSize: 12.5,
-      color: focused ? Tone.bright.color : Tone.soft.color,
+      color: focused
+          ? Tone.bright.color
+          : (onScreen ? Tone.text.color : Tone.quiet.color),
     );
     final editing = context.state(renaming) == tab.id;
     final close = this.close;
@@ -57,6 +64,19 @@ class TabFace extends StatelessWidget {
         builder: (context, hovered) => Stack(
           clipBehavior: Clip.none,
           children: [
+            if (onScreen && !focused)
+              Positioned(
+                left: 2,
+                top: 7,
+                bottom: 7,
+                child: Container(
+                  width: 2,
+                  decoration: BoxDecoration(
+                    color: Tone.accent.color,
+                    borderRadius: BorderRadius.circular(1),
+                  ),
+                ),
+              ),
             Press(
               onTap: onTap,
               onSecondaryTapDown: onSecondaryTapDown,
