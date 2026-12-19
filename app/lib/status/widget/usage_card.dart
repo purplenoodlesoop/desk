@@ -35,10 +35,15 @@ class UsageCard extends StatelessWidget {
           else
             for (final window in usage.windows)
               _Window(window: window, ownReset: shared == null),
-          if (shared != null) _Quiet("resets $shared"),
           if (stopped != null && stopped.isAfter(DateTime.now()))
             _Quiet("Limit reached, resets ${stopped.weekdayTime}"),
-          if (usage.plan.isNotEmpty) _Quiet(usage.plan.capitalized),
+          if (usage.plan.isNotEmpty || shared != null)
+            _Quiet(
+              [
+                if (usage.plan.isNotEmpty) usage.plan.capitalized,
+                if (shared != null) "resets $shared",
+              ].join(" · "),
+            ),
         ],
       ),
     );
