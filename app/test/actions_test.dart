@@ -94,10 +94,7 @@ class _Live extends StatelessWidget {
   }
 }
 
-Set<StoreOverride> _overrides(
-  List<Object> ran, [
-  WorkspaceSnapshot? snapshot,
-]) {
+Set<StoreOverride> _overrides(List<Object> ran, [WorkspaceSnapshot? snapshot]) {
   void record(Object what) => ran.add(what);
   return {
     link.overrideWith(Store.accum((_) => const Link.up())),

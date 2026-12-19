@@ -130,10 +130,7 @@ void main() {
                 name: "claude.ai Gmail",
                 status: McpStatus.MCP_STATUS_NEEDS_SIGN_IN,
               ),
-              McpServer(
-                name: "linear",
-                status: McpStatus.MCP_STATUS_CONNECTED,
-              ),
+              McpServer(name: "linear", status: McpStatus.MCP_STATUS_CONNECTED),
             ],
           ),
         ),
