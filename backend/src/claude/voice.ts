@@ -87,9 +87,13 @@ const notification = z.looseObject({
   skip_transcript: z.boolean().optional(),
 });
 
+/* An agent that hands its report back says so in its notification; the
+   report itself arrives as the hand-back, shown on its own. */
+const handedBack = /^\s*This agent's report was delivered to you as a message from /u;
+
 export const notificationNotice = (message: unknown, describe: Describe): Notice | undefined => {
   const parsed = notification.safeParse(message);
-  if (!parsed.success || parsed.data.skip_transcript === true) {
+  if (!parsed.success || parsed.data.skip_transcript === true || handedBack.test(parsed.data.summary)) {
     return undefined;
   }
   const { run_id: runId, tool_use_id: toolUseId, summary, summary_is_report: isReport } = parsed.data;

@@ -126,6 +126,17 @@ await test("live: a task's notice and a peer's hand-back arrive as notices, neve
   emit({ type: "system", subtype: "task_notification", task_id: "bq1", run_id: "run-2", tool_use_id: "toolu_bg", status: "completed", output_file: "/tmp/bq1.output", summary: 'Background command "Wait for CI" completed (exit code 0)' });
   emit({ type: "system", subtype: "task_notification", task_id: "a1", run_id: "run-3", tool_use_id: "toolu_agent", status: "completed", output_file: "/tmp/a1.output", summary: "pong", summary_is_report: true });
   emit({ type: "system", subtype: "task_notification", task_id: "w1", status: "completed", output_file: "/tmp/w1.output", summary: "watcher", skip_transcript: true });
+  emit({
+    type: "system",
+    subtype: "task_notification",
+    task_id: "a2",
+    run_id: "run-4",
+    tool_use_id: "toolu_agent",
+    status: "completed",
+    output_file: "/tmp/a2.output",
+    summary: '  This agent\'s report was delivered to you as a message from "a2" (its SubagentHandback call). Read it there; it is not repeated here.',
+    summary_is_report: true,
+  });
   emit({ type: "result", subtype: "success", is_error: false, result: "", duration_ms: 192_000, queued_turn_count: 0 });
   await settle();
   assert.deepEqual(shown(session.items()), [
