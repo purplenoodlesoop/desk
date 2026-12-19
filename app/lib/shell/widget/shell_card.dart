@@ -55,7 +55,7 @@ class ShellCard extends StatelessWidget {
                   ),
                   Flexible(
                     flex: 2,
-                    child: TabTitle(project: project, name: tab.name),
+                    child: TabTitle(project: project, tab: tab),
                   ),
                   Expanded(
                     child: Text(

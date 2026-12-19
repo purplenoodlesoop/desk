@@ -62,7 +62,7 @@ class ClaudeHeader extends SteadyWatch {
               Expanded(
                 child: Align(
                   alignment: Alignment.centerLeft,
-                  child: TabTitle(project: project, name: tab.name),
+                  child: TabTitle(project: project, tab: tab),
                 ),
               ),
               if (tab.kind == TabKind.TAB_KIND_AGENT &&

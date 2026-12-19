@@ -1,3 +1,6 @@
+import "dart:async";
+
+import "package:desk/app/double_click.dart";
 import "package:desk/app/glyph.dart";
 import "package:desk/app/hover.dart";
 import "package:desk/app/tone.dart";
@@ -9,11 +12,14 @@ import "package:desk/keyboard/widget/command_button.dart";
 import "package:desk/keyboard/widget/tip.dart";
 import "package:desk/workspace/model/folder.dart";
 import "package:desk/workspace/store/hovered_pane.dart";
+import "package:desk/workspace/store/renaming.dart";
+import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:desk/workspace/widget/new_tab_menu.dart";
+import "package:desk/workspace/widget/rename_field.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
-import "package:material_ui/material_ui.dart";
+import "package:material_ui/material_ui.dart" hide Tab;
 
 class PaneActions extends StatelessWidget {
   const PaneActions({required this.project, required this.tab, super.key});
@@ -68,10 +74,12 @@ class PaneTitle extends StatelessWidget {
 /// A tab's title in its header: its project, quiet, then its own name. The
 /// project's folder shows on hover.
 class TabTitle extends StatelessWidget {
-  const TabTitle({required this.project, required this.name, super.key});
+  const TabTitle({required this.project, required this.tab, super.key});
 
   final Project project;
-  final String name;
+  final Tab tab;
+
+  static const _style = TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600);
 
   @override
   Widget build(BuildContext context) => PaneTitle(
@@ -100,15 +108,29 @@ class TabTitle extends StatelessWidget {
               ),
             ),
           Flexible(
-            child: Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-              ),
-            ),
+            child:
+                context.state(renaming) ==
+                    (id: tab.id, place: RenamePlace.header)
+                ? RenameField(
+                    name: tab.name,
+                    style: _style,
+                    onRenamed: (name) =>
+                        unawaited(context.fire(tabRenamed, (tab.id, name))),
+                  )
+                : DoubleClick(
+                    onDoubleClick: () => unawaited(
+                      context.fire(renameStarted, (
+                        id: tab.id,
+                        place: RenamePlace.header,
+                      )),
+                    ),
+                    child: Text(
+                      tab.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: _style,
+                    ),
+                  ),
           ),
         ],
       ),

@@ -1,6 +1,7 @@
 import "dart:async";
 
 import "package:desk/app/glyph.dart";
+import "package:desk/app/menu.dart";
 import "package:desk/app/menu_entry.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/gen/desk/v1/layout.pb.dart";
@@ -84,10 +85,15 @@ class TabRow extends StatelessWidget {
         dragAnchorStrategy: pointerDragAnchorStrategy,
         feedback: _Feedback(face: face),
         childWhenDragging: Opacity(opacity: 0.4, child: face),
-        child: MenuAnchor(
-          menuChildren: [
+        child: Menu(
+          entries: [
             MenuEntry(
-              onPressed: () => unawaited(context.fire(renameStarted, tab.id)),
+              onPressed: () => unawaited(
+                context.fire(renameStarted, (
+                  id: tab.id,
+                  place: RenamePlace.sidebar,
+                )),
+              ),
               child: const Text("Rename"),
             ),
             if (onScreen)

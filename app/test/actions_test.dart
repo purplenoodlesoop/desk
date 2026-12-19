@@ -1,9 +1,12 @@
+import "dart:async";
+
 import "package:caffeine/caffeine.dart";
 import "package:desk/app/menu_button.dart";
 import "package:desk/app/theme.dart";
 import "package:desk/attention/store/needing_you.dart";
 import "package:desk/claude/model/transcript.dart";
 import "package:desk/claude/store/actions.dart";
+import "package:desk/claude/store/composers.dart";
 import "package:desk/claude/store/refused.dart";
 import "package:desk/claude/store/transcripts.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
@@ -12,6 +15,7 @@ import "package:desk/gen/desk/v1/status.pb.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/store/commands.dart";
+import "package:desk/keyboard/store/focus_follow.dart";
 import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/keyboard/widget/keys.dart";
 import "package:desk/keyboard/widget/keystroke.dart";
@@ -28,6 +32,7 @@ import "package:desk/workspace/store/sessions.dart";
 import "package:desk/workspace/store/shown_sidebar.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
+import "package:desk/workspace/widget/pane_actions.dart";
 import "package:desk/workspace/widget/rename_field.dart";
 import "package:desk/workspace/widget/sidebar.dart";
 import "package:desk/workspace/widget/tab_card.dart";
@@ -79,6 +84,8 @@ final _snapshot = WorkspaceSnapshot(
   ),
 );
 
+final _moved = Event<WorkspaceSnapshot>(debugLabel: "moved");
+
 class _Live extends StatelessWidget {
   const _Live({required this.child});
 
@@ -86,7 +93,12 @@ class _Live extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    for (final store in [commands, workspaceActions, closingTab]) {
+    for (final store in [
+      commands,
+      workspaceActions,
+      closingTab,
+      focusFollower,
+    ]) {
       context.state(store, listen: false);
     }
     return child;
@@ -97,7 +109,14 @@ Set<StoreOverride> _overrides(List<Object> ran, [WorkspaceSnapshot? snapshot]) {
   void record(Object what) => ran.add(what);
   return {
     link.overrideWith(Store.accum((_) => const Link.up())),
-    workspace.overrideWith(Store.accum((_) => snapshot ?? _snapshot)),
+    workspace.overrideWith(
+      Store.accum((ctx) {
+        ctx.on(_moved, (next) async* {
+          yield next;
+        });
+        return snapshot ?? _snapshot;
+      }),
+    ),
     shownSidebar.overrideWith(Store.accum((_) => _snapshot.sidebar)),
     needingYou.overrideWith(Store.accum((_) => 2)),
     status.overrideWith(Store.accum((_) => StatusSnapshot())),
@@ -175,6 +194,27 @@ extension on WidgetTester {
     await pump(const Duration(milliseconds: 200));
     return mouse;
   }
+
+  /// Two clicks that far apart; a plain tap carries no time of its own.
+  Future<void> clickTwice(Finder target, Duration apart) async {
+    for (final at in [Duration.zero, apart]) {
+      final mouse = await createGesture(kind: PointerDeviceKind.mouse);
+      await mouse.down(getCenter(target), timeStamp: at);
+      await mouse.up(timeStamp: at);
+      await pump(apart);
+    }
+    await pumpAndSettle();
+  }
+
+  Future<void> doubleClick(Finder target) =>
+      clickTwice(target, const Duration(milliseconds: 120));
+
+  EditableText get renamed => widget<EditableText>(
+    find.descendant(
+      of: find.byType(RenameField),
+      matching: find.byType(EditableText),
+    ),
+  );
 
   Finder tipFor(Command command, {Finder? within}) => find.descendant(
     of: within ?? find.byType(ShownTabs),
@@ -347,4 +387,59 @@ void main() {
       }
     },
   );
+
+  testWidgets(
+    "a double click renames a project, a tab, and a tab in its own header; "
+    "two slow clicks do not",
+    (tester) async {
+      await tester.window([]);
+      Finder within(Type place, String name) =>
+          find.descendant(of: find.byType(place), matching: find.text(name));
+      for (final (place, name) in [
+        (SidebarContent, "desk"),
+        (SidebarContent, "zsh"),
+        (TabTitle, "focus"),
+      ]) {
+        final target = within(place, name);
+        await tester.clickTwice(target, const Duration(seconds: 1));
+        expect(find.byType(RenameField), findsNothing);
+
+        await tester.doubleClick(target);
+        expect(
+          find.descendant(
+            of: find.byType(place),
+            matching: find.byType(RenameField),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.renamed.controller.text, name);
+        expect(tester.renamed.focusNode.hasFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+      }
+    },
+  );
+
+  testWidgets("a tab that comes to the front while its name is edited "
+      "takes the keyboard only after that", (tester) async {
+    final before = _snapshot.deepCopy()..window.focusedTab = "b";
+    await tester.window([], before);
+    await tester.doubleClick(
+      find.descendant(
+        of: find.byType(SidebarContent),
+        matching: find.text("focus"),
+      ),
+    );
+    final context = tester.element(find.byType(SidebarContent));
+    unawaited(context.fire(_moved, _snapshot));
+    await tester.pumpAndSettle();
+    expect(tester.renamed.focusNode.hasFocus, isTrue);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(
+      context.state(composers, listen: false)["a"]!.focus.hasFocus,
+      isTrue,
+    );
+  });
 }

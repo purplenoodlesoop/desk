@@ -1,7 +1,9 @@
 import "dart:async";
 
+import "package:desk/app/double_click.dart";
 import "package:desk/app/glyph.dart";
 import "package:desk/app/hover.dart";
+import "package:desk/app/menu.dart";
 import "package:desk/app/menu_button.dart";
 import "package:desk/app/menu_entry.dart";
 import "package:desk/app/press.dart";
@@ -62,7 +64,12 @@ class ProjectRow extends StatelessWidget {
         const MenuRule(),
       ],
       MenuEntry(
-        onPressed: () => unawaited(context.fire(renameStarted, project.id)),
+        onPressed: () => unawaited(
+          context.fire(renameStarted, (
+            id: project.id,
+            place: RenamePlace.sidebar,
+          )),
+        ),
         child: const Text("Rename"),
       ),
       MenuEntry(
@@ -89,8 +96,8 @@ class ProjectRow extends StatelessWidget {
         child: Hover(
           builder: (context, hovered) => Stack(
             children: [
-              MenuAnchor(
-                menuChildren: entries,
+              Menu(
+                entries: entries,
                 builder: (context, menu, _) => _Face(
                   project: project,
                   look: look,
@@ -172,7 +179,8 @@ class _Face extends StatelessWidget {
         RowLook.hidden => Tone.muted.color,
       },
     );
-    final editing = context.state(renaming) == project.id;
+    final editing =
+        context.state(renaming) == (id: project.id, place: RenamePlace.sidebar);
     return Tip(
       hints: _steps,
       child: Press(
@@ -203,11 +211,19 @@ class _Face extends StatelessWidget {
                           context.fire(projectRenamed, (project.id, name)),
                         ),
                       )
-                    : Text(
-                        project.name,
-                        style: style,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                    : DoubleClick(
+                        onDoubleClick: () => unawaited(
+                          context.fire(renameStarted, (
+                            id: project.id,
+                            place: RenamePlace.sidebar,
+                          )),
+                        ),
+                        child: Text(
+                          project.name,
+                          style: style,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
                       ),
               ),
               Stack(

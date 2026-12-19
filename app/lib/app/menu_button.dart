@@ -1,4 +1,5 @@
 import "package:desk/app/glyph.dart";
+import "package:desk/app/menu.dart";
 import "package:desk/app/tone.dart";
 import "package:material_ui/material_ui.dart";
 
@@ -17,10 +18,10 @@ class MenuButton extends StatelessWidget {
   static const width = 190.0;
 
   @override
-  Widget build(BuildContext context) => MenuAnchor(
-    alignmentOffset: Offset(alignEnd ? GlyphButton.extent - width : 0, 4),
+  Widget build(BuildContext context) => Menu(
+    offset: Offset(alignEnd ? GlyphButton.extent - width : 0, 4),
     style: const MenuStyle(minimumSize: WidgetStatePropertyAll(Size(width, 0))),
-    menuChildren: entries,
+    entries: entries,
     builder: (context, menu, _) => GlyphButton(
       glyph: glyph,
       lit: menu.isOpen,

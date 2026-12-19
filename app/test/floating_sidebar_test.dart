@@ -10,14 +10,19 @@ import "package:desk/workspace/store/workspace.dart";
 import "package:desk/workspace/widget/floating_sidebar.dart";
 import "package:desk/workspace/widget/sidebar.dart" show SidebarContent;
 import "package:flutter/gestures.dart";
+import "package:flutter/services.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 
 void main() {
   testWidgets("unpinned, the sidebar slides in at the left edge "
-      "and away after the pointer leaves", (tester) async {
+      "and away after the pointer leaves, "
+      "but stays while its menu is open or a name in it is edited", (
+    tester,
+  ) async {
     final snapshot = WorkspaceSnapshot(
+      projects: [Project(id: "p", name: "loop", folder: "/work/loop")],
       sidebar: Sidebar(width: 200, collapsed: true),
     );
     await tester.pumpWidget(
@@ -53,6 +58,29 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(left(), greaterThanOrEqualTo(0));
     await tester.pump(const Duration(milliseconds: 300));
+    await tester.pumpAndSettle();
+    expect(left(), lessThan(0));
+
+    Future<void> away() async {
+      await mouse.moveTo(const Offset(600, 300));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+    }
+
+    await mouse.moveTo(const Offset(2, 300));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text("loop"), buttons: kSecondaryButton);
+    await tester.pumpAndSettle();
+    await away();
+    expect(left(), greaterThanOrEqualTo(0), reason: "its menu is open");
+
+    await tester.tap(find.text("Rename"));
+    await tester.pumpAndSettle();
+    await away();
+    expect(left(), greaterThanOrEqualTo(0), reason: "a name is edited");
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump(const Duration(seconds: 1));
     await tester.pumpAndSettle();
     expect(left(), lessThan(0));
   });

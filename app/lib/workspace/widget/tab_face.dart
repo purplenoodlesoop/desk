@@ -1,5 +1,6 @@
 import "dart:async";
 
+import "package:desk/app/double_click.dart";
 import "package:desk/app/hover.dart";
 import "package:desk/app/motion.dart";
 import "package:desk/app/press.dart";
@@ -56,7 +57,8 @@ class TabFace extends StatelessWidget {
           ? Tone.bright.color
           : (onScreen ? Tone.text.color : Tone.quiet.color),
     );
-    final editing = context.state(renaming) == tab.id;
+    final editing =
+        context.state(renaming) == (id: tab.id, place: RenamePlace.sidebar);
     final close = this.close;
     return Tip(
       hints: _steps,
@@ -103,11 +105,19 @@ class TabFace extends StatelessWidget {
                                 context.fire(tabRenamed, (tab.id, name)),
                               ),
                             )
-                          : Text(
-                              tab.name,
-                              style: style,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                          : DoubleClick(
+                              onDoubleClick: () => unawaited(
+                                context.fire(renameStarted, (
+                                  id: tab.id,
+                                  place: RenamePlace.sidebar,
+                                )),
+                              ),
+                              child: Text(
+                                tab.name,
+                                style: style,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
                     ),
                     Stack(
