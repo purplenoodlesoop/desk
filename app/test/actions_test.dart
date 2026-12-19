@@ -28,6 +28,7 @@ import "package:desk/workspace/store/sessions.dart";
 import "package:desk/workspace/store/shown_sidebar.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
+import "package:desk/workspace/widget/rename_field.dart";
 import "package:desk/workspace/widget/sidebar.dart";
 import "package:desk/workspace/widget/tab_card.dart";
 import "package:desk/workspace/widget/window_screen.dart";
@@ -304,4 +305,46 @@ void main() {
       await tester.pumpAndSettle();
     }
   });
+
+  testWidgets(
+    "while a project or a tab is renamed, the arrows move its text cursor and "
+    "Esc leaves the name as it was",
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    (tester) async {
+      await tester.window([]);
+      for (final name in ["desk", "zsh"]) {
+        await tester.tapAt(
+          tester.getCenter(
+            find.descendant(
+              of: find.byType(SidebarContent),
+              matching: find.text(name),
+            ),
+          ),
+          buttons: kSecondaryButton,
+        );
+        await tester.pumpAndSettle();
+        await tester.tap(find.text("Rename"));
+        await tester.pumpAndSettle();
+        final field = find.descendant(
+          of: find.byType(RenameField),
+          matching: find.byType(EditableText),
+        );
+        final text = tester.widget<EditableText>(field).controller;
+        expect(text.text, name);
+        expect(tester.widget<EditableText>(field).focusNode.hasFocus, isTrue);
+        text.selection = TextSelection.collapsed(offset: text.text.length);
+        await tester.pump();
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+        await tester.pump();
+        expect(text.selection.baseOffset, text.text.length - 2);
+        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+        await tester.pump();
+        expect(text.selection.baseOffset, text.text.length - 1);
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        expect(find.byType(RenameField), findsNothing);
+      }
+    },
+  );
 }

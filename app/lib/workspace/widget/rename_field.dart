@@ -27,8 +27,19 @@ class _RenameFieldState extends State<RenameField> {
     text: widget.name,
   )..selection = TextSelection(baseOffset: 0, extentOffset: widget.name.length);
 
+  final _focus = FocusNode();
+
+  // Autofocus gives way to whatever has the focus already, such as the input
+  // box, so the field asks for it.
+  @override
+  void initState() {
+    super.initState();
+    _focus.requestFocus();
+  }
+
   @override
   void dispose() {
+    _focus.dispose();
     _field.dispose();
     super.dispose();
   }
@@ -41,20 +52,25 @@ class _RenameFieldState extends State<RenameField> {
     unawaited(context.fire(renameEnded, null));
   }
 
+  // The field sits in a row with a right-click menu, whose anchor binds the
+  // arrows to moving through a menu for everything inside it. The text editing
+  // keys are bound again here, nearer to the field.
   @override
-  Widget build(BuildContext context) => CallbackShortcuts(
-    bindings: {
-      const SingleActivator(LogicalKeyboardKey.escape): () =>
-          unawaited(context.fire(renameEnded, null)),
-    },
-    child: TextField(
-      controller: _field,
-      autofocus: true,
-      style: widget.style,
-      cursorColor: Tone.accent.color,
-      decoration: const InputDecoration.collapsed(hintText: null),
-      onSubmitted: (_) => _done(),
-      onTapOutside: (_) => _done(),
+  Widget build(BuildContext context) => DefaultTextEditingShortcuts(
+    child: CallbackShortcuts(
+      bindings: {
+        const SingleActivator(LogicalKeyboardKey.escape): () =>
+            unawaited(context.fire(renameEnded, null)),
+      },
+      child: TextField(
+        controller: _field,
+        focusNode: _focus,
+        style: widget.style,
+        cursorColor: Tone.accent.color,
+        decoration: const InputDecoration.collapsed(hintText: null),
+        onSubmitted: (_) => _done(),
+        onTapOutside: (_) => _done(),
+      ),
     ),
   );
 }
