@@ -18,6 +18,7 @@ final tabsReordered = Event<(String, IList<String>)>(
 final tabFocused = Event<String>(debugLabel: "tabFocused");
 final tabSplit = Event<(String, String, Edge)>(debugLabel: "tabSplit");
 final tabUnsplit = Event<String>(debugLabel: "tabUnsplit");
+final tabHidden = Event<String>(debugLabel: "tabHidden");
 final tabZoomed = Event<String>(debugLabel: "tabZoomed");
 final tabRenamed = Event<(String, String)>(debugLabel: "tabRenamed");
 final closeLapsed = Event<void>(debugLabel: "closeLapsed");
@@ -83,6 +84,9 @@ final closingTab = Store<String?>.accum((ctx) {
         "unsplit the tab",
         (d) => d.tabs.unsplit(UnsplitRequest(tabId: tab)),
       );
+    })
+    ..on(tabHidden, (tab) async* {
+      send("hide the tab", (d) => d.tabs.hide(HideRequest(tabId: tab)));
     })
     ..on(tabZoomed, (tab) async* {
       send("zoom the tab", (d) => d.tabs.zoom(ZoomRequest(tabId: tab)));

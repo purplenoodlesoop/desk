@@ -696,6 +696,9 @@ export const createDesk = (deps: DeskDeps) => {
     unsplit: (tabId: string): void => {
       apply(layout.unsplit(self.stored.workspace, tabId));
     },
+    hideTab: (tabId: string): void => {
+      apply(layout.hideTab(self.stored.workspace, tabId));
+    },
     zoomTab: (tabId: string): void => {
       apply(layout.zoomTab(self.stored.workspace, tabId));
     },

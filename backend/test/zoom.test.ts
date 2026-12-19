@@ -45,3 +45,17 @@ await test("zooming a tab in a split fills the window with that tab alone", () =
   assert.equal(back.window.zoomed, undefined);
   assert.equal(layout.findProject(back, "a")?.zoomedTab, undefined);
 });
+
+await test("hiding a tab takes it off the screen and keeps it: out of its split, or its card closed when it was alone", () => {
+  const split = must(layout.hideTab(desk(), "right"));
+  const a = layout.findProject(split, "a");
+  assert.ok(a !== undefined);
+  assert.deepEqual(layout.shownTabs(a), ["left"]);
+  assert.ok(a.tabs.some((each) => each.id === "right"));
+
+  const alone = must(layout.hideTab(must(layout.focusTab(desk(), "lone")), "lone"));
+  assert.ok(!layout.shownProjects(alone).includes("a"));
+  assert.equal(layout.findProject(alone, "a")?.tabs.some((each) => each.id === "lone"), true);
+
+  assert.ok(!layout.hideTab(desk(), "lone").ok, "a tab off screen cannot be hidden");
+});

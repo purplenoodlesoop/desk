@@ -16,6 +16,7 @@ import "package:desk/workspace/store/actions.dart";
 import "package:desk/workspace/store/renaming.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/tab_drop.dart";
+import "package:desk/workspace/store/workspace.dart";
 import "package:desk/workspace/widget/tab_face.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart" hide Tab;
@@ -77,6 +78,7 @@ class TabRow extends StatelessWidget {
     final drop = context.state(dropSpot);
     final spot = drop?.tab == tab.id ? drop?.spot : null;
     final face = TabFace(tab: tab, focused: focused);
+    final onScreen = context.state(workspace).shownTabs.contains(tab.id);
     return DragTarget<String>(
       onWillAcceptWithDetails: (details) =>
           details.data != tab.id && project.tab(details.data) != null,
@@ -99,6 +101,8 @@ class TabRow extends StatelessWidget {
                 onPressed: () => unawaited(context.fire(tabUnsplit, tab.id)),
                 child: const Text("Unsplit"),
               ),
+            if (onScreen)
+              CommandEntry(command: Command.hideTab, aim: Aim.tab(tab.id)),
             CommandEntry(command: Command.closeTab, aim: Aim.tab(tab.id)),
           ],
           builder: (context, menu, _) => TabFace(
@@ -109,8 +113,8 @@ class TabRow extends StatelessWidget {
             onSecondaryTapDown: (details) =>
                 menu.open(position: details.localPosition),
             close: CommandButton(
-              command: Command.closeTab,
-              glyph: Glyph.close,
+              command: onScreen ? Command.hideTab : Command.closeTab,
+              glyph: onScreen ? Glyph.minus : Glyph.close,
               aim: Aim.tab(tab.id),
               small: true,
             ),

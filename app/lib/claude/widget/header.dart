@@ -7,6 +7,7 @@ import "package:desk/claude/widget/settings_menu.dart";
 import "package:desk/claude/widget/tab_watch.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
+import "package:desk/keyboard/model/command.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/widget/marks.dart";
 import "package:desk/workspace/widget/pane_actions.dart";
@@ -176,7 +177,7 @@ class _State extends StatelessWidget {
   Widget build(BuildContext context) {
     if (context.state(closingTab) == tab) {
       return Text(
-        "⌘W again to close",
+        "${Command.closeTab.keys} again to close",
         style: TextStyle(fontSize: 12, color: Tone.muted.color),
       );
     }

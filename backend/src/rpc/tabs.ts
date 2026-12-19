@@ -63,6 +63,10 @@ export const tabsService = (desk: Desk): ServiceImpl<typeof Tabs> => ({
     desk.unsplit(request.tabId);
     return {};
   },
+  hide: (request) => {
+    desk.hideTab(request.tabId);
+    return {};
+  },
   zoom: (request) => {
     desk.zoomTab(request.tabId);
     return {};

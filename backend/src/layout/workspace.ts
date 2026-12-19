@@ -445,6 +445,27 @@ export const zoomTab = (workspace: Workspace, tabId: string): Change => {
     : focused;
 };
 
+/// Takes the tab off the screen and keeps it: out of its split, the focus
+/// going to the split's neighbour, or, when the tab was all its card showed,
+/// the card closed. Its session goes on and it stays in the sidebar.
+export const hideTab = (workspace: Workspace, tabId: string): Change => {
+  const project = projectOfTab(workspace, tabId);
+  if (project === undefined) {
+    return notFound("tab");
+  }
+  const group = shownGroupOf(project);
+  if (!shownProjects(workspace).includes(project.id) || !group.includes(tabId)) {
+    return invalid("The tab is not on screen");
+  }
+  if (group.length <= 1) {
+    return closeCard(workspace, project.id);
+  }
+  const split = project.splits.find((tree) => contains(tree, tabId));
+  const focusedTab =
+    project.focusedTab === tabId && split !== undefined ? (neighbour(split, tabId) ?? project.focusedTab) : project.focusedTab;
+  return done(withProject(workspace, { ...detach(project, tabId), focusedTab }));
+};
+
 export const splitInto = (
   workspace: Workspace,
   tabId: string,

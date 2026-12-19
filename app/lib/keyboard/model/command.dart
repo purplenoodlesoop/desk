@@ -107,10 +107,15 @@ enum Command {
     "⌘⇧↩",
     SingleActivator(LogicalKeyboardKey.enter, meta: true, shift: true),
   ),
-  closeTab(
-    "Close tab",
+  hideTab(
+    "Hide tab",
     "⌘W",
     SingleActivator(LogicalKeyboardKey.keyW, meta: true),
+  ),
+  closeTab(
+    "Close tab",
+    "⌘⇧W",
+    SingleActivator(LogicalKeyboardKey.keyW, meta: true, shift: true),
   ),
   palette(
     "Palette",

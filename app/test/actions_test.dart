@@ -52,6 +52,12 @@ final _snapshot = WorkspaceSnapshot(
           kind: TabKind.TAB_KIND_CLAUDE,
         ),
         Tab(id: "b", projectId: "p", name: "zsh", kind: TabKind.TAB_KIND_SHELL),
+        Tab(
+          id: "c",
+          projectId: "p",
+          name: "logs",
+          kind: TabKind.TAB_KIND_SHELL,
+        ),
       ],
       splits: [
         layout.Split(
@@ -88,11 +94,14 @@ class _Live extends StatelessWidget {
   }
 }
 
-Set<StoreOverride> _overrides(List<Object> ran) {
+Set<StoreOverride> _overrides(
+  List<Object> ran, [
+  WorkspaceSnapshot? snapshot,
+]) {
   void record(Object what) => ran.add(what);
   return {
     link.overrideWith(Store.accum((_) => const Link.up())),
-    workspace.overrideWith(Store.accum((_) => _snapshot)),
+    workspace.overrideWith(Store.accum((_) => snapshot ?? _snapshot)),
     shownSidebar.overrideWith(Store.accum((_) => _snapshot.sidebar)),
     needingYou.overrideWith(Store.accum((_) => 2)),
     status.overrideWith(Store.accum((_) => StatusSnapshot())),
@@ -127,6 +136,9 @@ Set<StoreOverride> _overrides(List<Object> ran) {
           ..on(tabClosed, (id) async* {
             record(("tabClosed", id));
           })
+          ..on(tabHidden, (id) async* {
+            record(("tabHidden", id));
+          })
           ..on(tabZoomed, (id) async* {
             record(("tabZoomed", id));
           })
@@ -140,14 +152,14 @@ Set<StoreOverride> _overrides(List<Object> ran) {
 }
 
 extension on WidgetTester {
-  Future<void> window(List<Object> ran) async {
+  Future<void> window(List<Object> ran, [WorkspaceSnapshot? snapshot]) async {
     view
       ..physicalSize = const Size(1400, 800)
       ..devicePixelRatio = 1;
     addTearDown(view.reset);
     await pumpWidget(
       Caffeine(
-        scopeFactory: (_) => Scope(overrides: _overrides(ran)),
+        scopeFactory: (_) => Scope(overrides: _overrides(ran, snapshot)),
         child: MaterialApp(
           theme: Brightness.dark.desk,
           home: const Material(
@@ -252,7 +264,7 @@ void main() {
       Command.closeCard,
       Command.find,
       Command.zoomTab,
-      Command.closeTab,
+      Command.hideTab,
     ]) {
       ran.clear();
       await tester.chord(command.activator);
@@ -267,4 +279,26 @@ void main() {
       expect(ran, byKey, reason: command.label);
     }
   });
+
+  testWidgets(
+    "in the sidebar a tab on screen hides and a tab off screen closes",
+    (tester) async {
+      final ran = <Object>[];
+      await tester.window(ran);
+      final sidebar = find.byType(SidebarContent);
+      for (final (command, id) in const [
+        (Command.hideTab, "tabHidden"),
+        (Command.closeTab, "tabClosed"),
+      ]) {
+        ran.clear();
+        final tips = tester.tipFor(command, within: sidebar);
+        expect(tips, findsNWidgets(command == Command.hideTab ? 2 : 1));
+        final mouse = await tester.hover(tips.last);
+        await tester.tap(tips.last);
+        await tester.pump();
+        await mouse.removePointer();
+        expect(ran, [(id, command == Command.hideTab ? "b" : "c")]);
+      }
+    },
+  );
 }

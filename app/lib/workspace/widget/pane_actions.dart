@@ -35,7 +35,7 @@ class PaneActions extends StatelessWidget {
           for (final (command, glyph) in const [
             (Command.find, Glyph.search),
             (Command.zoomTab, Glyph.zoom),
-            (Command.closeTab, Glyph.close),
+            (Command.hideTab, Glyph.minus),
           ])
             CommandButton(command: command, glyph: glyph, aim: aim),
         ],

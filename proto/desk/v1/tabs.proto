@@ -12,6 +12,8 @@ service Tabs {
   rpc Focus(FocusRequest) returns (FocusResponse);
   rpc SplitInto(SplitIntoRequest) returns (SplitIntoResponse);
   rpc Unsplit(UnsplitRequest) returns (UnsplitResponse);
+  // Takes a tab off the screen without closing it.
+  rpc Hide(HideRequest) returns (HideResponse);
   rpc Zoom(ZoomRequest) returns (ZoomResponse);
 }
 
@@ -100,6 +102,12 @@ message UnsplitRequest {
 }
 
 message UnsplitResponse {}
+
+message HideRequest {
+  string tab_id = 1;
+}
+
+message HideResponse {}
 
 message ZoomRequest {
   string tab_id = 1;

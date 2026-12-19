@@ -170,6 +170,8 @@ final commands = Store<bool>.accum((ctx) {
         onTab(aim, (tab) => tabZoomed(ctx, tab));
       case Command.zoomCard:
         onProject(aim, (id) => cardZoomed(ctx, id));
+      case Command.hideTab:
+        onTab(aim, (tab) => tabHidden(ctx, tab));
       case Command.closeTab:
         onTab(aim, (tab) => tabClosed(ctx, tab));
       case Command.palette:
