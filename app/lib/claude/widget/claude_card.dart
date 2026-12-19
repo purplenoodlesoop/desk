@@ -41,19 +41,25 @@ class ClaudeCard extends StatelessWidget {
           color: needsYou ? Tone.amberRing.color : Colors.transparent,
         ),
       ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          ClaudeHeader(project: project, entry: tab, tab: tab.id),
-          _Tasks(tab: tab.id),
-          if (query != null) _Find(tab: tab.id, query: query),
-          Expanded(
-            child: _Body(project: project, entry: tab, query: query),
-          ),
-          if (tab.kind == TabKind.TAB_KIND_CLAUDE)
-            _Limits(project: project, tab: tab.id),
-          ComposerBox(tab: tab.id, steers: tab.kind == TabKind.TAB_KIND_CLAUDE),
-        ],
+      child: ImageDrop(
+        tab: tab.id,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            ClaudeHeader(project: project, entry: tab, tab: tab.id),
+            _Tasks(tab: tab.id),
+            if (query != null) _Find(tab: tab.id, query: query),
+            Expanded(
+              child: _Body(project: project, entry: tab, query: query),
+            ),
+            if (tab.kind == TabKind.TAB_KIND_CLAUDE)
+              _Limits(project: project, tab: tab.id),
+            ComposerBox(
+              tab: tab.id,
+              steers: tab.kind == TabKind.TAB_KIND_CLAUDE,
+            ),
+          ],
+        ),
       ),
     );
   }

@@ -34,44 +34,56 @@ class ComposerBox extends SteadyWatch {
       return const SizedBox.shrink();
     }
     final queue = state?.queue ?? const <QueuedMessage>[];
-    return DropTarget(
-      onDragDone: (details) => unawaited(
-        context.fire(dropped, (
-          tab,
-          details.files.map((file) => file.path).toIList(),
-        )),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            if (queue.isNotEmpty)
-              QueueRows(tab: tab, queue: queue, steers: steers),
-            StatusLine(tab: tab),
-            ValueListenableBuilder(
-              valueListenable: composer.field,
-              builder: (context, _, _) => Suggestions(
-                tab: tab,
-                composer: composer,
-                commands: state?.slashCommands ?? const [],
-              ),
-            ),
-            if (composer.images.isNotEmpty)
-              Attachments(tab: tab, images: composer.images),
-            _Field(
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (queue.isNotEmpty)
+            QueueRows(tab: tab, queue: queue, steers: steers),
+          StatusLine(tab: tab),
+          ValueListenableBuilder(
+            valueListenable: composer.field,
+            builder: (context, _, _) => Suggestions(
               tab: tab,
               composer: composer,
-              during: state?.duringTurn ?? false,
-              steers: steers,
               commands: state?.slashCommands ?? const [],
             ),
-          ],
-        ),
+          ),
+          if (composer.images.isNotEmpty)
+            Attachments(tab: tab, images: composer.images),
+          _Field(
+            tab: tab,
+            composer: composer,
+            during: state?.duringTurn ?? false,
+            steers: steers,
+            commands: state?.slashCommands ?? const [],
+          ),
+        ],
       ),
     );
   }
+}
+
+/// Files dropped anywhere on a tab, transcript included, go to that tab's
+/// composer, as if dropped on its field.
+class ImageDrop extends StatelessWidget {
+  const ImageDrop({required this.tab, required this.child, super.key});
+
+  final String tab;
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => DropTarget(
+    onDragDone: (details) => unawaited(
+      context.fire(dropped, (
+        tab,
+        details.files.map((file) => file.path).toIList(),
+      )),
+    ),
+    child: child,
+  );
 }
 
 class _Field extends StatelessWidget {
