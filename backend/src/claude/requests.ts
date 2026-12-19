@@ -118,6 +118,7 @@ export const createRequests = (deps: RequestsDeps): Requests => {
         case "notice":
         case "interrupted":
         case "claudeNotice":
+        case "workedMs":
         case undefined: {
           return undefined;
         }

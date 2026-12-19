@@ -160,6 +160,19 @@ class Chevron extends StatelessWidget {
   );
 }
 
+/// How long a finished turn worked: "Worked 42s", "Worked 3m 12s",
+/// "Worked 1h 4m".
+String worked(Duration took) {
+  final hours = took.inHours;
+  final minutes = took.inMinutes % 60;
+  final seconds = took.inSeconds % 60;
+  return switch (took) {
+    _ when hours > 0 => "Worked ${hours}h ${minutes}m",
+    _ when took.inMinutes > 0 => "Worked ${minutes}m ${seconds}s",
+    _ => "Worked ${took.inSeconds < 1 ? 1 : seconds}s",
+  };
+}
+
 class NoteLine extends StatelessWidget {
   const NoteLine({required this.text, super.key});
 

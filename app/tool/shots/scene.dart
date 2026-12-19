@@ -333,6 +333,7 @@ final class Scene {
           ),
         ),
         Item(id: "4", assistantText: "All 212 tests pass."),
+        Item(id: "5", workedMs: Int64(192000)),
       ]),
     ),
   });

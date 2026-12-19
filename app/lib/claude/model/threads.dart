@@ -55,6 +55,7 @@ extension ItemText on Item {
     Item_Content.notice => notice,
     Item_Content.interrupted => interrupted,
     Item_Content.claudeNotice => "${claudeNotice.summary} ${claudeNotice.text}",
+    Item_Content.workedMs => "",
     Item_Content.notSet => "",
   };
 }

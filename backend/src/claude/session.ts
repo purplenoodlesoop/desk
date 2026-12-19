@@ -687,6 +687,9 @@ export const createSession = (context: SessionContext, init: SessionInit, events
         } else if (message.is_error) {
           line("notice", message.result);
         }
+        if (message.duration_ms > 0) {
+          events.item(transcript.worked(`worked:${randomUUID()}`, message.duration_ms, now));
+        }
         if ((message.subtype === "success" ? (message.queued_turn_count ?? 0) : 0) === 0) {
           turnEnded(live);
         }

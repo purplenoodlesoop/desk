@@ -48,6 +48,9 @@ class ItemView extends StatelessWidget {
       text: item.interrupted.isEmpty ? "Interrupted" : item.interrupted,
     ),
     Item_Content.claudeNotice => ClaudeNoticeView(tab: tab, item: item),
+    Item_Content.workedMs => NoteLine(
+      text: worked(Duration(milliseconds: item.workedMs.toInt())),
+    ),
     Item_Content.notSet => const SizedBox.shrink(),
   };
 }

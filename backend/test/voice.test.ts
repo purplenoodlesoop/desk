@@ -70,18 +70,22 @@ const label = (content: Item["content"]): string => {
   if (content.case === "thinking") {
     return `thought: ${content.value}`;
   }
+  if (content.case === "workedMs") {
+    return `worked ${content.value}ms`;
+  }
   return content.case ?? "none";
 };
 
 const shown = (items: readonly Item[]): readonly string[] => items.map((item) => label(item.content));
 
-await test("history: only the owner's own prompts are the owner's; Claude Code's notices are summarized, injected context and empty thoughts are not shown", () => {
+await test("history: only the owner's own prompts are the owner's; Claude Code's notices are summarized, injected context and empty thoughts are not shown, and a turn shows how long it worked, from its opening message to its last reply", () => {
   const transcript = createTranscript(() => "image");
   transcript.loadHistory(history, new Date(0));
   assert.deepEqual(shown(transcript.items()), [
     "owner: Tidy the sidebar, please.",
     "thought: Delegating the package check.",
     "toolCall",
+    "worked 7659ms",
     "notice: The package list is checked. | folded",
     "notice: Please look at the logs. | folded",
     'notice: Background command "Wait for CI && deploy" completed (exit code 0) | folded',
@@ -95,7 +99,7 @@ await test("history: only the owner's own prompts are the owner's; Claude Code's
   assert.equal(thought?.at?.seconds, BigInt(Date.parse("2026-12-13T14:52:40.000Z") / 1000));
 });
 
-await test("live: a task's notice and a peer's hand-back arrive as notices, never as the owner's words, and the owner's prompt is stamped human", async () => {
+await test("live: a task's notice and a peer's hand-back arrive as notices, never as the owner's words, the owner's prompt is stamped human, and the finished turn shows how long it worked", async () => {
   const { session, processes } = harness({});
   await session.send("Check the packages in the background", [], false);
   const [process] = processes;
@@ -122,6 +126,7 @@ await test("live: a task's notice and a peer's hand-back arrive as notices, neve
   emit({ type: "system", subtype: "task_notification", task_id: "bq1", run_id: "run-2", tool_use_id: "toolu_bg", status: "completed", output_file: "/tmp/bq1.output", summary: 'Background command "Wait for CI" completed (exit code 0)' });
   emit({ type: "system", subtype: "task_notification", task_id: "a1", run_id: "run-3", tool_use_id: "toolu_agent", status: "completed", output_file: "/tmp/a1.output", summary: "pong", summary_is_report: true });
   emit({ type: "system", subtype: "task_notification", task_id: "w1", status: "completed", output_file: "/tmp/w1.output", summary: "watcher", skip_transcript: true });
+  emit({ type: "result", subtype: "success", is_error: false, result: "", duration_ms: 192_000, queued_turn_count: 0 });
   await settle();
   assert.deepEqual(shown(session.items()), [
     "owner: Check the packages in the background",
@@ -129,6 +134,7 @@ await test("live: a task's notice and a peer's hand-back arrive as notices, neve
     "notice: The package list is checked. | folded",
     'notice: Background command "Wait for CI" completed (exit code 0) | -',
     "notice: Check the packages | folded",
+    "worked 192000ms",
   ]);
   assert.deepEqual(process.received[0]?.origin, { kind: "human" });
   session.close();

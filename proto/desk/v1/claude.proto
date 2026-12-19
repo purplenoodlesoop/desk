@@ -272,6 +272,8 @@ message Item {
     string notice = 18;
     string interrupted = 19;
     ClaudeNotice claude_notice = 22;
+    // A finished turn: how long Claude worked on it, in milliseconds.
+    uint64 worked_ms = 23;
   }
   uint32 user_image_count = 20;
   repeated string user_image_keys = 21;

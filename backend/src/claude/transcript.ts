@@ -19,6 +19,7 @@ export type Transcript = {
   readonly assistant: (message: ApiMessage, parent: string, at: Date) => readonly Item[];
   readonly user: (uuid: string, message: ApiMessage, parent: string, structured: unknown, at: Date, marks?: unknown) => readonly Item[];
   readonly notice: (id: string, parent: string, notice: Notice, at: Date) => Item;
+  readonly worked: (id: string, ms: number, at: Date) => Item;
   readonly describe: (toolUseId: string) => string | undefined;
   readonly streamStart: (messageId: string, index: number, parent: string, at: Date) => Item;
   readonly loadHistory: (messages: readonly SessionMessage[], at: Date) => void;
@@ -56,6 +57,19 @@ const imageKeys = (blocks: readonly Block[], keep: KeepImage): readonly string[]
       ? [keep(block.source.media_type ?? "", Buffer.from(block.source.data, "base64"))]
       : [],
   );
+
+const spokenText = (blocks: readonly Block[]): string => blocks.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+
+/** Whether a user message opens a turn: the owner's prompt or a notice Claude Code answers. */
+const opensTurn = (message: ApiMessage, parent: string, marks: unknown): boolean => {
+  const blocks = blocksOf(message.content);
+  const text = spokenText(blocks);
+  if (parent !== "" || (text === "" && !blocks.some((block) => block.type === "image"))) {
+    return false;
+  }
+  const kind = voiceOf(marks, text).kind;
+  return kind === "owner" || kind === "notice";
+};
 
 export const createTranscript = (keep: KeepImage): Transcript => {
   const state = {
@@ -181,6 +195,8 @@ export const createTranscript = (keep: KeepImage): Transcript => {
     }
   };
 
+  const worked = (id: string, ms: number, at: Date): Item => put(id, "", { case: "workedMs", value: BigInt(Math.round(ms)) }, at);
+
   const user = (uuid: string, message: ApiMessage, parent: string, structured: unknown, at: Date, marks?: unknown): readonly Item[] => {
     const blocks = blocksOf(message.content);
     const results = blocks.flatMap((block) => {
@@ -190,7 +206,7 @@ export const createTranscript = (keep: KeepImage): Transcript => {
       const item = toolResult(block, structured, at);
       return item === undefined ? [] : [item];
     });
-    const text = blocks.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("\n");
+    const text = spokenText(blocks);
     const images = imageKeys(blocks, keep);
     return text === "" && images.length === 0 ? results : [...results, ...spoken(uuid, parent, text, images, at, marks)];
   };
@@ -198,7 +214,15 @@ export const createTranscript = (keep: KeepImage): Transcript => {
   const streamStart = (messageId: string, index: number, parent: string, at: Date): Item =>
     put(blockItemId(messageId, index), parent, { case: "assistantText", value: "" }, at);
 
+  /** Saved sessions keep no turn durations, so a turn in history worked from the message that opened it to the last reply in it. */
   const loadHistory = (messages: readonly SessionMessage[], at: Date): void => {
+    let turn: { readonly id: string; readonly start: Date; last: Date } | undefined = undefined;
+    const close = (): void => {
+      if (turn !== undefined && turn.last > turn.start) {
+        worked(`worked:${turn.id}`, turn.last.getTime() - turn.start.getTime(), turn.last);
+      }
+      turn = undefined;
+    };
     for (const message of messages) {
       const api = apiMessageOf(message.message);
       if (api === undefined) {
@@ -207,11 +231,19 @@ export const createTranscript = (keep: KeepImage): Transcript => {
       const parent = message.parent_tool_use_id ?? "";
       const when = stampOf(message, at);
       if (message.type === "assistant") {
+        if (turn !== undefined && parent === "") {
+          turn.last = when;
+        }
         assistant(api, parent, when);
       } else if (message.type === "user") {
+        if (opensTurn(api, parent, message)) {
+          close();
+          turn = { id: message.uuid, start: when, last: when };
+        }
         user(message.uuid, api, parent, undefined, when, message);
       }
     }
+    close();
   };
 
   const prompts = (): readonly string[] =>
@@ -240,6 +272,7 @@ export const createTranscript = (keep: KeepImage): Transcript => {
     assistant,
     user,
     notice,
+    worked,
     describe,
     streamStart,
     loadHistory,
