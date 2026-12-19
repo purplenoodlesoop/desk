@@ -8,6 +8,7 @@ enum Glyph {
   more(0xEA7C),
   close(0xEA76),
   minus(0xEB3B),
+  check(0xEAB2, 10),
   search(0xEA6D),
   waiting(0xEBF8),
   sidebar(0xEBF3),

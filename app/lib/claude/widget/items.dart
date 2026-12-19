@@ -4,6 +4,7 @@ import "package:desk/app/family.dart";
 import "package:desk/app/motion.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
+import "package:desk/claude/widget/code_block.dart";
 import "package:desk/keyboard/store/overlays.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:gpt_markdown/gpt_markdown.dart";
@@ -38,7 +39,8 @@ class _ProseState extends State<Prose> {
         height: 1.6,
         color: widget.color ?? Tone.text.color,
       ),
-      codeBuilder: (context, name, code, closed) => CodeBlock(code: code),
+      codeBuilder: (context, name, code, closed) =>
+          CodeBlock(code: code, language: name),
       onLinkTap: (url, _) => unawaited(openLink(url)),
     );
     // Replies are selectable: the text cursor shows over them, and links
@@ -57,32 +59,6 @@ Future<void> openLink(String url) async {
   if (uri != null && uri.hasScheme) {
     await launchUrl(uri);
   }
-}
-
-class CodeBlock extends StatelessWidget {
-  const CodeBlock({required this.code, super.key});
-
-  final String code;
-
-  @override
-  Widget build(BuildContext context) => Container(
-    width: double.infinity,
-    margin: const EdgeInsets.symmetric(vertical: 4),
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-    decoration: BoxDecoration(
-      color: Tone.box.color,
-      borderRadius: BorderRadius.circular(8),
-    ),
-    child: Text(
-      code,
-      style: TextStyle(
-        fontFamily: Family.mono.name,
-        fontSize: 12,
-        height: 1.6,
-        color: Tone.soft.color,
-      ),
-    ),
-  );
 }
 
 class Folded extends StatelessWidget {

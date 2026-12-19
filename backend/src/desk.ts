@@ -29,7 +29,7 @@ import type { TurnState } from "./gen/desk/v1/claude_pb.js";
 import { Activity, type WorkspaceSnapshot } from "./gen/desk/v1/workspace_pb.js";
 import { openTerminal, type Terminal } from "./shell/terminal.ts";
 import type { Draft, Store, Stored } from "./state/store.ts";
-import { applyRateLimit, applyUsageReport, emptyUsage, lift, sendsStopped } from "./status/usage.ts";
+import { applyRateLimit, applyUsageReport, emptyUsage, lift, nextLift, sendsStopped } from "./status/usage.ts";
 import { judgeRateLimit } from "./gate/limit.ts";
 import { probeUsage } from "./status/probe.ts";
 
@@ -211,11 +211,11 @@ export const createDesk = (deps: DeskDeps) => {
       clearTimeout(self.liftTimer);
       self.liftTimer = undefined;
     }
-    const stop = self.usage.stop;
-    if (stop.kind !== "until") {
+    const next = nextLift(self.usage);
+    if (next === undefined) {
       return;
     }
-    const delay = Math.max(0, stop.until.getTime() - deps.now().getTime()) + 1000;
+    const delay = Math.max(0, next.getTime() - deps.now().getTime()) + 1000;
     self.liftTimer = setTimeout(() => {
       self.usage = lift(self.usage, deps.now());
       publishStatus();
@@ -223,6 +223,7 @@ export const createDesk = (deps: DeskDeps) => {
         session.flushQueue();
       }
       scheduleLift();
+      background(pollUsage)();
     }, Math.min(delay, 2 ** 31 - 1));
     self.liftTimer.unref();
   };
@@ -231,11 +232,11 @@ export const createDesk = (deps: DeskDeps) => {
     deps.log(
       `rate limit: ${info.rateLimitType ?? "unknown"} ${info.status} utilization ${String(info.utilization)} overage ${String(info.isUsingOverage ?? info.overageInUse ?? false)}`,
     );
-    self.usage = applyRateLimit(self.usage, info);
+    self.usage = applyRateLimit(self.usage, info, deps.now());
     publishStatus();
+    scheduleLift();
     if (judgeRateLimit(info).kind === "stop") {
       stopTurnsEverywhere();
-      scheduleLift();
     }
   };
 
@@ -251,8 +252,9 @@ export const createDesk = (deps: DeskDeps) => {
     const open = [...self.sessions.values()].find((session) => session.isOpen());
     const report = open === undefined ? await reportFromProbe() : await open.usage();
     if (report !== undefined) {
-      self.usage = applyUsageReport(self.usage, report);
+      self.usage = applyUsageReport(self.usage, report, deps.now());
       publishStatus();
+      scheduleLift();
     }
   };
 

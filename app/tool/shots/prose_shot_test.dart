@@ -9,7 +9,8 @@ import "package:flutter/services.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 
-const sample = """
+const sample =
+    """
 ## Where the stutter came from
 
 The engine's hidden `NSTextView` becomes **first responder** while a field has focus, and AppKit animates its *own* caret in it. Two things made it hard to see:
@@ -36,7 +37,24 @@ The engine's hidden `NSTextView` becomes **first responder** while a field has f
 > AppKit sets the display mode itself whenever focus changes.
 
 ```swift
+// AppKit resets the mode on focus
 indicator.displayMode = .hidden
+```
+
+```ts
+export const lift = (usage: Usage, now: Date): Usage => ({
+  ...usage, // the rest stays
+  limit: 100,
+  label: `Weekly ${"limit"}`,
+});
+```
+
+```nix
+{ pkgs, ... }: { services.desk.enable = true; }
+```
+
+```
+a block without a language
 ```
 
 See [the issue](https://github.com/flutter/flutter/issues/197440) for the full report.
@@ -65,7 +83,7 @@ void main() {
     for (final brightness in Brightness.values) {
       Tone.brightness = brightness;
       tester.view
-        ..physicalSize = const Size(760 * 2, 900 * 2)
+        ..physicalSize = const Size(760 * 2, 1150 * 2)
         ..devicePixelRatio = 2;
       final key = GlobalKey();
       await tester.pumpWidget(

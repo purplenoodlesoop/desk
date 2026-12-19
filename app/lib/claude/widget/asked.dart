@@ -1,5 +1,6 @@
 import "dart:async";
 
+import "package:desk/app/glyph.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/ring.dart";
 import "package:desk/app/tone.dart";
@@ -50,13 +51,26 @@ class Asked extends StatelessWidget {
       spacing: 8,
       children: [
         for (final question in request.questions) ...[
-          Text(
-            question.question,
+          Text.rich(
+            TextSpan(
+              text: question.question,
+              children: [
+                TextSpan(
+                  text: question.multiSelect ? "  Pick any" : "  Pick one",
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w400,
+                    color: Tone.quiet.color,
+                  ),
+                ),
+              ],
+            ),
             style: const TextStyle(fontWeight: FontWeight.w500),
           ),
           for (final option in question.options)
             _Option(
               option: option,
+              several: question.multiSelect,
               chosen:
                   !_instant &&
                   (chosen[question.question]?.contains(option.label) ?? false),
@@ -115,11 +129,15 @@ class Asked extends StatelessWidget {
 class _Option extends StatelessWidget {
   const _Option({
     required this.option,
+    required this.several,
     required this.chosen,
     required this.onTap,
   });
 
   final QuestionOption option;
+
+  /// Whether more than one can be picked: a square to tick, not a circle.
+  final bool several;
   final bool chosen;
   final VoidCallback onTap;
 
@@ -136,25 +154,73 @@ class _Option extends StatelessWidget {
     child: Container(
       width: double.infinity,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      child: Column(
+      child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
-        spacing: 2,
+        spacing: 9,
         children: [
-          Text(
-            option.label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w500,
-              color: Tone.bright.color,
+          Padding(
+            padding: const EdgeInsets.only(top: 2),
+            child: _Mark(several: several, chosen: chosen),
+          ),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 2,
+              children: [
+                Text(
+                  option.label,
+                  style: TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w500,
+                    color: Tone.bright.color,
+                  ),
+                ),
+                if (option.description.isNotEmpty)
+                  Text(
+                    option.description,
+                    style: TextStyle(fontSize: 12, color: Tone.muted.color),
+                  ),
+              ],
             ),
           ),
-          if (option.description.isNotEmpty)
-            Text(
-              option.description,
-              style: TextStyle(fontSize: 12, color: Tone.muted.color),
-            ),
         ],
       ),
     ),
+  );
+}
+
+/// A circle for one of several options, a square where any number can be
+/// picked; filled once picked.
+class _Mark extends StatelessWidget {
+  const _Mark({required this.several, required this.chosen});
+
+  final bool several;
+  final bool chosen;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    width: 14,
+    height: 14,
+    alignment: Alignment.center,
+    decoration: BoxDecoration(
+      color: chosen ? Tone.accent.color : null,
+      borderRadius: BorderRadius.circular(several ? 4 : 7),
+      border: Border.all(
+        color: chosen ? Tone.accent.color : Tone.faint.color,
+        width: 1.2,
+      ),
+    ),
+    child: switch ((several, chosen)) {
+      (_, false) => null,
+      (true, true) => GlyphIcon(Glyph.check, color: Tone.card.color),
+      (false, true) => Container(
+        width: 5,
+        height: 5,
+        decoration: BoxDecoration(
+          color: Tone.card.color,
+          shape: BoxShape.circle,
+        ),
+      ),
+    },
   );
 }

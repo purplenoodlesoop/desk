@@ -59,37 +59,62 @@ const laterStop = (current: Stop, until: Date | undefined): Stop => {
   return { kind: "until", until };
 };
 
-export const applyRateLimit = (usage: Usage, info: SDKRateLimitInfo): Usage => {
+/* Reported reset times of one and the same window differ by seconds. */
+const resetJitterMs = 60_000;
+
+/*
+ * What was known of a window, as long as it is still the same one. Claude Code
+ * often leaves the percentage out, and then the last one known stands; once the
+ * window has reset, or a later reset is reported, it says nothing any more.
+ */
+const sameWindow = (previous: UsageWindow | undefined, resetsAt: Date | undefined, now: Date): UsageWindow | undefined => {
+  if (previous?.resetsAt === undefined) {
+    return previous;
+  }
+  const over = previous.resetsAt.getTime() <= now.getTime();
+  const replaced = resetsAt !== undefined && resetsAt.getTime() > previous.resetsAt.getTime() + resetJitterMs;
+  return over || replaced ? undefined : previous;
+};
+
+/* A window as it stands now: unused, with no reset known, once its reset has passed. */
+const settled = (window: UsageWindow, now: Date): UsageWindow =>
+  sameWindow(window, undefined, now) ?? { ...window, utilization: 0, resetsAt: undefined, level: "allowed" };
+
+export const applyRateLimit = (usage: Usage, info: SDKRateLimitInfo, now: Date): Usage => {
   const kind = info.rateLimitType ?? "unknown";
-  const previous = usage.windows.get(kind);
+  const resetsAt = info.resetsAt === undefined ? undefined : epochToDate(info.resetsAt);
+  const previous = sameWindow(usage.windows.get(kind), resetsAt, now);
   const window: UsageWindow = {
     kind,
     label: labelOf(kind),
     utilization: info.utilization ?? previous?.utilization ?? 0,
-    resetsAt: info.resetsAt === undefined ? previous?.resetsAt : epochToDate(info.resetsAt),
+    resetsAt: resetsAt ?? previous?.resetsAt,
     level: levelOf(info.status),
   };
   const verdict = judgeRateLimit(info);
   return {
-    windows: new Map([...usage.windows, [kind, window]]),
+    windows: new Map([...usage.windows, [kind, settled(window, now)]]),
     stop: verdict.kind === "stop" ? laterStop(usage.stop, verdict.until) : usage.stop,
   };
 };
 
 type Reported = { readonly utilization: number | null; readonly resets_at: string | null };
 
-const fromReport = (kind: string, label: string, reported: Reported, previous: UsageWindow | undefined): UsageWindow => {
+const fromReport = (kind: string, label: string, reported: Reported, known: UsageWindow | undefined, now: Date): UsageWindow => {
+  const resetsAt = reported.resets_at === null ? undefined : new Date(reported.resets_at);
+  const previous = sameWindow(known, resetsAt, now);
   const utilization = reported.utilization === null ? (previous?.utilization ?? 0) : reported.utilization / 100;
-  return {
+  const window: UsageWindow = {
     kind,
     label,
     utilization,
-    resetsAt: reported.resets_at === null ? previous?.resetsAt : new Date(reported.resets_at),
+    resetsAt: resetsAt ?? previous?.resetsAt,
     level: utilization >= 1 ? "reached" : (previous?.level ?? "allowed"),
   };
+  return settled(window, now);
 };
 
-export const applyUsageReport = (usage: Usage, report: SDKControlGetUsageResponse): Usage => {
+export const applyUsageReport = (usage: Usage, report: SDKControlGetUsageResponse, now: Date): Usage => {
   const limits = report.rate_limits;
   if (limits === null) {
     return usage;
@@ -106,7 +131,7 @@ export const applyUsageReport = (usage: Usage, report: SDKControlGetUsageRespons
     reported,
   }));
   const updated = [...named, ...scoped].map(
-    ({ kind, label, reported }) => [kind, fromReport(kind, label, reported, usage.windows.get(kind))] as const,
+    ({ kind, label, reported }) => [kind, fromReport(kind, label, reported, usage.windows.get(kind), now)] as const,
   );
   return { ...usage, windows: new Map([...usage.windows, ...updated]) };
 };
@@ -123,4 +148,17 @@ export const sendsStopped = (usage: Usage, now: Date): Stop => {
   }
 };
 
-export const lift = (usage: Usage, now: Date): Usage => ({ ...usage, stop: sendsStopped(usage, now) });
+/** Lets go of what has ended by now: the stop on sends, and the use of every window that has reset. */
+export const lift = (usage: Usage, now: Date): Usage => ({
+  windows: new Map([...usage.windows].map(([kind, window]) => [kind, settled(window, now)])),
+  stop: sendsStopped(usage, now),
+});
+
+/** When the next window resets or the stop on sends ends. */
+export const nextLift = (usage: Usage): Date | undefined =>
+  [
+    ...[...usage.windows.values()].flatMap((window) => (window.resetsAt === undefined ? [] : [window.resetsAt])),
+    ...(usage.stop.kind === "until" ? [usage.stop.until] : []),
+  ]
+    .toSorted((a, b) => a.getTime() - b.getTime())
+    .at(0);

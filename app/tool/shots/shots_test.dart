@@ -248,6 +248,21 @@ void main() {
                     ),
                   ],
                 ),
+                Question(
+                  question: "What else goes into this change?",
+                  multiSelect: true,
+                  options: [
+                    QuestionOption(
+                      label: "The migration",
+                      description: "Old layouts open as one split",
+                    ),
+                    QuestionOption(
+                      label: "The changelog",
+                      description: "One line under Unreleased",
+                    ),
+                    QuestionOption(label: "The docs"),
+                  ],
+                ),
               ],
             ),
           ),
@@ -255,6 +270,16 @@ void main() {
       ),
     );
     await shots.take("question", base(shown: asking));
+    await shots.take(
+      "question-picked",
+      base(shown: asking),
+      act: () async {
+        for (final label in ["Rewrite them", "The migration", "The docs"]) {
+          await tester.tap(find.text(label));
+        }
+        await tester.pump(const Duration(milliseconds: 50));
+      },
+    );
     final steady = scene.transcripts;
     final live = steady
         .update(

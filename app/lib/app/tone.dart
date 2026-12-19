@@ -37,7 +37,12 @@ enum Tone {
   removedWash(Color(0xFF260B0E), Color(0xFFFDECEC)),
   shadow(Color(0xA6000000), Color(0x26000000)),
   amberHover(Color(0xFFFFC633), Color(0xFFD98C00)),
-  linkHover(Color(0xFFD4A8FF), Color(0xFF0E7C8F));
+  linkHover(Color(0xFFD4A8FF), Color(0xFF0E7C8F)),
+  codeKeyword(Color(0xFFC792FF), Color(0xFFC2297A)),
+  codeString(Color(0xFF8FE3A8), Color(0xFF1B7F42)),
+  codeName(Color(0xFF82B8FF), Color(0xFF2460C9)),
+  codeType(Color(0xFF6FD9E5), Color(0xFF0E7C8F)),
+  codeValue(Color(0xFFFF9BC8), Color(0xFF7A3FC4));
 
   const Tone(this.dark, this.light);
 
