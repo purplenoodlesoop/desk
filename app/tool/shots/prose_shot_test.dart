@@ -28,6 +28,11 @@ The engine's hidden `NSTextView` becomes **first responder** while a field has f
 | ad11b70 | always hidden | yes | smooth |
 | e05e338 | always hidden | no | smooth, logs removed |
 
+| Problem | Cause | Fix |
+|---|---|---|
+| Copying through Claude garbles non-English text | deskd runs under launchd, which sets no locale, so every child ran in the C locale and pbcopy read UTF-8 as Mac Roman | deskd gives everything it starts LANG=en_US.UTF-8 unless a locale is already set |
+| Some tabs show only "MCP 4 · idle" | the model was only learned from a turn's first message | deskd asks Claude Code for the model and context as soon as a tab opens |
+
 > AppKit sets the display mode itself whenever focus changes.
 
 ```swift

@@ -176,6 +176,13 @@ extension DeskTheme on Brightness {
                 color: Tone.muted.color,
               ),
               rowStripeColor: Tone.raised.color,
+              overflow: TableOverflow.wrap,
+              // Columns keep their text's width, but none takes more than
+              // 40% of a table too wide to fit, so no column is crushed.
+              columnWidth: const MinColumnWidth(
+                IntrinsicColumnWidth(),
+                FractionColumnWidth(0.4),
+              ),
             ),
             blockQuote: BlockQuoteStyle(
               barWidth: 2,
