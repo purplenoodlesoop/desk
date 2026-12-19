@@ -1,0 +1,107 @@
+import "package:caffeine/caffeine.dart";
+import "package:desk/app/theme.dart";
+import "package:desk/claude/store/actions.dart";
+import "package:desk/claude/widget/settings_menu.dart";
+import "package:desk/gen/desk/v1/claude.pb.dart";
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:flutter/services.dart";
+import "package:flutter_caffeine/flutter_caffeine.dart";
+import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart";
+
+final _models = IList([
+  Model(value: "opus", displayName: "Opus 5.5", efforts: ["low", "high"]),
+  Model(value: "sonnet", displayName: "Sonnet 5.5", efforts: ["medium"]),
+]);
+
+Future<void> _pump(WidgetTester tester, Widget child, List<Object> ran) async {
+  tester.view
+    ..physicalSize = const Size(900, 600)
+    ..devicePixelRatio = 1;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(
+    Caffeine(
+      scopeFactory: (_) => Scope(
+        overrides: {
+          claudeActions.overrideWith(
+            Store.accum((ctx) {
+              ctx
+                ..on(modelSet, (request) async* {
+                  ran.add(request.model);
+                })
+                ..on(effortSet, (request) async* {
+                  ran.add(request.effort);
+                })
+                ..on(modeSet, (request) async* {
+                  ran.add(request.mode);
+                });
+              return true;
+            }),
+          ),
+        },
+      ),
+      child: MaterialApp(
+        theme: Brightness.dark.desk,
+        home: Material(
+          child: _Live(
+            child: Align(alignment: Alignment.topLeft, child: child),
+          ),
+        ),
+      ),
+    ),
+  );
+}
+
+class _Live extends StatelessWidget {
+  const _Live({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    context.state(claudeActions, listen: false);
+    return child;
+  }
+}
+
+void main() {
+  testWidgets(
+    "the model popup shows the running model's efforts beside the models and "
+    "the mode apart, and stays open while choosing",
+    (tester) async {
+      final ran = <Object>[];
+      await _pump(
+        tester,
+        SettingsMenu(
+          tab: "t",
+          state: ClaudeTabState(
+            model: "claude-opus-5-5",
+            effort: "high",
+            permissionMode: "auto",
+          ),
+          models: _models,
+          compact: false,
+        ),
+        ran,
+      );
+      await tester.tap(find.text("Opus 5.5 · high · auto"));
+      await tester.pumpAndSettle();
+      for (final title in ["Model", "Effort", "Mode"]) {
+        expect(find.text(title), findsOneWidget);
+      }
+      expect(find.text("low"), findsOneWidget);
+      expect(find.text("medium"), findsNothing);
+
+      await tester.tap(find.text("low"));
+      await tester.tap(find.text("plan"));
+      await tester.tap(find.text("Sonnet 5.5"));
+      await tester.pumpAndSettle();
+      expect(ran, ["low", "plan", "sonnet"]);
+      expect(find.text("Model"), findsOneWidget);
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text("Model"), findsNothing);
+    },
+  );
+}

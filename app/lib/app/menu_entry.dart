@@ -6,12 +6,14 @@ class MenuEntry extends StatefulWidget {
     required this.onPressed,
     required this.child,
     this.trailing,
+    this.closeOnActivate = true,
     super.key,
   });
 
   final VoidCallback? onPressed;
   final Widget child;
   final Widget? trailing;
+  final bool closeOnActivate;
 
   @override
   State<MenuEntry> createState() => _MenuEntryState();
@@ -39,6 +41,7 @@ class _MenuEntryState extends State<MenuEntry> {
       statesController: _states,
       onPressed: widget.onPressed,
       trailingIcon: widget.trailing,
+      closeOnActivate: widget.closeOnActivate,
       child: widget.child,
     ),
   );

@@ -21,12 +21,16 @@ extension ModeLabel on String {
 }
 
 extension StateLabels on ClaudeTabState {
+  /// The listed model this tab runs: an exact match, else the listed value
+  /// the running model's full name contains (`opus` in `claude-opus-5-5`).
+  Model? currentModel(IList<Model> models) =>
+      models.where((m) => m.value == model).firstOrNull ??
+      models
+          .where((m) => m.value.isNotEmpty && model.contains(m.value))
+          .firstOrNull;
+
   String modelLabel(IList<Model> models) {
-    final known =
-        models.where((m) => m.value == model).firstOrNull ??
-        models
-            .where((m) => m.value.isNotEmpty && model.contains(m.value))
-            .firstOrNull;
+    final known = currentModel(models);
     return known == null || known.displayName.isEmpty
         ? model
         : known.displayName;

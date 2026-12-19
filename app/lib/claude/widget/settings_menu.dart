@@ -10,6 +10,10 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
+/// The tab's model, effort and mode, side by side in one popup: the model
+/// on the left, the efforts that model offers next to it, the mode on the
+/// right. Choosing one keeps the popup open, so all three can be set in one
+/// go; it closes on a click outside or Escape.
 class SettingsMenu extends StatelessWidget {
   const SettingsMenu({
     required this.tab,
@@ -26,43 +30,72 @@ class SettingsMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final current = models.where((m) => m.value == state.model).firstOrNull;
+    final current = state.currentModel(models);
+    final efforts = current?.efforts ?? const <String>[];
     return MenuAnchor(
       menuChildren: [
-        for (final model in models)
-          _Choice(
-            label: model.displayName.isEmpty ? model.value : model.displayName,
-            chosen: model.value == state.model,
-            onPressed: () => unawaited(
-              context.fire(
-                modelSet,
-                SetModelRequest(tabId: tab, model: model.value),
-              ),
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          spacing: 4,
+          children: [
+            _Column(
+              title: "Model",
+              children: [
+                for (final model in models)
+                  _Choice(
+                    label: model.displayName.isEmpty
+                        ? model.value
+                        : model.displayName,
+                    chosen: model == current,
+                    onPressed: () => unawaited(
+                      context.fire(
+                        modelSet,
+                        SetModelRequest(tabId: tab, model: model.value),
+                      ),
+                    ),
+                  ),
+              ],
             ),
-          ),
-        for (final effort in current?.efforts ?? const <String>[])
-          _Choice(
-            label: effort,
-            chosen: effort == state.effort,
-            onPressed: () => unawaited(
-              context.fire(
-                effortSet,
-                SetEffortRequest(tabId: tab, effort: effort),
+            if (efforts.isNotEmpty)
+              _Column(
+                title: "Effort",
+                children: [
+                  for (final effort in efforts)
+                    _Choice(
+                      label: effort,
+                      chosen: effort == state.effort,
+                      onPressed: () => unawaited(
+                        context.fire(
+                          effortSet,
+                          SetEffortRequest(tabId: tab, effort: effort),
+                        ),
+                      ),
+                    ),
+                ],
               ),
-            ),
-          ),
-        for (final mode
-            in state.permissionMode.isEmpty ? const <Mode>[] : Mode.values)
-          _Choice(
-            label: mode.label,
-            chosen: mode.value == state.permissionMode,
-            onPressed: () => unawaited(
-              context.fire(
-                modeSet,
-                SetPermissionModeRequest(tabId: tab, mode: mode.value),
+            if (state.permissionMode.isNotEmpty)
+              _Column(
+                title: "Mode",
+                children: [
+                  for (final mode in Mode.values)
+                    _Choice(
+                      label: mode.label,
+                      chosen: mode.value == state.permissionMode,
+                      onPressed: () => unawaited(
+                        context.fire(
+                          modeSet,
+                          SetPermissionModeRequest(
+                            tabId: tab,
+                            mode: mode.value,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
               ),
-            ),
-          ),
+          ],
+        ),
       ],
       builder: (context, menu, _) => HeaderButton(
         label: compact ? state.modelLabel(models) : state.settingsLabel(models),
@@ -81,6 +114,30 @@ class SettingsMenu extends StatelessWidget {
   }
 }
 
+class _Column extends StatelessWidget {
+  const _Column({required this.title, required this.children});
+
+  final String title;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => IntrinsicWidth(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(9, 4, 9, 4),
+          child: Text(
+            title,
+            style: TextStyle(fontSize: 11, color: Tone.faint.color),
+          ),
+        ),
+        ...children,
+      ],
+    ),
+  );
+}
+
 class _Choice extends StatelessWidget {
   const _Choice({
     required this.label,
@@ -95,9 +152,27 @@ class _Choice extends StatelessWidget {
   @override
   Widget build(BuildContext context) => MenuEntry(
     onPressed: onPressed,
-    child: Text(
-      label,
-      style: TextStyle(color: chosen ? Tone.accent.color : Tone.text.color),
+    closeOnActivate: false,
+    child: Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 7,
+      children: [
+        Container(
+          width: 5,
+          height: 5,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: chosen ? Tone.accent.color : Colors.transparent,
+          ),
+        ),
+        Text(
+          label,
+          style: TextStyle(
+            color: chosen ? Tone.text.color : Tone.soft.color,
+            fontWeight: chosen ? FontWeight.w600 : FontWeight.w400,
+          ),
+        ),
+      ],
     ),
   );
 }
