@@ -15,30 +15,66 @@ T _$identity<T>(T value) => value;
 /// @nodoc
 mixin _$Run {
 
-
+ Tab get tab;
+/// Create a copy of Run
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$RunCopyWith<Run> get copyWith => _$RunCopyWithImpl<Run>(this as Run, _$identity);
 
 
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is Run);
+  final _this = this as Run;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is Run&&(identical(other.tab, _this.tab) || other.tab == _this.tab));
 }
 
 
 @override
-int get hashCode => runtimeType.hashCode;
+int get hashCode {
+  final _this = this as Run;
+  return Object.hash(runtimeType,_this.tab);
+}
 
 @override
 String toString() {
-    return 'Run()';
+  final _this = this as Run;
+  return 'Run(tab: ${_this.tab})';
 }
 
 
 }
 
 /// @nodoc
-class $RunCopyWith<$Res>  {
-$RunCopyWith(Run _, $Res Function(Run) __);
+abstract mixin class $RunCopyWith<$Res>  {
+  factory $RunCopyWith(Run value, $Res Function(Run) _then) = _$RunCopyWithImpl;
+@useResult
+$Res call({
+ Tab tab
+});
+
+
+
+
+}
+/// @nodoc
+class _$RunCopyWithImpl<$Res>
+    implements $RunCopyWith<$Res> {
+  _$RunCopyWithImpl(this._self, this._then);
+
+  final Run _self;
+  final $Res Function(Run) _then;
+
+/// Create a copy of Run
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') @override $Res call({Object? tab = null,}) {
+  return _then(Run.single(
+null == tab ? _self.tab : tab // ignore: cast_nullable_to_non_nullable
+as Tab,
+  ));
+}
+
 }
 
 
@@ -56,12 +92,11 @@ extension RunPatterns on Run {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( Single value)?  single,TResult Function( Group value)?  group,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( Single value)?  single,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case Single() when single != null:
-return single(_that);case Group() when group != null:
-return group(_that);case _:
+return single(_that);case _:
   return orElse();
 
 }
@@ -79,12 +114,11 @@ return group(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( Single value)  single,required TResult Function( Group value)  group,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( Single value)  single,}){
 final _that = this;
 switch (_that) {
 case Single():
-return single(_that);case Group():
-return group(_that);}
+return single(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
 ///
@@ -98,12 +132,11 @@ return group(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( Single value)?  single,TResult? Function( Group value)?  group,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( Single value)?  single,}){
 final _that = this;
 switch (_that) {
 case Single() when single != null:
-return single(_that);case Group() when group != null:
-return group(_that);case _:
+return single(_that);case _:
   return null;
 
 }
@@ -120,11 +153,10 @@ return group(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( Tab tab)?  single,TResult Function( Split group)?  group,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( Tab tab)?  single,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case Single() when single != null:
-return single(_that.tab);case Group() when group != null:
-return group(_that.group);case _:
+return single(_that.tab);case _:
   return orElse();
 
 }
@@ -142,11 +174,10 @@ return group(_that.group);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( Tab tab)  single,required TResult Function( Split group)  group,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( Tab tab)  single,}) {final _that = this;
 switch (_that) {
 case Single():
-return single(_that.tab);case Group():
-return group(_that.group);}
+return single(_that.tab);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -160,11 +191,10 @@ return group(_that.group);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( Tab tab)?  single,TResult? Function( Split group)?  group,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( Tab tab)?  single,}) {final _that = this;
 switch (_that) {
 case Single() when single != null:
-return single(_that.tab);case Group() when group != null:
-return group(_that.group);case _:
+return single(_that.tab);case _:
   return null;
 
 }
@@ -179,11 +209,11 @@ class Single implements Run {
   const Single(this.tab);
   
 
- final  Tab tab;
+@override final  Tab tab;
 
 /// Create a copy of Run
 /// with the given fields replaced by the non-null parameter values.
-@JsonKey(includeFromJson: false, includeToJson: false)
+@override @JsonKey(includeFromJson: false, includeToJson: false)
 @pragma('vm:prefer-inline')
 $SingleCopyWith<Single> get copyWith => _$SingleCopyWithImpl<Single>(this, _$identity);
 
@@ -211,7 +241,7 @@ String toString() {
 /// @nodoc
 abstract mixin class $SingleCopyWith<$Res> implements $RunCopyWith<$Res> {
   factory $SingleCopyWith(Single value, $Res Function(Single) _then) = _$SingleCopyWithImpl;
-@useResult
+@override @useResult
 $Res call({
  Tab tab
 });
@@ -230,78 +260,10 @@ class _$SingleCopyWithImpl<$Res>
 
 /// Create a copy of Run
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? tab = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? tab = null,}) {
   return _then(Single(
 null == tab ? _self.tab : tab // ignore: cast_nullable_to_non_nullable
 as Tab,
-  ));
-}
-
-
-}
-
-/// @nodoc
-
-
-class Group implements Run {
-  const Group(this.group);
-  
-
- final  Split group;
-
-/// Create a copy of Run
-/// with the given fields replaced by the non-null parameter values.
-@JsonKey(includeFromJson: false, includeToJson: false)
-@pragma('vm:prefer-inline')
-$GroupCopyWith<Group> get copyWith => _$GroupCopyWithImpl<Group>(this, _$identity);
-
-
-
-@override
-bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is Group&&(identical(other.group, group) || other.group == group));
-}
-
-
-@override
-int get hashCode {
-    return Object.hash(runtimeType,group);
-}
-
-@override
-String toString() {
-    return 'Run.group(group: $group)';
-}
-
-
-}
-
-/// @nodoc
-abstract mixin class $GroupCopyWith<$Res> implements $RunCopyWith<$Res> {
-  factory $GroupCopyWith(Group value, $Res Function(Group) _then) = _$GroupCopyWithImpl;
-@useResult
-$Res call({
- Split group
-});
-
-
-
-
-}
-/// @nodoc
-class _$GroupCopyWithImpl<$Res>
-    implements $GroupCopyWith<$Res> {
-  _$GroupCopyWithImpl(this._self, this._then);
-
-  final Group _self;
-  final $Res Function(Group) _then;
-
-/// Create a copy of Run
-/// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? group = null,}) {
-  return _then(Group(
-null == group ? _self.group : group // ignore: cast_nullable_to_non_nullable
-as Split,
   ));
 }
 

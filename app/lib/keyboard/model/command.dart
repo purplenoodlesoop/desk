@@ -17,26 +17,6 @@ enum Command {
     "⌘]",
     SingleActivator(LogicalKeyboardKey.bracketRight, meta: true),
   ),
-  cardRight(
-    "Card right",
-    "⌘⌥D",
-    SingleActivator(LogicalKeyboardKey.keyD, meta: true, alt: true),
-  ),
-  cardBelow(
-    "Card below",
-    "⌘⌥⇧D",
-    SingleActivator(
-      LogicalKeyboardKey.keyD,
-      meta: true,
-      alt: true,
-      shift: true,
-    ),
-  ),
-  closeCard(
-    "Close card",
-    "⌘⌥W",
-    SingleActivator(LogicalKeyboardKey.keyW, meta: true, alt: true),
-  ),
   newClaude(
     "New Claude",
     "⌘T",
@@ -101,11 +81,6 @@ enum Command {
     "Zoom tab",
     "⌘↩",
     SingleActivator(LogicalKeyboardKey.enter, meta: true),
-  ),
-  zoomCard(
-    "Zoom card",
-    "⌘⇧↩",
-    SingleActivator(LogicalKeyboardKey.enter, meta: true, shift: true),
   ),
   hideTab(
     "Hide tab",

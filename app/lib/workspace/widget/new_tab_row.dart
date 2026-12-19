@@ -7,9 +7,7 @@ import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/model/tab_move.dart";
-import "package:desk/workspace/store/actions.dart";
 import "package:desk/workspace/store/tab_actions.dart";
-import "package:desk/workspace/store/workspace.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
@@ -18,21 +16,10 @@ class NewTabRow extends StatelessWidget {
 
   final Project project;
 
-  void _open(BuildContext context) {
-    final shown = context
-        .state(workspace, listen: false)
-        .shownProjects
-        .contains(project.id);
-    if (!shown) {
-      unawaited(context.fire(projectShown, project.id));
-    }
-    unawaited(context.fire(newTabToggled, project.id));
-  }
+  void _open(BuildContext context) =>
+      unawaited(context.fire(newTabToggled, project.id));
 
   void _dropped(BuildContext context, String dragged) {
-    if (project.groupOf(dragged) != null) {
-      unawaited(context.fire(tabUnsplit, dragged));
-    }
     unawaited(context.fire(tabsReordered, (project.id, project.last(dragged))));
   }
 

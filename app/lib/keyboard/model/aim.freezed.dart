@@ -56,13 +56,12 @@ extension AimPatterns on Aim {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( AtFocus value)?  focused,TResult Function( AtTab value)?  tab,TResult Function( AtCard value)?  card,TResult Function( AtProject value)?  project,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( AtFocus value)?  focused,TResult Function( AtTab value)?  tab,TResult Function( AtProject value)?  project,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case AtFocus() when focused != null:
 return focused(_that);case AtTab() when tab != null:
-return tab(_that);case AtCard() when card != null:
-return card(_that);case AtProject() when project != null:
+return tab(_that);case AtProject() when project != null:
 return project(_that);case _:
   return orElse();
 
@@ -81,13 +80,12 @@ return project(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( AtFocus value)  focused,required TResult Function( AtTab value)  tab,required TResult Function( AtCard value)  card,required TResult Function( AtProject value)  project,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( AtFocus value)  focused,required TResult Function( AtTab value)  tab,required TResult Function( AtProject value)  project,}){
 final _that = this;
 switch (_that) {
 case AtFocus():
 return focused(_that);case AtTab():
-return tab(_that);case AtCard():
-return card(_that);case AtProject():
+return tab(_that);case AtProject():
 return project(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
@@ -102,13 +100,12 @@ return project(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( AtFocus value)?  focused,TResult? Function( AtTab value)?  tab,TResult? Function( AtCard value)?  card,TResult? Function( AtProject value)?  project,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( AtFocus value)?  focused,TResult? Function( AtTab value)?  tab,TResult? Function( AtProject value)?  project,}){
 final _that = this;
 switch (_that) {
 case AtFocus() when focused != null:
 return focused(_that);case AtTab() when tab != null:
-return tab(_that);case AtCard() when card != null:
-return card(_that);case AtProject() when project != null:
+return tab(_that);case AtProject() when project != null:
 return project(_that);case _:
   return null;
 
@@ -126,12 +123,11 @@ return project(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  focused,TResult Function( String tab)?  tab,TResult Function( String project)?  card,TResult Function( String project)?  project,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  focused,TResult Function( String tab)?  tab,TResult Function( String project)?  project,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case AtFocus() when focused != null:
 return focused();case AtTab() when tab != null:
-return tab(_that.tab);case AtCard() when card != null:
-return card(_that.project);case AtProject() when project != null:
+return tab(_that.tab);case AtProject() when project != null:
 return project(_that.project);case _:
   return orElse();
 
@@ -150,12 +146,11 @@ return project(_that.project);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  focused,required TResult Function( String tab)  tab,required TResult Function( String project)  card,required TResult Function( String project)  project,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  focused,required TResult Function( String tab)  tab,required TResult Function( String project)  project,}) {final _that = this;
 switch (_that) {
 case AtFocus():
 return focused();case AtTab():
-return tab(_that.tab);case AtCard():
-return card(_that.project);case AtProject():
+return tab(_that.tab);case AtProject():
 return project(_that.project);}
 }
 /// A variant of `when` that fallback to returning `null`
@@ -170,12 +165,11 @@ return project(_that.project);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  focused,TResult? Function( String tab)?  tab,TResult? Function( String project)?  card,TResult? Function( String project)?  project,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  focused,TResult? Function( String tab)?  tab,TResult? Function( String project)?  project,}) {final _that = this;
 switch (_that) {
 case AtFocus() when focused != null:
 return focused();case AtTab() when tab != null:
-return tab(_that.tab);case AtCard() when card != null:
-return card(_that.project);case AtProject() when project != null:
+return tab(_that.tab);case AtProject() when project != null:
 return project(_that.project);case _:
   return null;
 
@@ -277,74 +271,6 @@ class _$AtTabCopyWithImpl<$Res>
 @pragma('vm:prefer-inline') $Res call({Object? tab = null,}) {
   return _then(AtTab(
 null == tab ? _self.tab : tab // ignore: cast_nullable_to_non_nullable
-as String,
-  ));
-}
-
-
-}
-
-/// @nodoc
-
-
-class AtCard implements Aim {
-  const AtCard(this.project);
-  
-
- final  String project;
-
-/// Create a copy of Aim
-/// with the given fields replaced by the non-null parameter values.
-@JsonKey(includeFromJson: false, includeToJson: false)
-@pragma('vm:prefer-inline')
-$AtCardCopyWith<AtCard> get copyWith => _$AtCardCopyWithImpl<AtCard>(this, _$identity);
-
-
-
-@override
-bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is AtCard&&(identical(other.project, project) || other.project == project));
-}
-
-
-@override
-int get hashCode {
-    return Object.hash(runtimeType,project);
-}
-
-@override
-String toString() {
-    return 'Aim.card(project: $project)';
-}
-
-
-}
-
-/// @nodoc
-abstract mixin class $AtCardCopyWith<$Res> implements $AimCopyWith<$Res> {
-  factory $AtCardCopyWith(AtCard value, $Res Function(AtCard) _then) = _$AtCardCopyWithImpl;
-@useResult
-$Res call({
- String project
-});
-
-
-
-
-}
-/// @nodoc
-class _$AtCardCopyWithImpl<$Res>
-    implements $AtCardCopyWith<$Res> {
-  _$AtCardCopyWithImpl(this._self, this._then);
-
-  final AtCard _self;
-  final $Res Function(AtCard) _then;
-
-/// Create a copy of Aim
-/// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? project = null,}) {
-  return _then(AtCard(
-null == project ? _self.project : project // ignore: cast_nullable_to_non_nullable
 as String,
   ));
 }

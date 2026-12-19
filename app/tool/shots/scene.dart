@@ -75,19 +75,6 @@ final class Scene {
           claude("desk/docs", "docs"),
           shell("desk/nix", "nix build"),
         ],
-        splits: [
-          row(
-            "tabs-desk",
-            0.535,
-            Split(leaf: "desk/focus"),
-            column(
-              "tabs-desk-right",
-              0.556,
-              Split(leaf: "desk/ci"),
-              Split(leaf: "desk/zsh"),
-            ),
-          ),
-        ],
         focusedTab: "desk/focus",
         attention: Attention.ATTENTION_NEEDS_YOU,
         working: 1,
@@ -113,11 +100,45 @@ final class Scene {
         folder: "/Users/you/src/orbit",
         attention: Attention.ATTENTION_UNSEEN,
       ),
-      Project(id: "nixos", name: "nixos-config", folder: "/x/nixos-config"),
+      Project(
+        id: "nixos",
+        name: "nixos-config",
+        folder: "/Users/you/.config/nixos-config",
+        tabs: [shell("nixos/switch", "switch")],
+        focusedTab: "nixos/switch",
+      ),
     ],
     window: WindowLayout(
-      root: row("cards", 0.592, Split(leaf: "desk"), Split(leaf: "atlas")),
-      focusedProject: "desk",
+      root: row(
+        "screen",
+        0.592,
+        row(
+          "desk-left",
+          0.535,
+          Split(leaf: "desk/focus"),
+          column(
+            "desk-right",
+            0.556,
+            Split(leaf: "desk/ci"),
+            Split(leaf: "desk/zsh"),
+          ),
+        ),
+        Split(leaf: "atlas/matters"),
+      ),
+      focusedTab: "desk/focus",
+    ),
+  );
+
+  /// Tabs of three projects side by side.
+  Split get threeProjects => row(
+    "three",
+    0.36,
+    Split(leaf: "desk/focus"),
+    row(
+      "three-right",
+      0.5,
+      Split(leaf: "atlas/matters"),
+      Split(leaf: "nixos/switch"),
     ),
   );
 

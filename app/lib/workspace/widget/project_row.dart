@@ -11,7 +11,6 @@ import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/keyboard/model/aim.dart";
 import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/model/hint.dart";
-import "package:desk/keyboard/widget/command_entry.dart";
 import "package:desk/keyboard/widget/tip.dart";
 import "package:desk/workspace/model/folding.dart";
 import "package:desk/workspace/model/project_drag.dart";
@@ -55,11 +54,13 @@ class ProjectRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final aim = Aim.project(project.id);
     final entries = [
-      CommandEntry(command: Command.cardRight, aim: aim),
-      CommandEntry(command: Command.cardBelow, aim: aim),
-      if (look != RowLook.hidden)
-        CommandEntry(command: Command.closeCard, aim: aim),
-      const MenuRule(),
+      if (look != RowLook.hidden) ...[
+        MenuEntry(
+          onPressed: () => unawaited(context.fire(projectHidden, project.id)),
+          child: const Text("Hide all"),
+        ),
+        const MenuRule(),
+      ],
       MenuEntry(
         onPressed: () => unawaited(context.fire(renameStarted, project.id)),
         child: const Text("Rename"),

@@ -8,14 +8,13 @@ import "package:desk/link/model/link.dart";
 import "package:desk/link/store/link.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:desk/workspace/widget/project_list.dart";
-import "package:desk/workspace/widget/tab_tree.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart" hide Tab;
 
 extension on String {
-  Project project(Folding folding, {layout.Split? split}) => Project(
+  Project project(Folding folding) => Project(
     id: this,
     name: this,
     folder: "/tmp/$this",
@@ -30,40 +29,29 @@ extension on String {
           kind: TabKind.TAB_KIND_CLAUDE,
         ),
     ],
-    splits: [?split],
   );
 }
 
 void main() {
-  testWidgets("projects list their tabs by folding, and a split is one group", (
-    tester,
-  ) async {
-    final pair = layout.Split(
-      branch: layout.Branch(
-        id: "pair",
-        axis: layout.Axis.AXIS_ROW,
-        ratio: 0.5,
-        first: layout.Split(leaf: "shownAuto-a"),
-        second: layout.Split(leaf: "shownAuto-b"),
-      ),
-    );
+  testWidgets("projects list their tabs by folding: auto lists them while "
+      "one of the project's tabs is on screen", (tester) async {
     final snapshot = WorkspaceSnapshot(
       projects: [
-        "shownAuto".project(Folding.FOLDING_AUTO, split: pair),
+        "shownAuto".project(Folding.FOLDING_AUTO),
         "hiddenAuto".project(Folding.FOLDING_AUTO),
         "hiddenOpen".project(Folding.FOLDING_OPEN),
         "shownClosed".project(Folding.FOLDING_CLOSED),
         "hiddenUnset".project(Folding.FOLDING_UNSPECIFIED),
       ],
       window: WindowLayout(
-        focusedProject: "shownAuto",
+        focusedTab: "shownAuto-a",
         root: layout.Split(
           branch: layout.Branch(
-            id: "cards",
+            id: "tabs",
             axis: layout.Axis.AXIS_ROW,
             ratio: 0.5,
-            first: layout.Split(leaf: "shownAuto"),
-            second: layout.Split(leaf: "shownClosed"),
+            first: layout.Split(leaf: "shownAuto-a"),
+            second: layout.Split(leaf: "shownClosed-a"),
           ),
         ),
       ),
@@ -100,20 +88,6 @@ void main() {
         find.text("$project-c"),
         listed ? findsOneWidget : findsNothing,
         reason: project,
-      );
-    }
-
-    final group = find.byType(TabGroup);
-    expect(group, findsOneWidget);
-    for (final (tab, inside) in [
-      ("shownAuto-a", true),
-      ("shownAuto-b", true),
-      ("shownAuto-c", false),
-    ]) {
-      expect(
-        find.descendant(of: group, matching: find.text(tab)),
-        inside ? findsOneWidget : findsNothing,
-        reason: tab,
       );
     }
   });

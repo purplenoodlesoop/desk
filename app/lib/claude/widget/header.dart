@@ -58,16 +58,9 @@ class ClaudeHeader extends SteadyWatch {
                           : Tone.accent.color),
               ),
               Expanded(
-                child: PaneTitle(
-                  child: Text(
-                    tab.name,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: TabTitle(project: project, name: tab.name),
                 ),
               ),
               if (tab.kind == TabKind.TAB_KIND_AGENT &&

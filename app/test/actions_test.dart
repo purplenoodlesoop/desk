@@ -28,8 +28,9 @@ import "package:desk/workspace/store/sessions.dart";
 import "package:desk/workspace/store/shown_sidebar.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
-import "package:desk/workspace/widget/project_card.dart";
 import "package:desk/workspace/widget/sidebar.dart";
+import "package:desk/workspace/widget/tab_card.dart";
+import "package:desk/workspace/widget/window_screen.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter/gestures.dart";
 import "package:flutter/services.dart";
@@ -59,24 +60,21 @@ final _snapshot = WorkspaceSnapshot(
           kind: TabKind.TAB_KIND_SHELL,
         ),
       ],
-      splits: [
-        layout.Split(
-          branch: layout.Branch(
-            id: "ab",
-            axis: layout.Axis.AXIS_ROW,
-            ratio: 0.5,
-            first: layout.Split(leaf: "a"),
-            second: layout.Split(leaf: "b"),
-          ),
-        ),
-      ],
     ),
     Project(id: "q", name: "loop", folder: "/work/loop"),
   ],
   agents: [Agent(id: "opencode", name: "OpenCode", available: true)],
   window: WindowLayout(
-    focusedProject: "p",
-    root: layout.Split(leaf: "p"),
+    focusedTab: "a",
+    root: layout.Split(
+      branch: layout.Branch(
+        id: "ab",
+        axis: layout.Axis.AXIS_ROW,
+        ratio: 0.5,
+        first: layout.Split(leaf: "a"),
+        second: layout.Split(leaf: "b"),
+      ),
+    ),
   ),
 );
 
@@ -118,15 +116,6 @@ Set<StoreOverride> _overrides(List<Object> ran, [WorkspaceSnapshot? snapshot]) {
     workspaceActions.overrideWith(
       Store.accum((ctx) {
         ctx
-          ..on(projectPlaced, (request) async* {
-            record(request);
-          })
-          ..on(cardClosed, (id) async* {
-            record(("cardClosed", id));
-          })
-          ..on(cardZoomed, (id) async* {
-            record(("cardZoomed", id));
-          })
           ..on(tabOpened, (request) async* {
             record(request);
           })
@@ -166,7 +155,7 @@ extension on WidgetTester {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     SizedBox(width: 260, child: SidebarContent()),
-                    Expanded(child: ProjectCard(projectId: "p")),
+                    Expanded(child: ShownTabs()),
                   ],
                 ),
               ),
@@ -187,7 +176,7 @@ extension on WidgetTester {
   }
 
   Finder tipFor(Command command, {Finder? within}) => find.descendant(
-    of: within ?? find.byType(ProjectCard),
+    of: within ?? find.byType(ShownTabs),
     matching: find.byWidgetPredicate(
       (widget) => widget is Tip && widget.commands.contains(command),
     ),
@@ -241,12 +230,10 @@ void main() {
     tester,
   ) async {
     await tester.window([]);
-    await tester.hover(tester.tipFor(Command.zoomCard));
+    await tester.hover(tester.tipFor(Command.zoomTab).first);
     await tester.pump(const Duration(milliseconds: 600));
     expect(
-      find.textContaining(
-        "${Command.zoomCard.label}  ${Command.zoomCard.keys}",
-      ),
+      find.textContaining("${Command.zoomTab.label}  ${Command.zoomTab.keys}"),
       findsOneWidget,
     );
   });
@@ -255,10 +242,6 @@ void main() {
     final ran = <Object>[];
     await tester.window(ran);
     for (final command in const [
-      Command.cardRight,
-      Command.cardBelow,
-      Command.zoomCard,
-      Command.closeCard,
       Command.find,
       Command.zoomTab,
       Command.hideTab,
@@ -299,11 +282,11 @@ void main() {
     },
   );
 
-  testWidgets("a zoomed card and tab say Unzoom", (tester) async {
-    final zoomed = _snapshot.deepCopy()..window.zoomedProject = "p";
-    zoomed.projects.first.zoomedTab = "a";
+  testWidgets("a zoomed tab fills the window and says Unzoom", (tester) async {
+    final zoomed = _snapshot.deepCopy()..window.zoomedTab = "a";
     await tester.window([], zoomed);
-    for (final command in const [Command.zoomCard, Command.zoomTab]) {
+    expect(find.byType(TabCard), findsOneWidget);
+    for (final command in const [Command.zoomTab]) {
       final mouse = await tester.hover(
         find.byWidgetPredicate(
           (widget) =>

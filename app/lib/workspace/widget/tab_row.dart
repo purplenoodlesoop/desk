@@ -55,15 +55,9 @@ class TabRow extends StatelessWidget {
     if (spot == null) {
       return;
     }
-    final together = project.together(dragged, tab.id);
     if (spot == Spot.onto) {
-      if (!together) {
-        unawaited(context.fire(tabSplit, (dragged, tab.id, Edge.EDGE_RIGHT)));
-      }
+      unawaited(context.fire(tabSplit, (dragged, tab.id, Edge.EDGE_RIGHT)));
       return;
-    }
-    if (project.groupOf(dragged) != null && !together) {
-      unawaited(context.fire(tabUnsplit, dragged));
     }
     unawaited(
       context.fire(tabsReordered, (
@@ -96,11 +90,6 @@ class TabRow extends StatelessWidget {
               onPressed: () => unawaited(context.fire(renameStarted, tab.id)),
               child: const Text("Rename"),
             ),
-            if (project.groupOf(tab.id) != null)
-              MenuEntry(
-                onPressed: () => unawaited(context.fire(tabUnsplit, tab.id)),
-                child: const Text("Unsplit"),
-              ),
             if (onScreen)
               CommandEntry(command: Command.hideTab, aim: Aim.tab(tab.id)),
             CommandEntry(command: Command.closeTab, aim: Aim.tab(tab.id)),

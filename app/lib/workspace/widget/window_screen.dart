@@ -13,6 +13,7 @@ import "package:desk/claude/store/transcripts.dart";
 import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/store/commands.dart";
 import "package:desk/keyboard/store/focus_follow.dart";
+import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/keyboard/widget/keys.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/calls.dart";
@@ -32,9 +33,10 @@ import "package:desk/workspace/store/sidebar_reveal.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:desk/workspace/widget/floating_sidebar.dart";
-import "package:desk/workspace/widget/project_card.dart";
+import "package:desk/workspace/widget/new_tab_sheet.dart";
 import "package:desk/workspace/widget/sidebar.dart";
 import "package:desk/workspace/widget/split_view.dart";
+import "package:desk/workspace/widget/tab_card.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
@@ -104,21 +106,48 @@ class _Main extends StatelessWidget {
     if (state is! Up) {
       return Disconnected(link: state);
     }
-    final shown = context.state(workspace);
-    final cards = shown.shownCards;
     return AnimatedPadding(
       duration: Motion.fold.duration,
       curve: Motion.curve,
       padding: EdgeInsets.only(
         top: context.state(shownSidebar).pinned ? 0 : _Main.clearOfButtons,
       ),
-      child: cards == null
-          ? _Empty(hasProjects: shown.projects.isNotEmpty)
-          : SplitView(
-              split: cards,
-              gap: 14,
-              leaf: (id) => ProjectCard(projectId: id),
+      child: const ShownTabs(),
+    );
+  }
+}
+
+/// The tabs on screen as one split (or the zoomed tab alone), with the new
+/// tab sheet over them when it is open.
+class ShownTabs extends StatelessWidget {
+  const ShownTabs({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final shown = context.state(workspace);
+    final split = shown.shownSplit;
+    final sheetFor = shown.project(context.state(newTabFor) ?? "");
+    return Stack(
+      children: [
+        Positioned.fill(
+          child: split == null
+              ? _Empty(hasProjects: shown.projects.isNotEmpty)
+              : SplitView(
+                  split: split,
+                  gap: 10,
+                  leaf: (id) => TabCard(tabId: id),
+                ),
+        ),
+        if (sheetFor != null)
+          Positioned(
+            top: 0,
+            left: 0,
+            child: TapRegion(
+              onTapOutside: (_) => unawaited(context.fire(newTabClosed, null)),
+              child: NewTabSheet(project: sheetFor),
             ),
+          ),
+      ],
     );
   }
 }

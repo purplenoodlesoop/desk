@@ -126,15 +126,15 @@ void main() {
     Link state = const Link.up(),
     bool sheet = false,
     bool zoomed = false,
-    bool zoomedTab = false,
+    bool three = false,
   }) => {
     link.overrideWith(Store.accum((_) => state)),
     workspace.overrideWith(
       Store.accum(
-        (_) => zoomed || zoomedTab
-            ? (scene.workspace.deepCopy()
-                ..window.zoomedProject = "desk"
-                ..projects.first.zoomedTab = zoomedTab ? "desk/focus" : "")
+        (_) => zoomed
+            ? (scene.workspace.deepCopy()..window.zoomedTab = "desk/focus")
+            : three
+            ? (scene.workspace.deepCopy()..window.root = scene.threeProjects)
             : scene.workspace,
       ),
     ),
@@ -192,7 +192,7 @@ void main() {
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     await shots.take("window", base());
     await shots.take("zoomed", base(zoomed: true));
-    await shots.take("zoomed-tab", base(zoomedTab: true));
+    await shots.take("three-projects", base(three: true));
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
     await shots.take("window-light", base());
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;

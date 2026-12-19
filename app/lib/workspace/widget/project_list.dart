@@ -86,6 +86,6 @@ extension Looks on WorkspaceSnapshot {
     if (!shown) {
       return RowLook.hidden;
     }
-    return id == window.focusedProject ? RowLook.focused : RowLook.shown;
+    return id == focusedProject?.id ? RowLook.focused : RowLook.shown;
   }
 }

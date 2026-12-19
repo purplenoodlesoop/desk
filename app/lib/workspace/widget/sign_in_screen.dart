@@ -4,6 +4,7 @@ import "package:auto_route/auto_route.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/claude/widget/refused.dart";
 import "package:desk/status/store/status.dart";
+import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:flutter/services.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
@@ -18,7 +19,7 @@ class SignInScreen extends StatelessWidget {
     final signIn = context.state(status).signIn;
     final snapshot = context.state(workspace);
     final project = snapshot.projects
-        .where((p) => p.id == snapshot.window.focusedProject)
+        .where((p) => p.id == snapshot.focusedProject?.id)
         .followedBy(snapshot.projects)
         .firstOrNull;
     return CallbackShortcuts(

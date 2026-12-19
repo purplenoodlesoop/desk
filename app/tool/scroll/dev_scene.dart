@@ -126,8 +126,8 @@ final class DevScene {
       ),
     ],
     window: WindowLayout(
-      root: Split(leaf: "desk"),
-      focusedProject: "desk",
+      root: Split(leaf: tab),
+      focusedTab: tab,
     ),
   );
 

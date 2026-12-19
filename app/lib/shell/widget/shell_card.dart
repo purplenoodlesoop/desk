@@ -6,7 +6,6 @@ import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/shell/model/feed.dart";
 import "package:desk/shell/store/shells.dart";
 import "package:desk/shell/widget/terminal_look.dart";
-import "package:desk/workspace/model/folder.dart";
 import "package:desk/workspace/widget/marks.dart";
 import "package:desk/workspace/widget/pane_actions.dart";
 import "package:flterm/flterm.dart";
@@ -54,18 +53,13 @@ class ShellCard extends StatelessWidget {
                     kind: TabKind.TAB_KIND_SHELL,
                     color: Tone.muted.color,
                   ),
-                  PaneTitle(
-                    child: Text(
-                      tab.name,
-                      style: const TextStyle(
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
+                  Flexible(
+                    flex: 2,
+                    child: TabTitle(project: project, name: tab.name),
                   ),
                   Expanded(
                     child: Text(
-                      "Shell · ${project.folder.abbreviated}$exited",
+                      "Shell$exited",
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(fontSize: 12, color: Tone.quiet.color),

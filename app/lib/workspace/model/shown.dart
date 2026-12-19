@@ -5,25 +5,11 @@ import "package:desk/workspace/model/tree.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 
 extension ProjectShown on Project {
-  Split? groupOf(String tabId) =>
-      splits.firstWhereOrNull((split) => split.isGroup && split.holds(tabId));
-
   Tab? tab(String id) => tabs.firstWhereOrNull((tab) => tab.id == id);
-
-  Split? get shown {
-    if (focusedTab.isEmpty || tab(focusedTab) == null) {
-      return null;
-    }
-    final group = groupOf(focusedTab);
-    if (zoomedTab.isNotEmpty && (group?.holds(zoomedTab) ?? false)) {
-      return Split(leaf: zoomedTab);
-    }
-    return group ?? Split(leaf: focusedTab);
-  }
-
-  IList<String> get shownTabs => shown?.leaves ?? const IListConst([]);
 }
 
+/// What the window shows: one split of tabs from any project, or the zoomed
+/// tab alone.
 extension WorkspaceShown on WorkspaceSnapshot {
   Project? project(String id) =>
       projects.firstWhereOrNull((project) => project.id == id);
@@ -34,26 +20,26 @@ extension WorkspaceShown on WorkspaceSnapshot {
 
   Tab? tab(String id) => projectOfTab(id)?.tab(id);
 
-  Split? get shownCards {
+  /// The split drawn: the zoomed tab alone while one is zoomed.
+  Split? get shownSplit {
     if (!window.hasRoot()) {
       return null;
     }
-    final zoomed = window.zoomedProject;
+    final zoomed = window.zoomedTab;
     if (zoomed.isNotEmpty && window.root.holds(zoomed)) {
       return Split(leaf: zoomed);
     }
     return window.root;
   }
 
-  IList<String> get shownProjects => shownCards?.leaves ?? const IListConst([]);
+  /// The tabs drawn, in the split's order.
+  IList<String> get shownTabs => shownSplit?.leaves ?? const IListConst([]);
 
-  IList<String> get shownTabs => shownProjects
-      .map(project)
-      .nonNulls
-      .expand((project) => project.shownTabs)
-      .toIList();
+  /// The projects with a tab drawn, in the order their first tab shows.
+  IList<String> get shownProjects =>
+      shownTabs.map((tab) => projectOfTab(tab)?.id).nonNulls.toSet().toIList();
 
-  Project? get focusedProject => project(window.focusedProject);
+  String get focusedTab => window.focusedTab;
 
-  String get focusedTab => focusedProject?.focusedTab ?? "";
+  Project? get focusedProject => projectOfTab(window.focusedTab);
 }

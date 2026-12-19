@@ -35,7 +35,6 @@ final commands = Store<bool>.accum((ctx) {
   Project? projectOf(Aim aim) => switch (aim) {
     AtFocus() => focused(),
     AtTab(:final tab) => workspace(ctx).projectOfTab(tab),
-    AtCard(:final project) ||
     AtProject(:final project) => workspace(ctx).project(project),
   };
 
@@ -55,9 +54,6 @@ final commands = Store<bool>.accum((ctx) {
         : Placement(
             beside: Beside(tabId: beside, edge: edge),
           );
-    if (!workspace(ctx).shownProjects.contains(project.id)) {
-      unawaited(projectShown(ctx, project.id));
-    }
     final request = OpenRequest(projectId: project.id, placement: placement);
     what(request);
     unawaited(tabOpened(ctx, request));
@@ -66,23 +62,6 @@ final commands = Store<bool>.accum((ctx) {
   void claude(OpenRequest request) => request.newClaude = NewClaude();
 
   void shell(OpenRequest request) => request.newShell = NewShell();
-
-  void card(Aim aim, Edge edge) {
-    final project = projectOf(aim);
-    unawaited(
-      projectPlaced(ctx, switch ((aim, project)) {
-        (AtProject(), final Project project) => OpenCardRequest(
-          edge: edge,
-          projectId: project.id,
-        ),
-        (_, final Project project) => OpenCardRequest(
-          edge: edge,
-          besideProjectId: project.id,
-        ),
-        (_, null) => OpenCardRequest(edge: edge),
-      }),
-    );
-  }
 
   void stepProject(int step) {
     final projects = workspace(ctx).projects;
@@ -122,13 +101,6 @@ final commands = Store<bool>.accum((ctx) {
     }
   }
 
-  void onProject(Aim aim, Future<void> Function(String project) act) {
-    final project = projectOf(aim);
-    if (project != null) {
-      unawaited(act(project.id));
-    }
-  }
-
   void run(Command command, Aim aim) {
     switch (command) {
       case Command.addProject:
@@ -137,12 +109,6 @@ final commands = Store<bool>.accum((ctx) {
         stepProject(-1);
       case Command.nextProject:
         stepProject(1);
-      case Command.cardRight:
-        card(aim, Edge.EDGE_RIGHT);
-      case Command.cardBelow:
-        card(aim, Edge.EDGE_BELOW);
-      case Command.closeCard:
-        onProject(aim, (id) => cardClosed(ctx, id));
       case Command.newClaude:
         open(aim, null, claude);
       case Command.newShell:
@@ -169,8 +135,6 @@ final commands = Store<bool>.accum((ctx) {
         neighbour(AxisDirection.down);
       case Command.zoomTab:
         onTab(aim, (tab) => tabZoomed(ctx, tab));
-      case Command.zoomCard:
-        onProject(aim, (id) => cardZoomed(ctx, id));
       case Command.hideTab:
         onTab(aim, (tab) => tabHidden(ctx, tab));
       case Command.closeTab:

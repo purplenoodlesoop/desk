@@ -6,8 +6,6 @@ import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/link/model/call.dart";
 import "package:desk/link/store/calls.dart";
 import "package:desk/link/store/desk.dart";
-import "package:desk/workspace/model/shown.dart";
-import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 
 final projectAdded = Event<String>(debugLabel: "projectAdded");
@@ -15,10 +13,7 @@ final projectRenamed = Event<(String, String)>(debugLabel: "projectRenamed");
 final projectRemoved = Event<String>(debugLabel: "projectRemoved");
 final projectsReordered = Event<IList<String>>(debugLabel: "projectsReordered");
 final projectShown = Event<String>(debugLabel: "projectShown");
-final projectPlaced = Event<OpenCardRequest>(debugLabel: "projectPlaced");
-final cardClosed = Event<String>(debugLabel: "cardClosed");
-final cardFocused = Event<String>(debugLabel: "cardFocused");
-final cardZoomed = Event<String>(debugLabel: "cardZoomed");
+final projectHidden = Event<String>(debugLabel: "projectHidden");
 final ratioDragged = Event<(String, double)>(debugLabel: "ratioDragged");
 final nextNeedingYou = Event<void>(debugLabel: "nextNeedingYou");
 final tabRevealed = Event<String>(debugLabel: "tabRevealed");
@@ -64,28 +59,10 @@ final workspaceActions = Store<bool>.accum((ctx) {
         (d) => d.workspace.showProject(ShowProjectRequest(projectId: id)),
       );
     })
-    ..on(projectPlaced, (request) async* {
+    ..on(projectHidden, (id) async* {
       send(
-        "open the project beside a card",
-        (d) => d.workspace.openCard(request),
-      );
-    })
-    ..on(cardClosed, (id) async* {
-      send(
-        "close the project card",
-        (d) => d.workspace.closeCard(CloseCardRequest(projectId: id)),
-      );
-    })
-    ..on(cardFocused, (id) async* {
-      send(
-        "focus the project card",
-        (d) => d.workspace.focusCard(FocusCardRequest(projectId: id)),
-      );
-    })
-    ..on(cardZoomed, (id) async* {
-      send(
-        "zoom the project card",
-        (d) => d.workspace.zoomCard(ZoomCardRequest(projectId: id)),
+        "hide the project's tabs",
+        (d) => d.workspace.hideProject(HideProjectRequest(projectId: id)),
       );
     })
     ..on(ratioDragged, (drag) async* {
@@ -117,16 +94,7 @@ final workspaceActions = Store<bool>.accum((ctx) {
       );
     }, concurrency: Concurrency.queue)
     ..on(tabRevealed, (tab) async* {
-      final project = workspace(ctx).projectOfTab(tab);
-      if (project == null) {
-        return;
-      }
-      send("show the tab", (d) async {
-        await d.workspace.showProject(
-          ShowProjectRequest(projectId: project.id),
-        );
-        return d.tabs.focus(FocusRequest(tabId: tab));
-      });
+      send("show the tab", (d) => d.tabs.focus(FocusRequest(tabId: tab)));
     });
   return true;
 }, debugLabel: "workspaceActions");

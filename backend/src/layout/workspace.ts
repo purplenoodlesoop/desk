@@ -413,7 +413,8 @@ export const hideTab = (workspace: Workspace, tabId: string): Change => {
   return onScreen(workspace, tabId) ? done(takeOff(workspace, [tabId])) : invalid("The tab is not on screen");
 };
 
-/** Moves the tab beside a tab on screen, from any project. */
+/** Moves the tab beside another, from any project, bringing that one on
+ screen first if it is not. */
 export const splitInto = (
   workspace: Workspace,
   tabId: string,
@@ -427,15 +428,16 @@ export const splitInto = (
   if (tabId === target) {
     return invalid("A tab cannot be split beside itself");
   }
-  if (!onScreen(workspace, target)) {
-    return invalid("The tab to split beside is not on screen");
+  if (findTab(workspace, target) === undefined) {
+    return notFound("tab to split beside");
   }
-  const rest = workspace.window.root === undefined ? undefined : remove(workspace.window.root, tabId);
+  const shown = onScreen(workspace, target) ? workspace : reveal(takeOff(workspace, [tabId]), target, `${branchId}:shown`);
+  const rest = shown.window.root === undefined ? undefined : remove(shown.window.root, tabId);
   if (rest === undefined) {
-    return invalid("The tab to split beside is not on screen");
+    return done(focusOn({ ...shown, window: { root: leaf(tabId), focused: tabId, zoomed: undefined } }, tabId));
   }
   return done(
-    focusOn({ ...workspace, window: { root: insertBeside(rest, target, tabId, edge, branchId), focused: tabId, zoomed: undefined } }, tabId),
+    focusOn({ ...shown, window: { root: insertBeside(rest, target, tabId, edge, branchId), focused: tabId, zoomed: undefined } }, tabId),
   );
 };
 
