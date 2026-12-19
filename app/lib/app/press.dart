@@ -1,6 +1,7 @@
 import "dart:async";
 
 import "package:desk/app/motion.dart";
+import "package:desk/app/tone.dart";
 import "package:material_ui/material_ui.dart";
 
 class Press extends StatefulWidget {
@@ -93,8 +94,8 @@ extension Lift on BoxDecoration {
     final color = this.color;
     return copyWith(
       color: color == null || color.a == 0
-          ? const Color(0x0DFFFFFF)
-          : Color.lerp(color, const Color(0xFFFFFFFF), 0.06),
+          ? Tone.bright.color.withValues(alpha: 0.05)
+          : Color.lerp(color, Tone.bright.color, 0.06),
     );
   }
 }

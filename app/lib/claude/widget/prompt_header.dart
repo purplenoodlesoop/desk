@@ -70,11 +70,11 @@ class _Pinned extends StatelessWidget {
     child: DecoratedBox(
       decoration: BoxDecoration(
         color: Tone.card.color,
-        boxShadow: const [
+        boxShadow: [
           BoxShadow(
-            color: Color(0xA6000000),
+            color: Tone.shadow.color,
             blurRadius: 14,
-            offset: Offset(0, 6),
+            offset: const Offset(0, 6),
           ),
         ],
       ),

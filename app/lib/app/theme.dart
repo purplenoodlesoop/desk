@@ -5,7 +5,8 @@ import "package:material_ui/material_ui.dart";
 
 extension DeskTheme on Brightness {
   ThemeData get desk {
-    final scheme = ColorScheme.dark(
+    final dark = this == Brightness.dark;
+    final scheme = (dark ? ColorScheme.dark : ColorScheme.light)(
       primary: Tone.accent.color,
       onPrimary: Tone.bright.color,
       secondary: Tone.accent.color,
@@ -15,15 +16,15 @@ extension DeskTheme on Brightness {
       outline: Tone.edge.color,
       error: Tone.red.color,
     );
-    final text = Typography.material2021(platform: TargetPlatform.macOS).white
-        .apply(
-          fontFamily: Family.inter.name,
-          fontFamilyFallback: [Family.symbols.name],
-          bodyColor: Tone.text.color,
-          displayColor: Tone.text.color,
-        );
+    final typography = Typography.material2021(platform: TargetPlatform.macOS);
+    final text = (dark ? typography.white : typography.black).apply(
+      fontFamily: Family.inter.name,
+      fontFamilyFallback: [Family.symbols.name],
+      bodyColor: Tone.text.color,
+      displayColor: Tone.text.color,
+    );
     return ThemeData(
-      brightness: Brightness.dark,
+      brightness: this,
       colorScheme: scheme,
       fontFamily: Family.inter.name,
       textTheme: text,
@@ -110,7 +111,7 @@ extension DeskTheme on Brightness {
       ),
       extensions: [
         GptMarkdownThemeData(
-          brightness: Brightness.dark,
+          brightness: this,
           h1: const TextStyle(
             fontSize: 17,
             fontWeight: FontWeight.w600,
@@ -144,9 +145,50 @@ extension DeskTheme on Brightness {
           hrLineThickness: 0,
           hrLineColor: Colors.transparent,
           linkColor: Tone.accent.color,
-          linkHoverColor: const Color(0xFFD4A8FF),
+          linkHoverColor: Tone.linkHover.color,
           autoAddDividerLineAfterH1: false,
           highlightColor: Tone.box.color,
+          styleSheet: GptMarkdownStyleSheet(
+            blockSpacing: 10,
+            inlineCode: InlineCodeStyle(
+              fontFamily: Family.mono.name,
+              fontFamilyFallback: [Family.symbols.name],
+              fontSizeFactor: 0.9,
+              color: Tone.text.color,
+              backgroundColor: Tone.box.color,
+              borderColor: Tone.rule.color,
+              borderWidth: 1,
+              borderRadius: const Radius.circular(4),
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+            ),
+            table: TableStyle(
+              borderColor: Tone.rule.color,
+              borderWidth: 1,
+              borderRadius: const Radius.circular(8),
+              cellPadding: const EdgeInsets.symmetric(
+                horizontal: 12,
+                vertical: 6,
+              ),
+              headerBackground: Tone.well.color,
+              headerTextStyle: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w600,
+                color: Tone.muted.color,
+              ),
+              rowStripeColor: Tone.raised.color,
+            ),
+            blockQuote: BlockQuoteStyle(
+              barWidth: 2,
+              barColor: Tone.accent.color.withValues(alpha: 0.6),
+              barRadius: const Radius.circular(1),
+              padding: const EdgeInsets.only(left: 12),
+              textStyle: TextStyle(color: Tone.muted.color),
+            ),
+            list: ListStyle(
+              bulletColor: Tone.quiet.color,
+              markerTextStyle: TextStyle(color: Tone.quiet.color),
+            ),
+          ),
         ),
       ],
     );

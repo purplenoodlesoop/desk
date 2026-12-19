@@ -73,7 +73,7 @@ class Choice extends StatelessWidget {
     ),
     hovered: primary
         ? BoxDecoration(
-            color: const Color(0xFFFFC633),
+            color: Tone.amberHover.color,
             borderRadius: BorderRadius.circular(7),
           )
         : null,
@@ -180,7 +180,7 @@ class QuestionView extends StatelessWidget {
     }
     return AmberBox(
       title: "CLAUDE ASKS",
-      fill: const Color(0xFF161616),
+      fill: Tone.panel.color,
       children: [Asked(tab: tab, request: request)],
     );
   }

@@ -189,6 +189,9 @@ void main() {
     await shots.take("window", base());
     await shots.take("zoomed", base(zoomed: true));
     await shots.take("zoomed-tab", base(zoomedTab: true));
+    tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
+    await shots.take("window-light", base());
+    tester.platformDispatcher.clearPlatformBrightnessTestValue();
     await shots.take("new-tab", base(sheet: true));
     await shots.take(
       "disconnected",

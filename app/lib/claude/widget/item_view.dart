@@ -1,3 +1,4 @@
+import "package:desk/app/tone.dart";
 import "package:desk/claude/widget/claude_notice.dart";
 import "package:desk/claude/widget/items.dart";
 import "package:desk/claude/widget/plan.dart";
@@ -27,7 +28,7 @@ class ItemView extends StatelessWidget {
     Item_Content.thinking => Folded(
       foldKey: "$tab/${item.id}",
       label: "thought",
-      child: Prose(text: item.thinking, color: const Color(0xFFA3A3A3)),
+      child: Prose(text: item.thinking, color: Tone.muted.color),
     ),
     Item_Content.toolCall => ToolCallView(
       tab: tab,

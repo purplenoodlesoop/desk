@@ -12,22 +12,33 @@ class DeskApp extends StatelessWidget {
   const DeskApp({super.key});
 
   @override
-  Widget build(BuildContext context) => MaterialApp.router(
-    title: "desk",
-    debugShowCheckedModeBanner: false,
-    theme: Brightness.dark.desk,
-    darkTheme: Brightness.dark.desk,
-    themeMode: ThemeMode.dark,
-    routerConfig: context.state(router, listen: false).config(),
-    builder: (context, child) => Material(
-      color: Tone.ground.color,
-      textStyle: TextStyle(
-        fontFamily: Family.inter.name,
-        fontFamilyFallback: [Family.symbols.name],
-        fontSize: 13,
-        color: Tone.text.color,
-      ),
-      child: child,
-    ),
-  );
+  Widget build(BuildContext context) {
+    // desk follows the macOS appearance. Colours are read from Tone wherever
+    // they are used, so a change rebuilds the whole app under a new key.
+    final brightness = MediaQuery.platformBrightnessOf(context);
+    Tone.brightness = brightness;
+    return KeyedSubtree(
+      key: ValueKey(brightness),
+      child: _app(context, brightness),
+    );
+  }
+
+  Widget _app(BuildContext context, Brightness brightness) =>
+      MaterialApp.router(
+        title: "desk",
+        debugShowCheckedModeBanner: false,
+        theme: brightness.desk,
+        themeMode: ThemeMode.light,
+        routerConfig: context.state(router, listen: false).config(),
+        builder: (context, child) => Material(
+          color: Tone.ground.color,
+          textStyle: TextStyle(
+            fontFamily: Family.inter.name,
+            fontFamilyFallback: [Family.symbols.name],
+            fontSize: 13,
+            color: Tone.text.color,
+          ),
+          child: child,
+        ),
+      );
 }

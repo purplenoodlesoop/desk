@@ -1,3 +1,4 @@
+import "package:desk/app/tone.dart";
 import "package:desk/claude/widget/items.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:material_ui/material_ui.dart";
@@ -16,7 +17,7 @@ class ClaudeNoticeView extends StatelessWidget {
         : Folded(
             foldKey: "$tab/${item.id}",
             label: notice.summary,
-            child: Prose(text: notice.text, color: const Color(0xFFA3A3A3)),
+            child: Prose(text: notice.text, color: Tone.muted.color),
           );
   }
 }
