@@ -348,11 +348,7 @@ void main() {
         };
     await shots.take("hover-row", base(), act: hover("loop"));
     await shots.take("hover-pill", base(), act: hover("docs"));
-    await shots.take(
-      "hover-chip",
-      base(),
-      act: hover("Opus 5.5 · high · auto"),
-    );
+    await shots.take("hover-chip", base(), act: hover("Opus 5.5"));
     await shots.take(
       "press-add",
       base(),

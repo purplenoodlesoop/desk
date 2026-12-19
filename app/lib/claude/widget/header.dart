@@ -31,8 +31,10 @@ class ClaudeHeader extends SteadyWatch {
   final Project project;
   final Tab entry;
 
-  static const compactBelow = 420.0;
-  static const tightBelow = 340.0;
+  // A tab's header now carries its project's name too, so the chips compact,
+  // then go, early enough that the title keeps room to be read.
+  static const compactBelow = 820.0;
+  static const tightBelow = 600.0;
 
   @override
   Widget show(BuildContext context, ClaudeTabState? state) {

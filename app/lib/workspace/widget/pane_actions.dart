@@ -79,22 +79,26 @@ class TabTitle extends StatelessWidget {
       builder: (context, constraints) => Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          ConstrainedBox(
-            constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.45),
-            child: Tooltip(
-              message: project.folder.abbreviated,
-              child: Text(
-                "${project.name} · ",
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w500,
-                  color: Tone.quiet.color,
+          // Short of room, the tab's own name is kept and the project's goes.
+          if (constraints.maxWidth >= 140)
+            ConstrainedBox(
+              constraints: BoxConstraints(
+                maxWidth: constraints.maxWidth * 0.45,
+              ),
+              child: Tooltip(
+                message: project.folder.abbreviated,
+                child: Text(
+                  "${project.name} · ",
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                    color: Tone.quiet.color,
+                  ),
                 ),
               ),
             ),
-          ),
           Flexible(
             child: Text(
               name,
