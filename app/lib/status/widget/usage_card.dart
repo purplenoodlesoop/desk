@@ -15,6 +15,10 @@ class UsageCard extends StatelessWidget {
     final up = context.state(link) is Up;
     final usage = up ? context.state(status).usage : Usage();
     final stopped = usage.sendsStoppedUntil.time;
+    final resets = {
+      for (final window in usage.windows) window.resetsAt.time?.weekdayTime,
+    };
+    final shared = resets.length == 1 ? resets.single : null;
     return Container(
       margin: const EdgeInsets.only(top: 6),
       padding: const EdgeInsets.all(12),
@@ -29,11 +33,12 @@ class UsageCard extends StatelessWidget {
           if (!usage.known || usage.windows.isEmpty)
             const _Quiet("not known yet")
           else
-            for (final window in usage.windows) _Window(window: window),
+            for (final window in usage.windows)
+              _Window(window: window, ownReset: shared == null),
+          if (shared != null) _Quiet("resets $shared"),
           if (stopped != null && stopped.isAfter(DateTime.now()))
             _Quiet("Limit reached, resets ${stopped.weekdayTime}"),
-          if (usage.plan.isNotEmpty)
-            _Quiet("${usage.plan.capitalized} · claude.ai"),
+          if (usage.plan.isNotEmpty) _Quiet(usage.plan.capitalized),
         ],
       ),
     );
@@ -41,17 +46,19 @@ class UsageCard extends StatelessWidget {
 }
 
 class _Window extends StatelessWidget {
-  const _Window({required this.window});
+  const _Window({required this.window, required this.ownReset});
 
   final UsageWindow window;
+
+  /// Whether this window shows its own reset: only when the windows reset at
+  /// different times; a shared reset is shown once under all of them.
+  final bool ownReset;
 
   @override
   Widget build(BuildContext context) {
     final percent = window.percent;
     final reached = window.status == LimitStatus.LIMIT_STATUS_REACHED;
-    final fill = reached
-        ? Tone.red.color
-        : (percent >= 80 ? Tone.amber.color : Tone.muted.color);
+    final fill = reached ? Tone.red.color : Tone.muted.color;
     final resets = window.resetsAt.time;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -88,7 +95,7 @@ class _Window extends StatelessWidget {
             ),
           ),
         ),
-        if (resets != null)
+        if (resets != null && (ownReset || reached))
           _Quiet(
             reached
                 ? "Limit reached, resets ${resets.weekdayTime}"

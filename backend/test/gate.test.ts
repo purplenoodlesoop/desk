@@ -95,6 +95,14 @@ await test("a sign-in status is read around other output and with any date form,
   assert.match(odd.verdict.kind === "refused" ? odd.verdict.reason : "", /Not logged in/u);
 });
 
+await test("the plan is named as claude.ai sells it: the 20× Max tier is Ultra", () => {
+  const now = new Date("2026-12-14T00:00:00Z");
+  const status = { loggedIn: true, apiProvider: "firstParty", subscriptionType: "max" };
+  assert.equal(judgeSignIn(JSON.stringify({ ...status, planTier: "max_20x" }), now).plan, "ultra");
+  assert.equal(judgeSignIn(JSON.stringify({ ...status, planTier: "max_5x" }), now).plan, "max");
+  assert.equal(judgeSignIn(JSON.stringify(status), now).plan, "max");
+});
+
 await test("sends stop exactly when extra usage is in use or the status is anything but allowed", () => {
   const info: fc.Arbitrary<SDKRateLimitInfo> = fc.record(
     {

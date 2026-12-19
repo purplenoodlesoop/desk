@@ -8,7 +8,15 @@ const authStatus = z.object({
   apiKeySource: z.unknown().optional(),
   loginExpiresAt: z.string().optional(),
   subscriptionType: z.string().optional(),
+  planTier: z.string().optional(),
 });
+
+/* The 20× Max tier is sold on claude.ai as Ultra; Claude Code still reports
+   it as subscriptionType "max" with planTier "max_20x". */
+const planNames: Readonly<Record<string, string>> = { max_20x: "ultra" };
+
+const planOf = (status: z.infer<typeof authStatus>): string | undefined =>
+  (status.planTier === undefined ? undefined : planNames[status.planTier]) ?? status.subscriptionType;
 
 export type SignIn = {
   readonly verdict: Verdict;
@@ -90,6 +98,6 @@ export const judgeSignIn = (output: string, now: Date, failure?: string): SignIn
     expiresAt,
     expiringSoon:
       expiresAt !== undefined && expiresAt.getTime() - now.getTime() <= reminderWindowMs,
-    plan: parsed.data.subscriptionType,
+    plan: planOf(parsed.data),
   };
 };
