@@ -74,30 +74,29 @@ The README records these so they are not asked again.
 
 ### Layout
 
-1. **Window.** A tree of splits (side by side or stacked, with a ratio between
-   them) whose leaves are **project cards**. A new card opens beside the focused
-   one with the next project not already shown. Closing a card only hides its
-   project; its tabs keep running.
+1. **Window.** One tree of splits (side by side or stacked, with a ratio between
+   them) whose leaves are **tabs**, from any project, side by side in any
+   arrangement. One tab is focused and framed in the accent colour; one tab can
+   be zoomed to fill the window. There are no project cards: each tab's header
+   names its project ("falcon · Falcon mobile SDK", the folder on hover).
 2. **Project.** The sidebar lists **all** of its tabs under the project's row, in
-   the order the user drags them into.
+   the order the user drags them into. Tabs on screen read bright with a thin
+   accent bar; the rest are dimmed. **Hide all** on the project's row takes its
+   tabs off screen; they keep running.
 3. **Tab.** One **Claude tab** (one session), one **shell tab** (one shell) or one
    **agent tab** (one ACP agent session), in the project's folder, marked ✳, `>_`
-   or ◆ before its name. A Claude tab's name is
-   its session's name; a shell tab's is the command running in it; either can be
-   renamed.
-4. **Split.** Tabs can be split together, as in Arc's split view: a tree of
-   splits whose leaves are tabs. In the sidebar, tabs split together sit
-   inside one outline; selecting any of them shows them all side by side, each as
-   its own card headed by its name. A tab not split with others shows alone.
+   or ◆ before its name. A Claude tab's name is its session's name; a shell
+   tab's is the command running in it; either can be renamed.
+4. **Showing a tab.** Choosing a tab that is off screen shows it: a tab of the
+   focused tab's project takes the focused tab's place, a tab of another project
+   opens to its right, and on an empty screen it fills the window.
 
-- Dragging a tab's row onto the middle of another tab's row splits it with that
-  tab; onto the shown card's edge, it splits in there. Dropping it at the top or
-  bottom edge of a row reorders; dropped outside its split there, or on "+ New
-  tab", it leaves the split. Closing the others also makes it single again.
+- Dragging a tab onto another tab's edge splits it there, across projects.
+- A tab's minus (**Hide tab**, ⌘W) takes it off screen and keeps it running; in
+  the sidebar an off-screen tab's cross (**Close tab**, ⌘⇧W) ends it.
 - Tabs do not move between projects, because a tab belongs to its project's
   folder.
 - Dragging any divider resizes; every ratio is saved.
-- A tab can be zoomed to fill its split, and a project card to fill the window.
 - A tab that needs the user turns its mark amber in the sidebar; the project's
   row gets an amber dot.
 
@@ -596,7 +595,7 @@ subscription.
 ## Not in 0.1.0
 
 - Sessions on other machines.
-- Multiple windows, a settings screen, themes, a light mode.
+- Multiple windows, a settings screen.
 - Rewinding to an earlier prompt, and forking a tab.
 - A view of the files a turn changed (edits show inline as diffs), a git worktree
   per tab, quoting a selection into the input box.
@@ -604,3 +603,23 @@ subscription.
 - Any board, ticket or orchestration view.
 - An agent tab attaching to an agent's earlier session from a list.
 - Any API-key, Console, cloud-provider or gateway path, ever.
+
+## Planned
+
+Settled with the owner, not yet built.
+
+1. **Update deskd when idle.** When a newer deskd is installed and waiting, deskd
+   restarts into it by itself at the first moment no tab is working, waiting on
+   the owner or running a background command, so an update never needs a
+   restart timed by hand. Nothing restarts while any of that is under way.
+2. **Search across all conversations.** The palette also finds text in every
+   tab's transcript, not only the focused tab's, and jumps to the turn that
+   holds it, showing the tab first if it is off screen.
+3. **What each tab costs.** Each Claude tab shows its share of the weekly limit
+   used so far, summed from the usage Claude Code reports per turn, so the owner
+   can see which conversations spend the limit.
+4. **Later: other machines.** One desk window over several deskds (this Mac, the
+   work Mac, forge) as a host level in the sidebar, sessions staying on their own
+   machine; deskd on forge as the host that keeps working with the laptop shut;
+   the phone as an iOS build of the same app with a lighter view. Only over the
+   island network, deskd accepting only peers in its roster; never public.
