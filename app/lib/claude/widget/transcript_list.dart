@@ -1,5 +1,6 @@
 import "package:desk/claude/model/labels.dart";
 import "package:desk/claude/model/transcript.dart";
+import "package:desk/claude/widget/selectable.dart";
 import "package:desk/claude/widget/tab_watch.dart";
 import "package:desk/claude/widget/transcript_scroller.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
@@ -39,7 +40,8 @@ class TranscriptList extends TabWatch<TranscriptFeed?> {
   @override
   Widget show(BuildContext context, TranscriptFeed? value) => value == null
       ? const SizedBox.shrink()
-      : SelectionArea(
+      : Selectable(
+          tab: tab,
           child: TranscriptScroller(
             key: ValueKey(query ?? ""),
             tab: tab,
