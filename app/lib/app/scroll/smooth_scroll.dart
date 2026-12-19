@@ -7,6 +7,9 @@ class SmoothScrollController extends ScrollController {
 
   final bool opensAtEnd;
 
+  /// See [WheelPosition.takeShift].
+  double Function(double pixels)? takeShift;
+
   @override
   ScrollPosition createScrollPosition(
     ScrollPhysics physics,
@@ -16,6 +19,7 @@ class SmoothScrollController extends ScrollController {
     physics: physics,
     context: context,
     opensAtEnd: opensAtEnd,
+    takeShift: (pixels) => takeShift?.call(pixels) ?? 0,
     initialPixels: initialScrollOffset,
     keepScrollOffset: keepScrollOffset,
     oldPosition: oldPosition,

@@ -10,6 +10,7 @@ class WheelPosition extends ScrollPositionWithSingleContext {
     required super.physics,
     required super.context,
     required this.opensAtEnd,
+    this.takeShift,
     super.initialPixels,
     super.keepScrollOffset,
     super.oldPosition,
@@ -17,8 +18,17 @@ class WheelPosition extends ScrollPositionWithSingleContext {
   });
 
   final bool opensAtEnd;
+
+  /// Content added above what is shown since the last layout, once: the view
+  /// moves down by as much in the same layout, so what is read stays put.
+  final double Function(double pixels)? takeShift;
+
   double? _wheelTarget;
   double? _followTarget;
+
+  /// Set while content added above is being shifted in: its growth is not
+  /// the end growing, so it is never followed.
+  var _shifting = false;
 
   static const _slack = 1.0;
   static const _follow = Duration(milliseconds: 160);
@@ -32,6 +42,25 @@ class WheelPosition extends ScrollPositionWithSingleContext {
     if (opensAtEnd && !haveDimensions && pixels != maxScrollExtent) {
       correctPixels(maxScrollExtent);
       return false;
+    }
+    final shift = haveDimensions ? (takeShift?.call(pixels) ?? 0) : 0.0;
+    if (shift != 0) {
+      _shifting = true;
+      correctPixels(pixels + shift);
+      final wheel = _wheelTarget;
+      if (wheel != null) {
+        // A wheel glide aims at an offset; it aims as far down again.
+        SchedulerBinding.instance.addPostFrameCallback((_) {
+          if (_wheelTarget == wheel) {
+            _wheelTo(wheel + shift, toEnd: false);
+          }
+        }, debugLabel: "WheelPosition.shift");
+      }
+      return false;
+    }
+    if (_shifting) {
+      _shifting = false;
+      return super.applyContentDimensions(minScrollExtent, maxScrollExtent);
     }
     final known = hasContentDimensions && haveDimensions;
     final atEnd = known && pixels >= this.maxScrollExtent - _slack;

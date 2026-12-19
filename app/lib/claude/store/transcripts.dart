@@ -12,15 +12,40 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 
 final historyWanted = Event<String>(debugLabel: "historyWanted");
 
+/// A tab that is not on screen, loaded ahead in the background, one at a
+/// time, so switching to it never waits on its history.
+final historyAhead = Event<String>(debugLabel: "historyAhead");
+
 final transcripts = Store<IMap<String, Transcript>>.accum((ctx) {
   void want(IMap<String, Transcript> now) {
     final snapshot = workspace(ctx);
-    for (final id in snapshot.shownTabs) {
-      final kind = snapshot.tab(id)?.kind;
-      if ((kind?.converses ?? false) && now[id] is! Loading) {
-        if (now[id] is! Loaded) {
-          unawaited(historyWanted(ctx, id));
-        }
+    final shown = snapshot.shownTabs;
+    bool missing(String id) =>
+        (snapshot.tab(id)?.kind.converses ?? false) &&
+        now[id] is! Loading &&
+        now[id] is! Loaded;
+    for (final id in shown.where(missing)) {
+      unawaited(historyWanted(ctx, id));
+    }
+    final rest = snapshot.projects
+        .expand((project) => project.tabs)
+        .map((tab) => tab.id)
+        .where((id) => !shown.contains(id) && missing(id));
+    for (final id in rest) {
+      unawaited(historyAhead(ctx, id));
+    }
+  }
+
+  Stream<IMap<String, Transcript>> load(String tab) async* {
+    yield ctx.current.loading(tab);
+    try {
+      final history = await desk(ctx).claude
+          .history(HistoryRequest(tabId: tab));
+      yield ctx.current.withHistory(tab, history);
+    } on Object catch (_) {
+      final transcript = ctx.current[tab];
+      if (transcript != null) {
+        yield ctx.current.add(tab, transcript.forgotten);
       }
     }
   }
@@ -54,18 +79,12 @@ final transcripts = Store<IMap<String, Transcript>>.accum((ctx) {
       yield forgotten;
       want(forgotten);
     })
-    ..on(historyWanted, (tab) async* {
-      yield ctx.current.loading(tab);
-      try {
-        final history = await desk(ctx).claude
-            .history(HistoryRequest(tabId: tab));
-        yield ctx.current.withHistory(tab, history);
-      } on Object catch (_) {
-        final transcript = ctx.current[tab];
-        if (transcript != null) {
-          yield ctx.current.add(tab, transcript.forgotten);
-        }
+    ..on(historyWanted, load)
+    ..on(historyAhead, (tab) async* {
+      final now = ctx.current[tab];
+      if (now is! Loading && now is! Loaded) {
+        yield* load(tab);
       }
-    });
+    }, concurrency: Concurrency.queue);
   return const IMapConst({});
 }, debugLabel: "transcripts");

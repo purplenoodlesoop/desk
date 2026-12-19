@@ -45,6 +45,17 @@ final class _Chat {
     _ => null,
   };
 
+  int get turnsShown =>
+      find.byType(PromptHeader, skipOffstage: false).evaluate().length;
+
+  /// Scrolls to the top until every turn is shown.
+  Future<void> loadAll() async {
+    while (turnsShown < 30) {
+      position.jumpTo(position.minScrollExtent);
+      await frames(2);
+    }
+  }
+
   double turnStart(int turn) => (tester.renderObject(
     find.byType(PromptHeader, skipOffstage: false).at(turn),
   ) as RenderSliver).constraints.precedingScrollExtent;
@@ -241,6 +252,7 @@ void main() {
       await chat.show();
       await chat.frames(2);
       expect(chat.pinned, startsWith("Prompt number 29"));
+      await chat.loadAll();
       final start = chat.turnStart(12);
       chat.position.jumpTo(start + 200);
       await chat.frames(2);
@@ -252,6 +264,27 @@ void main() {
       chat.position.jumpTo(start - 50);
       await chat.frames(2);
       expect(chat.pinned, startsWith("Prompt number 11"));
+    },
+  );
+
+  testWidgets(
+    "a long conversation opens with only its last turns, and nearing the top "
+    "adds earlier ones without moving what is read",
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    (tester) async {
+      final chat = _Chat(tester);
+      await chat.show();
+      await chat.frames(2);
+      final opened = chat.turnsShown;
+      expect(opened, lessThan(30));
+      expect(chat.atEnd, isTrue);
+      final read = find.text("Prompt number ${30 - opened}, asking something");
+      chat.position.jumpTo(chat.position.minScrollExtent + 40);
+      await tester.pump();
+      final before = tester.getTopLeft(read.first).dy;
+      await chat.frames(30);
+      expect(chat.turnsShown, greaterThan(opened));
+      expect(tester.getTopLeft(read.first).dy, closeTo(before, 0.5));
     },
   );
 }
