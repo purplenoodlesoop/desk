@@ -4,9 +4,8 @@ import "dart:developer";
 
 import "package:caffeine/caffeine.dart";
 import "package:desk/app/app.dart";
+import "package:desk/app/desk_binding.dart";
 import "package:desk/app/dev_snapshot.dart";
-import "package:desk/app/frame_keep_alive.dart";
-import "package:desk/app/frame_log.dart";
 import "package:desk/attention/store/notifier.dart";
 import "package:desk/attention/store/report.dart";
 import "package:desk/claude/model/transcript.dart";
@@ -196,7 +195,7 @@ void main() {
   runApp(
     Caffeine(
       scopeFactory: (_) => scope,
-      child: const FrameLog(child: DevSnapshot(child: DeskApp())),
+      child: const DevSnapshot(child: DeskApp()),
     ),
   );
 }
