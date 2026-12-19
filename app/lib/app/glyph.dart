@@ -14,6 +14,7 @@ enum Glyph {
   right(0xEB56),
   below(0xEB57),
   zoom(0xF0616, 12),
+  unzoom(0xF0615, 12),
   send(0xEBEA),
   up(0xEAB7),
   down(0xEAB4),
@@ -71,6 +72,7 @@ class GlyphButton extends StatelessWidget {
     required this.onTap,
     this.badge = 0,
     this.lit = false,
+    this.active = false,
     this.small = false,
     super.key,
   });
@@ -79,6 +81,9 @@ class GlyphButton extends StatelessWidget {
   final VoidCallback? onTap;
   final int badge;
   final bool lit;
+
+  /// A state that is on, such as a zoom: the glyph in the accent colour.
+  final bool active;
   final bool small;
 
   static const extent = 24.0;
@@ -87,7 +92,9 @@ class GlyphButton extends StatelessWidget {
   Widget build(BuildContext context) => Press(
     onTap: onTap,
     decoration: BoxDecoration(
-      color: lit ? Tone.edge.color : Tone.edge.color.withValues(alpha: 0),
+      color: active
+          ? Tone.accentWash.color
+          : (lit ? Tone.edge.color : Tone.edge.color.withValues(alpha: 0)),
       borderRadius: BorderRadius.circular(small ? 5 : 7),
     ),
     hovered: BoxDecoration(
@@ -102,7 +109,9 @@ class GlyphButton extends StatelessWidget {
         children: [
           GlyphIcon(
             glyph,
-            color: lit ? Tone.text.color : Tone.muted.color,
+            color: active
+                ? Tone.accent.color
+                : (lit ? Tone.text.color : Tone.muted.color),
             size: small ? glyph.size * 0.75 : null,
           ),
           if (badge > 0)

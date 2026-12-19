@@ -108,7 +108,11 @@ class _Header extends StatelessWidget {
                   style: TextStyle(fontSize: 12, color: Tone.quiet.color),
                 ),
               ),
-              _CardActions(aim: Aim.card(project.id)),
+              _CardActions(
+                aim: Aim.card(project.id),
+                zoomed:
+                    context.state(workspace).window.zoomedProject == project.id,
+              ),
             ],
           ),
         ),
@@ -118,22 +122,26 @@ class _Header extends StatelessWidget {
 }
 
 class _CardActions extends StatelessWidget {
-  const _CardActions({required this.aim});
+  const _CardActions({required this.aim, required this.zoomed});
 
   final Aim aim;
+  final bool zoomed;
 
   @override
   Widget build(BuildContext context) => Row(
     mainAxisSize: MainAxisSize.min,
     spacing: 2,
     children: [
-      for (final (command, glyph) in const [
-        (Command.cardRight, Glyph.right),
-        (Command.cardBelow, Glyph.below),
-        (Command.zoomCard, Glyph.zoom),
-        (Command.closeCard, Glyph.close),
-      ])
-        CommandButton(command: command, glyph: glyph, aim: aim),
+      CommandButton(command: Command.cardRight, glyph: Glyph.right, aim: aim),
+      CommandButton(command: Command.cardBelow, glyph: Glyph.below, aim: aim),
+      CommandButton(
+        command: Command.zoomCard,
+        glyph: zoomed ? Glyph.unzoom : Glyph.zoom,
+        active: zoomed,
+        label: zoomed ? "Unzoom" : null,
+        aim: aim,
+      ),
+      CommandButton(command: Command.closeCard, glyph: Glyph.close, aim: aim),
     ],
   );
 }

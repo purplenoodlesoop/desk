@@ -6,6 +6,7 @@ import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/model/hint.dart";
 import "package:desk/keyboard/widget/command_button.dart";
 import "package:desk/keyboard/widget/tip.dart";
+import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/store/hovered_pane.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:desk/workspace/widget/new_tab_menu.dart";
@@ -25,6 +26,9 @@ class PaneActions extends StatelessWidget {
         project.focusedTab == tab &&
         context.state(workspace).window.focusedProject == project.id;
     final aim = Aim.tab(tab);
+    final zoomed =
+        context.state(workspace).window.zoomedProject == project.id &&
+        (project.groupOf(tab) == null || project.zoomedTab == tab);
     return Reveal(
       shown: focused || context.state(hoveredPane) == tab,
       child: Row(
@@ -32,12 +36,15 @@ class PaneActions extends StatelessWidget {
         spacing: 2,
         children: [
           NewTabMenu(aim: aim),
-          for (final (command, glyph) in const [
-            (Command.find, Glyph.search),
-            (Command.zoomTab, Glyph.zoom),
-            (Command.hideTab, Glyph.minus),
-          ])
-            CommandButton(command: command, glyph: glyph, aim: aim),
+          CommandButton(command: Command.find, glyph: Glyph.search, aim: aim),
+          CommandButton(
+            command: Command.zoomTab,
+            glyph: zoomed ? Glyph.unzoom : Glyph.zoom,
+            active: zoomed,
+            label: zoomed ? "Unzoom" : null,
+            aim: aim,
+          ),
+          CommandButton(command: Command.hideTab, glyph: Glyph.minus, aim: aim),
         ],
       ),
     );

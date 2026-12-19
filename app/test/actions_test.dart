@@ -301,4 +301,27 @@ void main() {
       }
     },
   );
+
+  testWidgets("a zoomed card and tab say Unzoom", (tester) async {
+    final zoomed = _snapshot.deepCopy()..window.zoomedProject = "p";
+    zoomed.projects.first.zoomedTab = "a";
+    await tester.window([], zoomed);
+    for (final command in const [Command.zoomCard, Command.zoomTab]) {
+      final mouse = await tester.hover(
+        find.byWidgetPredicate(
+          (widget) =>
+              widget is Tip &&
+              widget.hints.any((hint) => hint.keys == command.keys),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 600));
+      expect(
+        find.textContaining("Unzoom  ${command.keys}"),
+        findsOneWidget,
+        reason: command.label,
+      );
+      await mouse.removePointer();
+      await tester.pumpAndSettle();
+    }
+  });
 }

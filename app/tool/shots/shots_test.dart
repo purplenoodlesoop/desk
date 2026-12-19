@@ -125,9 +125,19 @@ void main() {
     IMap<String, Transcript>? shown,
     Link state = const Link.up(),
     bool sheet = false,
+    bool zoomed = false,
+    bool zoomedTab = false,
   }) => {
     link.overrideWith(Store.accum((_) => state)),
-    workspace.overrideWith(Store.accum((_) => scene.workspace)),
+    workspace.overrideWith(
+      Store.accum(
+        (_) => zoomed || zoomedTab
+            ? (scene.workspace.deepCopy()
+                ..window.zoomedProject = "desk"
+                ..projects.first.zoomedTab = zoomedTab ? "desk/focus" : "")
+            : scene.workspace,
+      ),
+    ),
     // A derived store can't read an overridden one (caffeine looks the
     // dependency up under the original store), so the sidebar's shown
     // state is given directly.
@@ -177,6 +187,8 @@ void main() {
     final shots = Shots(tester);
     await shots.fonts();
     await shots.take("window", base());
+    await shots.take("zoomed", base(zoomed: true));
+    await shots.take("zoomed-tab", base(zoomedTab: true));
     await shots.take("new-tab", base(sheet: true));
     await shots.take(
       "disconnected",
