@@ -11,6 +11,7 @@ import "package:desk/claude/model/transcript.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/store/refused.dart";
 import "package:desk/claude/store/transcripts.dart";
+import "package:desk/claude/widget/asked.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:desk/gen/desk/v1/status.pb.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
@@ -287,6 +288,17 @@ void main() {
         for (final label in ["Rewrite them", "The migration", "The docs"]) {
           await tester.tap(find.text(label));
         }
+        await tester.tap(find.text("Other…").last);
+        await tester.pump();
+        await tester.enterText(
+          find
+              .descendant(
+                of: find.byType(Asked),
+                matching: find.byType(TextField),
+              )
+              .last,
+          "the release notes",
+        );
         await tester.pump(const Duration(milliseconds: 50));
       },
     );

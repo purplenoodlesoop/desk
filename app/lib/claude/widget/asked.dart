@@ -18,6 +18,7 @@ class Asked extends StatelessWidget {
   final String tab;
   final QuestionRequest request;
 
+  /// One question with one answer goes out as soon as an option is clicked.
   bool get _instant =>
       request.questions.length == 1 && !request.questions.first.multiSelect;
 
@@ -32,20 +33,31 @@ class Asked extends StatelessWidget {
     ),
   );
 
-  Map<String, String> _from(IMap<String, ISet<String>> chosen) => {
+  Map<String, String> _from(IMap<String, Chosen> chosen) => {
     for (final question in request.questions)
-      question.question: (chosen[question.question] ?? const ISetConst({}))
-          .join(", "),
+      question.question: (chosen[question.question] ?? _nothing).answer,
   };
+
+  static const Chosen _nothing = (options: ISetConst({}), other: null);
 
   @override
   Widget build(BuildContext context) {
     final chosen =
         context.state(picks)[request.requestId] ?? const IMapConst({});
-    final other = context.state(othersOpen).contains(request.requestId);
     final complete = request.questions.every(
-      (q) => (chosen[q.question] ?? const ISetConst({})).isNotEmpty,
+      (q) => (chosen[q.question] ?? _nothing).answer.isNotEmpty,
     );
+    void sendIfComplete() {
+      final now =
+          context.state(picks, listen: false)[request.requestId] ??
+          const IMapConst({});
+      if (request.questions.every(
+        (q) => (now[q.question] ?? _nothing).answer.isNotEmpty,
+      )) {
+        _send(context, _from(now));
+      }
+    }
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       spacing: 8,
@@ -69,11 +81,13 @@ class Asked extends StatelessWidget {
           ),
           for (final option in question.options)
             _Option(
-              option: option,
+              label: option.label,
+              description: option.description,
               several: question.multiSelect,
               chosen:
-                  !_instant &&
-                  (chosen[question.question]?.contains(option.label) ?? false),
+                  (chosen[question.question]?.options.contains(option.label) ??
+                      false) &&
+                  !_instant,
               onTap: () {
                 if (_instant) {
                   _send(context, {question.question: option.label});
@@ -89,52 +103,81 @@ class Asked extends StatelessWidget {
                 }
               },
             ),
-        ],
-        if (!_instant && complete)
-          Align(
-            alignment: Alignment.centerLeft,
-            child: Choice(
-              label: "Send",
-              primary: true,
-              onTap: () => _send(context, _from(chosen)),
+          _Option(
+            label: "Other…",
+            description: "",
+            several: question.multiSelect,
+            chosen: chosen[question.question]?.other != null,
+            onTap: () => unawaited(
+              context.fire(otherPicked, (
+                request.requestId,
+                question.question,
+                question.multiSelect,
+              )),
             ),
           ),
-        if (other)
-          TextField(
-            autofocus: true,
-            style: const TextStyle(fontSize: 13),
-            decoration: InputDecoration.collapsed(
-              hintText: "Your answer",
-              hintStyle: TextStyle(color: Tone.quiet.color),
+          if (chosen[question.question]?.other != null)
+            _OwnAnswer(
+              onChanged: (text) => unawaited(
+                context.fire(otherTyped, (
+                  request.requestId,
+                  question.question,
+                  text,
+                )),
+              ),
+              onSubmitted: sendIfComplete,
             ),
-            onSubmitted: (text) => _send(context, {
-              ..._from(chosen),
-              request.questions.first.question: text,
-            }),
-          )
-        else
-          Press(
-            onTap: () =>
-                unawaited(context.fire(otherOpened, request.requestId)),
-            child: Text(
-              "Other answer…",
-              style: TextStyle(fontSize: 13, color: Tone.muted.color),
-            ),
+        ],
+        if (complete && !_instant ||
+            _instant && chosen.values.any((c) => c.answer.isNotEmpty))
+          Align(
+            alignment: Alignment.centerLeft,
+            child: Choice(label: "Send", primary: true, onTap: sendIfComplete),
           ),
       ],
     );
   }
 }
 
+/// A question's own answer, typed in place of or beside its options.
+class _OwnAnswer extends StatelessWidget {
+  const _OwnAnswer({required this.onChanged, required this.onSubmitted});
+
+  final ValueChanged<String> onChanged;
+  final VoidCallback onSubmitted;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+    decoration: BoxDecoration(
+      color: Tone.field.color,
+      borderRadius: BorderRadius.circular(7),
+    ),
+    child: TextField(
+      autofocus: true,
+      style: const TextStyle(fontSize: 13),
+      cursorColor: Tone.accent.color,
+      decoration: InputDecoration.collapsed(
+        hintText: "Your answer",
+        hintStyle: TextStyle(color: Tone.quiet.color),
+      ),
+      onChanged: onChanged,
+      onSubmitted: (_) => onSubmitted(),
+    ),
+  );
+}
+
 class _Option extends StatelessWidget {
   const _Option({
-    required this.option,
+    required this.label,
+    required this.description,
     required this.several,
     required this.chosen,
     required this.onTap,
   });
 
-  final QuestionOption option;
+  final String label;
+  final String description;
 
   /// Whether more than one can be picked: a square to tick, not a circle.
   final bool several;
@@ -168,16 +211,16 @@ class _Option extends StatelessWidget {
               spacing: 2,
               children: [
                 Text(
-                  option.label,
+                  label,
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w500,
                     color: Tone.bright.color,
                   ),
                 ),
-                if (option.description.isNotEmpty)
+                if (description.isNotEmpty)
                   Text(
-                    option.description,
+                    description,
                     style: TextStyle(fontSize: 12, color: Tone.muted.color),
                   ),
               ],
