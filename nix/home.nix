@@ -50,6 +50,22 @@ in
       };
       description = "Other machines' deskd the app connects to over island, by name, as host:port. This Mac's own deskd is always the first.";
     };
+    sessionEnvironment = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = { };
+      example = {
+        AGENTBOARD_URL = "https://board.example";
+      };
+      description = "Variables every session gets on top of the login shell's (a program's own settings and tools, say). Names the subscription gate removes are never let in.";
+    };
+    sessionSecrets = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = { };
+      example = {
+        AGENTBOARD_KEY = "/Users/me/.config/board.key";
+      };
+      description = "Variables every session gets, each read by deskd from the file named, never put in the agent's definition or an argument.";
+    };
     agents.packages = lib.mkOption {
       type = lib.types.listOf lib.types.package;
       default = [ ];
@@ -86,6 +102,12 @@ in
           // lib.optionalAttrs (cfg.listen != null) {
             DESK_LISTEN = cfg.listen;
             DESK_PEERS = lib.concatStringsSep "," cfg.peers;
+          }
+          // lib.optionalAttrs (cfg.sessionEnvironment != { }) {
+            DESK_SESSION_ENV = builtins.toJSON cfg.sessionEnvironment;
+          }
+          // lib.optionalAttrs (cfg.sessionSecrets != { }) {
+            DESK_SESSION_SECRETS = builtins.toJSON cfg.sessionSecrets;
           };
           StandardOutPath = "${config.home.homeDirectory}/Library/Logs/deskd.log";
           StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/deskd.log";
