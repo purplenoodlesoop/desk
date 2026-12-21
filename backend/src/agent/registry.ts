@@ -10,6 +10,12 @@ export type AgentSpec = {
   readonly command: string;
   readonly args: readonly string[];
   readonly signIn: string;
+  /* How the agent's command is told what a tab starts with, where it takes
+     it on its command line: the flag before a model and before an effort,
+     and the arguments that let its tools run unasked. */
+  readonly modelFlag?: string;
+  readonly effortFlag?: string;
+  readonly trustArgs?: readonly string[];
 };
 
 export type KnownAgent = AgentSpec & { readonly path: string | undefined };
@@ -19,7 +25,16 @@ export const defaultAgents: readonly AgentSpec[] = [
   { id: "omp", name: "oh-my-pi", command: "omp", args: ["acp"], signIn: "omp login" },
   /* An employer's Kiro: its CLI speaks ACP (kiro.dev/docs/cli/acp), and signs in
      with the account the employer gave, through its own login. */
-  { id: "kiro", name: "Kiro", command: "kiro-cli", args: ["acp"], signIn: "kiro-cli login" },
+  {
+    id: "kiro",
+    name: "Kiro",
+    command: "kiro-cli",
+    args: ["acp"],
+    signIn: "kiro-cli login",
+    modelFlag: "--model",
+    effortFlag: "--effort",
+    trustArgs: ["--trust-all-tools"],
+  },
 ];
 
 const override = z.object({
@@ -28,6 +43,9 @@ const override = z.object({
   command: z.string().min(1).optional(),
   args: z.array(z.string()).optional(),
   signIn: z.string().optional(),
+  modelFlag: z.string().min(1).optional(),
+  effortFlag: z.string().min(1).optional(),
+  trustArgs: z.array(z.string()).optional(),
   disabled: z.boolean().optional(),
 });
 
@@ -49,12 +67,18 @@ const applied = (base: AgentSpec | undefined, change: Override): AgentSpec | und
   if (command === undefined) {
     return undefined;
   }
+  const modelFlag = change.modelFlag ?? base?.modelFlag;
+  const effortFlag = change.effortFlag ?? base?.effortFlag;
+  const trustArgs = change.trustArgs ?? base?.trustArgs;
   return {
     id: change.id,
     name: change.name ?? base?.name ?? change.id,
     command,
     args: change.args ?? base?.args ?? [],
     signIn: change.signIn ?? base?.signIn ?? "",
+    ...(modelFlag === undefined ? {} : { modelFlag }),
+    ...(effortFlag === undefined ? {} : { effortFlag }),
+    ...(trustArgs === undefined ? {} : { trustArgs }),
   };
 };
 
@@ -98,6 +122,23 @@ const located = async (spec: AgentSpec, env: Environment): Promise<string | unde
    agent's own command word is replaced by the path deskd found it at. */
 export const signInAt = (signIn: string, command: string, path: string | undefined): string =>
   path !== undefined && (signIn === command || signIn.startsWith(`${command} `)) ? `${path}${signIn.slice(command.length)}` : signIn;
+
+/** Whether a tab's tools run unasked. */
+export const trusting = (permissionMode: string | undefined): boolean => permissionMode === "bypassPermissions";
+
+/**
+ * The agent's command line for a tab: its own arguments, then the model,
+ * effort and trust the tab starts with, each only where the agent takes it.
+ */
+export const argsFor = (
+  spec: AgentSpec,
+  wanted: { readonly model: string | undefined; readonly effort: string | undefined; readonly permissionMode: string | undefined },
+): readonly string[] => [
+  ...spec.args,
+  ...(spec.modelFlag === undefined || wanted.model === undefined ? [] : [spec.modelFlag, wanted.model]),
+  ...(spec.effortFlag === undefined || wanted.effort === undefined ? [] : [spec.effortFlag, wanted.effort]),
+  ...(trusting(wanted.permissionMode) ? (spec.trustArgs ?? []) : []),
+];
 
 export const loadAgents = async (deps: RegistryDeps): Promise<readonly KnownAgent[]> => {
   const specs = mergeAgents(defaultAgents, await readOverrides(deps));

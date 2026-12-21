@@ -84,6 +84,8 @@ const bindingOf = (row: typeof tabs.$inferSelect): Binding => {
         agentId: row.agent ?? "",
         sessionId: row.sessionId ?? undefined,
         model: row.model ?? undefined,
+        effort: row.effort ?? undefined,
+        permissionMode: row.permissionMode ?? undefined,
         running: row.running,
       };
     }
@@ -123,6 +125,8 @@ const tabRow = (tab: Tab, projectId: string, position: number): typeof tabs.$inf
         agent: tab.binding.agentId,
         sessionId: tab.binding.sessionId ?? null,
         model: tab.binding.model ?? null,
+        effort: tab.binding.effort ?? null,
+        permissionMode: tab.binding.permissionMode ?? null,
         running: tab.binding.running,
       };
     }

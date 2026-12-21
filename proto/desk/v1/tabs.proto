@@ -63,7 +63,8 @@ message OpenRequest {
   Placement placement = 5;
   // For a program opening a tab (see the spec's Labeled sessions): text keys
   // and values it chooses, instructions appended to Claude's system prompt,
-  // the model and permission mode to start with, a working folder other than
+  // the model, effort and permission mode to start with ("bypassPermissions"
+  // lets an agent's tools run unasked too), a working folder other than
   // the project's, and a message sent once the tab is open.
   map<string, string> labels = 7;
   string instructions = 8;
@@ -71,6 +72,9 @@ message OpenRequest {
   string permission_mode = 10;
   string cwd = 11;
   string prompt = 12;
+  // The effort its session starts with: Claude's, or an agent's where it
+  // takes one (low, medium, high, xhigh, max).
+  string effort = 13;
 }
 
 message OpenResponse {

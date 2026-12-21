@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import fc from "fast-check";
-import { signInAt } from "../src/agent/registry.ts";
+import { argsFor, signInAt, type AgentSpec } from "../src/agent/registry.ts";
 import { createAgentSession } from "../src/agent/session.ts";
 import type { Session } from "../src/claude/session.ts";
 import { agentEnvironment, scrubbed } from "../src/gate/environment.ts";
@@ -26,13 +26,31 @@ type Run = {
   readonly states: ClaudeTabState[];
 };
 
-const open = (scenario: string, env: Readonly<Record<string, string>> = {}): Run => {
+type Opening = {
+  readonly env?: Readonly<Record<string, string>>;
+  readonly flags?: Pick<AgentSpec, "modelFlag" | "effortFlag" | "trustArgs">;
+  readonly model?: string;
+  readonly effort?: string;
+  readonly permissionMode?: string;
+  readonly instructions?: string;
+};
+
+const open = (scenario: string, opening: Opening = {}): Run => {
+  const env = opening.env ?? {};
   const items = new Map<string, Item>();
   const deltas = new Map<string, string>();
   const states: ClaudeTabState[] = [];
   const session = createAgentSession(
     {
-      agent: () => ({ id: "fake", name: "Fake", command: "fake", args: [fakeAgent, scenario], signIn: "fake login", path: process.execPath }),
+      agent: () => ({
+        id: "fake",
+        name: "Fake",
+        command: "fake",
+        args: [fakeAgent, scenario],
+        signIn: "fake login",
+        path: process.execPath,
+        ...opening.flags,
+      }),
       env: { ...agentEnvironment(env, []), PATH: process.env["PATH"] ?? "" },
       images,
       log: () => undefined,
@@ -43,7 +61,16 @@ const open = (scenario: string, env: Readonly<Record<string, string>> = {}): Run
     {
       tabId: "tab",
       cwd: process.cwd(),
-      binding: { kind: "agent", agentId: "fake", sessionId: undefined, model: undefined, running: false },
+      binding: {
+        kind: "agent",
+        agentId: "fake",
+        sessionId: undefined,
+        model: opening.model,
+        effort: opening.effort,
+        permissionMode: opening.permissionMode,
+        running: false,
+      },
+      instructions: opening.instructions,
       queue: [],
       draft: { text: "", images: [] },
     },
@@ -190,7 +217,7 @@ await test("agent processes never see an Anthropic or Claude credential or endpo
   process.env["ANTHROPIC_API_KEY"] = "inherited";
   await fc.assert(
     fc.asyncProperty(fc.dictionary(names, fc.stringMatching(/^[a-z0-9]{0,8}$/u), { minKeys: 1 }), async (env) => {
-      const run = open("env", env);
+      const run = open("env", { env });
       try {
         await run.session.send("env?", [], false);
         await until("the turn to end", () => idle(run));
@@ -222,4 +249,87 @@ await test("a Claude model another provider serves is the agent's own business; 
   assert.equal(isAnthropic({ value: "claude-sonnet-4.5", name: "Claude Sonnet 4.5" }), false);
   assert.equal(isAnthropic({ value: "kiro/claude-opus", name: "Kiro / Claude Opus" }), false);
   assert.equal(isAnthropic({ value: "x", name: "Anthropic / Claude Haiku" }), true);
+});
+
+await test("an agent's command line carries the tab's model, effort and trust exactly where the agent takes them", () => {
+  const spec = fc.record(
+    { modelFlag: fc.constantFrom("--model", "-m"), effortFlag: fc.constant("--effort"), trustArgs: fc.constant(["--trust-all-tools"]) },
+    { requiredKeys: [] },
+  );
+  const wanted = fc.record({
+    model: fc.option(fc.constantFrom("claude-opus-5.5", "auto"), { nil: undefined }),
+    effort: fc.option(fc.constantFrom("high", "max"), { nil: undefined }),
+    permissionMode: fc.option(fc.constantFrom("bypassPermissions", "default"), { nil: undefined }),
+  });
+  fc.assert(
+    fc.property(spec, wanted, (flags, tab) => {
+      const args = argsFor({ id: "a", name: "A", command: "a", args: ["acp"], signIn: "", ...flags }, tab);
+      assert.deepEqual(args, [
+        "acp",
+        ...(flags.modelFlag !== undefined && tab.model !== undefined ? [flags.modelFlag, tab.model] : []),
+        ...(flags.effortFlag !== undefined && tab.effort !== undefined ? [flags.effortFlag, tab.effort] : []),
+        ...(flags.trustArgs !== undefined && tab.permissionMode === "bypassPermissions" ? flags.trustArgs : []),
+      ]);
+    }),
+  );
+});
+
+await test("an agent tab opened with a model, effort and trust starts its agent with them", async () => {
+  const run = open("args", {
+    flags: { modelFlag: "--model", effortFlag: "--effort", trustArgs: ["--trust-all-tools"] },
+    model: "claude-opus-5.5",
+    effort: "high",
+    permissionMode: "bypassPermissions",
+  });
+  try {
+    await run.session.send("which flags?", [], false);
+    await until("the turn to end", () => idle(run));
+    assert.deepEqual(JSON.parse(assistantText(run)), ["--model", "claude-opus-5.5", "--effort", "high", "--trust-all-tools"]);
+    assert.equal(run.session.state().effort, "high");
+  } finally {
+    run.session.close();
+  }
+});
+
+await test("in a tab whose tools run unasked, an agent's permission request is allowed at once, never left waiting", async () => {
+  const run = open("permission", { permissionMode: "bypassPermissions" });
+  try {
+    await run.session.send("clean up", [], false);
+    await until("the turn to end", () => idle(run));
+    assert.equal(assistantText(run), "chose yes");
+    assert.equal(
+      run.session.items().some((item) => item.content.case === "permission"),
+      false,
+    );
+  } finally {
+    run.session.close();
+  }
+});
+
+await test("a tab's instructions lead the first prompt of its session, and only that one", async () => {
+  const run = open("prompt", { instructions: "Work the ticket." });
+  try {
+    await run.session.send("Ticket 7.", [], false);
+    await until("the first turn to end", () => idle(run));
+    const first: unknown = JSON.parse(assistantText(run));
+    assert.ok(Array.isArray(first) && first.length === 2);
+    assert.match(String(first[0]), /Work the ticket\./u);
+    assert.equal(first[1], "Ticket 7.");
+    await run.session.send("Go on.", [], false);
+    await until("the second reply", () => idle(run) && assistantText(run).includes("Go on."));
+    assert.ok(assistantText(run).endsWith(JSON.stringify(["Go on."])));
+  } finally {
+    run.session.close();
+  }
+});
+
+await test("an agent that reports its model the older way shows that model", async () => {
+  const run = open("legacy", { model: "claude-opus-5.5" });
+  try {
+    await run.session.send("hello", [], false);
+    await until("the turn to end", () => idle(run));
+    assert.equal(run.session.state().model, "claude-opus-5.5");
+  } finally {
+    run.session.close();
+  }
 });

@@ -28,8 +28,8 @@ import type { Draft } from "../state/store.ts";
 import { commandsUnder, treeOf, type Proc } from "./commands.ts";
 import { connectAgent, type AgentLink } from "./connection.ts";
 import { createPermissions } from "./permissions.ts";
-import { anthropicRefusal, isAnthropic, nothingReported, reportedOf, type Reported } from "./provider.ts";
-import type { KnownAgent } from "./registry.ts";
+import { anthropicRefusal, isAnthropic, legacyModelsOf, nothingReported, reportedOf, type Reported } from "./provider.ts";
+import { argsFor, trusting, type KnownAgent } from "./registry.ts";
 import { createUpdates } from "./updates.ts";
 
 export type AgentSessionContext = {
@@ -54,6 +54,8 @@ export type AgentSessionInit = {
   readonly tabId: string;
   readonly cwd: string;
   readonly binding: AgentBinding;
+  /** What the program that opened the tab asked the agent to work by. */
+  readonly instructions?: string | undefined;
   readonly queue: queueOps.Queue;
   readonly draft: Draft;
 };
@@ -69,6 +71,13 @@ type Phase =
 const authRequired = -32_000;
 
 const handshakeMs = 60_000;
+
+/* An agent over ACP takes no system prompt: a tab's instructions lead the
+   first prompt of each new session, as a block of their own. */
+const instructionsBlock = (instructions: string): ContentBlock => ({
+  type: "text",
+  text: `Instructions for this whole session, from the program that opened it:\n\n${instructions}`,
+});
 
 const promptOf = (text: string, images: readonly OutgoingImage[]): ContentBlock[] => [
   ...images.map((image): ContentBlock => ({ type: "image", mimeType: image.mediaType, data: Buffer.from(image.data).toString("base64") })),
@@ -117,6 +126,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
     commands: Runs;
     procs: readonly Proc[];
     watching: NodeJS.Timeout | undefined;
+    instructionsDue: boolean;
   } = {
     phase: { kind: "closed" },
     working: false,
@@ -135,6 +145,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
     commands: [],
     procs: [],
     watching: undefined,
+    instructionsDue: false,
   };
 
   const agentName = (): string => context.agent()?.name ?? init.binding.agentId;
@@ -145,9 +156,9 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
         tabId: init.tabId,
         sessionId: self.sessionId,
         turn: turn(),
-        model: self.reported.model?.value,
-        effort: undefined,
-        permissionMode: undefined,
+        model: self.reported.model?.value ?? init.binding.model,
+        effort: init.binding.effort,
+        permissionMode: init.binding.permissionMode,
         context: self.contextUsage,
         mcpServers: [],
         tasks: self.tasks,
@@ -206,6 +217,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
   };
 
   const permissions = createPermissions({
+    trusted: trusting(init.binding.permissionMode),
     transcript,
     item: events.item,
     changed: (waiting) => {
@@ -285,6 +297,15 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
     }
   };
 
+  /* An agent that reports its model the older way (Kiro's `models`), when it
+     reports none through config options. */
+  const applyLegacy = (response: unknown): void => {
+    const legacy = legacyModelsOf(response);
+    if (self.reported === nothingReported && legacy !== nothingReported && judge(legacy)) {
+      emitState();
+    }
+  };
+
   const updates = createUpdates(
     transcript,
     {
@@ -351,7 +372,10 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
     events.item(transcript.put(randomUUID(), "", { case: "userText", value: text }, context.now(), keys));
     setWorking(true);
     emitState();
-    live.link.agent.request("session/prompt", { sessionId: live.sessionId, prompt: promptOf(text, live.images ? images : []) }).then(
+    const instructions = self.instructionsDue && init.instructions !== undefined && init.instructions !== "" ? [instructionsBlock(init.instructions)] : [];
+    self.instructionsDue = false;
+    const prompt = [...instructions, ...promptOf(text, live.images ? images : [])];
+    live.link.agent.request("session/prompt", { sessionId: live.sessionId, prompt }).then(
       (response) => {
         if (openLive() === live) {
           turnEnded(live, response.stopReason);
@@ -395,6 +419,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
       try {
         const loaded = await link.agent.request("session/load", { sessionId: previous, cwd: init.cwd, mcpServers: [] });
         applyConfig(loaded.configOptions);
+        applyLegacy(loaded);
         return previous;
       } catch (error) {
         if (isAuthError(error)) {
@@ -410,6 +435,8 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
     }
     const created = await link.agent.request("session/new", { cwd: init.cwd, mcpServers: [] }, handshake());
     applyConfig(created.configOptions);
+    applyLegacy(created);
+    self.instructionsDue = true;
     return created.sessionId;
   };
 
@@ -436,7 +463,12 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
     }
     const sessionOf: { id: string | undefined } = { id: self.sessionId };
     const link = connectAgent(
-      { path: agent.path, args: agent.args, cwd: init.cwd, env: context.env },
+      {
+        path: agent.path,
+        args: argsFor(agent, { model: init.binding.model, effort: init.binding.effort, permissionMode: init.binding.permissionMode }),
+        cwd: init.cwd,
+        env: context.env,
+      },
       {
         update: (notification) => {
           if (notification.sessionId === sessionOf.id && !self.skipReplay) {

@@ -1,4 +1,5 @@
 import type { SessionConfigOption, SessionConfigSelectOption } from "@agentclientprotocol/sdk";
+import { z } from "zod";
 
 export type ModelChoice = { readonly value: string; readonly name: string };
 
@@ -33,6 +34,28 @@ export const reportedOf = (options: readonly SessionConfigOption[] | null | unde
   const choices = flatten(select.options).map((option) => ({ value: option.value, name: option.name }));
   const current = choices.find((choice) => choice.value === select.currentValue) ?? { value: select.currentValue, name: select.currentValue };
   return { model: current, provider: providerOf(current.value, current.name), choices, configId: select.id };
+};
+
+const legacyModels = z.object({
+  models: z.object({
+    currentModelId: z.string(),
+    availableModels: z.array(z.object({ modelId: z.string(), name: z.string() })),
+  }),
+});
+
+/**
+ * The model an agent reports the older way, as a session's `models` (Kiro
+ * does): read for showing it; such an agent chooses its model at start.
+ */
+export const legacyModelsOf = (response: unknown): Reported => {
+  const parsed = legacyModels.safeParse(response);
+  if (!parsed.success) {
+    return nothingReported;
+  }
+  const { currentModelId, availableModels } = parsed.data.models;
+  const choices = availableModels.map((model) => ({ value: model.modelId, name: model.name }));
+  const current = choices.find((choice) => choice.value === currentModelId) ?? { value: currentModelId, name: currentModelId };
+  return { model: current, provider: providerOf(current.value, current.name), choices, configId: undefined };
 };
 
 const anthropic = /anthropic/iu;

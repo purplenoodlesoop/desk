@@ -34,6 +34,10 @@ export type AgentBinding = {
   readonly agentId: string;
   readonly sessionId: string | undefined;
   readonly model: string | undefined;
+  /* What the agent was started with, where it takes them: its effort, and
+     "bypassPermissions" for a tab whose tools run unasked. */
+  readonly effort: string | undefined;
+  readonly permissionMode: string | undefined;
   readonly running: boolean;
 };
 

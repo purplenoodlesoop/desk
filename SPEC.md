@@ -243,7 +243,8 @@ them.
   and not shown.
 - **Permission requests** (`session/request_permission`) appear inline with
   Allow and Deny, answered with the agent's allow-once or reject-once option.
-  Until answered, the turn waits.
+  Until answered, the turn waits. In a tab a program opened with permissions
+  bypassed, each request is allowed at once and never waits.
 - **Sign-in.** When the agent answers that it needs authentication, the tab says
   so with a **Sign in** button that opens a shell tab running the agent's own
   sign-in command in the project. Keys stay with the agent; desk never sees or
@@ -490,7 +491,7 @@ that changes, the README must say so; desk cannot detect it.
   schema. Tables: projects (folder, name,
   order), the window's split tree of project cards, tabs (project, order, name,
   kind and binding: Claude session ID, model, effort and permission mode; agent
-  id, ACP session ID and model; or shell command), each project's splits of tabs with their ratios, each Claude tab's
+  id, ACP session ID, model, effort and permission mode; or shell command), each project's splits of tabs with their ratios, each Claude tab's
   draft and its queued messages. Each change the app asks for is
   one transaction.
 - Conversations live only in Claude Code's own transcripts, read through the SDK.
@@ -684,10 +685,19 @@ owner or running a background command, and no shell runs a program.
 ## Labeled sessions
 
 - **Any program on a machine can open a tab through deskd's API**, with an
-  opening message, instructions appended to Claude's system prompt, a model, a
-  permission mode (bypassing permissions included), a working folder other than
-  the project's, and **labels**: a small map of text keys and values the
-  program chooses. Programs in other languages use the API's Connect JSON form
+  opening message, instructions appended to Claude's system prompt, a model,
+  an effort, a permission mode (bypassing permissions included), a working
+  folder other than the project's, and **labels**: a small map of text keys and
+  values the program chooses.
+- **An agent tab opened this way** gets the same. ACP has no system prompt, so
+  the instructions lead the first prompt of each new session as a block of
+  their own. An agent that takes them on its command line is started with the
+  model, the effort and, when permissions are bypassed, its own
+  trust-every-tool arguments: Kiro as `kiro-cli acp --model <m> --effort <e>
+  --trust-all-tools`, its default agent (an employer's guard, say) left as it
+  is. An agent's entry in `agents.json` may name these as `modelFlag`,
+  `effortFlag` and `trustArgs`. Kiro reports its model as a session's `models`;
+  deskd shows it. Programs in other languages use the API's Connect JSON form
   over HTTP, which deskd's server already speaks beside gRPC.
 - desk reads five labels and ignores the rest: `source` (which program opened
   it), `ticket` and `role` (the tab is named "#ticket · role" when it has both),

@@ -59,6 +59,7 @@ export type OpenOptions = {
   readonly instructions?: string;
   readonly model?: string;
   readonly permissionMode?: string;
+  readonly effort?: string;
   readonly cwd?: string;
   readonly prompt?: string;
 };
@@ -96,13 +97,24 @@ const checkLabels = (labels: layout.Labels): layout.Labels => {
 const withOptions = (tab: layout.Tab, options: OpenOptions): layout.Tab => {
   const model = options.model === "" ? undefined : options.model;
   const permissionMode = options.permissionMode === "" ? undefined : options.permissionMode;
+  const effort = options.effort === "" ? undefined : options.effort;
   const binding: layout.Binding = ((): layout.Binding => {
     switch (tab.binding.kind) {
       case "claude": {
-        return { ...tab.binding, model: model ?? tab.binding.model, permissionMode: permissionMode ?? tab.binding.permissionMode };
+        return {
+          ...tab.binding,
+          model: model ?? tab.binding.model,
+          effort: effort ?? tab.binding.effort,
+          permissionMode: permissionMode ?? tab.binding.permissionMode,
+        };
       }
       case "agent": {
-        return { ...tab.binding, model: model ?? tab.binding.model };
+        return {
+          ...tab.binding,
+          model: model ?? tab.binding.model,
+          effort: effort ?? tab.binding.effort,
+          permissionMode: permissionMode ?? tab.binding.permissionMode,
+        };
       }
       case "shell": {
         return tab.binding;
@@ -473,6 +485,7 @@ export const createDesk = (deps: DeskDeps) => {
         tabId,
         cwd: tab.cwd ?? project.folder,
         binding: tab.binding,
+        instructions: tab.instructions,
         queue: self.stored.queues.get(tabId) ?? [],
         draft: self.stored.drafts.get(tabId) ?? emptyDraft,
       },
@@ -800,7 +813,15 @@ export const createDesk = (deps: DeskDeps) => {
               id,
               name: agent.name,
               customName: undefined,
-              binding: { kind: "agent", agentId: agent.id, sessionId: undefined, model: undefined, running: false },
+              binding: {
+                kind: "agent",
+                agentId: agent.id,
+                sessionId: undefined,
+                model: undefined,
+                effort: undefined,
+                permissionMode: undefined,
+                running: false,
+              },
             };
           }
         }

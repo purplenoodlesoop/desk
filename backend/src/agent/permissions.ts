@@ -14,6 +14,8 @@ export type Permissions = {
 };
 
 export type PermissionsDeps = {
+  /** A tab whose tools run unasked: every request is allowed at once. */
+  readonly trusted: boolean;
   readonly transcript: Transcript;
   readonly item: (item: Item) => void;
   readonly changed: (waiting: boolean) => void;
@@ -34,6 +36,11 @@ export const chosenOption = (options: readonly PermissionOption[], allowed: bool
   preferred(allowed)
     .map((kind) => options.find((option) => option.kind === kind))
     .find((option) => option !== undefined);
+
+const allowedAtOnce = (request: RequestPermissionRequest): RequestPermissionResponse => {
+  const option = chosenOption(request.options, true);
+  return option === undefined ? cancelled : { outcome: { outcome: "selected", optionId: option.optionId } };
+};
 
 const inputOf = (request: RequestPermissionRequest): string => {
   const raw: unknown = request.toolCall.rawInput;
@@ -69,6 +76,9 @@ export const createPermissions = (deps: PermissionsDeps): Permissions => {
   };
 
   const ask = (request: RequestPermissionRequest, signal: AbortSignal): Promise<RequestPermissionResponse> =>
+    deps.trusted ? Promise.resolve(allowedAtOnce(request)) : asked(request, signal);
+
+  const asked = (request: RequestPermissionRequest, signal: AbortSignal): Promise<RequestPermissionResponse> =>
     new Promise((resolve) => {
       const requestId = randomUUID();
       const tool = deps.transcript.get(request.toolCall.toolCallId);

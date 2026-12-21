@@ -1,5 +1,5 @@
 import { Readable, Writable } from "node:stream";
-import { agent, ndJsonStream, PROTOCOL_VERSION, RequestError, type AgentContext, type SessionUpdate } from "@agentclientprotocol/sdk";
+import { agent, ndJsonStream, PROTOCOL_VERSION, RequestError, type AgentContext, type ContentBlock, type SessionUpdate } from "@agentclientprotocol/sdk";
 
 const scenario = process.argv[2] ?? "turn";
 
@@ -27,7 +27,7 @@ const say = (client: AgentContext, update: SessionUpdate): Promise<void> => clie
 
 const text = (value: string): SessionUpdate => ({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: value } });
 
-const scenarios: Readonly<Record<string, (client: AgentContext) => Promise<"end_turn" | "cancelled">>> = {
+const scenarios: Readonly<Record<string, (client: AgentContext, prompt: readonly ContentBlock[]) => Promise<"end_turn" | "cancelled">>> = {
   turn: async (client) => {
     await say(client, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Looking at the files" } });
     await say(client, { sessionUpdate: "tool_call", toolCallId: "call-1", title: "ls src", kind: "execute", status: "pending", rawInput: { command: "ls src" } });
@@ -68,6 +68,16 @@ const scenarios: Readonly<Record<string, (client: AgentContext) => Promise<"end_
     });
     return "cancelled";
   },
+  /* The arguments deskd started the agent with, after the scenario's own. */
+  args: async (client) => {
+    await say(client, text(JSON.stringify(process.argv.slice(3))));
+    return "end_turn";
+  },
+  /* The text blocks of each prompt, as the agent received them. */
+  prompt: async (client, prompt) => {
+    await say(client, text(JSON.stringify(prompt.flatMap((block) => (block.type === "text" ? [block.text] : [])))));
+    return "end_turn";
+  },
   env: async (client) => {
     const names = Object.keys(process.env).filter((name) => /ANTHROPIC|CLAUDE/u.test(name));
     await say(client, text(JSON.stringify(names)));
@@ -87,9 +97,24 @@ agent({ name: "fake" })
     if (scenario === "auth") {
       throw RequestError.authRequired();
     }
+    /* An agent that reports its model the older way, as Kiro does. */
+    if (scenario === "legacy") {
+      return {
+        sessionId,
+        models: {
+          currentModelId: "claude-opus-5.5",
+          availableModels: [
+            { modelId: "auto", name: "auto" },
+            { modelId: "claude-opus-5.5", name: "claude-opus-5.5" },
+          ],
+        },
+      };
+    }
     return { sessionId, configOptions };
   })
-  .onRequest("session/prompt", async ({ client }) => ({ stopReason: respond === undefined ? "end_turn" : await respond(client) }))
+  .onRequest("session/prompt", async ({ client, params }) => ({
+    stopReason: respond === undefined ? "end_turn" : await respond(client, params.prompt),
+  }))
   .onNotification("session/cancel", () => {
     cancelled.resolve();
   })

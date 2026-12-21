@@ -32,6 +32,8 @@ const agentBinding = fc.record({
   agentId: fc.constantFrom("opencode", "omp"),
   sessionId: maybe(fc.string({ minLength: 1, maxLength: 30 })),
   model: maybe(text),
+  effort: maybe(fc.constantFrom("high", "max")),
+  permissionMode: maybe(fc.constantFrom("bypassPermissions", "default")),
   running: fc.boolean(),
 }, plain);
 

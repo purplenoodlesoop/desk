@@ -48,6 +48,7 @@ export const tabsService = (desk: Desk): ServiceImpl<typeof Tabs> => ({
       instructions: request.instructions,
       model: request.model,
       permissionMode: request.permissionMode,
+      effort: request.effort,
       cwd: request.cwd,
       prompt: request.prompt,
     }),
