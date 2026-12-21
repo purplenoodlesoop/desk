@@ -4,6 +4,7 @@ import "package:caffeine/caffeine.dart";
 import "package:desk/app/glyph.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/claude/model/composer.dart";
+import "package:desk/claude/model/image_source.dart";
 import "package:desk/claude/model/labels.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/store/composers.dart";
@@ -222,6 +223,17 @@ class _Field extends StatelessWidget {
               ),
             ),
           ),
+          if (ImageSource.pick case final pick?)
+            ComposerButton(
+              hint: const Hint.key("Attach images", ""),
+              glyph: Glyph.media,
+              onTap: () => unawaited(() async {
+                final paths = await pick();
+                if (paths.isNotEmpty && context.mounted) {
+                  await context.fire(dropped, (tab, paths.toIList()));
+                }
+              }()),
+            ),
           ComposerButton(
             hint: Hint.key(during ? "Queue" : "Send", "↩"),
             glyph: Glyph.send,

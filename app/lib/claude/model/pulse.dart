@@ -1,5 +1,6 @@
 import "package:desk/app/when.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
+import "package:desk/keyboard/model/key_hints.dart";
 import "package:freezed_annotation/freezed_annotation.dart";
 
 part "pulse.freezed.dart";
@@ -55,7 +56,7 @@ extension LivenessWords on Liveness {
     return [
       if (started != null) now.difference(started).elapsed,
       if (tokens > 0) "↓ ${tokens.tokens} tokens",
-      "esc to interrupt",
+      if (KeyHints.shown) "esc to interrupt",
     ].join(" · ");
   }
 }

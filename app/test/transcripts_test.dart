@@ -1,0 +1,66 @@
+import "package:caffeine/caffeine.dart";
+import "package:desk/claude/store/transcripts.dart";
+import "package:desk/gen/desk/v1/workspace.pb.dart";
+import "package:desk/workspace/store/workspace.dart";
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:flutter_test/flutter_test.dart";
+
+final _tabAppeared = Event<String>(debugLabel: "tabAppeared");
+
+WorkspaceSnapshot _with(List<String> tabs) => WorkspaceSnapshot(
+  projects: [
+    Project(
+      id: "p",
+      name: "p",
+      tabs: [
+        for (final id in tabs)
+          Tab(id: id, projectId: "p", name: id, kind: TabKind.TAB_KIND_AGENT),
+      ],
+    ),
+  ],
+);
+
+void main() {
+  test("a tab that appears after connecting has its history asked for, "
+      "though no window shows it (the phone)", () async {
+    final asked = <String>[];
+    final scope = Scope(
+      overrides: {
+        // The phone shows no window; derived stores over an overridden one
+        // trip caffeine, so the window's tabs are given directly.
+        shownTabs.overrideWith(
+          Store.accum((_) => const IListConst<String>([])),
+        ),
+        workspace.overrideWith(
+          Store.accum((ctx) {
+            ctx.on(_tabAppeared, (id) async* {
+              yield _with([
+                ...ctx.current.projects.expand((p) => p.tabs).map((t) => t.id),
+                id,
+              ]);
+            });
+            return _with(const []);
+          }),
+        ),
+      },
+    );
+    addTearDown(scope.dispose);
+    final watcher = Store<bool>.accum((ctx) {
+      void note(String id) => asked.add(id);
+      ctx
+        ..on(historyAhead, (id) async* {
+          note(id);
+        })
+        ..on(historyWanted, (id) async* {
+          note(id);
+        });
+      return true;
+    });
+    scope
+      ..read(watcher)
+      ..read(transcripts);
+    await scope.fire(_tabAppeared, "seat");
+    await Future<void>.delayed(Duration.zero);
+    expect(asked, contains("seat"));
+  });
+}

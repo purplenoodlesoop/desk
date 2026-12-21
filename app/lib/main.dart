@@ -4,6 +4,7 @@ import "package:caffeine/caffeine.dart";
 import "package:desk/app/app.dart";
 import "package:desk/app/desk_binding.dart";
 import "package:desk/app/dev_snapshot.dart";
+import "package:desk/claude/model/image_source.dart";
 import "package:desk/keyboard/model/key_hints.dart";
 import "package:desk/phone/phone_scope.dart";
 import "package:desk/phone/widget/phone_app.dart";
@@ -18,6 +19,7 @@ void main() {
   final phone = Platform.isAndroid;
   if (phone) {
     KeyHints.hide();
+    ImageSource.usePhonePicker();
   }
   runApp(
     Caffeine(

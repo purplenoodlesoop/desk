@@ -72,6 +72,12 @@ final transcripts = Store<IMap<String, Transcript>>.accum((ctx) {
       }
       want(kept);
     })
+    // A tab that appears later (a seat loop opened, a tab opened on another
+    // device) has its history loaded too, shown or not: a phone shows no
+    // window, so waiting for the window would leave it empty.
+    ..on(workspace, (_) async* {
+      want(ctx.current);
+    })
     ..on(linked, (_) async* {
       final forgotten = ctx.current.map(
         (id, transcript) => MapEntry(id, transcript.forgotten),

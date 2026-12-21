@@ -6,6 +6,7 @@ import "package:desk/app/theme.dart";
 import "package:desk/attention/store/needing_you.dart";
 import "package:desk/attention/store/report.dart";
 import "package:desk/attention/store/window_focus.dart";
+import "package:desk/claude/model/image_source.dart";
 import "package:desk/claude/model/transcript.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/store/refused.dart";
@@ -157,6 +158,9 @@ Future<void> _phone(
     ..devicePixelRatio = 1;
   addTearDown(tester.view.reset);
   addTearDown(forge.dispose);
+  // As main.dart sets the phone up: the photo picker behind the composer.
+  ImageSource.pick = () async => const [];
+  addTearDown(() => ImageSource.pick = null);
   final app = Scope(
     overrides: {
       machines.overrideWith(
@@ -314,6 +318,8 @@ void main() {
     expect(find.text("Yes"), findsOneWidget);
     expect(find.text("No"), findsOneWidget);
     expect(find.byType(EditableText), findsWidgets);
+    // The phone's composer attaches images from the photo picker.
+    expect(find.byTooltip("Attach images"), findsOneWidget);
     expect(find.text("mobile · forge · needs you"), findsNothing);
     // Android's back.
     await tester.binding.handlePopRoute();
@@ -500,9 +506,14 @@ void main() {
             _ => "",
           },
       ].join("\n");
-      for (final key in ["⌘", "⌥", "⌃", "Esc"]) {
+      for (final key in ["⌘", "⌥", "⌃"]) {
         expect(shown, isNot(contains(key)), reason: key);
       }
+      expect(
+        shown,
+        isNot(contains(RegExp(r"\besc\b", caseSensitive: false))),
+        reason: "esc",
+      );
     }
 
     noKeys();

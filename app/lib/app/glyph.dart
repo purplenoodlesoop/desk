@@ -17,6 +17,7 @@ enum Glyph {
   zoom(0xF0616, 12),
   unzoom(0xF0615, 12),
   send(0xEBEA),
+  media(0xEAEA),
   up(0xEAB7),
   back(0xEAB5),
   down(0xEAB4),
