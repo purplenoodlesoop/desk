@@ -16,6 +16,7 @@ import "package:desk/claude/widget/suggestions.dart";
 import "package:desk/claude/widget/tab_watch.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:desk/keyboard/model/hint.dart";
+import "package:desk/keyboard/model/key_hints.dart";
 import "package:desktop_drop/desktop_drop.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter/services.dart";
@@ -209,7 +210,9 @@ class _Field extends StatelessWidget {
               cursorColor: Tone.accent.color,
               decoration: InputDecoration.collapsed(
                 hintText: switch ((during, steers)) {
-                  _ when _suggesting => "$suggestion  ⇥",
+                  _ when _suggesting && KeyHints.shown => "$suggestion  ⇥",
+                  _ when _suggesting => suggestion,
+                  _ when !KeyHints.shown => "Message",
                   (true, true) =>
                     "Message · ↩ queue · ⌥↩ steer · Esc interrupts",
                   (true, false) => "Message · ↩ queue · Esc interrupts",

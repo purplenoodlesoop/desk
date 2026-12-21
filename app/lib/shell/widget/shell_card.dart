@@ -14,10 +14,18 @@ import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart" hide Tab;
 
 class ShellCard extends StatelessWidget {
-  const ShellCard({required this.project, required this.tab, super.key});
+  const ShellCard({
+    required this.project,
+    required this.tab,
+    this.bare = false,
+    super.key,
+  });
 
   final Project project;
   final Tab tab;
+
+  /// Full screen with no frame, as on the phone: no rounded corners or ring.
+  final bool bare;
 
   @override
   Widget build(BuildContext context) {
@@ -32,9 +40,10 @@ class ShellCard extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
         color: TerminalLook.ground,
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(bare ? 0 : 12),
       ),
-      foregroundDecoration: tab.attention == Attention.ATTENTION_NEEDS_YOU
+      foregroundDecoration:
+          !bare && tab.attention == Attention.ATTENTION_NEEDS_YOU
           ? BoxDecoration(
               borderRadius: BorderRadius.circular(12),
               border: Border.all(color: Tone.amberRing.color),

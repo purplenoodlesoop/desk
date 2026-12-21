@@ -4,6 +4,7 @@ import "package:caffeine/caffeine.dart";
 import "package:desk/app/app.dart";
 import "package:desk/app/desk_binding.dart";
 import "package:desk/app/dev_snapshot.dart";
+import "package:desk/keyboard/model/key_hints.dart";
 import "package:desk/phone/phone_scope.dart";
 import "package:desk/phone/widget/phone_app.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
@@ -15,6 +16,9 @@ void main() {
   // The one place the form is chosen: a Mac runs beside its own deskd, the
   // phone reaches every machine over island.
   final phone = Platform.isAndroid;
+  if (phone) {
+    KeyHints.hide();
+  }
   runApp(
     Caffeine(
       scopeFactory: (_) => Scope(overrides: phone ? phoneOverrides : const {}),

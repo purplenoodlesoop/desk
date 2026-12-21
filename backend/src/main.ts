@@ -1,11 +1,13 @@
 import { setTimeout as delay } from "node:timers/promises";
 import { readFileSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { agentSdk } from "./claude/sdk.ts";
 import { createDesk } from "./desk.ts";
 import { createBus } from "./events/bus.ts";
 import { cleanEnvironment } from "./gate/environment.ts";
+import { emojiCopier, systemEmojiFont } from "./host/emoji.ts";
 import { sessionEnvironment } from "./host/session-env.ts";
 import { createImages } from "./host/images.ts";
 import { describe, log } from "./host/log.ts";
@@ -103,7 +105,15 @@ const main = async (): Promise<void> => {
   /* A program's turn cut short by the last stop carries on before deskd
      answers anyone, so a program reading its tabs finds them busy again. */
   await Promise.race([desk.resumeInterrupted(), delay(30_000)]);
-  const server = await serve({ app: paths.socket, programs: paths.programsSocket }, { desk, bus, images, log }, islandOf(process.env));
+  const emoji = emojiCopier(
+    {
+      font: process.platform === "darwin" ? systemEmojiFont : undefined,
+      tool: process.env["DESK_EMOJI_TOOL"],
+      copy: join(paths.home, "emoji", "apple-96.ttf"),
+    },
+    log,
+  );
+  const server = await serve({ app: paths.socket, programs: paths.programsSocket }, { desk, bus, images, log, emoji }, islandOf(process.env));
   log(`deskd 0.1.0 listening on ${paths.socket}`);
   const stop = (signal: string): void => {
     log(`deskd stopping on ${signal}`);

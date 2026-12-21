@@ -5,6 +5,7 @@ import "package:desk/app/tone.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/store/composing.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
+import "package:desk/keyboard/model/key_hints.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
@@ -90,7 +91,7 @@ class _Row extends StatelessWidget {
             onTap: () => unawaited(context.fire(queuedSteered, (tab, message))),
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(5)),
             child: Text(
-              "⌥↩ steer now",
+              KeyHints.shown ? "⌥↩ steer now" : "Steer now",
               style: TextStyle(fontSize: 12, color: Tone.quiet.color),
             ),
           ),

@@ -19,10 +19,18 @@ import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart" hide Tab;
 
 class ClaudeCard extends StatelessWidget {
-  const ClaudeCard({required this.project, required this.tab, super.key});
+  const ClaudeCard({
+    required this.project,
+    required this.tab,
+    this.bare = false,
+    super.key,
+  });
 
   final Project project;
   final Tab tab;
+
+  /// Full screen with no frame, as on the phone: no rounded panel or ring.
+  final bool bare;
 
   @override
   Widget build(BuildContext context) {
@@ -32,15 +40,17 @@ class ClaudeCard extends StatelessWidget {
       duration: Motion.hover.duration,
       curve: Motion.curve,
       decoration: BoxDecoration(
-        color: Tone.panel.color,
-        borderRadius: BorderRadius.circular(12),
+        color: bare ? Tone.ground.color : Tone.panel.color,
+        borderRadius: BorderRadius.circular(bare ? 0 : 12),
       ),
-      foregroundDecoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: needsYou ? Tone.amberRing.color : Colors.transparent,
-        ),
-      ),
+      foregroundDecoration: bare
+          ? null
+          : BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(
+                color: needsYou ? Tone.amberRing.color : Colors.transparent,
+              ),
+            ),
       child: ImageDrop(
         tab: tab.id,
         child: Column(

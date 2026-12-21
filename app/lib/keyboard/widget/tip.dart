@@ -1,6 +1,7 @@
 import "package:desk/app/tone.dart";
 import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/model/hint.dart";
+import "package:desk/keyboard/model/key_hints.dart";
 import "package:desk/keyboard/widget/keystroke.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:material_ui/material_ui.dart";
@@ -28,7 +29,8 @@ class Tip extends StatelessWidget {
               style: TextStyle(color: Tone.faint.color),
             ),
           TextSpan(text: label),
-          TextSpan(text: "  $keys", style: Keystroke.style(12)),
+          if (KeyHints.shown && keys.isNotEmpty)
+            TextSpan(text: "  $keys", style: Keystroke.style(12)),
         ],
       ],
     ),

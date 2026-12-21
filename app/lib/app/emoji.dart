@@ -32,3 +32,7 @@ const _emoji = TextStyle(
   fontFamily: "Apple Color Emoji",
   fontFamilyFallback: [],
 );
+
+/// The family the phone loads the Mac's own emoji font under; where it is
+/// missing, text falls back to the system's emoji.
+const appleEmoji = "Apple Color Emoji";

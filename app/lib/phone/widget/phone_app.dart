@@ -1,11 +1,14 @@
 import "dart:async";
 
+import "package:desk/app/emoji.dart";
 import "package:desk/app/family.dart";
 import "package:desk/app/theme.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/machine/model/machine.dart";
 import "package:desk/machine/store/machines.dart";
 import "package:desk/machine/widget/machine_set.dart";
+import "package:desk/phone/model/apple_emoji.dart";
+import "package:desk/phone/model/folders.dart";
 import "package:desk/phone/model/phone_notices.dart";
 import "package:desk/phone/phone_router.dart";
 import "package:desk/phone/phone_router.gr.dart";
@@ -31,11 +34,23 @@ class _PhoneAppState extends State<PhoneApp> {
   void initState() {
     super.initState();
     unawaited(PhoneNotices.instance.start());
+    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_emoji()));
     _opened = PhoneNotices.instance.opened.listen(
       (opened) => unawaited(
         _router?.push(PhoneTabRoute(machine: opened.machine, tab: opened.tab)),
       ),
     );
+  }
+
+  /// Fetches and loads the Mac's emoji in the background; text uses the
+  /// system's until it is there.
+  Future<void> _emoji() async {
+    final addresses = Caffeine.of(context).read(machineAddresses).values;
+    try {
+      await AppleEmoji.start(await Folders.files, addresses);
+    } on Exception {
+      // No folder (tests) or no Mac: the system's emoji stay.
+    }
   }
 
   @override
@@ -63,16 +78,7 @@ class _PhoneAppState extends State<PhoneApp> {
         themeMode: ThemeMode.light,
         routerConfig: _router!.config(),
         builder: (context, child) => PhoneMachines(
-          child: Material(
-            color: Tone.ground.color,
-            textStyle: TextStyle(
-              fontFamily: Family.inter.name,
-              fontFamilyFallback: [Family.symbols.name],
-              fontSize: 14,
-              color: Tone.text.color,
-            ),
-            child: child,
-          ),
+          child: PhoneFrame(child: child ?? const SizedBox.shrink()),
         ),
       ),
     );
@@ -101,4 +107,29 @@ class PhoneMachines extends StatelessWidget {
       child: child,
     );
   }
+}
+
+/// Every phone screen's frame: the app's ground and text, and the keyboard
+/// pushing the screen up. The Scaffold takes the inset the keyboard covers
+/// off the bottom, so a focused field stays above it.
+class PhoneFrame extends StatelessWidget {
+  const PhoneFrame({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    backgroundColor: Tone.ground.color,
+    resizeToAvoidBottomInset: true,
+    body: Material(
+      color: Tone.ground.color,
+      textStyle: TextStyle(
+        fontFamily: Family.inter.name,
+        fontFamilyFallback: [Family.symbols.name, appleEmoji],
+        fontSize: 14,
+        color: Tone.text.color,
+      ),
+      child: child,
+    ),
+  );
 }

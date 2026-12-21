@@ -1,5 +1,6 @@
 import "package:desk/app/tone.dart";
 import "package:desk/keyboard/model/command.dart";
+import "package:desk/keyboard/model/key_hints.dart";
 import "package:material_ui/material_ui.dart";
 
 class Keystroke extends StatelessWidget {
@@ -18,6 +19,7 @@ class Keystroke extends StatelessWidget {
   );
 
   @override
-  Widget build(BuildContext context) =>
-      Text(command.keys, maxLines: 1, style: style(size));
+  Widget build(BuildContext context) => KeyHints.shown
+      ? Text(command.keys, maxLines: 1, style: style(size))
+      : const SizedBox.shrink();
 }

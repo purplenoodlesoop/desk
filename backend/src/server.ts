@@ -2,6 +2,7 @@ import type { ConnectRouter } from "@connectrpc/connect";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
 import { chmod, rm } from "node:fs/promises";
 import type { Server } from "node:net";
+import { emojiPath, serveEmoji } from "./host/emoji.ts";
 import { isPeer, listener } from "./host/listen.ts";
 import type { Desk } from "./desk.ts";
 import type { Bus } from "./events/bus.ts";
@@ -26,6 +27,8 @@ export type ServerDeps = {
   readonly bus: Bus;
   readonly images: Images;
   readonly log: Log;
+  /** The Mac's emoji font for the phone, made on first ask; absent elsewhere. */
+  readonly emoji?: () => Promise<string | undefined>;
 };
 
 const routes =
@@ -67,12 +70,29 @@ const listening = (server: Server, listen: (done: () => void) => void): Promise<
  * is tried again until it works.
  */
 export const serve = async (sockets: { readonly app: string; readonly programs: string }, deps: ServerDeps, island?: Island): Promise<Served> => {
-  const handler = connectNodeAdapter({
+  const api = connectNodeAdapter({
     routes: routes(deps),
     interceptors: [refusals(deps.log)],
     readMaxBytes: 64 * 1024 * 1024,
     writeMaxBytes: 64 * 1024 * 1024,
   });
+  // One plain path beside the API: the Mac's emoji font, for the phone.
+  const { emoji } = deps;
+  const handler: typeof api = (request, response) => {
+    if (
+      emoji !== undefined &&
+      !("stream" in request) &&
+      !("stream" in response) &&
+      (request.method === "GET" || request.method === "HEAD") &&
+      request.url?.split("?")[0] === emojiPath
+    ) {
+      serveEmoji(request, response, emoji).catch((error: unknown) => {
+        deps.log(`emoji: ${describe(error)}`);
+      });
+      return;
+    }
+    api(request, response);
+  };
   const servers: Server[] = [];
   for (const [protocol, path] of [
     ["http2", sockets.app],

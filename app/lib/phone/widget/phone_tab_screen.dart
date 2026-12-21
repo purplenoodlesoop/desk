@@ -68,12 +68,9 @@ class _Tab extends StatelessWidget {
     if (project == null || entry == null) {
       return const _Gone();
     }
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(6, 0, 6, 6),
-      child: entry.kind == TabKind.TAB_KIND_SHELL
-          ? ShellCard(project: project, tab: entry)
-          : ClaudeCard(project: project, tab: entry),
-    );
+    return entry.kind == TabKind.TAB_KIND_SHELL
+        ? ShellCard(project: project, tab: entry, bare: true)
+        : ClaudeCard(project: project, tab: entry, bare: true);
   }
 }
 

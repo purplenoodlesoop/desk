@@ -741,14 +741,34 @@ in place of the iOS build once planned.
   (10.66.0.22:7740), forge (10.66.0.2:7740) and the work Mac
   (10.66.0.41:7740). Each deskd admits the phone's island address in its
   `peers`, and this Mac's deskd listens on island for it.
-- **One tab at a time.** The home screen is the machine → project → tab tree
-  with the sidebar's marks (working, needs you, unseen), hidden tabs left
-  out, and above it every tab that needs the owner, one tap from opening. A
-  tab opens full screen: a Claude or agent tab's conversation with its
-  questions, queue, composer, interrupt, model and effort; a shell with the
-  on-screen keyboard. No splits; back returns to the tree. The phone moves
-  no machine's window and reports nothing as seen, so a tab read on the
-  phone stays unseen on the Mac.
+- **One tab at a time.** The home screen is every tab that needs the owner,
+  one tap from opening, then each machine as a card: its projects are folders
+  that close and open (which are closed is kept on the phone), and each tab
+  inside is an outlined card with the sidebar's marks (working, needs you,
+  unseen), hidden tabs left out. A tab opens full screen, edge to edge with
+  no frame: a Claude or agent tab's conversation with its questions, queue,
+  composer, interrupt, model and effort; a shell with the on-screen keyboard.
+  The keyboard pushes the screen up, so the focused field stays above it. No
+  splits; back returns to the tree.
+- **Apple's emoji.** The phone draws emoji as the Mac does, from the Mac's
+  own Apple Color Emoji, which never ships in the app: a Mac's deskd makes a
+  copy of the system font (one face, its 96 px bitmaps, a tenth of the file)
+  on the first ask and serves it at `/emoji/apple.ttf` on its HTTP/1.1 port to
+  its peers alone. The phone fetches it once from the first machine that
+  serves it, in the background and carrying on a cut download, keeps it in
+  its own files and loads it; until then the system's emoji are shown.
+- **Limits on each machine's card:** the same windows the Mac's sidebar card
+  shows (the weekly limit with its percent and reset, and any model's own),
+  read from that machine's deskd. Machines on one Claude account show the
+  same numbers; a machine whose agent reports no limits (the work Mac on
+  Kiro) shows none, never 0%.
+- **No keyboard hints.** The phone has no shortcuts, so it shows no ⌘, ⌥, ⌃
+  or Esc anywhere: tooltips name the action alone, the composer says
+  "Message" beside its send and stop buttons, and a queued message offers
+  "Steer now". One switch, set where the form is chosen, says so.
+- **Nothing seen from the phone.** The phone moves no machine's window and
+  reports nothing as seen, so a tab read on the phone stays unseen on the
+  Mac.
 - **Notifications** while the app runs: a quiet persistent notification keeps
   it connected (a foreground service), and a tab that starts needing the
   owner notifies once; a tap opens it. What already waited when the phone

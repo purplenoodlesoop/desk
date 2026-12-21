@@ -6,10 +6,12 @@ import "package:desk/app/tone.dart";
 import "package:desk/machine/model/machine.dart";
 import "package:desk/machine/widget/machine_set.dart";
 import "package:desk/phone/phone_router.gr.dart";
+import "package:desk/phone/store/folds.dart";
 import "package:desk/phone/widget/machine_section.dart";
 import "package:desk/phone/widget/needs_you.dart";
 import "package:desk/phone/widget/update_banner.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
 /// The phone's home: what needs the owner, then every machine's projects
@@ -22,6 +24,8 @@ class PhoneHomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final set = MachineSet.of(context);
     final machines = set?.machines ?? const IListConst<Machine>([]);
+    final closed = context.state(folded);
+    void fold(String key) => unawaited(context.fire(foldToggled, key));
     return SafeArea(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -58,7 +62,11 @@ class PhoneHomeScreen extends StatelessWidget {
                 for (final machine in machines)
                   OnMachine(
                     machine: machine,
-                    child: MachineSection(name: machine.name),
+                    child: MachineSection(
+                      name: machine.name,
+                      folded: closed,
+                      onFold: fold,
+                    ),
                   ),
               ],
             ),

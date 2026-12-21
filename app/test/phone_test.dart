@@ -1,3 +1,5 @@
+import "dart:io";
+
 import "package:caffeine/caffeine.dart";
 import "package:desk/app/theme.dart";
 import "package:desk/attention/store/needing_you.dart";
@@ -7,9 +9,12 @@ import "package:desk/claude/model/transcript.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/store/refused.dart";
 import "package:desk/claude/store/transcripts.dart";
+import "package:desk/claude/widget/claude_card.dart";
+import "package:desk/claude/widget/composer_box.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:desk/gen/desk/v1/status.pb.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
+import "package:desk/keyboard/model/key_hints.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/link.dart";
 import "package:desk/machine/model/machine.dart";
@@ -17,11 +22,14 @@ import "package:desk/machine/store/machines.dart";
 import "package:desk/machine/store/remote.dart";
 import "package:desk/machine/store/screen.dart";
 import "package:desk/phone/model/alert.dart";
+import "package:desk/phone/model/apple_emoji.dart";
 import "package:desk/phone/model/machine_list.dart";
 import "package:desk/phone/model/phone_update.dart";
 import "package:desk/phone/phone_router.dart";
 import "package:desk/phone/store/alerts.dart";
+import "package:desk/phone/store/folds.dart";
 import "package:desk/phone/store/update.dart";
+import "package:desk/phone/widget/machine_section.dart";
 import "package:desk/phone/widget/phone_app.dart";
 import "package:desk/shell/model/feed.dart";
 import "package:desk/shell/store/shells.dart";
@@ -72,35 +80,55 @@ Set<StoreOverride> get _quiet => {
 };
 
 /// forge as the phone opens it: remote, its window moves going nowhere.
-Scope _forge(WorkspaceSnapshot snapshot, {IMap<String, Transcript>? said}) =>
-    Scope(
-      overrides: {
-        ..._quiet,
-        link.overrideWith(Store.accum((_) => const Link.up())),
-        remoteMachine.overrideWith(Store.accum((_) => "forge")),
-        deskWorkspace.overrideWith(
-          Store.accum((ctx) {
-            ctx.on(_next, (next) async* {
-              yield next;
-            });
-            return snapshot;
-          }),
+Scope _forge(
+  WorkspaceSnapshot snapshot, {
+  IMap<String, Transcript>? said,
+  StatusSnapshot? limits,
+}) => Scope(
+  overrides: {
+    ..._quiet,
+    if (limits != null) status.overrideWith(Store.accum((_) => limits)),
+    link.overrideWith(Store.accum((_) => const Link.up())),
+    remoteMachine.overrideWith(Store.accum((_) => "forge")),
+    deskWorkspace.overrideWith(
+      Store.accum((ctx) {
+        ctx.on(_next, (next) async* {
+          yield next;
+        });
+        return snapshot;
+      }),
+    ),
+    screen.overrideWith(
+      Store.accum(
+        (_) => Screen.remote(
+          machine: "forge",
+          toWindow: <T>(event, value) => Future.value(),
         ),
-        screen.overrideWith(
-          Store.accum(
-            (_) => Screen.remote(
-              machine: "forge",
-              toWindow: <T>(event, value) => Future.value(),
-            ),
-          ),
-        ),
-        transcripts.overrideWith(
-          Store.accum((_) => said ?? const IMapConst<String, Transcript>({})),
-        ),
-      },
-    );
+      ),
+    ),
+    transcripts.overrideWith(
+      Store.accum((_) => said ?? const IMapConst<String, Transcript>({})),
+    ),
+  },
+);
 
-Future<void> _phone(WidgetTester tester, Scope forge) async {
+final class _RealHttp extends HttpOverrides {}
+
+final class _MemoryShelf implements FoldShelf {
+  ISet<String>? saved;
+
+  @override
+  Future<ISet<String>?> read() async => saved;
+
+  @override
+  Future<void> write(ISet<String> folded) async => saved = folded;
+}
+
+Future<void> _phone(
+  WidgetTester tester,
+  Scope forge, {
+  _MemoryShelf? shelf,
+}) async {
   tester.view
     ..physicalSize = const Size(420, 900)
     ..devicePixelRatio = 1;
@@ -114,6 +142,7 @@ Future<void> _phone(WidgetTester tester, Scope forge) async {
         ),
       ),
       phoneUpdate.overrideWith(Store.accum((_) => const PhoneUpdate.current())),
+      foldShelf.overrideWith(Store.accum((_) => shelf ?? _MemoryShelf())),
     },
   );
   addTearDown(app.dispose);
@@ -123,8 +152,9 @@ Future<void> _phone(WidgetTester tester, Scope forge) async {
       child: MaterialApp.router(
         theme: Brightness.dark.desk,
         routerConfig: PhoneRouter().config(),
-        builder: (context, child) =>
-            PhoneMachines(child: Material(child: child)),
+        builder: (context, child) => PhoneMachines(
+          child: PhoneFrame(child: child ?? const SizedBox.shrink()),
+        ),
       ),
     ),
   );
@@ -287,5 +317,205 @@ void main() {
 
     expect(remoteOf(local: false).read(viewReport).windowFocused, isFalse);
     expect(remoteOf(local: true).read(viewReport).windowFocused, isTrue);
+  });
+
+  testWidgets("each machine is a card; a project is a folder that closes and "
+      "opens again, remembered; each tab is an outlined card", (tester) async {
+    final shelf = _MemoryShelf();
+    await _phone(
+      tester,
+      _forge(_snapshot([_tab("527"), _tab("530")])),
+      shelf: shelf,
+    );
+    final card = tester.widget<Container>(
+      find
+          .descendant(
+            of: find.byType(MachineSection),
+            matching: find.byType(Container),
+          )
+          .first,
+    );
+    expect((card.decoration! as BoxDecoration).border, isNotNull);
+    expect(find.byType(TabCardOutline), findsNWidgets(2));
+    final outline = tester.widget<Container>(
+      find
+          .descendant(
+            of: find.byType(TabCardOutline).first,
+            matching: find.byType(Container),
+          )
+          .first,
+    );
+    expect((outline.decoration! as BoxDecoration).border, isNotNull);
+
+    await tester.tap(find.text("mobile"));
+    await tester.pumpAndSettle();
+    expect(find.byType(TabCardOutline), findsNothing);
+    expect(shelf.saved, contains("forge/mobile"));
+
+    await tester.tap(find.text("mobile"));
+    await tester.pumpAndSettle();
+    expect(find.byType(TabCardOutline), findsNWidgets(2));
+    expect(shelf.saved, isNot(contains("forge/mobile")));
+  });
+
+  testWidgets("an open session fills the screen edge to edge, and its "
+      "composer stays above the keyboard", (tester) async {
+    await _phone(
+      tester,
+      _forge(
+        _snapshot([_tab("635", attention: Attention.ATTENTION_NEEDS_YOU)]),
+      ),
+    );
+    await tester.tap(find.text("mobile · forge · needs you"));
+    await tester.pumpAndSettle();
+    final session = tester.getRect(find.byType(ClaudeCard));
+    expect(session.left, 0);
+    expect(session.right, 420);
+    final frame = tester.widget<AnimatedContainer>(
+      find
+          .descendant(
+            of: find.byType(ClaudeCard),
+            matching: find.byType(AnimatedContainer),
+          )
+          .first,
+    );
+    expect(
+      (frame.decoration! as BoxDecoration).borderRadius,
+      BorderRadius.zero,
+    );
+
+    tester.view.viewInsets = const FakeViewPadding(bottom: 320);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(find.byType(ComposerBox)).bottom,
+      lessThanOrEqualTo(900 - 320),
+    );
+  });
+
+  test("the Mac's emoji are fetched whole, and a download cut short carries "
+      "on from where it stopped", () async {
+    final font = List<int>.generate(100000, (i) => i % 251);
+    var cut = true;
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      final range = request.headers.value(HttpHeaders.rangeHeader);
+      final start = range == null
+          ? 0
+          : int.parse(range.substring(6, range.length - 1));
+      final response = request.response;
+      if (start > 0) {
+        response
+          ..statusCode = HttpStatus.partialContent
+          ..headers.set(
+            HttpHeaders.contentRangeHeader,
+            "bytes $start-${font.length - 1}/${font.length}",
+          );
+      }
+      response.contentLength = font.length - start;
+      if (cut) {
+        cut = false;
+        // Headers for the whole font, then the connection drops part way.
+        final socket = await response.detachSocket();
+        socket.add(font.sublist(0, 40000));
+        await socket.flush();
+        socket.destroy();
+        return;
+      }
+      response.add(font.sublist(start));
+      await response.close();
+    });
+    final dir = await Directory.systemTemp.createTemp("emoji");
+    addTearDown(() => dir.delete(recursive: true));
+    final into = File("${dir.path}/apple-emoji.ttf");
+    // The API port is the font port minus one.
+    final address = "127.0.0.1:${server.port - 1}";
+    // The test binding fakes HTTP; this one talks to the local server.
+    Future<bool> fetch() => HttpOverrides.runWithHttpOverrides(
+      () => AppleEmoji.fetch(address, into),
+      _RealHttp(),
+    );
+    expect(await fetch(), isFalse);
+    expect(into.existsSync(), isFalse);
+    expect(File("${into.path}.part").lengthSync(), 40000);
+    expect(await fetch(), isTrue);
+    expect(into.readAsBytesSync(), font);
+  });
+
+  testWidgets("the phone hints at no keyboard shortcut: no ⌘, ⌥, ⌃ or Esc "
+      "on its home or in a session mid-turn with a queued message", (
+    tester,
+  ) async {
+    KeyHints.hide();
+    addTearDown(KeyHints.show);
+    final working = Transcript.loaded(
+      sequence: 1,
+      state: ClaudeTabState(
+        tabId: "635",
+        turn: TurnState.TURN_STATE_WORKING,
+        queue: [QueuedMessage(id: "m", text: "then check the archive")],
+      ),
+      items: const IListConst([]),
+    );
+    await _phone(
+      tester,
+      _forge(
+        _snapshot([_tab("635", attention: Attention.ATTENTION_NEEDS_YOU)]),
+        said: IMap({"635": working}),
+      ),
+    );
+    void noKeys() {
+      final shown = [
+        for (final widget in tester.allWidgets)
+          switch (widget) {
+            Text(:final data, :final textSpan) =>
+              data ?? textSpan?.toPlainText() ?? "",
+            RichText(:final text) => text.toPlainText(),
+            Tooltip(:final message, :final richMessage) =>
+              message ?? richMessage?.toPlainText() ?? "",
+            _ => "",
+          },
+      ].join("\n");
+      for (final key in ["⌘", "⌥", "⌃", "Esc"]) {
+        expect(shown, isNot(contains(key)), reason: key);
+      }
+    }
+
+    noKeys();
+    await tester.tap(find.text("mobile · forge · needs you"));
+    await tester.pumpAndSettle();
+    expect(find.text("Steer now"), findsOneWidget);
+    noKeys();
+  });
+
+  testWidgets("each machine's card shows its limits; a machine that reports "
+      "none shows none, not 0%", (tester) async {
+    final week = StatusSnapshot(
+      usage: Usage(
+        known: true,
+        windows: [
+          UsageWindow(
+            kind: "seven_day",
+            label: "Weekly limit",
+            utilization: 0.37,
+          ),
+        ],
+      ),
+    );
+    await _phone(tester, _forge(_snapshot([_tab("527")]), limits: week));
+    expect(find.text("Weekly limit"), findsOneWidget);
+    expect(find.textContaining("37%"), findsOneWidget);
+  });
+
+  testWidgets("a machine with no limits, such as the work Mac on Kiro, shows "
+      "no usage at all", (tester) async {
+    await _phone(
+      tester,
+      _forge(_snapshot([_tab("527")]), limits: StatusSnapshot(usage: Usage())),
+    );
+    expect(find.text("Weekly limit"), findsNothing);
+    expect(find.textContaining("%"), findsNothing);
+    expect(find.text("not known yet"), findsNothing);
   });
 }

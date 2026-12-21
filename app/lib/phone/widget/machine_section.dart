@@ -1,24 +1,41 @@
 import "dart:async";
 
 import "package:auto_route/auto_route.dart";
+import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/app/when.dart";
+import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/link.dart";
 import "package:desk/phone/phone_router.gr.dart";
+import "package:desk/status/widget/usage_card.dart";
 import "package:desk/workspace/model/tab_labels.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:desk/workspace/widget/counts.dart";
+import "package:desk/workspace/widget/disclosure.dart";
 import "package:desk/workspace/widget/tab_face.dart";
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
-import "package:material_ui/material_ui.dart";
+import "package:material_ui/material_ui.dart" hide Tab;
 
-/// One machine on the phone: its name and whether it answers, then its
-/// projects with the tabs the sidebar lists. A tab opens full screen.
+/// One machine on the phone, as a card: its name and whether it answers,
+/// then its projects as folders that open and close, each tab inside an
+/// outlined card of its own. A tab opens full screen.
 class MachineSection extends StatelessWidget {
-  const MachineSection({required this.name, super.key});
+  const MachineSection({
+    required this.name,
+    this.folded = const ISetConst<String>({}),
+    this.onFold,
+    super.key,
+  });
 
   final String name;
+
+  /// The closed folders, as `machine/project` keys.
+  final ISet<String> folded;
+
+  /// Opens or closes the folder of a project, by its key.
+  final ValueChanged<String>? onFold;
 
   @override
   Widget build(BuildContext context) {
@@ -27,65 +44,151 @@ class MachineSection extends StatelessWidget {
         .state(workspace)
         .projects
         .where((project) => project.listedTabs.isNotEmpty);
-    return Padding(
-      padding: const EdgeInsets.only(top: 14),
+    return Container(
+      margin: const EdgeInsets.only(top: 12),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
+      decoration: BoxDecoration(
+        color: Tone.card.color,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: Tone.edge.color),
+      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Padding(
-            padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
+            padding: const EdgeInsets.only(bottom: 4),
             child: Row(
               spacing: 8,
               children: [
                 Text(
                   name,
                   style: TextStyle(
-                    fontSize: 15,
+                    fontSize: 16,
                     fontWeight: FontWeight.w600,
                     color: Tone.bright.color,
                   ),
                 ),
-                Text(switch (state) {
-                  Up() => "",
-                  Connecting() => "connecting…",
-                  Down(:final since) => "offline since ${since.weekdayTime}",
-                }, style: TextStyle(fontSize: 12, color: Tone.quiet.color)),
+                Expanded(
+                  child: Text(
+                    switch (state) {
+                      Up() => "",
+                      Connecting() => "connecting…",
+                      Down(:final since) =>
+                        "offline since ${since.weekdayTime}",
+                    },
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(fontSize: 12, color: Tone.quiet.color),
+                  ),
+                ),
               ],
             ),
           ),
-          for (final project in projects) ...[
+          const UsageCard(onlyKnown: true),
+          if (projects.isEmpty && state is Up)
             Padding(
-              padding: const EdgeInsets.fromLTRB(8, 8, 8, 2),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      project.name,
-                      style: TextStyle(fontSize: 13, color: Tone.muted.color),
-                    ),
-                  ),
-                  ProjectCounts(project: project),
-                ],
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Text(
+                "No open tabs.",
+                style: TextStyle(fontSize: 13, color: Tone.quiet.color),
               ),
             ),
-            for (final tab in project.listedTabs)
-              SizedBox(
-                height: 40,
-                child: Center(
-                  child: TabFace(
-                    tab: tab,
-                    focused: false,
-                    onTap: () => unawaited(
-                      context.router.push(
-                        PhoneTabRoute(machine: name, tab: tab.id),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-          ],
+          for (final project in projects)
+            ProjectFolder(
+              machine: name,
+              project: project,
+              open: !folded.contains("$name/${project.id}"),
+              onFold: () => onFold?.call("$name/${project.id}"),
+            ),
         ],
       ),
     );
   }
+}
+
+/// A project as a folder: tapping its row opens or closes it; open, its
+/// tabs follow as outlined cards.
+class ProjectFolder extends StatelessWidget {
+  const ProjectFolder({
+    required this.machine,
+    required this.project,
+    required this.open,
+    required this.onFold,
+    super.key,
+  });
+
+  final String machine;
+  final Project project;
+  final bool open;
+  final VoidCallback onFold;
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      Press(
+        onTap: onFold,
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(8)),
+        child: SizedBox(
+          height: 40,
+          child: Row(
+            spacing: 6,
+            children: [
+              Disclosure(open: open, onTap: onFold),
+              Expanded(
+                child: Text(
+                  project.name,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w500,
+                    color: Tone.text.color,
+                  ),
+                ),
+              ),
+              ProjectCounts(project: project),
+            ],
+          ),
+        ),
+      ),
+      if (open)
+        Padding(
+          padding: const EdgeInsets.only(left: 22, bottom: 6),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 6,
+            children: [
+              for (final tab in project.listedTabs)
+                TabCardOutline(
+                  tab: tab,
+                  onTap: () => unawaited(
+                    context.router.push(
+                      PhoneTabRoute(machine: machine, tab: tab.id),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+    ],
+  );
+}
+
+/// One tab on the phone's home: an outlined card, never shown as selected,
+/// with the tab's kind, name and marks.
+class TabCardOutline extends StatelessWidget {
+  const TabCardOutline({required this.tab, required this.onTap, super.key});
+
+  final Tab tab;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    height: 46,
+    alignment: Alignment.centerLeft,
+    decoration: BoxDecoration(
+      borderRadius: BorderRadius.circular(11),
+      border: Border.all(color: Tone.edge.color),
+    ),
+    child: TabFace(tab: tab, focused: false, onTap: onTap),
+  );
 }

@@ -8,12 +8,19 @@ import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
 class UsageCard extends StatelessWidget {
-  const UsageCard({super.key});
+  const UsageCard({this.onlyKnown = false, super.key});
+
+  /// Shows nothing at all where the machine reports no limits (an agent with
+  /// none, such as Kiro), rather than "not known yet": the phone's form.
+  final bool onlyKnown;
 
   @override
   Widget build(BuildContext context) {
     final up = context.state(link) is Up;
     final usage = up ? context.state(status).usage : Usage();
+    if (onlyKnown && (!usage.known || usage.windows.isEmpty)) {
+      return const SizedBox.shrink();
+    }
     final stopped = usage.sendsStoppedUntil.time;
     final resets = {
       for (final window in usage.windows) window.resetsAt.time?.weekdayTime,
