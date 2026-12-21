@@ -31,6 +31,9 @@ const placementOf = (placement: OpenRequest["placement"]): Placement => {
     case "beside": {
       return { kind: "beside", target: where.value.tabId, edge: edgeOf(where.value.edge) };
     }
+    case "offscreen": {
+      return { kind: "offscreen" };
+    }
     case "alone":
     case undefined: {
       return { kind: "alone" };
@@ -40,8 +43,19 @@ const placementOf = (placement: OpenRequest["placement"]): Placement => {
 
 export const tabsService = (desk: Desk): ServiceImpl<typeof Tabs> => ({
   open: async (request) => ({
-    tabId: await desk.openTab(request.projectId, whatOf(request.what), placementOf(request.placement)),
+    tabId: await desk.openTab(request.projectId, whatOf(request.what), placementOf(request.placement), {
+      labels: request.labels,
+      instructions: request.instructions,
+      model: request.model,
+      permissionMode: request.permissionMode,
+      cwd: request.cwd,
+      prompt: request.prompt,
+    }),
   }),
+  setLabels: (request) => {
+    desk.setLabels(request.tabId, request.labels);
+    return {};
+  },
   close: (request) => ({ needsConfirmation: desk.closeTab(request.tabId, request.duringTurnConfirmed) }),
   rename: (request) => {
     desk.renameTab(request.tabId, request.name);

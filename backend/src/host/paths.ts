@@ -4,6 +4,8 @@ import { join } from "node:path";
 export type Paths = {
   readonly home: string;
   readonly socket: string;
+  /** Where programs in other languages reach the API over HTTP/1.1. */
+  readonly programsSocket: string;
   readonly database: string;
   readonly pastes: string;
   readonly images: string;
@@ -15,6 +17,7 @@ export const pathsFrom = (env: Readonly<Record<string, string | undefined>>): Pa
   return {
     home,
     socket: join(home, "deskd.sock"),
+    programsSocket: join(home, "deskd-http.sock"),
     database: join(home, "desk.sqlite"),
     pastes: join(home, "pastes"),
     images: join(home, "images"),

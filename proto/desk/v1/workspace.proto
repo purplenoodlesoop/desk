@@ -63,6 +63,9 @@ message Tab {
   // For an agent tab: which configured ACP agent it runs, and its name.
   string agent_id = 9;
   string agent_name = 10;
+  // What the program that opened the tab labelled it with; desk reads
+  // source, ticket, role, link and hidden (see the spec's Labeled sessions).
+  map<string, string> labels = 11;
 }
 
 // A folder and its tabs. focused_tab is the tab last focused in it, where a

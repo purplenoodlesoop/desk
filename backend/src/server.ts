@@ -1,7 +1,8 @@
 import type { ConnectRouter } from "@connectrpc/connect";
 import { connectNodeAdapter } from "@connectrpc/connect-node";
 import { chmod, rm } from "node:fs/promises";
-import { createServer, type Http2Server } from "node:http2";
+import type { Server } from "node:net";
+import { isPeer, listener } from "./host/listen.ts";
 import type { Desk } from "./desk.ts";
 import type { Bus } from "./events/bus.ts";
 import { Claude } from "./gen/desk/v1/claude_pb.js";
@@ -11,7 +12,7 @@ import { Status } from "./gen/desk/v1/status_pb.js";
 import { Tabs } from "./gen/desk/v1/tabs_pb.js";
 import { Workspace } from "./gen/desk/v1/workspace_pb.js";
 import type { Images } from "./host/images.ts";
-import type { Log } from "./host/log.ts";
+import { describe, type Log } from "./host/log.ts";
 import { claudeService } from "./rpc/claude.ts";
 import { refusals } from "./rpc/errors.ts";
 import { eventsService } from "./rpc/events.ts";
@@ -38,28 +39,89 @@ const routes =
     router.service(Events, eventsService(deps.bus));
   };
 
-export const serve = async (socket: string, deps: ServerDeps): Promise<Http2Server> => {
-  await rm(socket, { force: true });
-  const server = createServer(
-    connectNodeAdapter({
-      routes: routes(deps),
-      interceptors: [refusals(deps.log)],
-      readMaxBytes: 64 * 1024 * 1024,
-      writeMaxBytes: 64 * 1024 * 1024,
-    }),
-  );
-  const previous = process.umask(0o177);
-  try {
-    await new Promise<void>((resolve, reject) => {
-      server.once("error", reject);
-      server.listen(socket, () => {
-        server.off("error", reject);
-        resolve();
-      });
+export type Island = {
+  readonly host: string;
+  readonly port: number;
+  /** The island addresses served; every other peer is refused. */
+  readonly peers: ReadonlySet<string>;
+};
+
+export type Served = { readonly close: () => void };
+
+const retryMs = 15_000;
+
+const listening = (server: Server, listen: (done: () => void) => void): Promise<void> =>
+  new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    listen(() => {
+      server.off("error", reject);
+      resolve();
     });
-  } finally {
-    process.umask(previous);
+  });
+
+/**
+ * Serves the app over HTTP/2 and programs over HTTP/1.1: on the Unix sockets
+ * [sockets] names, and on the island address when one is given (HTTP/1.1 on
+ * the next port), there only to the peers listed. The island address may not
+ * exist yet when deskd starts (the network comes up after it), so binding it
+ * is tried again until it works.
+ */
+export const serve = async (sockets: { readonly app: string; readonly programs: string }, deps: ServerDeps, island?: Island): Promise<Served> => {
+  const handler = connectNodeAdapter({
+    routes: routes(deps),
+    interceptors: [refusals(deps.log)],
+    readMaxBytes: 64 * 1024 * 1024,
+    writeMaxBytes: 64 * 1024 * 1024,
+  });
+  const servers: Server[] = [];
+  for (const [protocol, path] of [
+    ["http2", sockets.app],
+    ["http1", sockets.programs],
+  ] as const) {
+    await rm(path, { force: true });
+    const local = listener(protocol, handler, () => true);
+    const previous = process.umask(0o177);
+    try {
+      await listening(local, (done) => {
+        local.listen(path, done);
+      });
+    } finally {
+      process.umask(previous);
+    }
+    await chmod(path, 0o600);
+    servers.push(local);
   }
-  await chmod(socket, 0o600);
-  return server;
+  let stopped = false;
+  const bind = (protocol: "http2" | "http1", host: string, port: number, peers: ReadonlySet<string>): void => {
+    if (stopped) {
+      return;
+    }
+    const remote = listener(protocol, handler, (peer) => isPeer(peers, peer.remoteAddress));
+    listening(remote, (done) => {
+      remote.listen(port, host, done);
+    }).then(
+      () => {
+        servers.push(remote);
+        deps.log(`deskd also listening on ${host}:${String(port)} (${protocol}) for ${[...peers].join(", ")}`);
+      },
+      (error: unknown) => {
+        deps.log(`deskd could not listen on ${host}:${String(port)} yet: ${describe(error)}`);
+        setTimeout(() => {
+          bind(protocol, host, port, peers);
+        }, retryMs).unref();
+      },
+    );
+  };
+  if (island !== undefined) {
+    bind("http2", island.host, island.port, island.peers);
+    bind("http1", island.host, island.port + 1, island.peers);
+  }
+  return {
+    close: () => {
+      stopped = true;
+      for (const server of servers) {
+        server.close();
+      }
+    },
+  };
 };

@@ -64,3 +64,22 @@ await test("any sequence of layout changes leaves valid trees, one focus, and ta
     { numRuns: 300 },
   );
 });
+
+await test("a program's labels are set and removed key by key, never left empty, and name the tab #ticket · role unless the owner named it", async () => {
+  const { displayName } = await import("../src/rpc/convert.ts");
+  const tab: layout.Tab = { id: "t", name: "Claude", customName: undefined, binding: { kind: "shell", command: undefined } };
+  const base = layout.addProject(layout.emptyWorkspace, { id: "p", folder: "/p", name: "p" });
+  assert.ok(base.ok);
+  const opened = layout.openTab(base.workspace, "p", tab, { kind: "offscreen" }, "b");
+  assert.ok(opened.ok);
+  assert.equal(opened.workspace.window.root, undefined);
+  const labelled = layout.setLabels(opened.workspace, "t", { ticket: "#12", role: "build", source: "loop" });
+  assert.ok(labelled.ok);
+  const found = layout.findTab(labelled.workspace, "t");
+  assert.ok(found !== undefined);
+  assert.equal(displayName(found), "#12 · build");
+  assert.equal(displayName({ ...found, customName: "mine" }), "mine");
+  const cleared = layout.setLabels(labelled.workspace, "t", { ticket: "", role: "", source: "" });
+  assert.ok(cleared.ok);
+  assert.equal(layout.findTab(cleared.workspace, "t")?.labels, undefined);
+});

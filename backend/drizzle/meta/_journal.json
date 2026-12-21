@@ -36,6 +36,13 @@
       "when": 1797800000000,
       "tag": "0004_spend",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1797810000000,
+      "tag": "0005_labeled_tabs",
+      "breakpoints": true
     }
   ]
 }

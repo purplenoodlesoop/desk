@@ -11,6 +11,7 @@ export type SessionSpec = {
   readonly permissionMode: PermissionMode | undefined;
   readonly model: string | undefined;
   readonly effort: EffortLevel | undefined;
+  readonly instructions?: string;
   readonly canUseTool: CanUseTool;
   readonly stderr: (data: string) => void;
   readonly onEffort: (level: string) => void;
@@ -31,7 +32,10 @@ export const sessionOptions = (spec: SessionSpec): Options => ({
   settingSources: ["user", "project", "local"],
   settings: { forceLoginMethod: "claudeai" },
   settingsDelivery: "initialize",
-  systemPrompt: { type: "preset", preset: "claude_code" },
+  systemPrompt:
+    spec.instructions === undefined
+      ? { type: "preset", preset: "claude_code" }
+      : { type: "preset", preset: "claude_code", append: spec.instructions },
   allowDangerouslySkipPermissions: true,
   thinking: { type: "adaptive", display: "summarized" },
   includePartialMessages: true,

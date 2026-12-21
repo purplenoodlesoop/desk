@@ -72,6 +72,8 @@ export type SessionInit = {
   readonly tabId: string;
   readonly cwd: string;
   readonly binding: ClaudeBinding;
+  /** Instructions a program gave the tab, appended to Claude's system prompt. */
+  readonly instructions?: string;
   readonly queue: queueOps.Queue;
   readonly draft: Draft;
 };
@@ -794,6 +796,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
         permissionMode: asPermissionMode(self.permissionMode),
         model: self.model,
         effort: asEffort(self.effort),
+        ...(init.instructions === undefined ? {} : { instructions: init.instructions }),
         canUseTool: requests.canUseTool,
         stderr: (data) => {
           context.log(`claude tab ${init.tabId} stderr: ${data.trim().slice(0, 500)}`);

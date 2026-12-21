@@ -38,11 +38,19 @@ export type AgentBinding = {
 
 export type Binding = ClaudeBinding | ShellBinding | AgentBinding;
 
+export type Labels = Readonly<Record<string, string>>;
+
 export type Tab = {
   readonly id: string;
   readonly name: string;
   readonly customName: string | undefined;
   readonly binding: Binding;
+  /* What a program that opened the tab labelled it with, the instructions
+     appended to Claude's system prompt, and a working folder other than the
+     project's (see the spec's Labeled sessions). */
+  readonly labels?: Labels;
+  readonly instructions?: string;
+  readonly cwd?: string;
 };
 
 /* A project is a folder and its tabs. Which tabs are on screen, and how,
@@ -88,7 +96,8 @@ export type Change =
 
 export type Placement =
   | { readonly kind: "alone" }
-  | { readonly kind: "beside"; readonly target: string; readonly edge: Edge };
+  | { readonly kind: "beside"; readonly target: string; readonly edge: Edge }
+  | { readonly kind: "offscreen" };
 
 export const emptyWorkspace: Workspace = {
   projects: [],
@@ -318,6 +327,9 @@ export const openTab = (
   }
   const appended = withProject(workspace, { ...project, tabs: [...project.tabs, tab] });
   switch (placement.kind) {
+    case "offscreen": {
+      return done(appended);
+    }
     case "alone": {
       return done(reveal(appended, tab.id, branchId));
     }
@@ -376,6 +388,16 @@ export const updateTab = (workspace: Workspace, tabId: string, update: (tab: Tab
 
 export const renameTab = (workspace: Workspace, tabId: string, name: string): Change =>
   updateTab(workspace, tabId, (tab) => ({ ...tab, customName: name === "" ? undefined : name }));
+
+/** Sets labels: a key with an empty value is removed; with none left the tab has none. */
+export const setLabels = (workspace: Workspace, tabId: string, labels: Labels): Change =>
+  updateTab(workspace, tabId, (tab) => {
+    const merged = Object.fromEntries(
+      Object.entries({ ...tab.labels, ...labels }).filter(([, value]) => value !== ""),
+    );
+    const { labels: _old, ...rest } = tab;
+    return Object.keys(merged).length === 0 ? rest : { ...rest, labels: merged };
+  });
 
 export const reorderTabs = (workspace: Workspace, projectId: string, ids: readonly string[]): Change => {
   const project = findProject(workspace, projectId);

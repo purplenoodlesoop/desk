@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import fc from "fast-check";
 import type { Queue } from "../src/claude/queue.ts";
-import type { Binding, Workspace } from "../src/layout/workspace.ts";
+import type { Binding, Tab, Workspace } from "../src/layout/workspace.ts";
 import { openStore, type Draft, type Stored } from "../src/state/store.ts";
 import type { Spend } from "../src/status/spend.ts";
 import { opsArbitrary, run } from "./workspace-ops.ts";
@@ -53,6 +53,7 @@ type Extras = {
   readonly drafts: readonly (Draft | undefined)[];
   readonly queues: readonly (Queue | undefined)[];
   readonly spends: readonly (Spend | undefined)[];
+  readonly labelled: readonly (Pick<Tab, "labels" | "instructions" | "cwd"> | undefined)[];
 };
 
 const extras: fc.Arbitrary<Extras> = fc.record({
@@ -61,6 +62,23 @@ const extras: fc.Arbitrary<Extras> = fc.record({
   shell: fc.array(shellBinding, { maxLength: 60 }),
   drafts: fc.array(maybe(draft), { maxLength: 60 }),
   queues: fc.array(maybe(queue), { maxLength: 60 }),
+  labelled: fc.array(
+    maybe(
+      fc.record(
+        {
+          labels: fc.dictionary(fc.stringMatching(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,11}$/u), fc.string({ minLength: 1, maxLength: 20 }), {
+            minKeys: 1,
+            maxKeys: 5,
+            noNullPrototype: true,
+          }),
+          instructions: fc.string({ minLength: 1, maxLength: 80 }),
+          cwd: fc.string({ minLength: 1, maxLength: 40 }),
+        },
+        { requiredKeys: [], noNullPrototype: true },
+      ),
+    ),
+    { maxLength: 60 },
+  ),
   spends: fc.array(
     maybe(
       fc.record({
@@ -83,7 +101,7 @@ const decorate = (workspace: Workspace, more: Extras): Stored => {
       ...project,
       tabs: project.tabs.map((tab) => {
         const index = tabIds.indexOf(tab.id);
-        return { ...tab, customName: more.names[index], binding: bindingFor(tab.binding, index) };
+        return { ...tab, customName: more.names[index], binding: bindingFor(tab.binding, index), ...more.labelled[index] };
       }),
     })),
   };

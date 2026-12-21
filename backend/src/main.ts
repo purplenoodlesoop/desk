@@ -10,7 +10,7 @@ import { describe, log } from "./host/log.ts";
 import { loginShell, readLoginEnvironment, resolveExecutable } from "./host/login-env.ts";
 import { pathsFrom } from "./host/paths.ts";
 import { watchForUpdate } from "./host/update.ts";
-import { serve } from "./server.ts";
+import { serve, type Island } from "./server.ts";
 import { openStore } from "./state/store.ts";
 
 const exit = (): void => {
@@ -34,6 +34,32 @@ const agentPath = (): readonly string[] => {
     .filter((dir) => dir.startsWith("/"));
 };
 
+const readSecret = (file: string | undefined): string | undefined => {
+  if (file === undefined) {
+    return undefined;
+  }
+  try {
+    const secret = readFileSync(file, "utf8").trim();
+    return secret === "" ? undefined : secret;
+  } catch {
+    log(`deskd could not read ${file}`);
+    return undefined;
+  }
+};
+
+/* The island address deskd serves other machines on, and which peers: both
+   come from the host (DESK_LISTEN as host:port, DESK_PEERS as a comma list). */
+const islandOf = (env: NodeJS.ProcessEnv): Island | undefined => {
+  const listen = env["DESK_LISTEN"];
+  const at = listen?.lastIndexOf(":") ?? -1;
+  if (listen === undefined || at <= 0) {
+    return undefined;
+  }
+  const port = Number(listen.slice(at + 1));
+  const peers = new Set((env["DESK_PEERS"] ?? "").split(",").map((peer) => peer.trim()).filter((peer) => peer !== ""));
+  return Number.isInteger(port) && port > 0 && peers.size > 0 ? { host: listen.slice(0, at), port, peers } : undefined;
+};
+
 const main = async (): Promise<void> => {
   const paths = pathsFrom(process.env);
   await mkdir(paths.home, { recursive: true, mode: 0o700 });
@@ -41,7 +67,17 @@ const main = async (): Promise<void> => {
   if (login === undefined) {
     log("the login shell's environment could not be read; using deskd's own");
   }
-  const env = cleanEnvironment(login ?? process.env);
+  const ownToken = readSecret(process.env["DESK_CLAUDE_TOKEN_FILE"]);
+  const configDir = process.env["DESK_CLAUDE_CONFIG_DIR"];
+  /* Claude's own settings and sign-in, when the host gives deskd its own: a
+     config directory and a subscription token from a file, never from an
+     argument. Added after the environment is cleaned, which removes every
+     other way a token could come in. */
+  const env = {
+    ...cleanEnvironment(login ?? process.env),
+    ...(configDir === undefined ? {} : { CLAUDE_CONFIG_DIR: configDir }),
+    ...(ownToken === undefined ? {} : { CLAUDE_CODE_OAUTH_TOKEN: ownToken }),
+  };
   const shell = loginShell(login ?? process.env);
   const store = openStore(paths.database);
   const images = createImages(paths.images);
@@ -54,20 +90,21 @@ const main = async (): Promise<void> => {
     agentPath,
     shell,
     claude: () => resolveExecutable("claude", env),
+    ownToken: ownToken !== undefined,
     images,
     paths,
     log,
     now: () => new Date(),
   });
   desk.start();
-  const server = await serve(paths.socket, { desk, bus, images, log });
+  const server = await serve({ app: paths.socket, programs: paths.programsSocket }, { desk, bus, images, log }, islandOf(process.env));
   log(`deskd 0.1.0 listening on ${paths.socket}`);
   const stop = (signal: string): void => {
     log(`deskd stopping on ${signal}`);
     desk.shutdown();
     server.close();
     store.close();
-    rm(paths.socket, { force: true }).then(exit, exit);
+    Promise.all([rm(paths.socket, { force: true }), rm(paths.programsSocket, { force: true })]).then(exit, exit);
   };
   process.once("SIGTERM", () => {
     stop("SIGTERM");

@@ -106,7 +106,13 @@ const attentionOf = (mark: Mark): Attention => {
   }
 };
 
-export const displayName = (tab: Tab): string => tab.customName ?? tab.name;
+/** A tab's name: the owner's own, else "#ticket · role" from its labels, else its automatic name. */
+export const displayName = (tab: Tab): string => {
+  const ticket = tab.labels?.["ticket"];
+  const role = tab.labels?.["role"];
+  const labelled = ticket === undefined || role === undefined ? undefined : `#${ticket.replace(/^#/u, "")} · ${role}`;
+  return tab.customName ?? labelled ?? tab.name;
+};
 
 export const activityOfTurn = (turn: TurnState, backgroundRunning: boolean): Activity => {
   switch (turn) {
@@ -175,6 +181,7 @@ export const workspaceSnapshot = (
             sessionId: sessionOf(tab.binding),
             activity: activityOf(tab.id),
             ...agentFields(tab.binding, agents),
+            labels: { ...tab.labels },
           });
         }),
         focusedTab: project.focusedTab ?? "",

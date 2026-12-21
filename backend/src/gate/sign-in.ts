@@ -34,11 +34,14 @@ export const unknownSignIn: SignIn = {
   plan: undefined,
 };
 
-const verdictOf = (status: z.infer<typeof authStatus>): Verdict => {
+/* A subscription token from `claude setup-token` reads as oauth_token. deskd
+   accepts it only when it put the token there itself, from its token file:
+   every other way a token could arrive was removed from the environment. */
+const verdictOf = (status: z.infer<typeof authStatus>, ownToken: boolean): Verdict => {
   if (!status.loggedIn) {
     return refused("Claude Code is not signed in");
   }
-  if (status.authMethod !== "claude.ai") {
+  if (status.authMethod !== "claude.ai" && !(ownToken && status.authMethod === "oauth_token")) {
     return refused(`Claude Code is signed in with ${status.authMethod ?? "an unknown method"}, not claude.ai`);
   }
   if (status.apiProvider !== "firstParty") {
@@ -87,14 +90,14 @@ const unreadable = (output: string, failure: string | undefined): string => {
   return said === "" ? "claude auth status printed nothing" : `claude auth status printed no sign-in status: ${said}`;
 };
 
-export const judgeSignIn = (output: string, now: Date, failure?: string): SignIn => {
+export const judgeSignIn = (output: string, now: Date, failure?: string, ownToken = false): SignIn => {
   const parsed = authStatus.safeParse(statusIn(output));
   if (!parsed.success) {
     return { ...unknownSignIn, verdict: refused(unreadable(output, failure)) };
   }
   const expiresAt = dateOf(parsed.data.loginExpiresAt);
   return {
-    verdict: verdictOf(parsed.data),
+    verdict: verdictOf(parsed.data, ownToken),
     expiresAt,
     expiringSoon:
       expiresAt !== undefined && expiresAt.getTime() - now.getTime() <= reminderWindowMs,

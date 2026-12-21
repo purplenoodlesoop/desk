@@ -1,4 +1,5 @@
 import Database from "better-sqlite3";
+import { z } from "zod";
 import { asc } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
@@ -93,7 +94,16 @@ const bindingOf = (row: typeof tabs.$inferSelect): Binding => {
 };
 
 const tabRow = (tab: Tab, projectId: string, position: number): typeof tabs.$inferInsert => {
-  const common = { id: tab.id, projectId, position, name: tab.name, customName: tab.customName ?? null };
+  const common = {
+    id: tab.id,
+    projectId,
+    position,
+    name: tab.name,
+    customName: tab.customName ?? null,
+    labels: tab.labels === undefined ? null : JSON.stringify(tab.labels),
+    instructions: tab.instructions ?? null,
+    cwd: tab.cwd ?? null,
+  };
   switch (tab.binding.kind) {
     case "claude": {
       return {
@@ -120,6 +130,18 @@ const tabRow = (tab: Tab, projectId: string, position: number): typeof tabs.$inf
       return { ...common, kind: "shell", command: tab.binding.command ?? null };
     }
   }
+};
+
+const labelsSchema = z.record(z.string(), z.string());
+
+/* A tab's labels, instructions and working folder, each only when it has one. */
+const labeledOf = (row: typeof tabs.$inferSelect): Pick<Tab, "labels" | "instructions" | "cwd"> => {
+  const parsed = row.labels === null ? undefined : labelsSchema.safeParse(JSON.parse(row.labels));
+  return {
+    ...(parsed?.success === true ? { labels: parsed.data } : {}),
+    ...(row.instructions === null ? {} : { instructions: row.instructions }),
+    ...(row.cwd === null ? {} : { cwd: row.cwd }),
+  };
 };
 
 const groupBy = <T>(items: readonly T[], key: (item: T) => string): ReadonlyMap<string, readonly T[]> =>
@@ -161,6 +183,7 @@ export const openStore = (file: string): Store => {
           name: tab.name,
           customName: tab.customName ?? undefined,
           binding: bindingOf(tab),
+          ...labeledOf(tab),
         })),
         splits: rootsOf(row.id),
         focusedTab: row.focusedTab ?? undefined,

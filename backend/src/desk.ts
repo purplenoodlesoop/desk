@@ -44,10 +44,22 @@ export type DeskDeps = {
   readonly agentPath: () => readonly string[];
   readonly shell: string;
   readonly claude: () => Promise<string | undefined>;
+  /** Whether deskd signs Claude in with its own subscription token, from a file. */
+  readonly ownToken: boolean;
   readonly images: Images;
   readonly paths: Paths;
   readonly log: Log;
   readonly now: () => Date;
+};
+
+/** What a program opening a tab may add (see the spec's Labeled sessions). */
+export type OpenOptions = {
+  readonly labels?: layout.Labels;
+  readonly instructions?: string;
+  readonly model?: string;
+  readonly permissionMode?: string;
+  readonly cwd?: string;
+  readonly prompt?: string;
 };
 
 export type OpenWhat =
@@ -65,6 +77,47 @@ const signInCheckMs = 60 * 60 * 1000;
 const agentsCheckMs = 60 * 1000;
 
 const emptyDraft: Draft = { text: "", images: [] };
+
+/* A tab as a program asked for it: its labels, instructions, folder, and the
+ model and permission mode its session starts with. */
+/* Label keys are plain names: anything else could be read as something else
+   on its way through JSON and objects (a key named __proto__, say). */
+const labelKey = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/u;
+
+const checkLabels = (labels: layout.Labels): layout.Labels => {
+  const bad = Object.keys(labels).find((key) => !labelKey.test(key));
+  if (bad !== undefined) {
+    throw new RefusedError("invalid", `A label's key is a plain name of letters, digits, ".", "_" or "-", not ${JSON.stringify(bad)}`);
+  }
+  return labels;
+};
+
+const withOptions = (tab: layout.Tab, options: OpenOptions): layout.Tab => {
+  const model = options.model === "" ? undefined : options.model;
+  const permissionMode = options.permissionMode === "" ? undefined : options.permissionMode;
+  const binding: layout.Binding = ((): layout.Binding => {
+    switch (tab.binding.kind) {
+      case "claude": {
+        return { ...tab.binding, model: model ?? tab.binding.model, permissionMode: permissionMode ?? tab.binding.permissionMode };
+      }
+      case "agent": {
+        return { ...tab.binding, model: model ?? tab.binding.model };
+      }
+      case "shell": {
+        return tab.binding;
+      }
+    }
+  })();
+  const labels = Object.fromEntries(Object.entries(checkLabels(options.labels ?? {})).filter(([, value]) => value !== ""));
+  return {
+    ...tab,
+    binding,
+    ...(Object.keys(labels).length === 0 ? {} : { labels }),
+    ...(options.instructions === undefined || options.instructions === "" ? {} : { instructions: options.instructions }),
+    ...(options.cwd === undefined || options.cwd === "" ? {} : { cwd: options.cwd }),
+  };
+};
+
 
 export const createDesk = (deps: DeskDeps) => {
   const self = {
@@ -330,10 +383,11 @@ export const createDesk = (deps: DeskDeps) => {
       },
       {
         tabId,
-        cwd: project.folder,
+        cwd: tab.cwd ?? project.folder,
         binding: tab.binding,
         queue: self.stored.queues.get(tabId) ?? [],
         draft: self.stored.drafts.get(tabId) ?? emptyDraft,
+        ...(tab.instructions === undefined ? {} : { instructions: tab.instructions }),
       },
       {
         state: (value) => {
@@ -416,7 +470,7 @@ export const createDesk = (deps: DeskDeps) => {
       },
       {
         tabId,
-        cwd: project.folder,
+        cwd: tab.cwd ?? project.folder,
         binding: tab.binding,
         queue: self.stored.queues.get(tabId) ?? [],
         draft: self.stored.drafts.get(tabId) ?? emptyDraft,
@@ -551,7 +605,7 @@ export const createDesk = (deps: DeskDeps) => {
       claude === undefined
         ? { ...unknownSignIn, verdict: { kind: "refused" as const, reason: "Claude Code (claude) was not found" } }
         : await readAuthStatus(claude, deps.env, deps.paths.home).then((ran) =>
-            judgeSignIn(ran.stdout, deps.now(), ran.ok ? undefined : ran.failure),
+            judgeSignIn(ran.stdout, deps.now(), ran.ok ? undefined : ran.failure, deps.ownToken),
           );
     self.signIn = next;
     self.plan = next.plan ?? self.plan;
@@ -697,7 +751,7 @@ export const createDesk = (deps: DeskDeps) => {
       }
     },
 
-    openTab: async (projectId: string, what: OpenWhat, placement: layout.Placement): Promise<string> => {
+    openTab: async (projectId: string, what: OpenWhat, placement: layout.Placement, options: OpenOptions = {}): Promise<string> => {
       const project = layout.findProject(self.stored.workspace, projectId);
       if (project === undefined) {
         throw new RefusedError("notFound", "No such project");
@@ -748,11 +802,19 @@ export const createDesk = (deps: DeskDeps) => {
           }
         }
       })();
-      apply(layout.openTab(self.stored.workspace, projectId, tab, placement, randomUUID()));
-      startSession(tab, project);
-      startAgentSession(tab, project);
-      startTerminal(tab, project, what.kind === "newShell" ? what.command : undefined);
+      const labelled = withOptions(tab, options);
+      apply(layout.openTab(self.stored.workspace, projectId, labelled, placement, randomUUID()));
+      startSession(labelled, project);
+      startAgentSession(labelled, project);
+      startTerminal(labelled, project, what.kind === "newShell" ? what.command : undefined);
+      const prompt = options.prompt ?? "";
+      if (prompt !== "") {
+        await sessionOrThrow(id).send(prompt, [], false);
+      }
       return id;
+    },
+    setLabels: (tabId: string, labels: layout.Labels): void => {
+      apply(layout.setLabels(self.stored.workspace, tabId, checkLabels(labels)));
     },
     closeTab: (tabId: string, confirmed: boolean): boolean => {
       tabOrThrow(tabId);

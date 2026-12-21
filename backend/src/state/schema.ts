@@ -27,6 +27,11 @@ export const tabs = sqliteTable("tabs", {
   command: text(),
   agent: text(),
   running: integer({ mode: "boolean" }).notNull().default(false),
+  /* JSON of the labels a program gave the tab, and its instructions and
+     working folder (see layout/workspace.ts Tab). */
+  labels: text(),
+  instructions: text(),
+  cwd: text(),
 });
 
 export const splitNodes = sqliteTable("split_nodes", {
