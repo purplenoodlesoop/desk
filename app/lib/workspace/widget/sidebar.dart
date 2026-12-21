@@ -73,6 +73,7 @@ class SidebarContent extends StatelessWidget {
       _Top(),
       Expanded(child: ProjectList()),
       _AddProject(),
+      _Shortcuts(),
       _SignInReminder(),
       RelaunchNotice(),
       _FaultLine(),
@@ -120,6 +121,34 @@ class _Top extends StatelessWidget {
           lit: context.state(shownSidebar).pinned,
         ),
       ],
+    ),
+  );
+}
+
+class _Shortcuts extends StatelessWidget {
+  const _Shortcuts();
+
+  @override
+  Widget build(BuildContext context) => Press(
+    onTap: () => unawaited(context.fire(commanded, Command.shortcuts)),
+    decoration: BoxDecoration(borderRadius: BorderRadius.circular(9)),
+    child: SizedBox(
+      height: 32,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        child: Row(
+          spacing: 8,
+          children: [
+            Expanded(
+              child: Text(
+                "Shortcuts",
+                style: TextStyle(fontSize: 13, color: Tone.muted.color),
+              ),
+            ),
+            const Keystroke(Command.shortcuts),
+          ],
+        ),
+      ),
     ),
   );
 }

@@ -31,7 +31,7 @@ class ShellCard extends StatelessWidget {
     return Container(
       clipBehavior: Clip.antiAlias,
       decoration: BoxDecoration(
-        color: Tone.raised.color,
+        color: TerminalLook.ground,
         borderRadius: BorderRadius.circular(12),
       ),
       foregroundDecoration: tab.attention == Attention.ATTENTION_NEEDS_YOU

@@ -1,5 +1,6 @@
 import "dart:async";
 
+import "package:desk/app/emoji.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/ring.dart";
 import "package:desk/app/tone.dart";
@@ -134,8 +135,8 @@ class _Row extends StatelessWidget {
         spacing: 10,
         children: [
           Expanded(
-            child: Text(
-              entry.label,
+            child: Text.rich(
+              emojiSpan(entry.label),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(

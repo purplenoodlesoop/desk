@@ -14,7 +14,7 @@ import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/store/commands.dart";
 import "package:desk/keyboard/store/focus_follow.dart";
 import "package:desk/keyboard/store/overlays.dart";
-import "package:desk/keyboard/widget/keys.dart";
+import "package:desk/keyboard/widget/shortcut_sheet.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/calls.dart";
 import "package:desk/link/store/link.dart";
@@ -69,27 +69,26 @@ class WindowScreen extends StatelessWidget {
     ]) {
       context.state(background, listen: false);
     }
-    return Keys(
-      child: ColoredBox(
-        color: Tone.ground.color,
-        child: const Stack(
-          children: [
-            Positioned.fill(
-              child: Padding(
-                padding: EdgeInsets.all(12),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Sidebar(),
-                    Expanded(child: _Main()),
-                  ],
-                ),
+    return ColoredBox(
+      color: Tone.ground.color,
+      child: const Stack(
+        children: [
+          Positioned.fill(
+            child: Padding(
+              padding: EdgeInsets.all(12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Sidebar(),
+                  Expanded(child: _Main()),
+                ],
               ),
             ),
-            Positioned.fill(child: FloatingSidebar()),
-            Palette(),
-          ],
-        ),
+          ),
+          Positioned.fill(child: FloatingSidebar()),
+          Palette(),
+          ShortcutSheet(),
+        ],
       ),
     );
   }

@@ -280,6 +280,7 @@ final class Scene {
       items: IList([
         Item(
           id: "1",
+          at: Timestamp.fromDateTime(DateTime.now()),
           userText:
               "Keep exactly one focused tab through split, close and zoom.",
         ),

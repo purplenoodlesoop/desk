@@ -271,6 +271,16 @@ void main() {
     );
     await shots.take("question", base(shown: asking));
     await shots.take(
+      "shortcuts",
+      base(),
+      act: () async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.slash);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pump(const Duration(milliseconds: 50));
+      },
+    );
+    await shots.take(
       "question-picked",
       base(shown: asking),
       act: () async {

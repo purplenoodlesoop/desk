@@ -4,9 +4,16 @@ import "package:flterm/flterm.dart";
 import "package:material_ui/material_ui.dart";
 
 extension TerminalLook on Family {
-  TerminalTheme get terminal => TerminalTheme(
+  TerminalTheme get terminal => _dark ? _neowave : _lightTheme;
+
+  static bool get _dark => Tone.brightness == Brightness.dark;
+
+  /// The card behind a shell: the terminal's own background.
+  static Color get ground => _dark ? _neowaveBackground : Tone.raised.color;
+
+  TerminalTheme get _lightTheme => TerminalTheme(
     palette: ColorPalette(
-      ansiColors: Tone.brightness == Brightness.light ? _light : _dark,
+      ansiColors: _light,
       background: Tone.raised.color,
       foreground: Tone.text.color,
     ),
@@ -17,6 +24,46 @@ extension TerminalLook on Family {
       background: DynamicColor.fixed(Tone.accent.color.withValues(alpha: 0.35)),
     ),
   );
+
+  /// Neowave, the owner's kitty theme, for the dark look.
+  TerminalTheme get _neowave => TerminalTheme(
+    palette: ColorPalette(
+      ansiColors: _neowaveColors,
+      background: _neowaveBackground,
+      foreground: const Color(0xFF00FFFF),
+    ),
+    fontFamily: name,
+    fontFamilyFallback: const [],
+    cursor: const CursorTheme(
+      color: DynamicColor.fixed(Color(0xFF00FFFF)),
+      text: DynamicColor.fixed(_neowaveBackground),
+    ),
+    selection: const SelectionTheme(
+      background: DynamicColor.fixed(Color(0xFF50FF50)),
+      foreground: DynamicColor.fixed(Color(0xFF000000)),
+    ),
+  );
+
+  static const _neowaveBackground = Color(0xFF161021);
+
+  static const _neowaveColors = [
+    Color(0xFF123E7C),
+    Color(0xFFFF0000),
+    Color(0xFFDF00DF),
+    Color(0xFFFF7F00),
+    Color(0xFF00FF00),
+    Color(0xFFC11CD1),
+    Color(0xFF0AFDF6),
+    Color(0xFFD7D7D5),
+    Color(0xFF1C61C2),
+    Color(0xFFFF0000),
+    Color(0xFFDF00DF),
+    Color(0xFFFF7F00),
+    Color(0xFF00FF00),
+    Color(0xFF711C91),
+    Color(0xFF0AFDF6),
+    Color(0xFFD7D7D5),
+  ];
 
   static const _light = [
     Color(0xFF27272A),
@@ -34,25 +81,6 @@ extension TerminalLook on Family {
     Color(0xFF3B6FE8),
     Color(0xFFFF4FA3),
     Color(0xFF1BA3B8),
-    Color(0xFFFFFFFF),
-  ];
-
-  static const _dark = [
-    Color(0xFF1A1A1A),
-    Color(0xFFFF6B6B),
-    Color(0xFF7EF0A8),
-    Color(0xFFFFD166),
-    Color(0xFF7AA2F7),
-    Color(0xFFB36BFF),
-    Color(0xFF6FD6E8),
-    Color(0xFFD4D4D4),
-    Color(0xFF8A8A8A),
-    Color(0xFFFF8A8A),
-    Color(0xFFA6F5C2),
-    Color(0xFFFFE08A),
-    Color(0xFFA3BFFA),
-    Color(0xFFD4A8FF),
-    Color(0xFF9EE7F2),
     Color(0xFFFFFFFF),
   ];
 }

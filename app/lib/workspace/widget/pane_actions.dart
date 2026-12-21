@@ -1,6 +1,7 @@
 import "dart:async";
 
 import "package:desk/app/double_click.dart";
+import "package:desk/app/emoji.dart";
 import "package:desk/app/glyph.dart";
 import "package:desk/app/hover.dart";
 import "package:desk/app/tone.dart";
@@ -97,8 +98,8 @@ class TabTitle extends StatelessWidget {
               ),
               child: Tooltip(
                 message: project.folder.abbreviated,
-                child: Text(
-                  "${project.name} · ",
+                child: Text.rich(
+                  emojiSpan("${project.name} · "),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
@@ -126,8 +127,8 @@ class TabTitle extends StatelessWidget {
                         place: RenamePlace.header,
                       )),
                     ),
-                    child: Text(
-                      tab.name,
+                    child: Text.rich(
+                      emojiSpan(tab.name),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: _style,

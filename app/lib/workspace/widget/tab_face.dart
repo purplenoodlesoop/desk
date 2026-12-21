@@ -1,6 +1,7 @@
 import "dart:async";
 
 import "package:desk/app/double_click.dart";
+import "package:desk/app/emoji.dart";
 import "package:desk/app/hover.dart";
 import "package:desk/app/motion.dart";
 import "package:desk/app/press.dart";
@@ -112,8 +113,8 @@ class TabFace extends StatelessWidget {
                                   place: RenamePlace.sidebar,
                                 )),
                               ),
-                              child: Text(
-                                tab.name,
+                              child: Text.rich(
+                                emojiSpan(tab.name),
                                 style: style,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,

@@ -9,6 +9,15 @@ final findTyped = Event<(String, String)>(debugLabel: "findTyped");
 final findClosed = Event<String>(debugLabel: "findClosed");
 final expandToggled = Event<String>(debugLabel: "expandToggled");
 
+final shortcutsToggled = Event<bool>(debugLabel: "shortcutsToggled");
+
+final shortcutsOpen = Store<bool>.accum((ctx) {
+  ctx.on(shortcutsToggled, (open) async* {
+    yield open;
+  });
+  return false;
+}, debugLabel: "shortcutsOpen");
+
 final paletteOpen = Store<bool>.accum((ctx) {
   ctx.on(paletteToggled, (open) async* {
     yield open;

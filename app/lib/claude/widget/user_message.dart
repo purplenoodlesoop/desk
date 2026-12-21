@@ -1,4 +1,5 @@
 import "package:desk/app/tone.dart";
+import "package:desk/app/when.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:desk/image/model/kept_image.dart";
 import "package:desk/image/store/image_reader.dart";
@@ -21,8 +22,34 @@ class UserMessage extends StatelessWidget {
         .toIList();
     return compact
         ? _Compact(text: item.userText, images: images)
-        : _Full(text: item.userText, images: images);
+        : Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            spacing: 4,
+            children: [
+              _Full(text: item.userText, images: images),
+              if (item.at.time case final at?) _Sent(at: at),
+            ],
+          );
   }
+}
+
+/// When a message was sent: the time today, the weekday within a week, the
+/// date before that.
+class _Sent extends StatelessWidget {
+  const _Sent({required this.at});
+
+  final DateTime at;
+
+  @override
+  Widget build(BuildContext context) => SelectionContainer.disabled(
+    child: Padding(
+      padding: const EdgeInsets.only(right: 4),
+      child: Text(
+        at.sent(DateTime.now()),
+        style: TextStyle(fontSize: 11, color: Tone.quiet.color),
+      ),
+    ),
+  );
 }
 
 class _Full extends StatelessWidget {

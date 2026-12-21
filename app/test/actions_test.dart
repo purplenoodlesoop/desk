@@ -19,6 +19,7 @@ import "package:desk/keyboard/store/focus_follow.dart";
 import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/keyboard/widget/keys.dart";
 import "package:desk/keyboard/widget/keystroke.dart";
+import "package:desk/keyboard/widget/shortcut_sheet.dart";
 import "package:desk/keyboard/widget/tip.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/link.dart";
@@ -171,16 +172,20 @@ extension on WidgetTester {
         scopeFactory: (_) => Scope(overrides: _overrides(ran, snapshot)),
         child: MaterialApp(
           theme: Brightness.dark.desk,
+          builder: (context, child) => Keys(child: child!),
           home: const Material(
             child: _Live(
-              child: Keys(
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    SizedBox(width: 260, child: SidebarContent()),
-                    Expanded(child: ShownTabs()),
-                  ],
-                ),
+              child: Stack(
+                children: [
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      SizedBox(width: 260, child: SidebarContent()),
+                      Expanded(child: ShownTabs()),
+                    ],
+                  ),
+                  ShortcutSheet(),
+                ],
               ),
             ),
           ),
@@ -269,6 +274,21 @@ void main() {
       await mouse.removePointer();
     }
     expect(Command.values.toSet().difference(seen), isEmpty);
+  });
+
+  testWidgets("shortcuts work wherever the keyboard is, even on no field, "
+      "and the sheet lists every command", (tester) async {
+    await tester.window([]);
+    FocusManager.instance.primaryFocus?.unfocus();
+    await tester.pump();
+    await tester.chord(Command.shortcuts.activator);
+    await tester.pump();
+    expect(find.byType(ShortcutSheet), findsOneWidget);
+    expect(find.text("Earlier prompts"), findsOneWidget);
+    expect(ShortcutSheet.listed, Command.values.toSet());
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pump();
+    expect(find.text("Earlier prompts"), findsNothing);
   });
 
   testWidgets("hovering a control shows its short label and shortcut", (

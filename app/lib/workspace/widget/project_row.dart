@@ -1,6 +1,7 @@
 import "dart:async";
 
 import "package:desk/app/double_click.dart";
+import "package:desk/app/emoji.dart";
 import "package:desk/app/glyph.dart";
 import "package:desk/app/hover.dart";
 import "package:desk/app/menu.dart";
@@ -218,8 +219,8 @@ class _Face extends StatelessWidget {
                             place: RenamePlace.sidebar,
                           )),
                         ),
-                        child: Text(
-                          project.name,
+                        child: Text.rich(
+                          emojiSpan(project.name),
                           style: style,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,

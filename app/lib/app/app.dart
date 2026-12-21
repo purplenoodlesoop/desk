@@ -3,6 +3,7 @@ import "package:desk/app/family.dart";
 import "package:desk/app/router.dart";
 import "package:desk/app/theme.dart";
 import "package:desk/app/tone.dart";
+import "package:desk/keyboard/widget/keys.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
@@ -40,15 +41,19 @@ class _DeskAppState extends State<DeskApp> {
         theme: brightness.desk,
         themeMode: ThemeMode.light,
         routerConfig: _router!.config(),
-        builder: (context, child) => Material(
-          color: Tone.ground.color,
-          textStyle: TextStyle(
-            fontFamily: Family.inter.name,
-            fontFamilyFallback: [Family.symbols.name],
-            fontSize: 13,
-            color: Tone.text.color,
+        // Shortcuts sit above the navigator, so they work wherever the
+        // keyboard is, even when it rests on no field at all.
+        builder: (context, child) => Keys(
+          child: Material(
+            color: Tone.ground.color,
+            textStyle: TextStyle(
+              fontFamily: Family.inter.name,
+              fontFamilyFallback: [Family.symbols.name],
+              fontSize: 13,
+              color: Tone.text.color,
+            ),
+            child: child,
           ),
-          child: child,
         ),
       ),
     );

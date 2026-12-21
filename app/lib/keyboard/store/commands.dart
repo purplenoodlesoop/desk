@@ -162,6 +162,8 @@ final commands = Store<bool>.accum((ctx) {
         unawaited(appearanceCycled(ctx));
       case Command.find:
         onTab(aim, (tab) => findOpened(ctx, tab));
+      case Command.shortcuts:
+        unawaited(shortcutsToggled(ctx, !shortcutsOpen(ctx)));
     }
   }
 
