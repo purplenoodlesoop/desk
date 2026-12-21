@@ -23,10 +23,27 @@ sealed class Failure with _$Failure implements Exception {
       StatusCode.unavailable => "deskd is not running.",
       StatusCode.deadlineExceeded => "deskd did not answer in time.",
       StatusCode.unimplemented => "deskd is older than this app.",
+      _ when dropped => "deskd closed the connection.",
       _ => error.message ?? "deskd refused the request.",
     },
     Other() => "Something went wrong talking to deskd.",
   };
+
+  /// The connection itself went away (deskd restarting, the network
+  /// blinking), as opposed to deskd answering with an error.
+  bool get dropped => switch (this) {
+    Ended() => true,
+    Grpc(:final error) =>
+      error.code == StatusCode.unavailable ||
+          _transport.hasMatch(error.message ?? ""),
+    Other(:final text) => _transport.hasMatch(text),
+  };
+
+  /// What the owner reads while the link is down: a fresh drop is a
+  /// reconnect in progress, said so for its first [_patience]; after that,
+  /// what went wrong.
+  String reasonAfter(Duration down) =>
+      dropped && down < _patience ? "Reconnecting to deskd…" : plain;
 
   String get technical => switch (this) {
     Ended() => "event stream ended",
@@ -34,3 +51,10 @@ sealed class Failure with _$Failure implements Exception {
     Other(:final text) => text,
   };
 }
+
+const _patience = Duration(seconds: 30);
+
+final _transport = RegExp(
+  "terminat|connection (closed|reset|refused)|goaway|socket|broken pipe",
+  caseSensitive: false,
+);

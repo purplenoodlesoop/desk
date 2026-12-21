@@ -55,14 +55,16 @@ final link = Store<Link>.accum((ctx) {
     } on Object catch (error) {
       final wait = min(attempt, 4).backoff;
       final failure = Failure.of(error);
+      final now = DateTime.now();
+      final since = switch (ctx.current) {
+        Down(:final since) => since,
+        _ => now,
+      };
       yield Link.down(
-        reason: failure.plain,
+        reason: failure.reasonAfter(now.difference(since)),
         detail: failure.technical,
-        retryAt: DateTime.now().add(wait),
-        since: switch (ctx.current) {
-          Down(:final since) => since,
-          _ => DateTime.now(),
-        },
+        retryAt: now.add(wait),
+        since: since,
       );
       await Future<void>.delayed(wait);
       unawaited(connect(ctx, attempt + 1));
