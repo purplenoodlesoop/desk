@@ -118,3 +118,33 @@ await test("a tab of another machine sits in a split beside this machine's: it r
   assert.deepEqual(layout.shownTabs(hidden.workspace), ["@work Mac/p1/r4", mine]);
   assert.equal(layout.focusTab(hidden.workspace, "@forge/no-tab", ids.next()).ok, false);
 });
+
+await test("a hidden tab adds nothing to its project's marks: a finished ticket's session neither spins nor dots the project", async () => {
+  const { workspaceSnapshot } = await import("../src/rpc/convert.ts");
+  const { Activity, Attention } = await import("../src/gen/desk/v1/workspace_pb.js");
+  const base = layout.addProject(layout.emptyWorkspace, { id: "p", folder: "/p", name: "p" });
+  assert.ok(base.ok);
+  const done: layout.Tab = { id: "done", name: "Claude", customName: undefined, binding: { kind: "shell", command: undefined } };
+  const live: layout.Tab = { id: "live", name: "Claude", customName: undefined, binding: { kind: "shell", command: undefined } };
+  const withDone = layout.openTab(base.workspace, "p", done, { kind: "offscreen" }, "b1");
+  assert.ok(withDone.ok);
+  const withLive = layout.openTab(withDone.workspace, "p", live, { kind: "offscreen" }, "b2");
+  assert.ok(withLive.ok);
+  const hidden = layout.setLabels(withLive.workspace, "done", { hidden: "yes" });
+  assert.ok(hidden.ok);
+  const since = new Date("2026-12-21T00:00:00Z");
+  const snapshot = (workspace: Workspace) =>
+    workspaceSnapshot(
+      workspace,
+      (id) => (id === "done" ? { kind: "unseen", since } : { kind: "none" }),
+      (id) => (id === "done" ? Activity.WORKING : Activity.IDLE),
+      [],
+    ).projects[0];
+  const quiet = snapshot(hidden.workspace);
+  assert.equal(quiet?.working, 0);
+  assert.equal(quiet?.attention, Attention.NONE);
+  assert.equal(quiet?.tabs.length, 2);
+  const shown = snapshot(withLive.workspace);
+  assert.equal(shown?.working, 1);
+  assert.equal(shown?.attention, Attention.UNSEEN);
+});

@@ -163,8 +163,11 @@ export const workspaceSnapshot = (
 ): WorkspaceSnapshot =>
   create(WorkspaceSnapshotSchema, {
     projects: workspace.projects.map((project) => {
-      const marks = project.tabs.map((tab) => markOf(tab.id));
-      const activities = project.tabs.map((tab) => activityOf(tab.id));
+      /* A tab labelled hidden (a finished ticket's session) is not listed, so
+         it adds nothing to the project's marks and counts. */
+      const listed = project.tabs.filter((tab) => (tab.labels?.["hidden"] ?? "") === "");
+      const marks = listed.map((tab) => markOf(tab.id));
+      const activities = listed.map((tab) => activityOf(tab.id));
       return create(ProjectSchema, {
         id: project.id,
         folder: project.folder,
