@@ -17,6 +17,9 @@ export type KnownAgent = AgentSpec & { readonly path: string | undefined };
 export const defaultAgents: readonly AgentSpec[] = [
   { id: "opencode", name: "OpenCode", command: "opencode", args: ["acp"], signIn: "opencode auth login" },
   { id: "omp", name: "oh-my-pi", command: "omp", args: ["acp"], signIn: "omp login" },
+  /* An employer's Kiro: its CLI speaks ACP (kiro.dev/docs/cli/acp), and signs in
+     with the account the employer gave, through its own login. */
+  { id: "kiro", name: "Kiro", command: "kiro-cli", args: ["acp"], signIn: "kiro-cli login" },
 ];
 
 const override = z.object({

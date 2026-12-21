@@ -653,7 +653,8 @@ owner or running a background command, and no shell runs a program.
   subscription.
 - **The work Mac** runs a deskd for work. Its Claude tabs run on the claude.ai
   subscription until the employer's Kiro seat arrives; then its work runs in
-  Kiro agent tabs.
+  Kiro agent tabs. Kiro is one of deskd's agents (`kiro-cli acp`, signed in
+  with `kiro-cli login`), offered wherever `kiro-cli` is installed.
 - **Each machine updates its own deskd** as *Updating deskd* says.
 - **Each machine keeps its own window**: its split of tabs, zoom and focus stay
   in its deskd. Choosing a tab on another machine shows that machine's window;
