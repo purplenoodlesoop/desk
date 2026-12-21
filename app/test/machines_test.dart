@@ -19,6 +19,7 @@ import "package:desk/link/model/link.dart";
 import "package:desk/link/store/link.dart";
 import "package:desk/machine/model/machine.dart";
 import "package:desk/machine/store/machines.dart";
+import "package:desk/machine/store/remote.dart";
 import "package:desk/machine/widget/machine_set.dart";
 import "package:desk/palette/store/palette.dart";
 import "package:desk/palette/widget/palette.dart";
@@ -291,5 +292,17 @@ void main() {
     expect(near.scope.read(activeMachine), "forge");
     expect(there.focusedTab, "f-2");
     expect(there.scope.read(jumps).unlock, {"f-2": "m-9"});
+  });
+
+  testWidgets("only the active machine reports its tabs as seen, and a "
+      "project on another machine is added by typing its folder", (
+    tester,
+  ) async {
+    await tester.sidebar(here, forge);
+    expect(here.scope.read(onScreen), isTrue);
+    await tester.tap(find.text("f-2"));
+    await tester.pump();
+    expect(forge.scope.read(onScreen), isTrue);
+    expect(here.scope.read(onScreen), isFalse);
   });
 }

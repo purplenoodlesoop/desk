@@ -11,6 +11,7 @@ import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/keyboard/model/aim.dart";
 import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/store/overlays.dart";
+import "package:desk/machine/store/remote.dart";
 import "package:desk/workspace/model/folder_picker.dart";
 import "package:desk/workspace/model/geometry.dart";
 import "package:desk/workspace/model/neighbour.dart";
@@ -179,6 +180,10 @@ final commands = Store<bool>.accum((ctx) {
       open(aim, edge, (request) => request.newAgent = NewAgent(agentId: id));
     }, concurrency: Concurrency.queue)
     ..on(folderWanted, (_) async* {
+      if (remoteMachine(ctx) != null) {
+        unawaited(folderAsked(ctx, true));
+        return;
+      }
       final folder = await const FolderPicker().pick();
       if (folder != null) {
         unawaited(projectAdded(ctx, folder));

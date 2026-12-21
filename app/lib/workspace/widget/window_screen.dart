@@ -12,6 +12,7 @@ import "package:desk/link/model/link.dart";
 import "package:desk/link/store/link.dart";
 import "package:desk/link/widget/disconnected.dart";
 import "package:desk/machine/store/background.dart";
+import "package:desk/machine/widget/folder_sheet.dart";
 import "package:desk/machine/widget/machine_set.dart";
 import "package:desk/palette/widget/palette.dart";
 import "package:desk/workspace/model/shown.dart";
@@ -52,6 +53,7 @@ class WindowScreen extends StatelessWidget {
           Positioned.fill(child: FloatingSidebar()),
           OnActive(child: Palette()),
           OnActive(child: ShortcutSheet()),
+          OnActive(child: FolderSheet()),
         ],
       ),
     );
