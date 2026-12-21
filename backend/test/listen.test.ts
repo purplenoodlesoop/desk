@@ -75,6 +75,8 @@ await test("a subscription token is accepted only when deskd put it there from i
   const now = new Date("2026-12-21T00:00:00Z");
   assert.equal(judgeSignIn(status, now).verdict.kind, "refused");
   assert.equal(judgeSignIn(status, now, undefined, true).verdict.kind, "admitted");
+  const asForgeReports = JSON.stringify({ loggedIn: true, authMethod: "oauth_token", apiProvider: "firstParty", loginExpiresAt: null, apiKeySource: null });
+  assert.equal(judgeSignIn(asForgeReports, now, undefined, true).verdict.kind, "admitted");
   const keyed = JSON.stringify({ loggedIn: true, authMethod: "api_key", apiProvider: "firstParty", apiKeySource: "ANTHROPIC_API_KEY" });
   assert.equal(judgeSignIn(keyed, now, undefined, true).verdict.kind, "refused");
 });

@@ -1,14 +1,18 @@
 import { z } from "zod";
 import { admitted, refused, type Verdict } from "./verdict.ts";
 
+/* A token sign-in reports fields it has no value for as null (a token from
+   `claude setup-token` has no expiry Claude Code knows): null reads as absent. */
+const absent = <T extends z.ZodType>(schema: T) => schema.nullish().transform((value) => value ?? undefined);
+
 const authStatus = z.object({
   loggedIn: z.boolean(),
-  authMethod: z.string().optional(),
-  apiProvider: z.string().optional(),
-  apiKeySource: z.unknown().optional(),
-  loginExpiresAt: z.string().optional(),
-  subscriptionType: z.string().optional(),
-  planTier: z.string().optional(),
+  authMethod: absent(z.string()),
+  apiProvider: absent(z.string()),
+  apiKeySource: absent(z.unknown()),
+  loginExpiresAt: absent(z.string()),
+  subscriptionType: absent(z.string()),
+  planTier: absent(z.string()),
 });
 
 /* The 20× Max tier is sold on claude.ai as Ultra; Claude Code still reports
