@@ -16,19 +16,25 @@ export const byProgram = (tab: Pick<Tab, "labels">): boolean => (tab.labels?.["s
  * Whether deskd may stop for a newer one now: no tab waits on the owner, no
  * shell runs a program, and every busy tab is a program's. A program's turn
  * cut short is carried on after the restart (see `toResume`); the owner's own
- * work is never cut, so a machine whose programs never rest still updates.
+ * work is never cut by an update, so a machine whose programs never rest still
+ * updates.
  */
 export const mayUpdate = (tabs: readonly TabActivity[], shellBusy: boolean): boolean =>
   !shellBusy && tabs.every((tab) => !tab.waiting && (tab.program || !tab.busy));
 
-/** What a program's tab is told when deskd stopped during its turn. */
+/** What a session is told when deskd stopped during its turn. */
 export const resumeText =
-  "deskd was restarted (an update) while this turn was running, which cut it short. Carry on from where you stopped.";
+  "deskd was restarted while this turn was running, which cut it short. Carry on from where you stopped.";
 
-/** The program tabs whose turn was running when deskd last stopped. */
+/**
+ * The sessions whose turn was running when deskd last stopped, the owner's as
+ * much as a program's: an update never cuts the owner's turn, but a restart
+ * the owner allowed (a switch, a stop) does, and that turn carries on too
+ * (the owner, 2026-12-21, whose session was left cut).
+ */
 export const toResume = (tabs: readonly Tab[]): readonly string[] =>
   tabs
-    .filter((tab) => byProgram(tab) && (tab.binding.kind === "claude" || tab.binding.kind === "agent") && tab.binding.running)
+    .filter((tab) => (tab.binding.kind === "claude" || tab.binding.kind === "agent") && tab.binding.running)
     .map((tab) => tab.id);
 
 /**

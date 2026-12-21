@@ -85,7 +85,7 @@ const claudeBinding = (running: boolean): Binding => ({ kind: "claude", sessionI
 const agentBinding = (running: boolean): Binding => ({ kind: "agent", agentId: "kiro", sessionId: "s", model: undefined, effort: undefined, permissionMode: undefined, running });
 const shellBinding: Binding = { kind: "shell", command: undefined };
 
-await test("after a stop, exactly the programs' tabs whose turn was running are told to carry on, never the owner's", () => {
+await test("after a stop, exactly the sessions whose turn was running are told to carry on, the owner's and programs' alike, never a shell", () => {
   const tabArb = fc.record({
     id: fc.uuid(),
     source: fc.constantFrom("", "loop", "eved"),
@@ -102,7 +102,7 @@ await test("after a stop, exactly the programs' tabs whose turn was running are 
       }));
       const told = toResume(tabs);
       const expected = drawn
-        .filter((each) => each.source !== "" && each.binding.kind !== "shell" && each.binding.running)
+        .filter((each) => each.binding.kind !== "shell" && each.binding.running)
         .map((each) => each.id);
       assert.deepEqual(told, expected);
       assert.equal(new Set(told).size, told.length);
