@@ -1,14 +1,21 @@
 import "dart:async";
 
+import "package:caffeine/caffeine.dart";
 import "package:desk/app/emoji.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/ring.dart";
 import "package:desk/app/tone.dart";
+import "package:desk/claude/store/jumps.dart";
 import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/keyboard/widget/keystroke.dart";
+import "package:desk/machine/model/machine.dart";
+import "package:desk/machine/store/machines.dart";
+import "package:desk/machine/widget/machine_set.dart";
 import "package:desk/palette/model/jump.dart";
 import "package:desk/palette/store/palette.dart";
+import "package:desk/workspace/store/actions.dart";
 import "package:desk/workspace/store/workspace.dart";
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter/services.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
@@ -44,25 +51,111 @@ class Palette extends StatelessWidget {
   }
 }
 
-class _Panel extends StatelessWidget {
+class _Panel extends StatefulWidget {
   const _Panel({required this.query});
 
   final String query;
 
   @override
+  State<_Panel> createState() => _PanelState();
+}
+
+/// The palette searches every machine's conversations: what is typed goes
+/// to each machine, and each machine's hits come back here, named after it.
+class _PanelState extends State<_Panel> {
+  final List<StreamSubscription<Object?>> _listening = [];
+  IList<(Machine, Scope)> _elsewhere = const IListConst([]);
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final set = MachineSet.of(context);
+    final others = set == null || !set.several
+        ? const IListConst<(Machine, Scope)>([])
+        : [
+            for (final machine in set.machines)
+              if (machine.name != set.active) (machine, set.scopeOf(machine)),
+          ].lock;
+    if (others.map((each) => each.$1.name).toList().join() ==
+        _elsewhere.map((each) => each.$1.name).toList().join()) {
+      return;
+    }
+    _stopListening();
+    _elsewhere = others;
+    for (final (_, scope) in others) {
+      scope.read(paletteHits);
+      _listening
+        ..add(scope.stream(paletteHits).listen((_) => _changed()))
+        ..add(scope.stream(workspace).listen((_) => _changed()));
+    }
+  }
+
+  @override
+  void didUpdateWidget(_Panel old) {
+    super.didUpdateWidget(old);
+    if (old.query != widget.query) {
+      for (final (_, scope) in _elsewhere) {
+        unawaited(scope.fire(paletteTyped, widget.query));
+      }
+    }
+  }
+
+  void _changed() {
+    if (mounted) {
+      setState(() {});
+    }
+  }
+
+  void _stopListening() {
+    for (final each in _listening) {
+      unawaited(each.cancel());
+    }
+    _listening.clear();
+  }
+
+  @override
+  void dispose() {
+    _stopListening();
+    super.dispose();
+  }
+
+  /// A hit on another machine: that machine becomes the active one, then
+  /// shows the tab and brings the message into view.
+  void _chooseElsewhere(HitJump hit) {
+    final set = MachineSet.read(context);
+    final found = _elsewhere.where((each) => each.$1.name == hit.machine);
+    if (set == null || found.isEmpty) {
+      return;
+    }
+    final scope = found.first.$2;
+    unawaited(context.fire(paletteToggled, false));
+    unawaited(set.app.fire(machineChosen, hit.machine));
+    unawaited(scope.fire(tabRevealed, hit.hit.tabId));
+    unawaited(scope.fire(jumpWanted, (hit.hit.tabId, hit.hit.itemId)));
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final query = widget.query;
     final entries = context
         .state(paletteEntries)
         .forQuery(query)
         .addAll(
           context.state(workspace).hitsFor(query, context.state(paletteHits)),
-        );
+        )
+        .addAll([
+          for (final (machine, scope) in _elsewhere)
+            ...scope
+                .read(workspace)
+                .hitsFor(query, scope.read(paletteHits), machine: machine.name),
+        ]);
     final selected = entries.isEmpty
         ? 0
         : context.state(paletteSelection).clamp(0, entries.length - 1);
-    void choose() => unawaited(
-      context.fire(paletteChosen, entries.isEmpty ? null : entries[selected]),
-    );
+    void chosen(Jump? entry) => entry is HitJump && entry.machine.isNotEmpty
+        ? _chooseElsewhere(entry)
+        : unawaited(context.fire(paletteChosen, entry));
+    void choose() => chosen(entries.isEmpty ? null : entries[selected]);
     return Container(
       width: 520,
       padding: const EdgeInsets.all(8),
@@ -111,7 +204,7 @@ class _Panel extends StatelessWidget {
             _Row(
               entry: entry,
               selected: index == selected,
-              onTap: () => unawaited(context.fire(paletteChosen, entry)),
+              onTap: () => chosen(entry),
             ),
         ],
       ),

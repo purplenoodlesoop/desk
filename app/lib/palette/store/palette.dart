@@ -127,14 +127,17 @@ extension PaletteMatches on IList<Jump> {
 
 extension PaletteHits on WorkspaceSnapshot {
   /// The found messages of tabs that are still there, for [query] only.
-  IList<Jump> hitsFor(String query, (String, IList<SearchHit>) found) =>
-      found.$1 != query.trim()
+  IList<Jump> hitsFor(
+    String query,
+    (String, IList<SearchHit>) found, {
+    String machine = "",
+  }) => found.$1 != query.trim()
       ? const IListConst([])
       : [
           for (final hit in found.$2)
             if (projectOfTab(hit.tabId) case final project?)
               if (project.tab(hit.tabId) case final tab?)
-                Jump.hit(hit, tab, project),
+                Jump.hit(hit, tab, project, machine: machine),
         ].take(_hitsShown).toIList();
 }
 

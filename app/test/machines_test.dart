@@ -4,6 +4,7 @@ import "package:desk/app/theme.dart";
 import "package:desk/attention/store/needing_you.dart";
 import "package:desk/claude/model/transcript.dart";
 import "package:desk/claude/store/actions.dart";
+import "package:desk/claude/store/jumps.dart";
 import "package:desk/claude/store/refused.dart";
 import "package:desk/claude/store/transcripts.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
@@ -12,12 +13,15 @@ import "package:desk/gen/desk/v1/status.pb.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/store/commands.dart";
+import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/keyboard/widget/keys.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/link.dart";
 import "package:desk/machine/model/machine.dart";
 import "package:desk/machine/store/machines.dart";
 import "package:desk/machine/widget/machine_set.dart";
+import "package:desk/palette/store/palette.dart";
+import "package:desk/palette/widget/palette.dart";
 import "package:desk/shell/model/feed.dart";
 import "package:desk/shell/store/shells.dart";
 import "package:desk/status/store/status.dart";
@@ -229,5 +233,63 @@ void main() {
       expect(remote.scope.read(appearance), Appearance.dark);
       app.dispose();
     });
+  });
+
+  testWidgets("the palette finds words on every machine; a hit on another "
+      "machine makes it active and shows the tab there", (tester) async {
+    final found = (
+      "ratio",
+      IList([
+        SearchHit(tabId: "f-2", itemId: "m-9", snippet: "the ratio type"),
+      ]),
+    );
+    final there = _Machine(
+      _snapshot("far", {"f-1": {}, "f-2": {}}),
+      more: {paletteHits.overrideWith(Store.accum((_) => found))},
+    );
+    final near = _Machine(
+      _snapshot("near", {"n-1": {}}),
+      more: {
+        paletteEntries.overrideWith(Store.accum((_) => const IListConst([]))),
+        paletteHits.overrideWith(
+          Store.accum((_) => ("", const IListConst<SearchHit>([]))),
+        ),
+        machines.overrideWith(
+          Store.accum(
+            (_) => IList<Machine>([
+              const Machine.local(),
+              Remote(name: "forge", scope: there.scope),
+            ]),
+          ),
+        ),
+      },
+    );
+    there.scope.read(jumps);
+    tester.view
+      ..physicalSize = const Size(1000, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    addTearDown(there.scope.dispose);
+    addTearDown(near.scope.dispose);
+    await tester.pumpWidget(
+      Caffeine(
+        scopeFactory: (_) => near.scope,
+        child: MaterialApp(
+          theme: Brightness.dark.desk,
+          builder: (context, child) => Machines(child: child!),
+          home: const Material(child: Stack(children: [Palette()])),
+        ),
+      ),
+    );
+    await near.scope.fire(paletteToggled, true);
+    await tester.pump();
+    await tester.enterText(find.byType(TextField), "ratio");
+    await tester.pump();
+    expect(find.text("f-2 · forge"), findsOneWidget);
+    await tester.tap(find.text("the ratio type"));
+    await tester.pump();
+    expect(near.scope.read(activeMachine), "forge");
+    expect(there.focusedTab, "f-2");
+    expect(there.scope.read(jumps).unlock, {"f-2": "m-9"});
   });
 }

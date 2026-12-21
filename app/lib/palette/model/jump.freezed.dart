@@ -129,14 +129,14 @@ return hit(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( Project project)?  project,TResult Function( Tab tab,  Project project)?  tab,TResult Function( SessionSummary session,  Project project)?  session,TResult Function( Command command)?  command,TResult Function( SearchHit hit,  Tab tab,  Project project)?  hit,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( Project project)?  project,TResult Function( Tab tab,  Project project)?  tab,TResult Function( SessionSummary session,  Project project)?  session,TResult Function( Command command)?  command,TResult Function( SearchHit hit,  Tab tab,  Project project,  String machine)?  hit,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case ProjectJump() when project != null:
 return project(_that.project);case TabJump() when tab != null:
 return tab(_that.tab,_that.project);case SessionJump() when session != null:
 return session(_that.session,_that.project);case CommandJump() when command != null:
 return command(_that.command);case HitJump() when hit != null:
-return hit(_that.hit,_that.tab,_that.project);case _:
+return hit(_that.hit,_that.tab,_that.project,_that.machine);case _:
   return orElse();
 
 }
@@ -154,14 +154,14 @@ return hit(_that.hit,_that.tab,_that.project);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( Project project)  project,required TResult Function( Tab tab,  Project project)  tab,required TResult Function( SessionSummary session,  Project project)  session,required TResult Function( Command command)  command,required TResult Function( SearchHit hit,  Tab tab,  Project project)  hit,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( Project project)  project,required TResult Function( Tab tab,  Project project)  tab,required TResult Function( SessionSummary session,  Project project)  session,required TResult Function( Command command)  command,required TResult Function( SearchHit hit,  Tab tab,  Project project,  String machine)  hit,}) {final _that = this;
 switch (_that) {
 case ProjectJump():
 return project(_that.project);case TabJump():
 return tab(_that.tab,_that.project);case SessionJump():
 return session(_that.session,_that.project);case CommandJump():
 return command(_that.command);case HitJump():
-return hit(_that.hit,_that.tab,_that.project);}
+return hit(_that.hit,_that.tab,_that.project,_that.machine);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -175,14 +175,14 @@ return hit(_that.hit,_that.tab,_that.project);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( Project project)?  project,TResult? Function( Tab tab,  Project project)?  tab,TResult? Function( SessionSummary session,  Project project)?  session,TResult? Function( Command command)?  command,TResult? Function( SearchHit hit,  Tab tab,  Project project)?  hit,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( Project project)?  project,TResult? Function( Tab tab,  Project project)?  tab,TResult? Function( SessionSummary session,  Project project)?  session,TResult? Function( Command command)?  command,TResult? Function( SearchHit hit,  Tab tab,  Project project,  String machine)?  hit,}) {final _that = this;
 switch (_that) {
 case ProjectJump() when project != null:
 return project(_that.project);case TabJump() when tab != null:
 return tab(_that.tab,_that.project);case SessionJump() when session != null:
 return session(_that.session,_that.project);case CommandJump() when command != null:
 return command(_that.command);case HitJump() when hit != null:
-return hit(_that.hit,_that.tab,_that.project);case _:
+return hit(_that.hit,_that.tab,_that.project,_that.machine);case _:
   return null;
 
 }
@@ -470,12 +470,13 @@ as Command,
 
 
 class HitJump extends Jump {
-  const HitJump(this.hit, this.tab, this.project): super._();
+  const HitJump(this.hit, this.tab, this.project, {this.machine = ""}): super._();
   
 
  final  SearchHit hit;
  final  Tab tab;
  final  Project project;
+@JsonKey() final  String machine;
 
 /// Create a copy of Jump
 /// with the given fields replaced by the non-null parameter values.
@@ -487,18 +488,18 @@ $HitJumpCopyWith<HitJump> get copyWith => _$HitJumpCopyWithImpl<HitJump>(this, _
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is HitJump&&(identical(other.hit, hit) || other.hit == hit)&&(identical(other.tab, tab) || other.tab == tab)&&(identical(other.project, project) || other.project == project));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is HitJump&&(identical(other.hit, hit) || other.hit == hit)&&(identical(other.tab, tab) || other.tab == tab)&&(identical(other.project, project) || other.project == project)&&(identical(other.machine, machine) || other.machine == machine));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,hit,tab,project);
+    return Object.hash(runtimeType,hit,tab,project,machine);
 }
 
 @override
 String toString() {
-    return 'Jump.hit(hit: $hit, tab: $tab, project: $project)';
+    return 'Jump.hit(hit: $hit, tab: $tab, project: $project, machine: $machine)';
 }
 
 
@@ -509,7 +510,7 @@ abstract mixin class $HitJumpCopyWith<$Res> implements $JumpCopyWith<$Res> {
   factory $HitJumpCopyWith(HitJump value, $Res Function(HitJump) _then) = _$HitJumpCopyWithImpl;
 @useResult
 $Res call({
- SearchHit hit, Tab tab, Project project
+ SearchHit hit, Tab tab, Project project, String machine
 });
 
 
@@ -526,12 +527,13 @@ class _$HitJumpCopyWithImpl<$Res>
 
 /// Create a copy of Jump
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? hit = null,Object? tab = null,Object? project = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? hit = null,Object? tab = null,Object? project = null,Object? machine = null,}) {
   return _then(HitJump(
 null == hit ? _self.hit : hit // ignore: cast_nullable_to_non_nullable
 as SearchHit,null == tab ? _self.tab : tab // ignore: cast_nullable_to_non_nullable
 as Tab,null == project ? _self.project : project // ignore: cast_nullable_to_non_nullable
-as Project,
+as Project,machine: null == machine ? _self.machine : machine // ignore: cast_nullable_to_non_nullable
+as String,
   ));
 }
 
