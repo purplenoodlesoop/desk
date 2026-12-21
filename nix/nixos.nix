@@ -51,6 +51,16 @@ in
         description = "A file holding a subscription token from `claude setup-token`, read by deskd, never passed in an argument.";
       };
     };
+    sessionEnvironment = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = { };
+      description = "Variables every session gets on top of the login shell's (a program's own settings and tools, say). Names the subscription gate removes are never let in.";
+    };
+    sessionSecrets = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = { };
+      description = "Variables every session gets, each read by deskd from the file named, never put in a unit or an argument.";
+    };
     agents.packages = lib.mkOption {
       type = lib.types.listOf lib.types.package;
       default = [ ];
@@ -77,6 +87,8 @@ in
         DESK_HOME = cfg.home;
         DESK_INSTALLED = installed;
         DESK_AGENT_PATH_FILE = "/etc/desk/agent-path";
+        DESK_SESSION_ENV = builtins.toJSON cfg.sessionEnvironment;
+        DESK_SESSION_SECRETS = builtins.toJSON cfg.sessionSecrets;
       }
       // lib.optionalAttrs (cfg.listen != null) {
         DESK_LISTEN = cfg.listen;

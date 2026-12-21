@@ -5,6 +5,7 @@ import { agentSdk } from "./claude/sdk.ts";
 import { createDesk } from "./desk.ts";
 import { createBus } from "./events/bus.ts";
 import { cleanEnvironment } from "./gate/environment.ts";
+import { sessionEnvironment } from "./host/session-env.ts";
 import { createImages } from "./host/images.ts";
 import { describe, log } from "./host/log.ts";
 import { loginShell, readLoginEnvironment, resolveExecutable } from "./host/login-env.ts";
@@ -75,6 +76,7 @@ const main = async (): Promise<void> => {
      other way a token could come in. */
   const env = {
     ...cleanEnvironment(login ?? process.env),
+    ...sessionEnvironment(process.env, readSecret, log),
     ...(configDir === undefined ? {} : { CLAUDE_CONFIG_DIR: configDir }),
     ...(ownToken === undefined ? {} : { CLAUDE_CODE_OAUTH_TOKEN: ownToken }),
   };
