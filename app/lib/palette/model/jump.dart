@@ -15,12 +15,16 @@ sealed class Jump with _$Jump {
       SessionJump;
   const factory Jump.command(Command command) = CommandJump;
 
+  /// Words found in a tab's conversation.
+  const factory Jump.hit(SearchHit hit, Tab tab, Project project) = HitJump;
+
   String get label => switch (this) {
     ProjectJump(:final project) => project.name,
     TabJump(:final tab) => tab.name,
     SessionJump(:final session) =>
       session.title.isEmpty ? session.sessionId : session.title,
     CommandJump(:final command) => command.label,
+    HitJump(:final hit) => hit.snippet,
   };
 
   String get detail => switch (this) {
@@ -28,5 +32,7 @@ sealed class Jump with _$Jump {
     TabJump(:final project) => project.name,
     SessionJump(:final project) => "Continue in ${project.name}",
     CommandJump(:final command) => command.keys,
+    HitJump(:final hit, :final tab) =>
+      hit.owner ? "You · ${tab.name}" : tab.name,
   };
 }

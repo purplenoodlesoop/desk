@@ -8,6 +8,7 @@ import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/keyboard/widget/keystroke.dart";
 import "package:desk/palette/model/jump.dart";
 import "package:desk/palette/store/palette.dart";
+import "package:desk/workspace/store/workspace.dart";
 import "package:flutter/services.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
@@ -50,7 +51,12 @@ class _Panel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final entries = context.state(paletteEntries).forQuery(query);
+    final entries = context
+        .state(paletteEntries)
+        .forQuery(query)
+        .addAll(
+          context.state(workspace).hitsFor(query, context.state(paletteHits)),
+        );
     final selected = entries.isEmpty
         ? 0
         : context.state(paletteSelection).clamp(0, entries.length - 1);
@@ -93,7 +99,10 @@ class _Panel extends StatelessWidget {
                 autofocus: true,
                 style: const TextStyle(fontSize: 13.5),
                 cursorColor: Tone.accent.color,
-                onChanged: (_) => unawaited(context.fire(paletteMoved, 0)),
+                onChanged: (text) {
+                  unawaited(context.fire(paletteMoved, 0));
+                  unawaited(context.fire(paletteTyped, text));
+                },
                 decoration: const InputDecoration.collapsed(hintText: null),
               ),
             ),

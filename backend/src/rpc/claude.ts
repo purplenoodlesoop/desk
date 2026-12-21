@@ -8,6 +8,7 @@ import type { Answer } from "../claude/requests.ts";
 import type { Desk } from "../desk.ts";
 import {
   ModelSchema,
+  SearchHitSchema,
   Priority,
   SessionSummarySchema,
   type AnswerRequest,
@@ -152,6 +153,17 @@ export const claudeService = (desk: Desk, images: Images): ServiceImpl<typeof Cl
     await desk.session(request.tabId).stopRun(request.runId);
     return {};
   },
+  search: async (request) => ({
+    hits: (await desk.searchConversations(request.query)).map((hit) =>
+      create(SearchHitSchema, {
+        tabId: hit.tabId,
+        itemId: hit.itemId,
+        snippet: hit.snippet,
+        ...(hit.at === undefined ? {} : { at: hit.at }),
+        owner: hit.owner,
+      }),
+    ),
+  }),
   prompts: async (request) => ({ prompts: [...(await desk.session(request.tabId).prompts())] }),
   listSessions: async (request) => ({
     sessions: (await desk.listSessions(request.projectId)).map((info) =>

@@ -23,6 +23,8 @@ export type Terminal = {
   readonly write: (data: Uint8Array) => void;
   readonly resize: (columns: number, rows: number) => void;
   readonly read: () => { readonly data: Buffer; readonly exited: boolean; readonly exitCode: number };
+  /** Whether a program runs in it: a command it was opened with, or anything but the shell at its prompt. */
+  readonly busy: () => boolean;
   readonly close: () => void;
 };
 
@@ -84,6 +86,16 @@ export const openTerminal = (spec: TerminalSpec, events: TerminalEvents): Termin
       }
     },
     read: () => ({ data: contents(self.tail), exited: self.exited, exitCode: self.exitCode }),
+    busy: () => {
+      if (self.exited) {
+        return false;
+      }
+      try {
+        return spec.command !== undefined || basename(pty.process) !== basename(spec.shell);
+      } catch {
+        return true;
+      }
+    },
     close: () => {
       clearInterval(timer);
       if (!self.exited) {

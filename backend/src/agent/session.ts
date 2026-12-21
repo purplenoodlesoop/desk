@@ -631,6 +631,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
     usage: () => Promise.resolve(undefined),
     isOpen: () => self.phase.kind === "open",
     isWorking: () => self.working,
+    restate: emitState,
     flushQueue: () => {
       const target = openLive();
       if (target !== undefined) {

@@ -88,6 +88,9 @@ class ClaudeHeader extends SteadyWatch {
                       ? () => _openSignIn(context, project, tab)
                       : null,
                 ),
+              if ((state?.weekShare ?? 0) > 0 &&
+                  constraints.maxWidth >= compactBelow)
+                _WeekShare(share: state?.weekShare ?? 0),
               if (percent != null && constraints.maxWidth >= tightBelow)
                 _Meter(
                   percent: percent,
@@ -223,6 +226,26 @@ class _Meter extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// How much of the weekly limit this tab has used this week.
+class _WeekShare extends StatelessWidget {
+  const _WeekShare({required this.share});
+
+  final double share;
+
+  @override
+  Widget build(BuildContext context) {
+    final percent = share * 100;
+    final shown = percent < 1 ? "<1%" : "${percent.round()}%";
+    return Tooltip(
+      message: "This tab has used about $shown of the weekly limit this week",
+      child: Text(
+        "week $shown",
+        style: TextStyle(fontSize: 11.5, color: Tone.quiet.color),
+      ),
+    );
+  }
 }
 
 class _State extends StatelessWidget {

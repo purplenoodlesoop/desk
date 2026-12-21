@@ -30,6 +30,8 @@ import { Activity, type WorkspaceSnapshot } from "./gen/desk/v1/workspace_pb.js"
 import { openTerminal, type Terminal } from "./shell/terminal.ts";
 import type { Draft, Store, Stored } from "./state/store.ts";
 import { applyRateLimit, applyUsageReport, emptyUsage, lift, nextLift, sendsStopped } from "./status/usage.ts";
+import { keepTabs, recordTurn, shareOf } from "./status/spend.ts";
+import { search, type Hit } from "./claude/search.ts";
 import { judgeRateLimit } from "./gate/limit.ts";
 import { probeUsage } from "./status/probe.ts";
 
@@ -38,7 +40,8 @@ export type DeskDeps = {
   readonly bus: Bus;
   readonly sdk: Sdk;
   readonly env: Environment;
-  readonly agentPath: readonly string[];
+  /** Where agents' commands are looked for; read again whenever agents are. */
+  readonly agentPath: () => readonly string[];
   readonly shell: string;
   readonly claude: () => Promise<string | undefined>;
   readonly images: Images;
@@ -98,7 +101,7 @@ export const createDesk = (deps: DeskDeps) => {
 
   const activityOf = (tabId: string): Activity => self.activities.get(tabId) ?? Activity.IDLE;
 
-  const agentEnv = agentEnvironment(deps.env, deps.agentPath);
+  const agentEnv = (): Environment => agentEnvironment(deps.env, deps.agentPath());
 
   const agentOf = (agentId: string): KnownAgent | undefined => self.agents.find((agent) => agent.id === agentId);
 
@@ -116,8 +119,34 @@ export const createDesk = (deps: DeskDeps) => {
     }
   };
 
+  /** The weekly limit's window: named by when it resets, with the share used. */
+  const week = (): { readonly name: string | undefined; readonly utilization: number } => {
+    const window = self.usage.windows.get("seven_day");
+    return { name: window?.resetsAt?.toISOString(), utilization: window?.utilization ?? 0 };
+  };
+
+  const weekShareOf = (tabId: string): number => {
+    const { name, utilization } = week();
+    return shareOf(self.stored.spends, tabId, name, utilization);
+  };
+
+  /* Every Claude tab shows its share of the week, which moves with the limit
+     and with any tab's spending. */
+  const restateClaudeTabs = (): void => {
+    for (const session of self.sessions.values()) {
+      session.restate();
+    }
+  };
+
+  const spent = (tabId: string, total: number, resumed: boolean): void => {
+    const name = week().name ?? "";
+    save({ ...self.stored, spends: recordTurn(self.stored.spends, tabId, total, resumed, name) });
+    restateClaudeTabs();
+  };
+
   const publishStatus = (): void => {
     deps.bus.publish({ case: "status", value: statusSnapshot(self.usage, self.signIn, self.plan) });
+    restateClaudeTabs();
   };
 
   const apply = (change: layout.Change, rest: Partial<Pick<Stored, "drafts" | "queues">> = {}): void => {
@@ -294,6 +323,7 @@ export const createDesk = (deps: DeskDeps) => {
         stopped: () => sendsStopped(self.usage, deps.now()),
         onRateLimit,
         onAccount,
+        weekShare: () => weekShareOf(tabId),
         images: deps.images,
         log: deps.log,
         now: deps.now,
@@ -339,6 +369,9 @@ export const createDesk = (deps: DeskDeps) => {
         name: (name) => {
           setAutoName(tabId, name);
         },
+        spent: (total, resumed) => {
+          spent(tabId, total, resumed);
+        },
       },
     );
     self.sessions.set(tabId, session);
@@ -368,7 +401,7 @@ export const createDesk = (deps: DeskDeps) => {
     const session = createAgentSession(
       {
         agent: () => agentOf(agentId),
-        env: agentEnv,
+        env: agentEnv(),
         images: deps.images,
         log: deps.log,
         now: deps.now,
@@ -428,7 +461,7 @@ export const createDesk = (deps: DeskDeps) => {
   };
 
   const refreshAgents = async (): Promise<void> => {
-    const agents = await loadAgents({ file: deps.paths.agents, env: agentEnv, log: deps.log });
+    const agents = await loadAgents({ file: deps.paths.agents, env: agentEnv(), log: deps.log });
     if (JSON.stringify(agents) !== JSON.stringify(self.agents)) {
       self.agents = agents;
       deps.log(`agents: ${agents.map((agent) => `${agent.id} ${agent.path ?? "not found"}`).join(", ")}`);
@@ -472,10 +505,45 @@ export const createDesk = (deps: DeskDeps) => {
     self.signals.delete(tabId);
   };
 
-  const withoutTabs = (tabIds: readonly string[]): Pick<Stored, "drafts" | "queues"> => ({
+  const withoutTabs = (tabIds: readonly string[]): Pick<Stored, "drafts" | "queues" | "spends"> => ({
     drafts: new Map([...self.stored.drafts].filter(([tabId]) => !tabIds.includes(tabId))),
     queues: new Map([...self.stored.queues].filter(([tabId]) => !tabIds.includes(tabId))),
+    spends: keepTabs(
+      self.stored.spends,
+      new Set(layout.allTabs(self.stored.workspace).map((tab) => tab.id).filter((id) => !tabIds.includes(id))),
+    ),
   });
+
+  /**
+   * Whether deskd could stop now without cutting anything short: no tab is
+   * working, waiting on the owner or running a background command, and no
+   * shell runs a program.
+   */
+  const idle = (): boolean =>
+    [...self.sessions.values(), ...self.agentSessions.values()].every(
+      (session) => !session.isWorking() && session.state().background.length === 0,
+    ) &&
+    [...self.signals.values()].every((signals) => signals.pendingSince === undefined) &&
+    [...self.terminals.values()].every((terminal) => !terminal.busy());
+
+  const searchConversations = async (query: string): Promise<readonly Hit[]> => {
+    if (query.trim().length === 0) {
+      return [];
+    }
+    const conversations = await Promise.all(
+      layout.allTabs(self.stored.workspace).map(async (tab) => {
+        const claude = self.sessions.get(tab.id);
+        if (claude !== undefined) {
+          await claude.history();
+          return { tabId: tab.id, items: claude.items() };
+        }
+        /* An agent tab's conversation is known once its agent has run;
+           starting every agent to read it would cost more than a search. */
+        return { tabId: tab.id, items: self.agentSessions.get(tab.id)?.items() ?? [] };
+      }),
+    );
+    return search(query, conversations);
+  };
 
   const checkSignIn = async (): Promise<void> => {
     const claude = await deps.claude();
@@ -541,6 +609,9 @@ export const createDesk = (deps: DeskDeps) => {
   };
 
   const shutdown = (): void => {
+    if (self.stopping) {
+      return;
+    }
     self.stopping = true;
     for (const tabId of [...self.sessions.keys(), ...self.agentSessions.keys(), ...self.terminals.keys()]) {
       self.sessions.get(tabId)?.close();
@@ -552,6 +623,8 @@ export const createDesk = (deps: DeskDeps) => {
   return {
     start,
     shutdown,
+    idle,
+    searchConversations,
     sequence: () => deps.bus.sequence(),
     workspace: snapshot,
     status: () => statusSnapshot(self.usage, self.signIn, self.plan),

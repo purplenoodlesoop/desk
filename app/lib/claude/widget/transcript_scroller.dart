@@ -1,5 +1,8 @@
+import "dart:async";
+
 import "package:desk/app/scroll/smooth_scroll.dart";
 import "package:desk/claude/model/threads.dart";
+import "package:desk/claude/store/jumps.dart";
 import "package:desk/claude/widget/item_view.dart";
 import "package:desk/claude/widget/items.dart";
 import "package:desk/claude/widget/prompt_header.dart";
@@ -7,6 +10,7 @@ import "package:desk/claude/widget/user_message.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter/rendering.dart";
+import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
 class TranscriptScroller extends StatefulWidget {
@@ -55,6 +59,12 @@ class _TranscriptScrollerState extends State<TranscriptScroller> {
   /// found on screen without wrapping it (rewrapping would rebuild it).
   final Map<String, GlobalKey> _keys = {};
   static const _leading = 4.0;
+
+  /// The message a search chose, while it is being brought into view, and
+  /// how many frames that has taken.
+  String? _jumping;
+  var _tries = 0;
+  static const _maxTries = 60;
 
   @override
   void initState() {
@@ -187,8 +197,96 @@ class _TranscriptScrollerState extends State<TranscriptScroller> {
     return sliver;
   }
 
+  /// Starts bringing [item] into view once it is in this conversation: its
+  /// turn joins the turns shown, and the view moves to it after layout.
+  void _jumpIfWanted(String? item) {
+    final query = widget.query;
+    if (item == null ||
+        item == _jumping ||
+        (query != null && query.isNotEmpty)) {
+      return;
+    }
+    final turns = _rows.turns;
+    final index = turns.indexWhere(
+      (turn) => turn.any((each) => each.id == item),
+    );
+    if (index < 0) {
+      return;
+    }
+    _jumping = item;
+    _tries = 0;
+    _moved = null;
+    final from = turns.indexWhere((turn) => turn.first.id == _first);
+    if (from < 0 || index < from) {
+      _first = turns[index].first.id;
+    }
+    final turn = turns[index];
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => _seek(turn.first.id, turn.first.id == item ? null : item),
+    );
+  }
+
+  /// Moves to the turn, then down through it until the message is built and
+  /// can be shown; a prompt is its turn's top.
+  void _seek(String turn, String? item) {
+    if (!mounted || _jumping == null) {
+      return;
+    }
+    final position = _controller.position;
+    final row = item == null || _tries == 0 ? null : _rowOf(item);
+    if (row != null) {
+      Scrollable.ensureVisible(row, alignment: 0.15);
+      _finishJump();
+      return;
+    }
+    final sliver = _keys[turn]?.currentContext?.findRenderObject();
+    if (sliver is RenderSliver && _tries < _maxTries) {
+      final target = _tries == 0
+          ? sliver.constraints.precedingScrollExtent - _leading
+          : position.pixels + position.viewportDimension * 0.8;
+      position.jumpTo(
+        target.clamp(position.minScrollExtent, position.maxScrollExtent),
+      );
+      _tries++;
+      if (item == null) {
+        _finishJump();
+        return;
+      }
+      WidgetsBinding.instance
+        ..addPostFrameCallback((_) => _seek(turn, item))
+        ..scheduleFrame();
+      return;
+    }
+    _finishJump();
+  }
+
+  void _finishJump() {
+    _jumping = null;
+    unawaited(context.fire(jumpDone, widget.tab));
+  }
+
+  /// The built row of [item], found among this list's elements.
+  BuildContext? _rowOf(String item) {
+    final key = ValueKey(item);
+    Element? found;
+    void visit(Element element) {
+      if (found != null) {
+        return;
+      }
+      if (element.widget.key == key) {
+        found = element;
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    (context as Element).visitChildren(visit);
+    return found;
+  }
+
   @override
   Widget build(BuildContext context) {
+    _jumpIfWanted(context.state(jumps)[widget.tab]);
     final threaded = widget.items.threaded;
     final rows = _rows;
     if (_built.length > rows.length + 64) {

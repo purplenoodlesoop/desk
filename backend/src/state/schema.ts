@@ -77,3 +77,13 @@ export const attachments = sqliteTable(
   },
   (table) => [primaryKey({ columns: [table.owner, table.position] })],
 );
+
+/* What each Claude tab, and all of desk ("*"), spent of the weekly limit in
+   the week named by its reset (see status/spend.ts). Rows outlive their tab
+   row, which every save writes anew. */
+export const spend = sqliteTable("spend", {
+  owner: text().primaryKey(),
+  week: text().notNull(),
+  spent: real().notNull(),
+  seen: real(),
+});

@@ -7,6 +7,12 @@ self:
 }:
 let
   cfg = config.services.desk;
+  # A stable place for the installed deskd and its agents' PATH. launchd runs
+  # deskd through it, so a new generation leaves the agent's definition as it
+  # was and launchd does not restart deskd; deskd sees the link lead to a
+  # newer deskd and restarts into it once no tab is busy.
+  installed = "${config.xdg.dataHome}/desk/deskd";
+  agentPathFile = "${config.xdg.dataHome}/desk/agent-path";
   agentPath = lib.concatStringsSep ":" (
     map (pkg: "${lib.getBin pkg}/bin") cfg.agents.packages
     ++ [
@@ -37,16 +43,22 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    xdg.dataFile."desk/deskd".source = cfg.package;
+    xdg.dataFile."desk/agent-path".text = agentPath;
+
     # deskd reads the owner's login-shell environment itself, so launchd's
     # minimal one is all it is started with.
     launchd.agents.deskd = {
       enable = true;
       config = {
-        ProgramArguments = [ "${cfg.package}/bin/deskd" ];
+        ProgramArguments = [ "${installed}/bin/deskd" ];
         RunAtLoad = true;
         KeepAlive = true;
         ProcessType = "Interactive";
-        EnvironmentVariables.DESK_AGENT_PATH = agentPath;
+        EnvironmentVariables = {
+          DESK_INSTALLED = installed;
+          DESK_AGENT_PATH_FILE = agentPathFile;
+        };
         StandardOutPath = "${config.home.homeDirectory}/Library/Logs/deskd.log";
         StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/deskd.log";
       };

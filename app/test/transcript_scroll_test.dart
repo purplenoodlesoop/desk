@@ -1,6 +1,7 @@
 import "dart:math";
 
 import "package:caffeine/caffeine.dart";
+import "package:desk/claude/store/jumps.dart";
 import "package:desk/claude/widget/prompt_header.dart";
 import "package:desk/claude/widget/transcript_scroller.dart";
 import "package:desk/claude/widget/user_message.dart";
@@ -287,4 +288,21 @@ void main() {
       expect(tester.getTopLeft(read.first).dy, closeTo(before, 0.5));
     },
   );
+
+  testWidgets("a message chosen from a search is brought into view, even far "
+      "above the turns shown, and the tab is done showing it", (tester) async {
+    final chat = _Chat(tester);
+    await chat.show();
+    await chat.frames(3);
+    final context = tester.element(find.byType(TranscriptScroller));
+    for (final item in ["a2-5", "u1", "a27-7"]) {
+      await context.fire(jumpWanted, ("t", item));
+      await chat.frames(40);
+      final row = find.byKey(ValueKey(item)).hitTestable();
+      expect(row, findsWidgets, reason: item);
+      final rect = tester.getRect(row.first);
+      expect(rect.top, inInclusiveRange(-1, 600), reason: item);
+      expect(context.state(jumps, listen: false), isEmpty);
+    }
+  });
 }

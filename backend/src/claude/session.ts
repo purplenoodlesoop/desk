@@ -41,6 +41,8 @@ export type SessionContext = {
   readonly stopped: () => Stop;
   readonly onRateLimit: (info: SDKRateLimitInfo) => void;
   readonly onAccount: (account: AccountInfo) => void;
+  /** The share of the weekly limit this tab has used this week, 0 to 1. */
+  readonly weekShare: () => number;
   readonly images: Images;
   readonly log: Log;
   readonly now: () => Date;
@@ -59,6 +61,11 @@ export type SessionEvents = {
   readonly waiting: (waiting: boolean) => void;
   readonly turnFinished: () => void;
   readonly name: (name: string) => void;
+  /**
+   * A turn ended with the session's cost so far at [total]; [resumed] when
+   * this process took the conversation up from a saved session.
+   */
+  readonly spent?: (total: number, resumed: boolean) => void;
 };
 
 export type SessionInit = {
@@ -91,6 +98,8 @@ export type Session = {
   readonly usage: () => Promise<SDKControlGetUsageResponse | undefined>;
   readonly isOpen: () => boolean;
   readonly isWorking: () => boolean;
+  /** Sends the tab's state again, after something it shows changed outside it. */
+  readonly restate: () => void;
   readonly flushQueue: () => void;
   readonly readRunOutput: (runId: string) => Promise<RunOutput>;
   readonly stopRun: (runId: string) => Promise<void>;
@@ -101,6 +110,7 @@ export type RunOutput = { readonly text: string; readonly truncated: boolean };
 
 type Live = {
   readonly query: ClaudeQuery;
+  readonly resumed: boolean;
   readonly input: Channel<SDKUserMessage>;
   readonly admittedInit: { value: boolean };
 };
@@ -234,6 +244,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
       liveness: self.liveness,
       background: self.background,
       runs: self.runs,
+      weekShare: context.weekShare(),
     });
 
   const emitState = (): void => {
@@ -700,6 +711,9 @@ export const createSession = (context: SessionContext, init: SessionInit, events
         } else if (message.is_error) {
           line("notice", message.result);
         }
+        if (Number.isFinite(message.total_cost_usd)) {
+          events.spent?.(message.total_cost_usd, live.resumed);
+        }
         if (message.duration_ms > 0) {
           events.item(transcript.worked(`worked:${randomUUID()}`, message.duration_ms, now));
         }
@@ -768,6 +782,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
       refuse("Claude Code (claude) was not found on the login shell's PATH");
       return undefined;
     }
+    const resumed = self.sessionId !== undefined;
     const input = createChannel<SDKUserMessage>();
     const query = context.sdk.query({
       prompt: input.values,
@@ -803,7 +818,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
       return undefined;
     }
     context.onAccount(account);
-    const live: Live = { query, input, admittedInit: { value: false } };
+    const live: Live = { query, resumed, input, admittedInit: { value: false } };
     self.phase = { kind: "open", live };
     emitState();
     background("session", consume(live));
@@ -998,6 +1013,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
     },
     isOpen: () => self.phase.kind === "open",
     isWorking: () => self.working,
+    restate: emitState,
     flushQueue: () => {
       const target = openLive();
       if (target !== undefined) {

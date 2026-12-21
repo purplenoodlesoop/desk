@@ -1,4 +1,6 @@
+import { readFileSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 import { agentSdk } from "./claude/sdk.ts";
 import { createDesk } from "./desk.ts";
 import { createBus } from "./events/bus.ts";
@@ -7,11 +9,29 @@ import { createImages } from "./host/images.ts";
 import { describe, log } from "./host/log.ts";
 import { loginShell, readLoginEnvironment, resolveExecutable } from "./host/login-env.ts";
 import { pathsFrom } from "./host/paths.ts";
+import { watchForUpdate } from "./host/update.ts";
 import { serve } from "./server.ts";
 import { openStore } from "./state/store.ts";
 
 const exit = (): void => {
   process.exit(0);
+};
+
+/* Where agents' commands are looked for: the file home-manager writes, read
+   each time, so a new generation's agents are found without a restart. */
+const agentPath = (): readonly string[] => {
+  const file = process.env["DESK_AGENT_PATH_FILE"];
+  const listed = ((): string | undefined => {
+    try {
+      return file === undefined ? undefined : readFileSync(file, "utf8");
+    } catch {
+      return undefined;
+    }
+  })();
+  return (listed ?? process.env["DESK_AGENT_PATH"] ?? "")
+    .trim()
+    .split(":")
+    .filter((dir) => dir.startsWith("/"));
 };
 
 const main = async (): Promise<void> => {
@@ -31,7 +51,7 @@ const main = async (): Promise<void> => {
     bus,
     sdk: agentSdk,
     env,
-    agentPath: (process.env["DESK_AGENT_PATH"] ?? "").split(":").filter((dir) => dir.startsWith("/")),
+    agentPath,
     shell,
     claude: () => resolveExecutable("claude", env),
     images,
@@ -55,6 +75,18 @@ const main = async (): Promise<void> => {
   process.once("SIGINT", () => {
     stop("SIGINT");
   });
+  const link = process.env["DESK_INSTALLED"];
+  if (link !== undefined) {
+    await watchForUpdate({
+      link,
+      running: fileURLToPath(new URL("..", import.meta.url)),
+      idle: desk.idle,
+      restart: () => {
+        stop("a newer deskd installed");
+      },
+      log,
+    });
+  }
 };
 
 process.on("unhandledRejection", (reason) => {

@@ -6,7 +6,8 @@ import { fileURLToPath } from "node:url";
 import type { Attachment, Queue } from "../claude/queue.ts";
 import { leaves, type Tree } from "../layout/tree.ts";
 import { fromLegacy, type Binding, type LegacyProject, type Tab, type Workspace } from "../layout/workspace.ts";
-import { attachments, drafts, projects, queued, splitNodes, tabs, windowLayout } from "./schema.ts";
+import type { Spends } from "../status/spend.ts";
+import { attachments, drafts, projects, queued, spend, splitNodes, tabs, windowLayout } from "./schema.ts";
 
 export type Draft = {
   readonly text: string;
@@ -17,6 +18,7 @@ export type Stored = {
   readonly workspace: Workspace;
   readonly drafts: ReadonlyMap<string, Draft>;
   readonly queues: ReadonlyMap<string, Queue>;
+  readonly spends: Spends;
 };
 
 export type Store = {
@@ -210,6 +212,13 @@ export const openStore = (file: string): Store => {
           rows.map((row) => ({ id: row.id, text: row.text, images: imagesOf(row.id) })),
         ]),
       ),
+      spends: new Map(
+        db
+          .select()
+          .from(spend)
+          .all()
+          .map((row) => [row.owner, { week: row.week, spent: row.spent, seen: row.seen ?? undefined }]),
+      ),
     };
   };
 
@@ -241,7 +250,12 @@ export const openStore = (file: string): Store => {
     const queuedRows = queueEntries.flatMap(([tabId, queue]) =>
       queue.map((message, position) => ({ id: message.id, tabId, position, text: message.text })),
     );
+    const spendRows = [...stored.spends].map(([owner, each]) => ({ owner, week: each.week, spent: each.spent, seen: each.seen ?? null }));
     db.transaction((tx) => {
+      tx.delete(spend).run();
+      if (spendRows.length > 0) {
+        tx.insert(spend).values(spendRows).run();
+      }
       tx.delete(attachments).run();
       tx.delete(queued).run();
       tx.delete(drafts).run();

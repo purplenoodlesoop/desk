@@ -609,21 +609,29 @@ subscription.
 - An agent tab attaching to an agent's earlier session from a list.
 - Any API-key, Console, cloud-provider or gateway path, ever.
 
+## Updating deskd
+
+deskd runs through a stable link to the installed deskd. Installing a newer
+one moves the link and restarts nothing; deskd sees it and restarts into the
+newer one by itself at the first moment no tab is working, waiting on the
+owner or running a background command, and no shell runs a program.
+
+## Search and spend
+
+- The palette finds text in every tab's conversation, the owner's messages and
+  the replies, newest first, a few per tab. Choosing one shows the tab and
+  brings the message into view. Agent tabs are searched once their agent has
+  run.
+- Each Claude tab shows "week N%": its share of the weekly limit used this
+  week. deskd adds up the cost Claude Code reports per turn for every tab and
+  splits the limit's use so far between them by that cost, so use from outside
+  desk on the same account counts toward desk's tabs.
+
 ## Planned
 
 Settled with the owner, not yet built.
 
-1. **Update deskd when idle.** When a newer deskd is installed and waiting, deskd
-   restarts into it by itself at the first moment no tab is working, waiting on
-   the owner or running a background command, so an update never needs a
-   restart timed by hand. Nothing restarts while any of that is under way.
-2. **Search across all conversations.** The palette also finds text in every
-   tab's transcript, not only the focused tab's, and jumps to the turn that
-   holds it, showing the tab first if it is off screen.
-3. **What each tab costs.** Each Claude tab shows its share of the weekly limit
-   used so far, summed from the usage Claude Code reports per turn, so the owner
-   can see which conversations spend the limit.
-4. **Later: other machines.** One desk window over several deskds (this Mac, the
+1. **Later: other machines.** One desk window over several deskds (this Mac, the
    work Mac, forge) as a host level in the sidebar, sessions staying on their own
    machine; deskd on forge as the host that keeps working with the laptop shut;
    the phone as an iOS build of the same app with a lighter view. Only over the

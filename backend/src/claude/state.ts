@@ -47,6 +47,7 @@ export type TabSnapshot = {
   readonly liveness: Liveness | undefined;
   readonly background: readonly Background[];
   readonly runs: Runs;
+  readonly weekShare?: number;
 };
 
 export type Background = { readonly id: string; readonly kind: string; readonly description: string };
@@ -232,5 +233,6 @@ export const claudeTabState = (snapshot: TabSnapshot): ClaudeTabState =>
     suggestion: snapshot.suggestion,
     background: snapshot.background.map((task) => create(BackgroundTaskSchema, task)),
     runs: shown(snapshot.runs).map(runOf),
+    weekShare: snapshot.weekShare ?? 0,
     ...(snapshot.liveness === undefined ? {} : { liveness: livenessOf(snapshot.liveness, snapshot.runs) }),
   });

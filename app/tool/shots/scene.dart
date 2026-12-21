@@ -254,6 +254,7 @@ final class Scene {
     "desk/focus": Transcript.loaded(
       sequence: 1,
       state: state("desk/focus", TurnState.TURN_STATE_WORKING, "auto", 42)
+        ..weekShare = 0.07
         ..mcpServers.addAll([
           for (final name in ["kb", "linear", "figma"])
             McpServer(name: name, status: McpStatus.MCP_STATUS_CONNECTED),

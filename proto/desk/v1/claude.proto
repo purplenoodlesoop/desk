@@ -25,6 +25,7 @@ service Claude {
   rpc ReadImage(ReadImageRequest) returns (ReadImageResponse);
   rpc ReadRunOutput(ReadRunOutputRequest) returns (ReadRunOutputResponse);
   rpc StopRun(StopRunRequest) returns (StopRunResponse);
+  rpc Search(SearchRequest) returns (SearchResponse);
 }
 
 enum Priority {
@@ -198,6 +199,10 @@ message ClaudeTabState {
   // Claude Code's guess at the owner's next prompt, sent after a turn ends;
   // empty once the owner sends anything.
   string suggestion = 19;
+  // Claude tabs only: the share of the weekly limit this tab has used this
+  // week, from 0 to 1, as deskd attributes it from the cost Claude Code
+  // reports per turn; 0 while nothing is known.
+  double week_share = 20;
 }
 
 message AgentUsage {
@@ -466,3 +471,23 @@ message StopRunRequest {
 }
 
 message StopRunResponse {}
+
+// Text found in the conversations of every tab: the owner's messages and
+// the replies, newest first.
+message SearchRequest {
+  string query = 1;
+}
+
+message SearchHit {
+  string tab_id = 1;
+  string item_id = 2;
+  // The words around the first match, on one line.
+  string snippet = 3;
+  google.protobuf.Timestamp at = 4;
+  // Whether the owner wrote it, rather than the reply.
+  bool owner = 5;
+}
+
+message SearchResponse {
+  repeated SearchHit hits = 1;
+}

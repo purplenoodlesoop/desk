@@ -9,6 +9,7 @@ import "package:desk/attention/store/report.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/store/composers.dart";
 import "package:desk/claude/store/composing.dart";
+import "package:desk/claude/store/jumps.dart";
 import "package:desk/claude/store/transcripts.dart";
 import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/store/commands.dart";
@@ -66,6 +67,7 @@ class WindowScreen extends StatelessWidget {
       focusFollower,
       sidebarDrag,
       sidebarReveal,
+      jumps,
     ]) {
       context.state(background, listen: false);
     }

@@ -33,6 +33,7 @@ export const harness = (options: {
   readonly account?: AccountInfo;
   readonly binding?: ClaudeBinding;
   readonly env?: Environment;
+  readonly spent?: (total: number, resumed: boolean) => void;
 }): Harness => {
   const fake = fakeSdk(options.account ?? subscription);
   const cwd = "/work/project";
@@ -45,6 +46,7 @@ export const harness = (options: {
       stopped: () => ({ kind: "none" }),
       onRateLimit: () => undefined,
       onAccount: () => undefined,
+      weekShare: () => 0,
       images,
       log: () => undefined,
       now: () => new Date(0),
@@ -61,6 +63,7 @@ export const harness = (options: {
       waiting: () => undefined,
       turnFinished: () => undefined,
       name: () => undefined,
+      ...(options.spent === undefined ? {} : { spent: options.spent }),
     },
   );
   return { ...fake, session, cwd };

@@ -18,6 +18,8 @@ import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/link.dart";
+import "package:desk/palette/store/palette.dart";
+import "package:desk/palette/widget/palette.dart";
 import "package:desk/shell/model/feed.dart";
 import "package:desk/shell/store/shells.dart";
 import "package:desk/status/store/status.dart";
@@ -128,7 +130,13 @@ void main() {
     bool sheet = false,
     bool zoomed = false,
     bool three = false,
+    (String, IList<SearchHit>)? found,
   }) => {
+    if (found != null) ...{
+      paletteHits.overrideWith(Store.accum((_) => found)),
+      // Derived from the overridden workspace, which it can't see here.
+      paletteEntries.overrideWith(Store.accum((_) => const IListConst([]))),
+    },
     link.overrideWith(Store.accum((_) => state)),
     workspace.overrideWith(
       Store.accum(
@@ -193,6 +201,43 @@ void main() {
     addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
     await shots.take("window", base());
     await shots.take("zoomed", base(zoomed: true));
+    await shots.take(
+      "search",
+      base(
+        found: (
+          "ratio",
+          IList([
+            SearchHit(
+              tabId: "desk/focus",
+              itemId: "3",
+              snippet:
+                  "…so a branch's ratio is a Ratio, and an invalid "
+                  "split can't be built…",
+            ),
+            SearchHit(
+              tabId: "atlas/matters",
+              itemId: "1",
+              snippet: "Why does the ratio test pin the old type?",
+              owner: true,
+            ),
+          ]),
+        ),
+      ),
+      act: () async {
+        await tester.sendKeyDownEvent(LogicalKeyboardKey.metaLeft);
+        await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+        await tester.sendKeyUpEvent(LogicalKeyboardKey.metaLeft);
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.enterText(
+          find.descendant(
+            of: find.byType(Palette),
+            matching: find.byType(TextField),
+          ),
+          "ratio",
+        );
+        await tester.pump(const Duration(milliseconds: 50));
+      },
+    );
     await shots.take("three-projects", base(three: true));
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
     await shots.take("window-light", base());

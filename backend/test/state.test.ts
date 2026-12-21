@@ -7,6 +7,7 @@ import fc from "fast-check";
 import type { Queue } from "../src/claude/queue.ts";
 import type { Binding, Workspace } from "../src/layout/workspace.ts";
 import { openStore, type Draft, type Stored } from "../src/state/store.ts";
+import type { Spend } from "../src/status/spend.ts";
 import { opsArbitrary, run } from "./workspace-ops.ts";
 
 const text = fc.string({ maxLength: 40 });
@@ -51,6 +52,7 @@ type Extras = {
   readonly shell: readonly Extract<Binding, { kind: "shell" }>[];
   readonly drafts: readonly (Draft | undefined)[];
   readonly queues: readonly (Queue | undefined)[];
+  readonly spends: readonly (Spend | undefined)[];
 };
 
 const extras: fc.Arbitrary<Extras> = fc.record({
@@ -59,6 +61,16 @@ const extras: fc.Arbitrary<Extras> = fc.record({
   shell: fc.array(shellBinding, { maxLength: 60 }),
   drafts: fc.array(maybe(draft), { maxLength: 60 }),
   queues: fc.array(maybe(queue), { maxLength: 60 }),
+  spends: fc.array(
+    maybe(
+      fc.record({
+        week: text,
+        spent: fc.double({ min: 0, max: 1e6, noNaN: true }),
+        seen: maybe(fc.double({ min: 0, max: 1e6, noNaN: true })),
+      }, { noNullPrototype: true }),
+    ),
+    { maxLength: 60 },
+  ),
 });
 
 const decorate = (workspace: Workspace, more: Extras): Stored => {
@@ -85,6 +97,10 @@ const decorate = (workspace: Workspace, more: Extras): Stored => {
     queues: new Map(claudeTabs.flatMap((tab, index) => {
       const value = more.queues[index];
       return value === undefined ? [] : [[tab.id, value.map((message) => ({ ...message, id: `${tab.id}-${message.id}` }))] as const];
+    })),
+    spends: new Map(["*", ...claudeTabs.map((tab) => tab.id)].flatMap((owner, index) => {
+      const value = more.spends[index];
+      return value === undefined ? [] : [[owner, value] as const];
     })),
   };
 };
