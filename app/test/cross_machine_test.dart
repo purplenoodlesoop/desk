@@ -336,7 +336,8 @@ void main() {
     await tester.tap(find.text("f-1").first);
     await tester.pump();
     expect(pair.moves, contains(("focus", "@forge/far/f-1")));
-    expect(pair.forgeCalls, contains("focus the tab"));
+    // forge's own window never moves: only this Mac's window shows the tab.
+    expect(pair.forgeCalls, isNot(contains("focus the tab")));
     expect(pair.focused, "@forge/far/f-1");
     await tester.pump(const Duration(seconds: 1));
 

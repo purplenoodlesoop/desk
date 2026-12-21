@@ -118,13 +118,20 @@ final workspaceActions = Store<bool>.accum((ctx) {
       );
     }, concurrency: Concurrency.restart)
     ..on(nextNeedingYou, (_) async* {
+      if (remote) {
+        final next = workspace(ctx).projects
+            .expand((project) => project.tabs)
+            .where((tab) => tab.attention == Attention.ATTENTION_NEEDS_YOU)
+            .firstOrNull;
+        if (next != null) {
+          unawaited(tabFocused(ctx, next.id));
+        }
+        return;
+      }
       send("show the next tab that needs you", (d) async {
         final next = await d.workspace.showNextNeedingYou(
           ShowNextNeedingYouRequest(),
         );
-        if (remote && next.tabId.isNotEmpty) {
-          await tabFocused(ctx, next.tabId);
-        }
         return next;
       });
     })

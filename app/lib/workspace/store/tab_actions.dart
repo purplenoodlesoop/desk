@@ -28,8 +28,7 @@ final closeLapsed = Event<void>(debugLabel: "closeLapsed");
 
 /// What tabs do. A move of the window is made by this Mac's deskd, which
 /// keeps the window: from another machine's scope it goes there under the
-/// tab's remote leaf, and the machine is told of a focus only so it knows
-/// each project's last focused tab.
+/// tab's remote leaf, and that machine's own window is never moved.
 final closingTab = Store<String?>.accum((ctx) {
   void send(String what, Future<Object?> Function(Desk desk) run) =>
       unawaited(call(ctx, Call(what, run)));
@@ -110,10 +109,14 @@ final closingTab = Store<String?>.accum((ctx) {
       );
     })
     ..on(tabFocused, (tab) async* {
-      send("focus the tab", (d) => d.tabs.focus(FocusRequest(tabId: tab)));
-      if (at.machine != null) {
-        unawaited(at.fire(tabFocused, leafOf(tab)));
-      }
+      onWindow(
+        tabFocused,
+        tab,
+        () => send(
+          "focus the tab",
+          (d) => d.tabs.focus(FocusRequest(tabId: tab)),
+        ),
+      );
     })
     ..on(tabSplit, (split) async* {
       final (tab, target, edge) = split;
