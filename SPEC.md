@@ -37,7 +37,10 @@ The README records these so they are not asked again.
    ordinary Claude Code sessions: skills, plugins, hooks and messages
    between sessions behave exactly as they do in a terminal. desk's code contains
    nothing about them.
-4. **Local only.** Sessions and shells run on the Mac desk runs on.
+4. **Own machines only.** Sessions and shells run on the machines that have a
+   deskd: this Mac, forge and the work Mac (see *Machines*). desk reaches a
+   machine other than its own only over the island network, and a deskd
+   accepts only island peers in its roster. Nothing is ever reachable publicly.
 5. **Claude only on the subscription, in agent tabs too.** Nothing desk runs may
    use Claude through an API key or Console billing. Agent tabs are started
    without any Anthropic or Claude credential or endpoint in their environment,
@@ -599,7 +602,6 @@ subscription.
 
 ## Not in 0.1.0
 
-- Sessions on other machines.
 - Multiple windows, a settings screen.
 - Rewinding to an earlier prompt, and forking a tab.
 - A view of the files a turn changed (edits show inline as diffs), a git worktree
@@ -627,12 +629,59 @@ owner or running a background command, and no shell runs a program.
   splits the limit's use so far between them by that cost, so use from outside
   desk on the same account counts toward desk's tabs.
 
+## Machines
+
+*Settled with the owner on 2026-12-21; being built.*
+
+- **A machine is a deskd.** desk.app connects to every deskd in its list: this
+  Mac's over its Unix socket, every other one over island. The sidebar's top
+  level is the machine, shown once there is more than one; under each, its
+  projects and tabs, which work exactly as on this Mac. The palette and search
+  span every machine; each machine's usage card shows its own account.
+- **Transport.** gRPC over HTTP/2 on the machine's island address only. deskd
+  serves a connection only from an island peer in its roster; island's
+  WireGuard identity is the authentication, so no other key is involved.
+  Nothing listens on any other interface.
+- **A machine that cannot be reached** shows "offline since <time>" with its
+  tabs as they last were, read only, and desk reconnects by itself; its
+  sessions keep running there meanwhile.
+- **forge** runs a deskd as a NixOS service, the host that keeps working with
+  the laptop shut. With no one at its screen to sign in, it signs in with a
+  long-lived subscription token from `claude setup-token`, read from a file and
+  never put in a process's arguments; the gate still admits only a first-party
+  subscription.
+- **The work Mac** runs a deskd for work. Which provider its Claude sessions use
+  is open until the owner has checked what the employer gives: Claude Code on
+  Amazon Bedrock, or Kiro in agent tabs. Either way it is never the personal
+  subscription, and nothing falls back from one to the other.
+- **Each machine updates its own deskd** as *Updating deskd* says.
+
+**Proposed change to hard rules 1 and 5, for the owner to approve:** Claude
+runs on the provider its machine declares: the claude.ai subscription, the
+only one on personal machines, or the employer's provider on a work machine
+(Bedrock with the employer's AWS sign-in, or Kiro). Never an API key of the
+owner's own, never Console billing, and a session that cannot prove its
+machine's provider does not start.
+
+## Labeled sessions
+
+- **Any program on a machine can open a tab through deskd's API**, with an
+  opening message, instructions appended to Claude's system prompt, a model, a
+  permission mode (bypassing permissions included) and **labels**: a small map
+  of text keys and values the program chooses.
+- desk reads five labels and ignores the rest: `source` (which program opened
+  it), `ticket` and `role` (the tab is named "#ticket · role" when it has both),
+  `link` (a web address the tab's title opens, a ticket on the board for
+  instance) and `hidden` (the tab leaves the sidebar; search still finds it
+  and choosing it shows it).
+- The program sends to, interrupts, relabels and closes its tabs, and follows
+  their turns, through the same API the app uses. desk knows nothing of any
+  program that opens tabs: loop is one such program (its own spec says how it
+  uses this), and eved or a script could be another.
+
 ## Planned
 
 Settled with the owner, not yet built.
 
-1. **Later: other machines.** One desk window over several deskds (this Mac, the
-   work Mac, forge) as a host level in the sidebar, sessions staying on their own
-   machine; deskd on forge as the host that keeps working with the laptop shut;
-   the phone as an iOS build of the same app with a lighter view. Only over the
-   island network, deskd accepting only peers in its roster; never public.
+1. **Later: the phone.** An iOS build of the same app with a lighter view,
+   connecting to the same machines over island.
