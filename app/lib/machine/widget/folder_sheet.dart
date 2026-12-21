@@ -17,7 +17,10 @@ class FolderSheet extends StatelessWidget {
   Widget build(BuildContext context) {
     final machine = context.state(remoteMachine);
     if (machine == null || !context.state(askingFolder)) {
-      return const SizedBox.shrink();
+      // Positioned even when shut: every machine's sheet shares one layer,
+      // and an unpositioned empty box there sized that layer to nothing, so
+      // another machine's open sheet could not be seen.
+      return const Positioned(top: 0, left: 0, child: SizedBox.shrink());
     }
     void close() => unawaited(context.fire(folderAsked, false));
     return Positioned.fill(

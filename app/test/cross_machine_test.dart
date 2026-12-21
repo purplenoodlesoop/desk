@@ -22,6 +22,7 @@ import "package:desk/machine/model/remote_tab.dart";
 import "package:desk/machine/store/machines.dart";
 import "package:desk/machine/store/remote.dart";
 import "package:desk/machine/store/screen.dart";
+import "package:desk/machine/widget/folder_sheet.dart";
 import "package:desk/machine/widget/machine_set.dart";
 import "package:desk/machine/widget/remote_pane.dart";
 import "package:desk/shell/model/feed.dart";
@@ -350,6 +351,42 @@ void main() {
     );
     await tester.pump();
     expect(pair.moves, contains(("split", "@forge/far/f-1", "n-1")));
+  });
+
+  testWidgets("adding a project on another machine shows its folder sheet, "
+      "laid out over the window", (tester) async {
+    final pair = _Pair(window: _window());
+    tester.view
+      ..physicalSize = const Size(1200, 800)
+      ..devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    addTearDown(pair.forge.dispose);
+    addTearDown(pair.here.dispose);
+    // The window's own layering: every machine's sheet over the whole window.
+    await tester.pumpWidget(
+      Caffeine(
+        scopeFactory: (_) => pair.here,
+        child: MaterialApp(
+          theme: Brightness.dark.desk,
+          builder: (context, child) => Machines(child: child!),
+          home: const Material(
+            child: Stack(
+              children: [
+                SizedBox.expand(),
+                OnEach(child: FolderSheet()),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    await pair.forge.fire(folderAsked, true);
+    await tester.pump();
+    final field = find.widgetWithText(TextField, "Folder on forge");
+    expect(field, findsOneWidget);
+    expect(tester.getSize(field).width, greaterThan(100));
   });
 
   testWidgets("machines are folders in the sidebar, folded and opened in "
