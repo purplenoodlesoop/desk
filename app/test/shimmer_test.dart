@@ -1,0 +1,35 @@
+import "package:desk/claude/widget/shimmer.dart";
+import "package:flutter_test/flutter_test.dart";
+import "package:material_ui/material_ui.dart";
+
+final class _Counting extends CustomPainter {
+  int paints = 0;
+
+  @override
+  void paint(Canvas canvas, Size size) => paints++;
+
+  @override
+  bool shouldRepaint(_Counting old) => false;
+}
+
+void main() {
+  testWidgets("a shimmer redraws what it covers at most twenty times a "
+      "second, not once per display frame", (tester) async {
+    final counting = _Counting();
+    await tester.pumpWidget(
+      Directionality(
+        textDirection: TextDirection.ltr,
+        child: Shimmer(
+          base: const Color(0xFF808080),
+          highlight: const Color(0xFFFFFFFF),
+          child: CustomPaint(painter: counting, size: const Size(80, 16)),
+        ),
+      ),
+    );
+    counting.paints = 0;
+    for (var at = 0; at < 120; at++) {
+      await tester.pump(const Duration(microseconds: 8333));
+    }
+    expect(counting.paints, inInclusiveRange(15, 21));
+  });
+}

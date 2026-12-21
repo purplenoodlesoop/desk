@@ -1,3 +1,5 @@
+import "dart:async";
+
 import "package:desk/app/motion.dart";
 import "package:material_ui/material_ui.dart";
 
@@ -17,32 +19,43 @@ class Shimmer extends StatefulWidget {
   State<Shimmer> createState() => _ShimmerState();
 }
 
-class _ShimmerState extends State<Shimmer> with SingleTickerProviderStateMixin {
-  late final _sweep = AnimationController(
-    vsync: this,
-    duration: Motion.shimmer.duration,
-  )..repeat();
+/// The sweep moves in steps a timer sets, never with the display: at the
+/// display's 120 frames a second, each working tab redrew its status text
+/// every frame, most of desk's work while Claude worked. Twenty steps a
+/// second look the same. Every shimmer reads one clock, so they move together.
+class _ShimmerState extends State<Shimmer> {
+  static const step = Duration(milliseconds: 50);
+
+  late double _at = _now();
+  Timer? _next;
+
+  static double _now() {
+    final cycle = Motion.shimmer.duration.inMicroseconds;
+    return (DateTime.now().microsecondsSinceEpoch % cycle) / cycle;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    _next = Timer.periodic(step, (_) => setState(() => _at = _now()));
+  }
 
   @override
   void dispose() {
-    _sweep.dispose();
+    _next?.cancel();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(
-    child: AnimatedBuilder(
-      animation: _sweep,
+    child: ShaderMask(
+      blendMode: BlendMode.srcIn,
+      shaderCallback: (bounds) => LinearGradient(
+        colors: [widget.base, widget.highlight, widget.base],
+        stops: const [0.4, 0.5, 0.6],
+        transform: _Slide(_at),
+      ).createShader(bounds),
       child: widget.child,
-      builder: (context, child) => ShaderMask(
-        blendMode: BlendMode.srcIn,
-        shaderCallback: (bounds) => LinearGradient(
-          colors: [widget.base, widget.highlight, widget.base],
-          stops: const [0.4, 0.5, 0.6],
-          transform: _Slide(_sweep.value),
-        ).createShader(bounds),
-        child: child,
-      ),
     ),
   );
 }
