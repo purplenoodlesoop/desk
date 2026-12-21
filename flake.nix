@@ -28,5 +28,10 @@
         desk = import ./nix/home.nix inputs.self;
         default = desk;
       };
+
+      topLevel.nixosModules = rec {
+        desk = import ./nix/nixos.nix inputs.self;
+        default = desk;
+      };
     };
 }

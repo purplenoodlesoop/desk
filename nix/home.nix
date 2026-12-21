@@ -30,6 +30,17 @@ in
       default = self.packages.${pkgs.stdenv.hostPlatform.system}.deskd;
       description = "The deskd package to run.";
     };
+    listen = lib.mkOption {
+      type = lib.types.nullOr lib.types.str;
+      default = null;
+      example = "10.66.0.41:7740";
+      description = "The island address and port other machines reach deskd on (HTTP/2); programs use the next port (HTTP/1.1).";
+    };
+    peers = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      description = "The island addresses deskd serves on `listen`; every other peer is refused.";
+    };
     agents.packages = lib.mkOption {
       type = lib.types.listOf lib.types.package;
       default = [ ];
@@ -58,6 +69,10 @@ in
         EnvironmentVariables = {
           DESK_INSTALLED = installed;
           DESK_AGENT_PATH_FILE = agentPathFile;
+        }
+        // lib.optionalAttrs (cfg.listen != null) {
+          DESK_LISTEN = cfg.listen;
+          DESK_PEERS = lib.concatStringsSep "," cfg.peers;
         };
         StandardOutPath = "${config.home.homeDirectory}/Library/Logs/deskd.log";
         StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/deskd.log";
