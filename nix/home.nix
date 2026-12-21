@@ -86,6 +86,20 @@ in
       xdg.dataFile."desk/deskd".source = cfg.package;
       xdg.dataFile."desk/agent-path".text = agentPath;
 
+      # When the agent's definition changes, home-manager unloads it and loads
+      # the new one; a deskd still shutting down makes that load fail and
+      # leaves deskd stopped. So after the agents are set up, deskd is loaded
+      # again if it is not.
+      home.activation.deskdLoaded = lib.hm.dag.entryAfter [ "setupLaunchAgents" ] ''
+        label=org.nix-community.home.deskd
+        domain="gui/$(/usr/bin/id -u)"
+        plist="${config.home.homeDirectory}/Library/LaunchAgents/$label.plist"
+        for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+          /bin/launchctl print "$domain/$label" >/dev/null 2>&1 && break
+          run /bin/launchctl bootstrap "$domain" "$plist" 2>/dev/null || sleep 2
+        done
+      '';
+
       # deskd reads the owner's login-shell environment itself, so launchd's
       # minimal one is all it is started with.
       launchd.agents.deskd = {
