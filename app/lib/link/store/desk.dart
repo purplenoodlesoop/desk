@@ -29,6 +29,25 @@ final class Desk {
     ),
   );
 
+  factory Desk.remote(String host, int port) => Desk(
+    ClientChannel(
+      host,
+      port: port,
+      options: const ChannelOptions(
+        credentials: ChannelCredentials.insecure(),
+        connectTimeout: Duration(seconds: 3),
+      ),
+    ),
+  );
+
+  static Store<Desk> at(String host, int port) => Store<Desk>.accum((ctx) {
+    final client = Desk.remote(host, port);
+    ctx.on(ctx.dispose, (_) async* {
+      await client.channel.shutdown();
+    });
+    return client;
+  }, debugLabel: "desk at $host:$port");
+
   static final _unary = CallOptions(timeout: const Duration(seconds: 15));
 
   /// desk's own directory: DESK_HOME, or Application Support.

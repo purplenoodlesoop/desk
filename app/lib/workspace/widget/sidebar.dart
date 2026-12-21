@@ -15,6 +15,8 @@ import "package:desk/keyboard/store/commands.dart";
 import "package:desk/keyboard/widget/command_button.dart";
 import "package:desk/keyboard/widget/keystroke.dart";
 import "package:desk/link/store/calls.dart";
+import "package:desk/machine/widget/machine_list.dart";
+import "package:desk/machine/widget/machine_set.dart";
 import "package:desk/status/store/status.dart";
 import "package:desk/status/widget/usage_card.dart";
 import "package:desk/update/widget/relaunch.dart";
@@ -25,7 +27,6 @@ import "package:desk/workspace/store/actions.dart";
 import "package:desk/workspace/store/shown_sidebar.dart";
 import "package:desk/workspace/store/sidebar_drag.dart";
 import "package:desk/workspace/store/workspace.dart";
-import "package:desk/workspace/widget/project_list.dart";
 import "package:desk/workspace/widget/sidebar_edge.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
@@ -71,13 +72,13 @@ class SidebarContent extends StatelessWidget {
     children: [
       SizedBox(height: 28),
       _Top(),
-      Expanded(child: ProjectList()),
-      _AddProject(),
-      _Shortcuts(),
-      _SignInReminder(),
+      Expanded(child: MachineList()),
+      OnActive(child: _AddProject()),
+      OnActive(child: _Shortcuts()),
+      OnActive(child: _SignInReminder()),
       RelaunchNotice(),
-      _FaultLine(),
-      UsageCard(),
+      OnActive(child: _FaultLine()),
+      OnActive(child: UsageCard()),
     ],
   );
 }
@@ -109,12 +110,10 @@ class _Top extends StatelessWidget {
           command: Command.theme,
           glyph: context.state(appearance).glyph,
         ),
-        const CommandButton(command: Command.palette, glyph: Glyph.search),
-        CommandButton(
-          command: Command.nextNeedingYou,
-          glyph: Glyph.waiting,
-          badge: context.state(needingYou),
+        const OnActive(
+          child: CommandButton(command: Command.palette, glyph: Glyph.search),
         ),
+        const OnActive(child: _NeedingYou()),
         CommandButton(
           command: Command.sidebar,
           glyph: Glyph.sidebar,
@@ -122,6 +121,17 @@ class _Top extends StatelessWidget {
         ),
       ],
     ),
+  );
+}
+
+class _NeedingYou extends StatelessWidget {
+  const _NeedingYou();
+
+  @override
+  Widget build(BuildContext context) => CommandButton(
+    command: Command.nextNeedingYou,
+    glyph: Glyph.waiting,
+    badge: context.state(needingYou),
   );
 }
 
@@ -163,9 +173,16 @@ class _AddProject extends StatelessWidget {
           .state(workspace, listen: false)
           .projects
           .map((project) => project.id)
-          .where((id) => id != details.data.id)
           .toIList();
-      unawaited(context.fire(projectsReordered, ids.add(details.data.id)));
+      if (!ids.contains(details.data.id)) {
+        return;
+      }
+      unawaited(
+        context.fire(
+          projectsReordered,
+          ids.remove(details.data.id).add(details.data.id),
+        ),
+      );
     },
     builder: (context, candidates, _) => Press(
       onTap: () => unawaited(context.fire(commanded, Command.addProject)),

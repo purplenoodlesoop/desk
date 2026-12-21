@@ -2,8 +2,8 @@ import "dart:async";
 
 import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/store/commands.dart";
+import "package:desk/machine/widget/machine_set.dart";
 import "package:flutter/services.dart";
-import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
 class Keys extends StatelessWidget {
@@ -27,21 +27,29 @@ class Keys extends StatelessWidget {
   Widget build(BuildContext context) => CallbackShortcuts(
     bindings: {
       const SingleActivator(LogicalKeyboardKey.escape): () =>
-          unawaited(context.fire(escaped, null)),
+          unawaited(context.fireOnActive(escaped, null)),
       for (final command in Command.values)
-        command.activator: () => unawaited(context.fire(commanded, command)),
+        command.activator: () => unawaited(
+          context.fireOnActive(commanded, command, command: command),
+        ),
       for (final (index, digit) in _digits.indexed) ...{
         SingleActivator(digit, control: true): () =>
-            unawaited(context.fire(projectAt, index)),
+            unawaited(context.fireOnActive(projectAt, index)),
         SingleActivator(digit, meta: true): () =>
-            unawaited(context.fire(tabAt, index)),
+            unawaited(context.fireOnActive(tabAt, index)),
       },
     },
     child: Actions(
       actions: {
         CommandIntent: CallbackAction<CommandIntent>(
           onInvoke: (intent) {
-            unawaited(context.fire(commanded, intent.command));
+            unawaited(
+              context.fireOnActive(
+                commanded,
+                intent.command,
+                command: intent.command,
+              ),
+            );
             return null;
           },
         ),

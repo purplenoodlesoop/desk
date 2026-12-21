@@ -130,6 +130,65 @@ final class Scene {
   );
 
   /// Tabs of three projects side by side.
+  WorkspaceSnapshot get forge => WorkspaceSnapshot(
+    projects: [
+      Project(
+        id: "loop",
+        name: "loop",
+        folder: "/srv/loop",
+        focusedTab: "loop/41-verify",
+        tabs: [
+          for (final (id, role, hidden) in [
+            ("loop/41-build", "build", false),
+            ("loop/41-verify", "verify", false),
+            ("loop/41-brief", "brief", true),
+          ])
+            Tab(
+              id: id,
+              projectId: "loop",
+              name: "#41 · $role",
+              kind: TabKind.TAB_KIND_CLAUDE,
+              activity: role == "build"
+                  ? Activity.ACTIVITY_WORKING
+                  : Activity.ACTIVITY_IDLE,
+              labels: {
+                "source": "loop",
+                "ticket": "41",
+                "role": role,
+                "link": "https://board.example/tickets/41",
+                if (hidden) "hidden": "yes",
+              }.entries,
+            ),
+        ],
+      ),
+    ],
+    window: WindowLayout(
+      focusedTab: "loop/41-verify",
+      root: row(
+        "loop",
+        0.5,
+        Split(leaf: "loop/41-build"),
+        Split(leaf: "loop/41-verify"),
+      ),
+    ),
+  );
+
+  WorkspaceSnapshot get workMac => WorkspaceSnapshot(
+    projects: [
+      Project(
+        id: "work",
+        name: "work",
+        folder: "/Users/you/work",
+        focusedTab: "work/standup",
+        tabs: [claude("work/standup", "standup")],
+      ),
+    ],
+    window: WindowLayout(
+      focusedTab: "work/standup",
+      root: Split(leaf: "work/standup"),
+    ),
+  );
+
   Split get threeProjects => row(
     "three",
     0.36,

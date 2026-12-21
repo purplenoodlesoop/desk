@@ -41,6 +41,15 @@ in
       default = [ ];
       description = "The island addresses deskd serves on `listen`; every other peer is refused.";
     };
+    machines = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = { };
+      example = {
+        forge = "10.66.0.2:7740";
+        "work Mac" = "10.66.0.41:7740";
+      };
+      description = "Other machines' deskd the app connects to over island, by name, as host:port. This Mac's own deskd is always the first.";
+    };
     agents.packages = lib.mkOption {
       type = lib.types.listOf lib.types.package;
       default = [ ];
@@ -53,30 +62,35 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    xdg.dataFile."desk/deskd".source = cfg.package;
-    xdg.dataFile."desk/agent-path".text = agentPath;
+  config = lib.mkMerge [
+    (lib.mkIf (cfg.machines != { }) {
+      xdg.configFile."desk/machines.json".text = builtins.toJSON cfg.machines;
+    })
+    (lib.mkIf cfg.enable {
+      xdg.dataFile."desk/deskd".source = cfg.package;
+      xdg.dataFile."desk/agent-path".text = agentPath;
 
-    # deskd reads the owner's login-shell environment itself, so launchd's
-    # minimal one is all it is started with.
-    launchd.agents.deskd = {
-      enable = true;
-      config = {
-        ProgramArguments = [ "${installed}/bin/deskd" ];
-        RunAtLoad = true;
-        KeepAlive = true;
-        ProcessType = "Interactive";
-        EnvironmentVariables = {
-          DESK_INSTALLED = installed;
-          DESK_AGENT_PATH_FILE = agentPathFile;
-        }
-        // lib.optionalAttrs (cfg.listen != null) {
-          DESK_LISTEN = cfg.listen;
-          DESK_PEERS = lib.concatStringsSep "," cfg.peers;
+      # deskd reads the owner's login-shell environment itself, so launchd's
+      # minimal one is all it is started with.
+      launchd.agents.deskd = {
+        enable = true;
+        config = {
+          ProgramArguments = [ "${installed}/bin/deskd" ];
+          RunAtLoad = true;
+          KeepAlive = true;
+          ProcessType = "Interactive";
+          EnvironmentVariables = {
+            DESK_INSTALLED = installed;
+            DESK_AGENT_PATH_FILE = agentPathFile;
+          }
+          // lib.optionalAttrs (cfg.listen != null) {
+            DESK_LISTEN = cfg.listen;
+            DESK_PEERS = lib.concatStringsSep "," cfg.peers;
+          };
+          StandardOutPath = "${config.home.homeDirectory}/Library/Logs/deskd.log";
+          StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/deskd.log";
         };
-        StandardOutPath = "${config.home.homeDirectory}/Library/Logs/deskd.log";
-        StandardErrorPath = "${config.home.homeDirectory}/Library/Logs/deskd.log";
       };
-    };
-  };
+    })
+  ];
 }

@@ -10,5 +10,6 @@ sealed class Link with _$Link {
     required String reason,
     required String detail,
     required DateTime retryAt,
+    required DateTime since,
   }) = Down;
 }

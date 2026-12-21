@@ -59,6 +59,10 @@ final link = Store<Link>.accum((ctx) {
         reason: failure.plain,
         detail: failure.technical,
         retryAt: DateTime.now().add(wait),
+        since: switch (ctx.current) {
+          Down(:final since) => since,
+          _ => DateTime.now(),
+        },
       );
       await Future<void>.delayed(wait);
       unawaited(connect(ctx, attempt + 1));

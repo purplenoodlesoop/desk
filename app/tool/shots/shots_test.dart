@@ -18,6 +18,8 @@ import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/link.dart";
+import "package:desk/machine/model/machine.dart";
+import "package:desk/machine/store/machines.dart";
 import "package:desk/palette/store/palette.dart";
 import "package:desk/palette/widget/palette.dart";
 import "package:desk/shell/model/feed.dart";
@@ -131,7 +133,16 @@ void main() {
     bool zoomed = false,
     bool three = false,
     (String, IList<SearchHit>)? found,
+    WorkspaceSnapshot? snapshot,
+    IList<Machine>? others,
   }) => {
+    machineAddresses.overrideWith(
+      Store.accum((_) => const IMapConst<String, String>({})),
+    ),
+    if (others != null)
+      machines.overrideWith(
+        Store.accum((_) => others.insert(0, const Machine.local())),
+      ),
     if (found != null) ...{
       paletteHits.overrideWith(Store.accum((_) => found)),
       // Derived from the overridden workspace, which it can't see here.
@@ -140,11 +151,14 @@ void main() {
     link.overrideWith(Store.accum((_) => state)),
     workspace.overrideWith(
       Store.accum(
-        (_) => zoomed
-            ? (scene.workspace.deepCopy()..window.zoomedTab = "desk/focus")
-            : three
-            ? (scene.workspace.deepCopy()..window.root = scene.threeProjects)
-            : scene.workspace,
+        (_) =>
+            snapshot ??
+            (zoomed
+                ? (scene.workspace.deepCopy()..window.zoomedTab = "desk/focus")
+                : three
+                ? (scene.workspace.deepCopy()
+                    ..window.root = scene.threeProjects)
+                : scene.workspace),
       ),
     ),
     // A derived store can't read an overridden one (caffeine looks the
@@ -250,8 +264,54 @@ void main() {
           reason: "deskd is not running.",
           detail: "gRPC UNAVAILABLE: connection refused",
           retryAt: DateTime(2026, 12, 14, 14, 32),
+          since: DateTime(2026, 12, 14, 14, 30),
         ),
       ),
+    );
+    final machineShot = IList<Machine>([
+      Remote(
+        name: "forge",
+        scope: Scope(overrides: base(snapshot: scene.forge)),
+      ),
+      Remote(
+        name: "work Mac",
+        scope: Scope(
+          overrides: base(
+            snapshot: scene.workMac,
+            state: Link.down(
+              reason: "deskd on work Mac cannot be reached.",
+              detail: "gRPC UNAVAILABLE: connection timed out",
+              retryAt: DateTime(2026, 12, 21, 9, 41),
+              since: DateTime.now().subtract(const Duration(minutes: 12)),
+            ),
+          ),
+        ),
+      ),
+    ]);
+    await shots.take(
+      "machines",
+      base(others: machineShot),
+      act: () async {
+        final list = tester.state<ScrollableState>(
+          find
+              .ancestor(
+                of: find.text("forge"),
+                matching: find.byType(Scrollable),
+              )
+              .first,
+        );
+        list.position.jumpTo(list.position.maxScrollExtent);
+        await tester.pump(const Duration(milliseconds: 50));
+      },
+    );
+    await shots.take(
+      "machines-forge",
+      base(others: machineShot),
+      act: () async {
+        await tester.tap(find.text("#41 · verify"));
+        await tester.pump(const Duration(milliseconds: 50));
+        await tester.pump(const Duration(milliseconds: 400));
+      },
     );
     final refused = scene.transcripts.add(
       "atlas/matters",

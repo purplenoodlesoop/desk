@@ -79,7 +79,8 @@ class ProjectRow extends StatelessWidget {
       ),
     ];
     return DragTarget<ProjectDrag>(
-      onWillAcceptWithDetails: (details) => details.data.id != project.id,
+      onWillAcceptWithDetails: (details) =>
+          details.data.id != project.id && order.contains(details.data.id),
       onAcceptWithDetails: (details) => _droppedOn(context, details.data.id),
       builder: (context, candidates, _) => Draggable<ProjectDrag>(
         data: ProjectDrag(project.id),

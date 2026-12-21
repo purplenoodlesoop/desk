@@ -16,6 +16,7 @@ import "package:desk/workspace/model/geometry.dart";
 import "package:desk/workspace/model/neighbour.dart";
 import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/model/sidebar_width.dart";
+import "package:desk/workspace/model/tab_labels.dart";
 import "package:desk/workspace/store/actions.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
@@ -74,13 +75,12 @@ final commands = Store<bool>.accum((ctx) {
 
   void stepTab(int step) {
     final project = focused();
-    if (project == null || project.tabs.isEmpty) {
+    final tabs = project?.listedTabs ?? const <Tab>[];
+    if (project == null || tabs.isEmpty) {
       return;
     }
-    final at = project.tabs.indexWhere((t) => t.id == project.focusedTab);
-    unawaited(
-      tabFocused(ctx, project.tabs[(at + step) % project.tabs.length].id),
-    );
+    final at = tabs.indexWhere((t) => t.id == project.focusedTab);
+    unawaited(tabFocused(ctx, tabs[(at + step) % tabs.length].id));
   }
 
   void neighbour(AxisDirection direction) {
@@ -197,7 +197,7 @@ final commands = Store<bool>.accum((ctx) {
       }
     })
     ..on(tabAt, (index) async* {
-      final tabs = focused()?.tabs ?? const <Tab>[];
+      final tabs = focused()?.listedTabs ?? const <Tab>[];
       if (index < tabs.length) {
         unawaited(tabFocused(ctx, tabs[index].id));
       }

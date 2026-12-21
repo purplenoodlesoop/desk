@@ -4,7 +4,9 @@ import "package:desk/app/double_click.dart";
 import "package:desk/app/emoji.dart";
 import "package:desk/app/glyph.dart";
 import "package:desk/app/hover.dart";
+import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
+import "package:desk/claude/widget/items.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/keyboard/model/aim.dart";
 import "package:desk/keyboard/model/command.dart";
@@ -12,6 +14,7 @@ import "package:desk/keyboard/model/hint.dart";
 import "package:desk/keyboard/widget/command_button.dart";
 import "package:desk/keyboard/widget/tip.dart";
 import "package:desk/workspace/model/folder.dart";
+import "package:desk/workspace/model/tab_labels.dart";
 import "package:desk/workspace/store/hovered_pane.dart";
 import "package:desk/workspace/store/renaming.dart";
 import "package:desk/workspace/store/tab_actions.dart";
@@ -120,6 +123,14 @@ class TabTitle extends StatelessWidget {
                     onRenamed: (name) =>
                         unawaited(context.fire(tabRenamed, (tab.id, name))),
                   )
+                : tab.link.isNotEmpty
+                ? Tooltip(
+                    message: tab.link,
+                    child: Press(
+                      onTap: () => unawaited(openLink(tab.link)),
+                      child: _Name(name: tab.name),
+                    ),
+                  )
                 : DoubleClick(
                     onDoubleClick: () => unawaited(
                       context.fire(renameStarted, (
@@ -127,16 +138,25 @@ class TabTitle extends StatelessWidget {
                         place: RenamePlace.header,
                       )),
                     ),
-                    child: Text.rich(
-                      emojiSpan(tab.name),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: _style,
-                    ),
+                    child: _Name(name: tab.name),
                   ),
           ),
         ],
       ),
     ),
+  );
+}
+
+class _Name extends StatelessWidget {
+  const _Name({required this.name});
+
+  final String name;
+
+  @override
+  Widget build(BuildContext context) => Text.rich(
+    emojiSpan(name),
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+    style: TabTitle._style,
   );
 }

@@ -4,34 +4,19 @@ import "package:auto_route/auto_route.dart";
 import "package:desk/app/motion.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
-import "package:desk/attention/store/notifier.dart";
-import "package:desk/attention/store/report.dart";
-import "package:desk/claude/store/actions.dart";
-import "package:desk/claude/store/composers.dart";
-import "package:desk/claude/store/composing.dart";
-import "package:desk/claude/store/jumps.dart";
-import "package:desk/claude/store/transcripts.dart";
 import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/store/commands.dart";
-import "package:desk/keyboard/store/focus_follow.dart";
 import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/keyboard/widget/shortcut_sheet.dart";
 import "package:desk/link/model/link.dart";
-import "package:desk/link/store/calls.dart";
 import "package:desk/link/store/link.dart";
 import "package:desk/link/widget/disconnected.dart";
-import "package:desk/palette/store/palette.dart";
+import "package:desk/machine/store/background.dart";
+import "package:desk/machine/widget/machine_set.dart";
 import "package:desk/palette/widget/palette.dart";
-import "package:desk/shell/store/shells.dart";
-import "package:desk/status/store/status.dart";
 import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/model/sidebar_width.dart";
-import "package:desk/workspace/store/actions.dart";
-import "package:desk/workspace/store/sessions.dart";
 import "package:desk/workspace/store/shown_sidebar.dart";
-import "package:desk/workspace/store/sidebar_drag.dart";
-import "package:desk/workspace/store/sidebar_reveal.dart";
-import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:desk/workspace/widget/floating_sidebar.dart";
 import "package:desk/workspace/widget/new_tab_sheet.dart";
@@ -47,30 +32,7 @@ class WindowScreen extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    for (final background in [
-      fault,
-      workspace,
-      status,
-      transcripts,
-      shells,
-      composers,
-      composing,
-      models,
-      claudeActions,
-      workspaceActions,
-      closingTab,
-      commands,
-      sessions,
-      paletteSelection,
-      notifier,
-      viewReport,
-      focusFollower,
-      sidebarDrag,
-      sidebarReveal,
-      jumps,
-    ]) {
-      context.state(background, listen: false);
-    }
+    Caffeine.of(context).wake(here: true);
     return ColoredBox(
       color: Tone.ground.color,
       child: const Stack(
@@ -88,8 +50,8 @@ class WindowScreen extends StatelessWidget {
             ),
           ),
           Positioned.fill(child: FloatingSidebar()),
-          Palette(),
-          ShortcutSheet(),
+          OnActive(child: Palette()),
+          OnActive(child: ShortcutSheet()),
         ],
       ),
     );
@@ -98,6 +60,16 @@ class WindowScreen extends StatelessWidget {
 
 class _Main extends StatelessWidget {
   const _Main();
+
+  @override
+  Widget build(BuildContext context) =>
+      OnActive(child: _Shown(pinned: context.state(shownSidebar).pinned));
+}
+
+class _Shown extends StatelessWidget {
+  const _Shown({required this.pinned});
+
+  final bool pinned;
 
   static const clearOfButtons = 16.0;
 
@@ -110,9 +82,7 @@ class _Main extends StatelessWidget {
     return AnimatedPadding(
       duration: Motion.fold.duration,
       curve: Motion.curve,
-      padding: EdgeInsets.only(
-        top: context.state(shownSidebar).pinned ? 0 : _Main.clearOfButtons,
-      ),
+      padding: EdgeInsets.only(top: pinned ? 0 : _Shown.clearOfButtons),
       child: const ShownTabs(),
     );
   }

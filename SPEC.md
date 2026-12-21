@@ -658,6 +658,12 @@ owner or running a background command, and no shell runs a program.
 - **Each machine keeps its own window**: its split of tabs, zoom and focus stay
   in its deskd. Choosing a tab on another machine shows that machine's window;
   a split never mixes machines.
+- **The machine list** is `services.desk.machines` in the home-manager module
+  (name → island `host:port`), written to `~/.config/desk/machines.json`; this
+  Mac comes first as "This Mac". Choosing anything in a machine's part of the
+  sidebar makes it the active machine: the tabs, the palette, the shortcuts and
+  the usage card are then its. The sidebar itself, pinned or not and its width,
+  stays this Mac's, so it does not move when the active machine changes.
 - **Who may connect.** forge and this Mac open connections to the work Mac,
   never the reverse: island already forwards a limited device's replies and
   drops anything it starts. Each deskd also keeps its own list of the island
@@ -675,7 +681,7 @@ owner or running a background command, and no shell runs a program.
   it), `ticket` and `role` (the tab is named "#ticket · role" when it has both),
   `link` (a web address the tab's title opens, a ticket on the board for
   instance) and `hidden` (the tab leaves the sidebar; search still finds it
-  and choosing it shows it).
+  and choosing it shows it; ⌘1–9 and the next and previous tab skip it).
 - The program sends to, interrupts, relabels and closes its tabs, and follows
   their turns, through the same API the app uses. desk knows nothing of any
   program that opens tabs: loop is one such program (its own spec says how it

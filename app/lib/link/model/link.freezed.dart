@@ -123,12 +123,12 @@ return down(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  connecting,TResult Function()?  up,TResult Function( String reason,  String detail,  DateTime retryAt)?  down,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  connecting,TResult Function()?  up,TResult Function( String reason,  String detail,  DateTime retryAt,  DateTime since)?  down,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case Connecting() when connecting != null:
 return connecting();case Up() when up != null:
 return up();case Down() when down != null:
-return down(_that.reason,_that.detail,_that.retryAt);case _:
+return down(_that.reason,_that.detail,_that.retryAt,_that.since);case _:
   return orElse();
 
 }
@@ -146,12 +146,12 @@ return down(_that.reason,_that.detail,_that.retryAt);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  connecting,required TResult Function()  up,required TResult Function( String reason,  String detail,  DateTime retryAt)  down,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  connecting,required TResult Function()  up,required TResult Function( String reason,  String detail,  DateTime retryAt,  DateTime since)  down,}) {final _that = this;
 switch (_that) {
 case Connecting():
 return connecting();case Up():
 return up();case Down():
-return down(_that.reason,_that.detail,_that.retryAt);}
+return down(_that.reason,_that.detail,_that.retryAt,_that.since);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -165,12 +165,12 @@ return down(_that.reason,_that.detail,_that.retryAt);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  connecting,TResult? Function()?  up,TResult? Function( String reason,  String detail,  DateTime retryAt)?  down,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  connecting,TResult? Function()?  up,TResult? Function( String reason,  String detail,  DateTime retryAt,  DateTime since)?  down,}) {final _that = this;
 switch (_that) {
 case Connecting() when connecting != null:
 return connecting();case Up() when up != null:
 return up();case Down() when down != null:
-return down(_that.reason,_that.detail,_that.retryAt);case _:
+return down(_that.reason,_that.detail,_that.retryAt,_that.since);case _:
   return null;
 
 }
@@ -246,12 +246,13 @@ String toString() {
 
 
 class Down implements Link {
-  const Down({required this.reason, required this.detail, required this.retryAt});
+  const Down({required this.reason, required this.detail, required this.retryAt, required this.since});
   
 
  final  String reason;
  final  String detail;
  final  DateTime retryAt;
+ final  DateTime since;
 
 /// Create a copy of Link
 /// with the given fields replaced by the non-null parameter values.
@@ -263,18 +264,18 @@ $DownCopyWith<Down> get copyWith => _$DownCopyWithImpl<Down>(this, _$identity);
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is Down&&(identical(other.reason, reason) || other.reason == reason)&&(identical(other.detail, detail) || other.detail == detail)&&(identical(other.retryAt, retryAt) || other.retryAt == retryAt));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is Down&&(identical(other.reason, reason) || other.reason == reason)&&(identical(other.detail, detail) || other.detail == detail)&&(identical(other.retryAt, retryAt) || other.retryAt == retryAt)&&(identical(other.since, since) || other.since == since));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,reason,detail,retryAt);
+    return Object.hash(runtimeType,reason,detail,retryAt,since);
 }
 
 @override
 String toString() {
-    return 'Link.down(reason: $reason, detail: $detail, retryAt: $retryAt)';
+    return 'Link.down(reason: $reason, detail: $detail, retryAt: $retryAt, since: $since)';
 }
 
 
@@ -285,7 +286,7 @@ abstract mixin class $DownCopyWith<$Res> implements $LinkCopyWith<$Res> {
   factory $DownCopyWith(Down value, $Res Function(Down) _then) = _$DownCopyWithImpl;
 @useResult
 $Res call({
- String reason, String detail, DateTime retryAt
+ String reason, String detail, DateTime retryAt, DateTime since
 });
 
 
@@ -302,11 +303,12 @@ class _$DownCopyWithImpl<$Res>
 
 /// Create a copy of Link
 /// with the given fields replaced by the non-null parameter values.
-@pragma('vm:prefer-inline') $Res call({Object? reason = null,Object? detail = null,Object? retryAt = null,}) {
+@pragma('vm:prefer-inline') $Res call({Object? reason = null,Object? detail = null,Object? retryAt = null,Object? since = null,}) {
   return _then(Down(
 reason: null == reason ? _self.reason : reason // ignore: cast_nullable_to_non_nullable
 as String,detail: null == detail ? _self.detail : detail // ignore: cast_nullable_to_non_nullable
 as String,retryAt: null == retryAt ? _self.retryAt : retryAt // ignore: cast_nullable_to_non_nullable
+as DateTime,since: null == since ? _self.since : since // ignore: cast_nullable_to_non_nullable
 as DateTime,
   ));
 }
