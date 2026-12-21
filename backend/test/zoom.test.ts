@@ -77,7 +77,7 @@ await test("an old workspace comes over with its screen as it was: each project 
     root: { kind: "branch", id: "cards", axis: "column", ratio: 0.4, first: branch("top", "a", "empty"), second: { kind: "leaf", leaf: "b" } },
     focusedProject: "b",
     zoomedProject: undefined,
-    sidebar: { width: 220, collapsed: false },
+    sidebar: { width: 220, collapsed: false, foldedMachines: [] },
   });
   assert.ok(migrated.window.root !== undefined);
   assert.deepEqual(leaves(migrated.window.root), ["a1", "a2", "b1"]);

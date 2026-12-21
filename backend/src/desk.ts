@@ -8,6 +8,7 @@ import type {
 } from "@anthropic-ai/claude-agent-sdk";
 import { stat, writeFile, mkdir } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { isRemote } from "./layout/remote.ts";
 import { basename, isAbsolute, join } from "node:path";
 import * as attention from "./attention.ts";
 import { createAgentSession } from "./agent/session.ts";
@@ -742,7 +743,9 @@ export const createDesk = (deps: DeskDeps) => {
       }
       return next ?? "";
     },
-    reportView: (windowFocused: boolean, shown: readonly string[]): void => {
+    reportView: (windowFocused: boolean, onScreen: readonly string[]): void => {
+      /* Another machine's tab on this window is that machine's to report. */
+      const shown = onScreen.filter((tabId) => !isRemote(tabId));
       self.view = { windowFocused, shown: new Set(shown) };
       for (const tabId of shown) {
         updateSignals(tabId, (signals) => attention.viewed(signals, self.view, tabId));

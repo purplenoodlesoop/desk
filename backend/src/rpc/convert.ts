@@ -199,6 +199,7 @@ export const workspaceSnapshot = (
     sidebar: create(SidebarSchema, {
       width: workspace.sidebar.width ?? 0,
       collapsed: workspace.sidebar.collapsed,
+      foldedMachines: [...workspace.sidebar.foldedMachines],
     }),
     agents: agents.map((agent) =>
       create(AgentSchema, { id: agent.id, name: agent.name, available: agent.path !== undefined, signIn: agent.signIn }),

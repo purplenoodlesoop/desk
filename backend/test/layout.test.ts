@@ -3,7 +3,7 @@ import { test } from "node:test";
 import fc from "fast-check";
 import { leaves, type Tree } from "../src/layout/tree.ts";
 import type { Workspace } from "../src/layout/workspace.ts";
-import { counter, opsArbitrary, step } from "./workspace-ops.ts";
+import { counter, opsArbitrary, remoteLeaves, step } from "./workspace-ops.ts";
 import * as layout from "../src/layout/workspace.ts";
 
 const branches = (tree: Tree): readonly Extract<Tree, { kind: "branch" }>[] =>
@@ -16,9 +16,10 @@ const violations = (workspace: Workspace): readonly string[] => {
   const shown = root === undefined ? [] : leaves(root);
   const allBranches = root === undefined ? [] : branches(root);
   const tabIds = workspace.projects.flatMap((project) => project.tabs.map((tab) => tab.id));
+  const remote: readonly string[] = remoteLeaves;
   return [
     ...(unique(shown) ? [] : ["a tab is on screen twice"]),
-    ...(shown.every((id) => tabIds.includes(id)) ? [] : ["the screen shows an unknown tab"]),
+    ...(shown.every((id) => tabIds.includes(id) || remote.includes(id)) ? [] : ["the screen shows an unknown tab"]),
     ...((root === undefined ? focused === undefined : focused !== undefined && shown.includes(focused))
       ? []
       : ["the window does not have exactly one focused tab on screen"]),
@@ -30,13 +31,16 @@ const violations = (workspace: Workspace): readonly string[] => {
     (workspace.sidebar.width >= layout.sidebarWidths.min && workspace.sidebar.width <= layout.sidebarWidths.max)
       ? []
       : ["the sidebar is wider or narrower than it may be"]),
+    ...(unique(workspace.sidebar.foldedMachines) && !workspace.sidebar.foldedMachines.includes("")
+      ? []
+      : ["the sidebar folds a machine twice or one without a name"]),
     ...workspace.projects.flatMap((project) => {
       const strip = project.tabs.map((tab) => tab.id);
       return (strip.length === 0 ? project.focusedTab === undefined : project.focusedTab !== undefined && strip.includes(project.focusedTab))
         ? []
         : [`${project.id} does not have one last focused tab of its own`];
     }),
-    ...(focused === undefined || workspace.projects.some((project) => project.focusedTab === focused)
+    ...(focused === undefined || remote.includes(focused) || workspace.projects.some((project) => project.focusedTab === focused)
       ? []
       : ["the focused tab is not its project's last focused tab"]),
   ];
@@ -82,4 +86,35 @@ await test("a program's labels are set and removed key by key, never left empty,
   const cleared = layout.setLabels(labelled.workspace, "t", { ticket: "", role: "", source: "" });
   assert.ok(cleared.ok);
   assert.equal(layout.findTab(cleared.workspace, "t")?.labels, undefined);
+});
+
+await test("a tab of another machine sits in a split beside this machine's: it replaces a tab of its own project and opens beside any other", () => {
+  const ids = counter("id");
+  const opened = [
+    { kind: "addProject" },
+    { kind: "openTab", pick: 0, claude: true, beside: undefined, edge: "right" },
+  ] as const;
+  const local = opened.reduce<Workspace>((workspace, op) => {
+    const change = step(workspace, op, ids);
+    return change.ok ? change.workspace : workspace;
+  }, layout.emptyWorkspace);
+  const mine = local.window.focused ?? "";
+  const focus = (workspace: Workspace, tabId: string): Workspace => {
+    const change = layout.focusTab(workspace, tabId, ids.next());
+    assert.ok(change.ok);
+    return change.workspace;
+  };
+  const beside = focus(local, "@forge/p1/r1");
+  assert.deepEqual(layout.shownTabs(beside), [mine, "@forge/p1/r1"]);
+  const replaced = focus(beside, "@forge/p1/r2");
+  assert.deepEqual(layout.shownTabs(replaced), [mine, "@forge/p1/r2"]);
+  const third = focus(replaced, "@work Mac/p1/r4");
+  assert.deepEqual(layout.shownTabs(third), [mine, "@forge/p1/r2", "@work Mac/p1/r4"]);
+  const split = layout.splitInto(third, mine, "@work Mac/p1/r4", "below", ids.next());
+  assert.ok(split.ok);
+  assert.equal(split.workspace.window.focused, mine);
+  const hidden = layout.unsplit(split.workspace, "@forge/p1/r2");
+  assert.ok(hidden.ok);
+  assert.deepEqual(layout.shownTabs(hidden.workspace), ["@work Mac/p1/r4", mine]);
+  assert.equal(layout.focusTab(hidden.workspace, "@forge/no-tab", ids.next()).ok, false);
 });

@@ -32,7 +32,11 @@ export const workspaceService = (desk: Desk): ServiceImpl<typeof Workspace> => (
   },
   setSidebar: (request) => {
     const width = request.sidebar?.width ?? 0;
-    desk.setSidebar({ width: width > 0 ? width : undefined, collapsed: request.sidebar?.collapsed ?? false });
+    desk.setSidebar({
+      width: width > 0 ? width : undefined,
+      collapsed: request.sidebar?.collapsed ?? false,
+      foldedMachines: request.sidebar?.foldedMachines ?? [],
+    });
     return {};
   },
   foldProject: (request) => {

@@ -144,6 +144,13 @@ const labeledOf = (row: typeof tabs.$inferSelect): Pick<Tab, "labels" | "instruc
   };
 };
 
+const machinesSchema = z.array(z.string());
+
+const foldedOf = (text: string | null | undefined): readonly string[] => {
+  const parsed = text === null || text === undefined ? undefined : machinesSchema.safeParse(JSON.parse(text));
+  return parsed?.success === true ? parsed.data : [];
+};
+
 const groupBy = <T>(items: readonly T[], key: (item: T) => string): ReadonlyMap<string, readonly T[]> =>
   Map.groupBy(items, key);
 
@@ -192,7 +199,11 @@ export const openStore = (file: string): Store => {
       }));
     const layout = db.select().from(windowLayout).all().at(0);
     const root = rootsOf(windowOwner).at(0);
-    const sidebar = { width: layout?.sidebarWidth ?? undefined, collapsed: layout?.sidebarCollapsed ?? false };
+    const sidebar = {
+      width: layout?.sidebarWidth ?? undefined,
+      collapsed: layout?.sidebarCollapsed ?? false,
+      foldedMachines: foldedOf(layout?.foldedMachines),
+    };
     const projectIds = new Set(loadedProjects.map((project) => project.id));
     /* A workspace stored before the window held tabs: its window split
        projects, and projects kept splits of their own. */
@@ -304,6 +315,7 @@ export const openStore = (file: string): Store => {
           zoomedTab: workspace.window.zoomed ?? null,
           sidebarWidth: workspace.sidebar.width ?? null,
           sidebarCollapsed: workspace.sidebar.collapsed,
+          foldedMachines: workspace.sidebar.foldedMachines.length === 0 ? null : JSON.stringify(workspace.sidebar.foldedMachines),
         })
         .run();
       if (draftEntries.length > 0) {

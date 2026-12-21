@@ -1,0 +1,1 @@
+ALTER TABLE `window_layout` ADD `folded_machines` text;

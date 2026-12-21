@@ -17,7 +17,12 @@ export type Op =
   | { readonly kind: "resize"; readonly pick: number; readonly ratio: number }
   | { readonly kind: "reorderTabs"; readonly pick: number; readonly keys: readonly number[] }
   | { readonly kind: "renameTab"; readonly pick: number; readonly name: string }
-  | { readonly kind: "setSidebar"; readonly width: number | undefined; readonly collapsed: boolean }
+  | {
+      readonly kind: "setSidebar";
+      readonly width: number | undefined;
+      readonly collapsed: boolean;
+      readonly folded: readonly string[];
+    }
   | { readonly kind: "foldProject"; readonly pick: number; readonly folding: layout.Folding };
 
 const pick = fc.nat({ max: 50 });
@@ -47,7 +52,11 @@ export const opArbitrary: fc.Arbitrary<Op> = fc.oneof(
   {
     weight: 1,
     arbitrary: fc
-      .record({ width: fc.option(fc.double(), { nil: undefined }), collapsed: fc.boolean() })
+      .record({
+        width: fc.option(fc.double(), { nil: undefined }),
+        collapsed: fc.boolean(),
+        folded: fc.array(fc.constantFrom("forge", "work Mac", ""), { maxLength: 4 }),
+      })
       .map<Op>((value) => ({ kind: "setSidebar", ...value })),
   },
   {
@@ -66,6 +75,9 @@ const permute = (ids: readonly string[], keys: readonly number[]): readonly stri
     .map((id, index) => ({ id, key: keys[index] ?? index }))
     .toSorted((a, b) => a.key - b.key)
     .map((entry) => entry.id);
+
+/* Tabs of other machines the window may show beside this machine's. */
+export const remoteLeaves = ["@forge/p1/r1", "@forge/p1/r2", "@forge/p2/r3", "@work Mac/p1/r4"] as const;
 
 export type Ids = { readonly next: () => string };
 
@@ -89,7 +101,8 @@ export const step = (workspace: layout.Workspace, op: Op, ids: Ids): layout.Chan
   const projects = workspace.projects;
   const project = (index: number): string => at(projects, index)?.id ?? "missing";
   const tabs = layout.allTabs(workspace);
-  const tab = (index: number): string => at(tabs, index)?.id ?? "missing";
+  const showable = [...tabs.map((each) => each.id), ...remoteLeaves];
+  const tab = (index: number): string => at(showable, index) ?? "missing";
   switch (op.kind) {
     case "addProject": {
       const id = ids.next();
@@ -110,7 +123,7 @@ export const step = (workspace: layout.Workspace, op: Op, ids: Ids): layout.Chan
       const binding: layout.Binding = op.claude
         ? { kind: "claude", sessionId: undefined, model: undefined, effort: undefined, permissionMode: undefined, running: false }
         : { kind: "shell", command: undefined };
-      const target = op.beside === undefined ? undefined : at(tabs, op.beside)?.id;
+      const target = op.beside === undefined ? undefined : at(showable, op.beside);
       return layout.openTab(
         workspace,
         owner?.id ?? "missing",
@@ -148,7 +161,7 @@ export const step = (workspace: layout.Workspace, op: Op, ids: Ids): layout.Chan
       return layout.renameTab(workspace, tab(op.pick), op.name);
     }
     case "setSidebar": {
-      return layout.setSidebar(workspace, { width: op.width, collapsed: op.collapsed });
+      return layout.setSidebar(workspace, { width: op.width, collapsed: op.collapsed, foldedMachines: op.folded });
     }
     case "foldProject": {
       return layout.foldProject(workspace, project(op.pick), op.folding);

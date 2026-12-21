@@ -85,7 +85,9 @@ message Project {
 }
 
 // The screen: one split of tabs from any project, the focused tab, and the
-// tab zoomed over the rest, if any.
+// tab zoomed over the rest, if any. A leaf "@machine/project/tab" is a tab of
+// another machine, kept here so one split holds tabs of several machines;
+// Tabs.Focus, SplitInto, Unsplit, Hide and Zoom take such a name too.
 message WindowLayout {
   reserved 2, 3;
   reserved "focused_project", "zoomed_project";
@@ -94,12 +96,13 @@ message WindowLayout {
   string zoomed_tab = 5;
 }
 
-// The sidebar's width in logical pixels, 0 until the owner drags it, and
+// The sidebar's width in logical pixels, 0 until the owner drags it,
 // whether it is unpinned: hidden, sliding in over the cards when the pointer
-// reaches the window's left edge.
+// reaches the window's left edge, and the machines whose projects it folds.
 message Sidebar {
   double width = 1;
   bool collapsed = 2;
+  repeated string folded_machines = 3;
 }
 
 // An ACP coding agent desk knows how to run. It is available when its

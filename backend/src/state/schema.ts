@@ -54,6 +54,8 @@ export const windowLayout = sqliteTable("window_layout", {
   zoomedTab: text("zoomed_tab"),
   sidebarWidth: real("sidebar_width"),
   sidebarCollapsed: integer("sidebar_collapsed", { mode: "boolean" }).notNull().default(false),
+  /* JSON list of the machines the sidebar folds away. */
+  foldedMachines: text("folded_machines"),
 });
 
 export const drafts = sqliteTable("drafts", {

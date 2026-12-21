@@ -13,6 +13,7 @@ import {
   type Edge,
   type Tree,
 } from "./tree.ts";
+import { isRemote, remoteTab } from "./remote.ts";
 
 export type ClaudeBinding = {
   readonly kind: "claude";
@@ -67,13 +68,17 @@ export type Project = {
 
 export type Folding = "auto" | "open" | "closed";
 
+/* The sidebar: its width, whether it is unpinned, and the machines whose
+   projects it folds away. */
 export type Sidebar = {
   readonly width: number | undefined;
   readonly collapsed: boolean;
+  readonly foldedMachines: readonly string[];
 };
 
 /* The screen: a split tree whose leaves are tab ids, the focused tab, and
-   the tab zoomed over the rest, if any. */
+   the tab zoomed over the rest, if any. A leaf may name a tab of another
+   machine (see remote.ts). */
 export type WindowLayout = {
   readonly root: Tree | undefined;
   readonly focused: string | undefined;
@@ -102,7 +107,7 @@ export type Placement =
 export const emptyWorkspace: Workspace = {
   projects: [],
   window: { root: undefined, focused: undefined, zoomed: undefined },
-  sidebar: { width: undefined, collapsed: false },
+  sidebar: { width: undefined, collapsed: false, foldedMachines: [] },
 };
 
 export const sidebarWidths = { min: 160, max: 480 } as const;
@@ -123,6 +128,18 @@ export const findTab = (workspace: Workspace, tabId: string): Tab | undefined =>
 export const allTabs = (workspace: Workspace): readonly Tab[] =>
   workspace.projects.flatMap((project) => project.tabs);
 
+/* A tab the window may show: one of this machine's, or another machine's
+   named by a remote leaf. */
+const showable = (workspace: Workspace, tabId: string): boolean => findTab(workspace, tabId) !== undefined || isRemote(tabId);
+
+/* What a tab belongs to when the window decides whether it takes the focused
+   tab's place: its project, which for another machine's tab is that
+   machine's project. */
+const groupOf = (workspace: Workspace, tabId: string): string | undefined => {
+  const remote = remoteTab(tabId);
+  return remote === undefined ? projectOfTab(workspace, tabId)?.id : `@${remote.machine}/${remote.project}`;
+};
+
 /** The tabs on screen, in the window tree's order. */
 export const shownTabs = (workspace: Workspace): readonly string[] =>
   workspace.window.root === undefined ? [] : leaves(workspace.window.root);
@@ -138,7 +155,8 @@ const onScreen = (workspace: Workspace, tabId: string): boolean => shownTabs(wor
    anything is; the zoomed tab is on screen; each project's last focused tab
    is one of its tabs. */
 const normalize = (workspace: Workspace): Workspace => {
-  const known = new Set(allTabs(workspace).map((tab) => tab.id));
+  const remote = workspace.window.root === undefined ? [] : leaves(workspace.window.root).filter(isRemote);
+  const known = new Set([...allTabs(workspace).map((tab) => tab.id), ...remote]);
   const root = workspace.window.root === undefined ? undefined : prune(workspace.window.root, known);
   const shown = root === undefined ? [] : leaves(root);
   const focused =
@@ -208,7 +226,7 @@ const reveal = (workspace: Workspace, tabId: string, branchId: string): Workspac
   if (root === undefined || focused === undefined) {
     return focusOn({ ...workspace, window: { root: leaf(tabId), focused: tabId, zoomed: undefined } }, tabId);
   }
-  const sameProject = projectOfTab(workspace, focused)?.id === projectOfTab(workspace, tabId)?.id;
+  const sameProject = groupOf(workspace, focused) === groupOf(workspace, tabId);
   const window = sameProject
     ? { root: replaceLeaf(root, focused, tabId), focused: tabId, zoomed: zoomed === focused ? tabId : zoomed }
     : { root: insertBeside(root, focused, tabId, "right", branchId), focused: tabId, zoomed: undefined };
@@ -272,6 +290,7 @@ export const setSidebar = (workspace: Workspace, sidebar: Sidebar): Change =>
               ? undefined
               : Math.min(sidebarWidths.max, Math.max(sidebarWidths.min, sidebar.width)),
           collapsed: sidebar.collapsed,
+          foldedMachines: [...new Set(sidebar.foldedMachines.filter((machine) => machine !== ""))],
         },
       });
 
@@ -334,7 +353,7 @@ export const openTab = (
       return done(reveal(appended, tab.id, branchId));
     }
     case "beside": {
-      if (findTab(workspace, placement.target) === undefined) {
+      if (!showable(workspace, placement.target)) {
         return notFound("tab to split beside");
       }
       const { root } = appended.window;
@@ -414,11 +433,11 @@ export const reorderTabs = (workspace: Workspace, projectId: string, ids: readon
 
 /** Focuses the tab, bringing it on screen first if it is not. */
 export const focusTab = (workspace: Workspace, tabId: string, branchId: string): Change =>
-  findTab(workspace, tabId) === undefined ? notFound("tab") : done(reveal(workspace, tabId, branchId));
+  showable(workspace, tabId) ? done(reveal(workspace, tabId, branchId)) : notFound("tab");
 
 /** The tab fills the window; again, and the split comes back. */
 export const zoomTab = (workspace: Workspace, tabId: string, branchId: string): Change => {
-  if (findTab(workspace, tabId) === undefined) {
+  if (!showable(workspace, tabId)) {
     return notFound("tab");
   }
   const zoomed = workspace.window.zoomed === tabId;
@@ -429,7 +448,7 @@ export const zoomTab = (workspace: Workspace, tabId: string, branchId: string): 
 /** Takes the tab off the screen and keeps it: its session goes on and it
  stays in the sidebar. */
 export const hideTab = (workspace: Workspace, tabId: string): Change => {
-  if (findTab(workspace, tabId) === undefined) {
+  if (!showable(workspace, tabId)) {
     return notFound("tab");
   }
   return onScreen(workspace, tabId) ? done(takeOff(workspace, [tabId])) : invalid("The tab is not on screen");
@@ -444,13 +463,13 @@ export const splitInto = (
   edge: Edge,
   branchId: string,
 ): Change => {
-  if (findTab(workspace, tabId) === undefined) {
+  if (!showable(workspace, tabId)) {
     return notFound("tab");
   }
   if (tabId === target) {
     return invalid("A tab cannot be split beside itself");
   }
-  if (findTab(workspace, target) === undefined) {
+  if (!showable(workspace, target)) {
     return notFound("tab to split beside");
   }
   const shown = onScreen(workspace, target) ? workspace : reveal(takeOff(workspace, [tabId]), target, `${branchId}:shown`);
@@ -465,7 +484,7 @@ export const splitInto = (
 
 /** Takes the tab out of the split, off the screen; nothing when it is not on it. */
 export const unsplit = (workspace: Workspace, tabId: string): Change =>
-  findTab(workspace, tabId) === undefined ? notFound("tab") : done(takeOff(workspace, [tabId]));
+  showable(workspace, tabId) ? done(takeOff(workspace, [tabId])) : notFound("tab");
 
 /* The shape stored before the window held tabs: the window split projects,
    and each project showed the split of its own tabs that held its focused
