@@ -87,7 +87,10 @@ class OnMachine extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final set = MachineSet.of(context);
-    if (set == null || !set.several) {
+    // This Mac alone needs no view of its own: its scope is the app's. A
+    // remote machine always gets one, even when it is the only machine, as
+    // on the phone.
+    if (set == null || (!set.several && machine is Local)) {
       return child;
     }
     final scope = set.scopeOf(machine);

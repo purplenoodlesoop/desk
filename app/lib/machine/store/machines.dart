@@ -18,21 +18,29 @@ final machineAddresses = Store<IMap<String, String>>.accum(
   debugLabel: "machineAddresses",
 );
 
+/// Whether the app runs beside a deskd of its own, as on a Mac. The phone
+/// has none: every machine is remote, and no window of its own is kept.
+final localMachine = Store<bool>.accum((_) => true, debugLabel: "localMachine");
+
+Future<void> _nowhere<T>(Event<T> event, T value) => Future.value();
+
 /// Every deskd desk connects to: this Mac's first, then the others, each in
 /// a root scope of its own, so no store of one machine is shared with
 /// another. The look is the app's: each machine's scope mirrors it and
 /// hands a change back.
 final machines = Store<IList<Machine>>.accum((ctx) {
+  final local = localMachine(ctx);
   final remote = [
     for (final MapEntry(:key, :value) in machineAddresses(ctx).entries)
-      if (value.address case final address? when key != Machine.thisMac)
+      if (value.address case final address?
+          when !local || key != Machine.thisMac)
         Remote(
           name: key,
           scope: address.open(
             name: key,
             look: appearance(ctx),
             cycle: () => appearanceCycled(ctx),
-            here: ctx.fire,
+            here: local ? ctx.fire : _nowhere,
           ),
         ),
   ];
@@ -47,7 +55,7 @@ final machines = Store<IList<Machine>>.accum((ctx) {
         machine.scope.dispose();
       }
     });
-  return [const Machine.local(), ...remote].lock;
+  return [if (local) const Machine.local(), ...remote].lock;
 }, debugLabel: "machines");
 
 extension on Address {

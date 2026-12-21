@@ -1,0 +1,42 @@
+name: android
+
+# desk for Android: built whenever the app or what it is built from changes,
+# and published as the `android` release, which the app installs from. The
+# release key lives in the repository's secrets; until it is there, the APK
+# is built and checked but not published.
+on:
+  push:
+    branches: [main]
+    paths:
+      - app/**
+      - proto/**
+      - nix/android.nix
+      - flake.nix
+      - flake.lock
+      - .github/workflows/android.yml
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-24.04
+    env:
+      DESK_KEYSTORE_BASE64: ${{ secrets.DESK_KEYSTORE_BASE64 }}
+      DESK_KEYSTORE_PASSWORD: ${{ secrets.DESK_KEYSTORE_PASSWORD }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      # The Android SDK and NDK come from Nix; the runner's own SDK and other
+      # toolchains only take the room the store needs.
+      - run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/share/boost /opt/hostedtoolcache
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
+      - if: env.DESK_KEYSTORE_BASE64 != ''
+        run: nix run .#android-release
+      - if: env.DESK_KEYSTORE_BASE64 == ''
+        run: nix run .#android-apk

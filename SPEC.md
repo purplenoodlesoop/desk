@@ -726,9 +726,37 @@ tabs are never sent anything; they show the turn as interrupted, as before.
   program that opens tabs: loop is one such program (its own spec says how it
   uses this), and eved or a script could be another.
 
-## Planned
+## Phone (Android)
 
-Settled with the owner, not yet built.
+desk on the owner's Android phone: the same Flutter app, built for Android,
+with every machine remote over island. Settled with the owner on 2026-12-21
+in place of the iOS build once planned.
 
-1. **Later: the phone.** An iOS build of the same app with a lighter view,
-   connecting to the same machines over island.
+- **No machine of its own.** The phone runs no deskd: this Mac, forge and the
+  work Mac are all remote, reached as the Mac reaches forge (HTTP/2 gRPC to
+  `host:port` on island). Their list is the phone's own, kept in the app's
+  storage and edited in its Machines screen; until changed it is this Mac
+  (10.66.0.22:7740), forge (10.66.0.2:7740) and the work Mac
+  (10.66.0.41:7740). Each deskd admits the phone's island address in its
+  `peers`, and this Mac's deskd listens on island for it.
+- **One tab at a time.** The home screen is the machine → project → tab tree
+  with the sidebar's marks (working, needs you, unseen), hidden tabs left
+  out, and above it every tab that needs the owner, one tap from opening. A
+  tab opens full screen: a Claude or agent tab's conversation with its
+  questions, queue, composer, interrupt, model and effort; a shell with the
+  on-screen keyboard. No splits; back returns to the tree. The phone moves
+  no machine's window and reports nothing as seen, so a tab read on the
+  phone stays unseen on the Mac.
+- **Notifications** while the app runs: a quiet persistent notification keeps
+  it connected (a foreground service), and a tab that starts needing the
+  owner notifies once; a tap opens it. What already waited when the phone
+  connected stays quiet. No push service, so a phone that has stopped desk
+  hears nothing until it is opened again.
+- **Updates.** CI builds the APK whenever the app changes (`nix run
+  .#android-apk`, signed with the release key from the repository's
+  secrets) and replaces the GitHub release `android` with it. Its build
+  number is the commit time; the app checks that release every half hour,
+  offers a newer build, downloads it and hands it to Android's installer.
+- **Terminal engine.** On the Mac libghostty is compiled from Ghostty's
+  source; the Android build takes libghostty's own release binary for arm64,
+  which its build hook checks against the SHA-256 the package pins.

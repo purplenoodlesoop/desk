@@ -1,17 +1,24 @@
+import "dart:io";
+
 import "package:caffeine/caffeine.dart";
 import "package:desk/app/app.dart";
 import "package:desk/app/desk_binding.dart";
 import "package:desk/app/dev_snapshot.dart";
+import "package:desk/phone/phone_scope.dart";
+import "package:desk/phone/widget/phone_app.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
 void main() {
   DeskBinding();
   PaintingBinding.instance.imageCache.maximumSizeBytes = 16 << 20;
+  // The one place the form is chosen: a Mac runs beside its own deskd, the
+  // phone reaches every machine over island.
+  final phone = Platform.isAndroid;
   runApp(
     Caffeine(
-      scopeFactory: (_) => Scope(),
-      child: const DevSnapshot(child: DeskApp()),
+      scopeFactory: (_) => Scope(overrides: phone ? phoneOverrides : const {}),
+      child: phone ? const PhoneApp() : const DevSnapshot(child: DeskApp()),
     ),
   );
 }

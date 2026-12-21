@@ -21,6 +21,7 @@
         ./nix/backend.nix
         ./nix/app.nix
         ./nix/macos.nix
+        ./nix/android.nix
         ./nix/tasks.nix
       ];
 
