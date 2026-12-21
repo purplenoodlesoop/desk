@@ -1,18 +1,45 @@
 import { realpath } from "node:fs/promises";
 import { join } from "node:path";
+import type { Tab } from "../layout/workspace.ts";
 import { describe, type Log } from "./log.ts";
 
 export type UpdateStep = "none" | "wait" | "restart";
 
+/** What one tab means for an update: whether a program opened it, whether its
+    turn or a background command runs, whether it waits on the owner. */
+export type TabActivity = { readonly program: boolean; readonly busy: boolean; readonly waiting: boolean };
+
+/** A tab a program opened: it carries the program's `source` label. */
+export const byProgram = (tab: Pick<Tab, "labels">): boolean => (tab.labels?.["source"] ?? "") !== "";
+
+/**
+ * Whether deskd may stop for a newer one now: no tab waits on the owner, no
+ * shell runs a program, and every busy tab is a program's. A program's turn
+ * cut short is carried on after the restart (see `toResume`); the owner's own
+ * work is never cut, so a machine whose programs never rest still updates.
+ */
+export const mayUpdate = (tabs: readonly TabActivity[], shellBusy: boolean): boolean =>
+  !shellBusy && tabs.every((tab) => !tab.waiting && (tab.program || !tab.busy));
+
+/** What a program's tab is told when deskd stopped during its turn. */
+export const resumeText =
+  "deskd was restarted (an update) while this turn was running, which cut it short. Carry on from where you stopped.";
+
+/** The program tabs whose turn was running when deskd last stopped. */
+export const toResume = (tabs: readonly Tab[]): readonly string[] =>
+  tabs
+    .filter((tab) => byProgram(tab) && (tab.binding.kind === "claude" || tab.binding.kind === "agent") && tab.binding.running)
+    .map((tab) => tab.id);
+
 /**
  * A newer deskd is installed when the stable link to the installed one leads
- * elsewhere than the running one; it takes over at the first idle moment.
+ * elsewhere than the running one; it takes over as soon as `mayUpdate` allows.
  */
-export const updateStep = (running: string, installed: string | undefined, idle: boolean): UpdateStep => {
+export const updateStep = (running: string, installed: string | undefined, ready: boolean): UpdateStep => {
   if (installed === undefined || installed === running) {
     return "none";
   }
-  return idle ? "restart" : "wait";
+  return ready ? "restart" : "wait";
 };
 
 export type UpdateDeps = {
@@ -20,23 +47,24 @@ export type UpdateDeps = {
   readonly link: string;
   /** Where the running deskd's files are. */
   readonly running: string;
-  readonly idle: () => boolean;
+  /** Whether deskd may stop now (`mayUpdate` over its tabs). */
+  readonly ready: () => boolean;
   readonly restart: () => void;
   readonly log: Log;
 };
 
 const checkMs = 15_000;
 
-/** Restarts deskd into a newly installed one as soon as nothing would be cut short. */
+/** Restarts deskd into a newly installed one as soon as none of the owner's work would be cut short. */
 export const watchForUpdate = async (deps: UpdateDeps): Promise<void> => {
   const running = await realpath(deps.running).catch(() => deps.running);
   let announced: string | undefined = undefined;
   const check = async (): Promise<void> => {
     const installed = await realpath(join(deps.link, "lib", "deskd")).catch(() => undefined);
-    const step = updateStep(running, installed, deps.idle());
+    const step = updateStep(running, installed, deps.ready());
     if (step !== "none" && announced !== installed) {
       announced = installed;
-      deps.log(`deskd update waiting: ${installed ?? ""}; it starts at the first moment no tab is busy`);
+      deps.log(`deskd update waiting: ${installed ?? ""}; it starts once none of the owner's tabs is busy`);
     }
     if (step === "restart") {
       deps.log(`deskd restarting into ${installed ?? ""}`);

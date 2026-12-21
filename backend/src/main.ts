@@ -1,3 +1,4 @@
+import { setTimeout as delay } from "node:timers/promises";
 import { readFileSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
@@ -99,6 +100,9 @@ const main = async (): Promise<void> => {
     now: () => new Date(),
   });
   desk.start();
+  /* A program's turn cut short by the last stop carries on before deskd
+     answers anyone, so a program reading its tabs finds them busy again. */
+  await Promise.race([desk.resumeInterrupted(), delay(30_000)]);
   const server = await serve({ app: paths.socket, programs: paths.programsSocket }, { desk, bus, images, log }, islandOf(process.env));
   log(`deskd 0.1.0 listening on ${paths.socket}`);
   const stop = (signal: string): void => {
@@ -119,7 +123,7 @@ const main = async (): Promise<void> => {
     await watchForUpdate({
       link,
       running: fileURLToPath(new URL("..", import.meta.url)),
-      idle: desk.idle,
+      ready: desk.updateReady,
       restart: () => {
         stop("a newer deskd installed");
       },

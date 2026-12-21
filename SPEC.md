@@ -617,8 +617,17 @@ subscription.
 
 deskd runs through a stable link to the installed deskd. Installing a newer
 one moves the link and restarts nothing; deskd sees it and restarts into the
-newer one by itself at the first moment no tab is working, waiting on the
-owner or running a background command, and no shell runs a program.
+newer one by itself at the first moment none of the owner's work would be cut
+short: no tab waits on the owner, no shell runs a program, and every tab that
+is working or running a background command is a program's (it carries a
+`source` label). A machine whose programs never rest, such as loop's seats on
+forge, still updates.
+
+A program's turn that deskd's stop cut short carries on: when deskd starts
+again, before it answers anyone, each program tab whose turn was running is
+sent one message saying its turn was cut by a restart and to carry on from
+where it stopped, which takes its session up again by ID. The owner's own
+tabs are never sent anything; they show the turn as interrupted, as before.
 
 ## Search and spend
 

@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import fc from "fast-check";
 import { everyTab, keepTabs, recordTurn, shareOf, type Spends } from "../src/status/spend.ts";
-import { updateStep } from "../src/host/update.ts";
+import { mayUpdate, toResume, updateStep } from "../src/host/update.ts";
+import type { Binding, Tab } from "../src/layout/workspace.ts";
 import { initMessage, sdkMessage, settle } from "./fake-sdk.ts";
 import { harness } from "./session-harness.ts";
 
@@ -62,11 +63,51 @@ await test("each tab's share of the limit is its part of desk's spend this week;
   assert.equal(shareOf(kept, "a", "w", 0.2), shareOf(spends, "a", "w", 0.2));
 });
 
-await test("a newer deskd takes over only when installed and nothing is busy", () => {
+await test("a newer deskd takes over only when installed and ready", () => {
   assert.equal(updateStep("/x", undefined, true), "none");
   assert.equal(updateStep("/x", "/x", true), "none");
   assert.equal(updateStep("/x", "/y", false), "wait");
   assert.equal(updateStep("/x", "/y", true), "restart");
+});
+
+await test("deskd may update exactly when no tab waits on the owner, no shell runs a program, and only programs' tabs are busy", () => {
+  const tab = fc.record({ program: fc.boolean(), busy: fc.boolean(), waiting: fc.boolean() });
+  fc.assert(
+    fc.property(fc.array(tab, { maxLength: 8 }), fc.boolean(), (tabs, shellBusy) => {
+      const cutsOwner = tabs.some((each) => each.busy && !each.program);
+      const waits = tabs.some((each) => each.waiting);
+      assert.equal(mayUpdate(tabs, shellBusy), !shellBusy && !waits && !cutsOwner);
+    }),
+  );
+});
+
+const claudeBinding = (running: boolean): Binding => ({ kind: "claude", sessionId: "s", model: undefined, effort: undefined, permissionMode: undefined, running });
+const agentBinding = (running: boolean): Binding => ({ kind: "agent", agentId: "kiro", sessionId: "s", model: undefined, effort: undefined, permissionMode: undefined, running });
+const shellBinding: Binding = { kind: "shell", command: undefined };
+
+await test("after a stop, exactly the programs' tabs whose turn was running are told to carry on, never the owner's", () => {
+  const tabArb = fc.record({
+    id: fc.uuid(),
+    source: fc.constantFrom("", "loop", "eved"),
+    binding: fc.oneof(fc.boolean().map(claudeBinding), fc.boolean().map(agentBinding), fc.constant(shellBinding)),
+  });
+  fc.assert(
+    fc.property(fc.uniqueArray(tabArb, { selector: (each) => each.id, maxLength: 8 }), (drawn) => {
+      const tabs: Tab[] = drawn.map(({ id, source, binding }) => ({
+        id,
+        name: "t",
+        customName: undefined,
+        binding,
+        ...(source === "" ? {} : { labels: { source } }),
+      }));
+      const told = toResume(tabs);
+      const expected = drawn
+        .filter((each) => each.source !== "" && each.binding.kind !== "shell" && each.binding.running)
+        .map((each) => each.id);
+      assert.deepEqual(told, expected);
+      assert.equal(new Set(told).size, told.length);
+    }),
+  );
 });
 
 await test("live: each turn's end reports the session's cost so far, saying whether the conversation was taken up from a saved one", async () => {

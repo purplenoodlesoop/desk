@@ -21,6 +21,7 @@ import type { Bus } from "./events/bus.ts";
 import { readAuthStatus } from "./host/auth-status.ts";
 import type { Images } from "./host/images.ts";
 import { describe, type Log } from "./host/log.ts";
+import { byProgram, mayUpdate, resumeText, toResume } from "./host/update.ts";
 import type { Paths } from "./host/paths.ts";
 import type { Edge } from "./layout/tree.ts";
 import * as layout from "./layout/workspace.ts";
@@ -178,6 +179,11 @@ export const createDesk = (deps: DeskDeps) => {
   };
 
   const noteActivity = (tabId: string, turn: TurnState, backgroundRunning: boolean): void => {
+    /* Sessions closed by deskd stopping did not end their turns: a program
+       reading the stream must not hear them go idle (see `resumeInterrupted`). */
+    if (self.stopping) {
+      return;
+    }
     const next = activityOfTurn(turn, backgroundRunning);
     if (activityOf(tabId) !== next) {
       self.activities.set(tabId, next);
@@ -582,17 +588,35 @@ export const createDesk = (deps: DeskDeps) => {
     ),
   });
 
-  /**
-   * Whether deskd could stop now without cutting anything short: no tab is
-   * working, waiting on the owner or running a background command, and no
-   * shell runs a program.
-   */
-  const idle = (): boolean =>
-    [...self.sessions.values(), ...self.agentSessions.values()].every(
-      (session) => !session.isWorking() && session.state().background.length === 0,
-    ) &&
-    [...self.signals.values()].every((signals) => signals.pendingSince === undefined) &&
-    [...self.terminals.values()].every((terminal) => !terminal.busy());
+  /** Whether deskd may stop for a newer one now (see `mayUpdate`). */
+  const updateReady = (): boolean =>
+    mayUpdate(
+      [...new Set([...self.sessions.keys(), ...self.agentSessions.keys(), ...self.signals.keys()])].map((tabId) => {
+        const session = self.sessions.get(tabId) ?? self.agentSessions.get(tabId);
+        const tab = layout.findTab(self.stored.workspace, tabId);
+        return {
+          program: tab !== undefined && byProgram(tab),
+          busy: session !== undefined && (session.isWorking() || session.state().background.length > 0),
+          waiting: self.signals.get(tabId)?.pendingSince !== undefined,
+        };
+      }),
+      [...self.terminals.values()].some((terminal) => terminal.busy()),
+    );
+
+  /** Tells each program tab whose turn deskd's last stop cut short to carry
+      on, once: sending takes the session up again, which clears its mark. */
+  const resumeInterrupted = async (): Promise<void> => {
+    await Promise.all(
+      toResume(layout.allTabs(self.stored.workspace)).map(async (tabId) => {
+        try {
+          await sessionOrThrow(tabId).send(resumeText, [], false);
+          deps.log(`tab ${tabId}: its turn was cut by the restart; told to carry on`);
+        } catch (error) {
+          deps.log(`tab ${tabId}: could not be told to carry on: ${describe(error)}`);
+        }
+      }),
+    );
+  };
 
   const searchConversations = async (query: string): Promise<readonly Hit[]> => {
     if (query.trim().length === 0) {
@@ -691,7 +715,8 @@ export const createDesk = (deps: DeskDeps) => {
   return {
     start,
     shutdown,
-    idle,
+    updateReady,
+    resumeInterrupted,
     searchConversations,
     sequence: () => deps.bus.sequence(),
     workspace: snapshot,
