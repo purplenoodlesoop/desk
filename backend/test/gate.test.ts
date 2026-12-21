@@ -19,6 +19,7 @@ const account: fc.Arbitrary<AccountInfo | undefined> = maybe(
       subscriptionType: fc.oneof(fc.constantFrom("max", "pro", "team", ""), fc.string()),
       apiKeySource: fc.oneof(fc.constantFrom("none", "ANTHROPIC_API_KEY", "apiKeyHelper", "/login managed key"), fc.string()),
       email: fc.string(),
+      tokenSource: fc.oneof(fc.constantFrom("CLAUDE_CODE_OAUTH_TOKEN", "claude.ai", "none"), fc.string()),
     },
     { requiredKeys: [] },
   ),
@@ -26,15 +27,15 @@ const account: fc.Arbitrary<AccountInfo | undefined> = maybe(
 
 const source = maybe(fc.oneof(fc.constantFrom("none", "ANTHROPIC_API_KEY", "apiKeyHelper"), fc.string()));
 
-await test("a session is admitted exactly when Claude Code reports a first-party subscription and no API key", () => {
+await test("a session is admitted exactly when Claude Code reports a first-party subscription, or deskd's own token, and no API key", () => {
   fc.assert(
     fc.property(account, source, (info, initSource) => {
       const admitted = judgeAccount(info).kind === "admitted" && judgeInit(initSource).kind === "admitted";
       const rules =
         info !== undefined &&
         info.apiProvider === "firstParty" &&
-        info.subscriptionType !== undefined &&
-        info.subscriptionType !== "" &&
+        (info.tokenSource === "CLAUDE_CODE_OAUTH_TOKEN" ||
+          (info.subscriptionType !== undefined && info.subscriptionType !== "")) &&
         (info.apiKeySource === undefined || info.apiKeySource === "none") &&
         initSource === "none";
       assert.equal(admitted, rules);

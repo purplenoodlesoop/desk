@@ -10,7 +10,12 @@ export const judgeAccount = (account: AccountInfo | undefined): Verdict => {
       `Claude Code would run on ${account.apiProvider ?? "an unknown provider"}, not the claude.ai subscription`,
     );
   }
-  if (account.subscriptionType === undefined || account.subscriptionType === "") {
+  /* A token deskd supplied itself (DESK_CLAUDE_TOKEN_FILE) reports no plan: it
+     is the only way CLAUDE_CODE_OAUTH_TOKEN reaches a session, since every
+     environment is scrubbed of it, and sign-in admitted that token as a
+     claude.ai one before any session started. */
+  const ownToken = account.tokenSource === "CLAUDE_CODE_OAUTH_TOKEN";
+  if (!ownToken && (account.subscriptionType === undefined || account.subscriptionType === "")) {
     return refused("Claude Code is not signed in with a claude.ai subscription");
   }
   if (account.apiKeySource !== undefined && account.apiKeySource !== "none") {
