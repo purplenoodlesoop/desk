@@ -24,11 +24,13 @@ The README records these so they are not asked again.
 
 ## Hard rules
 
-1. **Subscription or nothing.** Every Claude session runs on the user's claude.ai
-   subscription login. No API key, Console login, cloud provider or gateway is ever
-   used. If that cannot be proven before a session sends anything, the session does
-   not start, and the tab says why. There is no fallback. See *The subscription
-   gate*.
+1. **Claude never on per-use billing.** A Claude session never runs on an
+   Anthropic API key or Console billing, so nothing is ever paid per use by
+   accident. Claude Code runs on the claude.ai subscription login; if that
+   cannot be proven before a session sends anything, the session does not
+   start, and the tab says why. There is no fallback. See *The subscription
+   gate*. Other providers are separate (an agent tab's own provider, an
+   employer's Kiro) and this rule is not about them.
 2. **The installed, unmodified Claude Code.** desk runs the `claude` binary already
    on the machine, never a bundled copy. Sessions load what an interactive session
    loads: `~/.claude` settings, hooks, plugins, skills, MCP servers and CLAUDE.md.
@@ -41,11 +43,10 @@ The README records these so they are not asked again.
    deskd: this Mac, forge and the work Mac (see *Machines*). desk reaches a
    machine other than its own only over the island network, and a deskd
    accepts only island peers in its roster. Nothing is ever reachable publicly.
-5. **Claude only on the subscription, in agent tabs too.** Nothing desk runs may
-   use Claude through an API key or Console billing. Agent tabs are started
-   without any Anthropic or Claude credential or endpoint in their environment,
-   and an agent that reports an Anthropic or Claude model is refused. See
-   *Agent tabs*.
+5. **No Anthropic billing through agent tabs either.** Agent tabs are started
+   without any Anthropic credential or endpoint in their environment, and an
+   agent that reports an Anthropic-billed model is refused. An agent's own
+   provider is its own business. See *Agent tabs*.
 
 ## What 0.1.0 does
 
@@ -650,18 +651,10 @@ owner or running a background command, and no shell runs a program.
   long-lived subscription token from `claude setup-token`, read from a file and
   never put in a process's arguments; the gate still admits only a first-party
   subscription.
-- **The work Mac** runs a deskd for work. Which provider its Claude sessions use
-  is open until the owner has checked what the employer gives: Claude Code on
-  Amazon Bedrock, or Kiro in agent tabs. Either way it is never the personal
-  subscription, and nothing falls back from one to the other.
+- **The work Mac** runs a deskd for work. Its Claude tabs run on the claude.ai
+  subscription until the employer's Kiro seat arrives; then its work runs in
+  Kiro agent tabs.
 - **Each machine updates its own deskd** as *Updating deskd* says.
-
-**Proposed change to hard rules 1 and 5, for the owner to approve:** Claude
-runs on the provider its machine declares: the claude.ai subscription, the
-only one on personal machines, or the employer's provider on a work machine
-(Bedrock with the employer's AWS sign-in, or Kiro). Never an API key of the
-owner's own, never Console billing, and a session that cannot prove its
-machine's provider does not start.
 
 ## Labeled sessions
 

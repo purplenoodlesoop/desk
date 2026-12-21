@@ -37,13 +37,13 @@ export const reportedOf = (options: readonly SessionConfigOption[] | null | unde
 
 const anthropic = /anthropic/iu;
 
-const claude = /(?:^|[^a-z])claude(?:[^a-z]|$)/iu;
-
-export const isAnthropic = (choice: ModelChoice): boolean => {
-  const provider = providerOf(choice.value, choice.name) ?? "";
-  return anthropic.test(provider) || claude.test(choice.value) || claude.test(choice.name);
-};
+/**
+ * Whether a model would be billed by Anthropic per use: one the agent reaches
+ * through Anthropic itself. A Claude model another provider serves (an
+ * employer's Kiro, say) is that provider's business.
+ */
+export const isAnthropic = (choice: ModelChoice): boolean => anthropic.test(providerOf(choice.value, choice.name) ?? "");
 
 export const anthropicRefusal = (agent: string, choice: ModelChoice): string =>
-  `${agent} is set to ${choice.name}, a Claude model\n` +
-  `desk runs Claude only on your Claude subscription, in Claude tabs, never through an API key. Choose another model in ${agent}'s own settings, then send again.`;
+  `${agent} is set to ${choice.name}, billed by Anthropic per use\n` +
+  `desk never runs Claude on Anthropic's per-use billing; Claude tabs use your Claude subscription. Choose another model in ${agent}'s own settings, then send again.`;

@@ -160,7 +160,7 @@ await test("an agent set to an Anthropic model is refused before anything is sen
     await assert.rejects(run.session.send("hello", [], false));
     const state = run.session.state();
     assert.equal(state.turn, TurnState.FAILED);
-    assert.match(state.failure, /Claude model/u);
+    assert.match(state.failure, /billed by Anthropic per use/u);
     assert.equal(
       run.session.items().filter((item) => item.content.case === "userText").length,
       0,
@@ -214,4 +214,12 @@ await test("an agent's sign-in runs the agent where deskd found it, so a shell t
   assert.equal(signInAt("opencode", "opencode", path), path);
   assert.equal(signInAt("opencode auth login", "opencode", undefined), "opencode auth login");
   assert.equal(signInAt("opencodex login", "opencode", path), "opencodex login");
+});
+
+await test("a Claude model another provider serves is the agent's own business; only Anthropic's per-use billing is refused", async () => {
+  const { isAnthropic } = await import("../src/agent/provider.ts");
+  assert.equal(isAnthropic({ value: "anthropic/claude-sonnet-4", name: "Claude Sonnet 4" }), true);
+  assert.equal(isAnthropic({ value: "claude-sonnet-4.5", name: "Claude Sonnet 4.5" }), false);
+  assert.equal(isAnthropic({ value: "kiro/claude-opus", name: "Kiro / Claude Opus" }), false);
+  assert.equal(isAnthropic({ value: "x", name: "Anthropic / Claude Haiku" }), true);
 });
