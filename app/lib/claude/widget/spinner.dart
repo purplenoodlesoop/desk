@@ -32,21 +32,25 @@ class Spinner extends StatefulWidget {
 }
 
 class _SpinnerState extends State<Spinner> {
-  String _frame = Spinner.frameAt(Spinner._clock);
+  late String _frame;
   Timer? _next;
 
+  // The glyph shown and the time of its next turn come from one reading of
+  // the clock: read twice, a step could pass between, and the next glyph
+  // could be the one already shown.
   @override
   void initState() {
     super.initState();
-    _schedule();
+    final now = Spinner._clock;
+    _frame = Spinner.frameAt(now);
+    _schedule(now);
   }
 
-  void _schedule() {
-    final now = Spinner._clock;
+  void _schedule(Duration now) {
     final step = Spinner.nextStep(now);
     _next = Timer(step - now, () {
       setState(() => _frame = Spinner.frameAt(step));
-      _schedule();
+      _schedule(Spinner._clock);
     });
   }
 
