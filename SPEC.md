@@ -690,6 +690,14 @@ tabs are never sent anything; they show the turn as interrupted, as before.
   never the reverse: island already forwards a limited device's replies and
   drops anything it starts. Each deskd also keeps its own list of the island
   addresses it serves (`DESK_PEERS`) and refuses any other.
+- **Several deskd on one machine.** One machine can run a deskd per person or
+  program (NixOS `services.desk.instances.<name>`, beside the machine's own
+  `services.desk`): each is the unit `deskd-<name>`, runs as its own account,
+  keeps its state and sockets (`deskd.sock`, `deskd-http.sock`) under its own
+  home, listens on its own island port and serves only its own peers. Each
+  updates itself as any deskd does. On forge the owner's wife has one (`cuca`,
+  as cuca's loop account, for her Mac only), so her desk shows her sessions and
+  cuca's loop's, and never the owner's; the owner's deskd serves only the owner's Mac.
 
 ## Labeled sessions
 

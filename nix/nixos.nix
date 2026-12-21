@@ -7,13 +7,11 @@ self:
 }:
 let
   cfg = config.services.desk;
-  # A stable path to the installed deskd: a switch moves it and restarts
-  # nothing; deskd sees the new one and restarts into it once no tab is busy.
-  installed = "/etc/desk/deskd";
-in
-{
-  options.services.desk = {
-    enable = lib.mkEnableOption "deskd, desk's backend, as a system service other machines reach over island";
+
+  # What every deskd on the machine is given. `services.desk` itself is one
+  # such deskd (the unit `deskd`); `services.desk.instances.<name>` adds more,
+  # each `deskd-<name>` with its own account, state, sockets and listener.
+  instanceOptions = home: {
     package = lib.mkOption {
       type = lib.types.package;
       default = self.packages.${pkgs.stdenv.hostPlatform.system}.deskd;
@@ -25,8 +23,8 @@ in
     };
     home = lib.mkOption {
       type = lib.types.str;
-      default = "/var/lib/desk";
-      description = "deskd's own state: its database, sockets and kept images.";
+      default = home;
+      description = "deskd's own state: its database, sockets (`deskd.sock`, `deskd-http.sock`) and kept images.";
     };
     listen = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
@@ -68,45 +66,108 @@ in
     };
   };
 
-  config = lib.mkIf cfg.enable {
-    environment.etc."desk/deskd".source = cfg.package;
-    environment.etc."desk/agent-path".text = lib.concatStringsSep ":" (
-      map (pkg: "${lib.getBin pkg}/bin") cfg.agents.packages
-    );
+  # Every deskd to run here, by unit: the owner's when enabled, then each
+  # instance. Each has a stable path to its installed package under
+  # /etc/<etc> (a switch moves it and restarts nothing; deskd sees the new
+  # one and restarts into it once no tab is busy) and its agents' PATH.
+  running =
+    lib.optional cfg.enable {
+      unit = "deskd";
+      etc = "desk";
+      instance = cfg;
+    }
+    ++ lib.mapAttrsToList (name: instance: {
+      unit = "deskd-${name}";
+      etc = "desk/${name}";
+      inherit instance;
+    }) cfg.instances;
 
-    systemd.tmpfiles.rules = [ "d ${cfg.home} 0700 ${cfg.user} - -" ];
-
-    systemd.services.deskd = {
-      description = "deskd, desk's backend";
+  serviceOf =
+    {
+      unit,
+      etc,
+      instance,
+    }:
+    {
+      description = "deskd, desk's backend${lib.optionalString (unit != "deskd") " (${unit})"}";
       wantedBy = [ "multi-user.target" ];
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
       # deskd restarts itself into a newly installed one when idle.
       restartIfChanged = false;
       environment = {
-        DESK_HOME = cfg.home;
-        DESK_INSTALLED = installed;
-        DESK_AGENT_PATH_FILE = "/etc/desk/agent-path";
-        DESK_SESSION_ENV = builtins.toJSON cfg.sessionEnvironment;
-        DESK_SESSION_SECRETS = builtins.toJSON cfg.sessionSecrets;
+        DESK_HOME = instance.home;
+        DESK_INSTALLED = "/etc/${etc}/deskd";
+        DESK_AGENT_PATH_FILE = "/etc/${etc}/agent-path";
+        DESK_SESSION_ENV = builtins.toJSON instance.sessionEnvironment;
+        DESK_SESSION_SECRETS = builtins.toJSON instance.sessionSecrets;
       }
-      // lib.optionalAttrs (cfg.listen != null) {
-        DESK_LISTEN = cfg.listen;
-        DESK_PEERS = lib.concatStringsSep "," cfg.peers;
+      // lib.optionalAttrs (instance.listen != null) {
+        DESK_LISTEN = instance.listen;
+        DESK_PEERS = lib.concatStringsSep "," instance.peers;
       }
-      // lib.optionalAttrs (cfg.claude.configDir != null) {
-        DESK_CLAUDE_CONFIG_DIR = cfg.claude.configDir;
+      // lib.optionalAttrs (instance.claude.configDir != null) {
+        DESK_CLAUDE_CONFIG_DIR = instance.claude.configDir;
       }
-      // lib.optionalAttrs (cfg.claude.tokenFile != null) {
-        DESK_CLAUDE_TOKEN_FILE = cfg.claude.tokenFile;
+      // lib.optionalAttrs (instance.claude.tokenFile != null) {
+        DESK_CLAUDE_TOKEN_FILE = instance.claude.tokenFile;
       };
       serviceConfig = {
-        ExecStart = "${installed}/bin/deskd";
-        User = cfg.user;
+        ExecStart = "/etc/${etc}/deskd/bin/deskd";
+        User = instance.user;
         Restart = "always";
         RestartSec = 5;
         KillMode = "control-group";
       };
     };
+in
+{
+  options.services.desk = instanceOptions "/var/lib/desk" // {
+    enable = lib.mkEnableOption "deskd, desk's backend, as a system service other machines reach over island";
+    instances = lib.mkOption {
+      default = { };
+      example = lib.literalExpression ''
+        {
+          cuca = {
+            user = "cuca";
+            listen = "10.66.0.2:7742";
+            peers = [ "10.66.0.40" ];
+          };
+        }
+      '';
+      description = ''
+        More deskd on this machine, each for its own person or program: the
+        unit `deskd-<name>`, its own account, state and sockets under its
+        `home` (default `/var/lib/desk-<name>`), its own listener and peers.
+        Every instance listed runs.
+      '';
+      type = lib.types.attrsOf (
+        lib.types.submodule (
+          { name, ... }:
+          {
+            options = instanceOptions "/var/lib/desk-${name}";
+          }
+        )
+      );
+    };
+  };
+
+  config = {
+    environment.etc = lib.mkMerge (
+      map (each: {
+        "${each.etc}/deskd".source = each.instance.package;
+        "${each.etc}/agent-path".text = lib.concatStringsSep ":" (
+          map (pkg: "${lib.getBin pkg}/bin") each.instance.agents.packages
+        );
+      }) running
+    );
+
+    systemd.tmpfiles.rules = map (
+      each: "d ${each.instance.home} 0700 ${each.instance.user} - -"
+    ) running;
+
+    systemd.services = lib.listToAttrs (
+      map (each: lib.nameValuePair each.unit (serviceOf each)) running
+    );
   };
 }
