@@ -7,8 +7,13 @@ import "package:desk/link/store/desk.dart";
 
 typedef ImageReader = Future<Uint8List> Function(String key);
 
-final imageReader = Store<ImageReader>.derive((source) {
-  final client = desk(source);
+/// Reads a kept image's bytes from the machine the tab is on. An accum store,
+/// not a derived one: a derived store reading `desk`, which every other
+/// machine's scope overrides, fails there (caffeine looks the dependency up
+/// under the store it overrides), and every message of a tab on another
+/// machine failed to draw with it.
+final imageReader = Store<ImageReader>.accum((ctx) {
+  final client = desk(ctx);
   return (key) async =>
       (await client.claude.readImage(pb.ReadImageRequest(key: key)))
           .image
