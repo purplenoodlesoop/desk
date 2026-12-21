@@ -1,6 +1,7 @@
 import "dart:io";
 
 import "package:caffeine/caffeine.dart";
+import "package:desk/app/glyph.dart";
 import "package:desk/app/theme.dart";
 import "package:desk/attention/store/needing_you.dart";
 import "package:desk/attention/store/report.dart";
@@ -13,6 +14,7 @@ import "package:desk/claude/widget/claude_card.dart";
 import "package:desk/claude/widget/composer_box.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:desk/gen/desk/v1/status.pb.dart";
+import "package:desk/gen/desk/v1/tabs.pb.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/keyboard/model/key_hints.dart";
 import "package:desk/link/model/link.dart";
@@ -36,7 +38,9 @@ import "package:desk/shell/store/shells.dart";
 import "package:desk/status/store/status.dart";
 import "package:desk/update/model/build.dart";
 import "package:desk/update/store/build.dart";
+import "package:desk/workspace/store/actions.dart";
 import "package:desk/workspace/store/sessions.dart";
+import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
@@ -84,9 +88,28 @@ Scope _forge(
   WorkspaceSnapshot snapshot, {
   IMap<String, Transcript>? said,
   StatusSnapshot? limits,
+  List<Object>? heard,
 }) => Scope(
   overrides: {
     ..._quiet,
+    if (heard != null) ...{
+      workspaceActions.overrideWith(
+        Store.accum((ctx) {
+          ctx.on(projectAdded, (folder) async* {
+            heard.add(("added", folder));
+          });
+          return true;
+        }),
+      ),
+      closingTab.overrideWith(
+        Store.accum((ctx) {
+          ctx.on(tabOpened, (request) async* {
+            heard.add(request);
+          });
+          return null;
+        }),
+      ),
+    },
     if (limits != null) status.overrideWith(Store.accum((_) => limits)),
     link.overrideWith(Store.accum((_) => const Link.up())),
     remoteMachine.overrideWith(Store.accum((_) => "forge")),
@@ -517,5 +540,58 @@ void main() {
     expect(find.text("Weekly limit"), findsNothing);
     expect(find.textContaining("%"), findsNothing);
     expect(find.text("not known yet"), findsNothing);
+  });
+
+  testWidgets("+ on a machine's card adds a project there by its folder "
+      "path, in that machine's scope", (tester) async {
+    final heard = <Object>[];
+    final forge = _forge(_snapshot([_tab("527")]), heard: heard)
+      ..read(workspaceActions)
+      ..read(closingTab);
+    await _phone(tester, forge);
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byType(MachineSection),
+            matching: find.byType(GlyphButton),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text("Add a project on forge"), findsOneWidget);
+    await tester.enterText(
+      find.byType(TextField),
+      "/var/lib/loop/projects/island",
+    );
+    await tester.tap(find.text("Add project"));
+    await tester.pumpAndSettle();
+    expect(heard, [("added", "/var/lib/loop/projects/island")]);
+  });
+
+  testWidgets("+ on a project folder opens a new Claude tab in it, off the "
+      "Mac's screen", (tester) async {
+    final heard = <Object>[];
+    final forge = _forge(_snapshot([_tab("527")]), heard: heard)
+      ..read(workspaceActions)
+      ..read(closingTab);
+    await _phone(tester, forge);
+    await tester.tap(
+      find
+          .descendant(
+            of: find.byType(ProjectFolder),
+            matching: find.byType(GlyphButton),
+          )
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text("New tab in mobile"), findsOneWidget);
+    await tester.tap(find.text("Claude"));
+    await tester.pump();
+    final request = heard.whereType<OpenRequest>().single;
+    expect(request.projectId, "mobile");
+    expect(request.hasNewClaude(), isTrue);
+    expect(request.placement.hasOffscreen(), isTrue);
+    // No new tab ever appears in this test: let the sheet's wait run out.
+    await tester.pump(const Duration(seconds: 11));
   });
 }

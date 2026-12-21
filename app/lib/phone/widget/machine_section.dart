@@ -1,6 +1,7 @@
 import "dart:async";
 
 import "package:auto_route/auto_route.dart";
+import "package:desk/app/glyph.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/app/when.dart";
@@ -8,6 +9,7 @@ import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/link.dart";
 import "package:desk/phone/phone_router.gr.dart";
+import "package:desk/phone/widget/phone_sheets.dart";
 import "package:desk/status/widget/usage_card.dart";
 import "package:desk/workspace/model/tab_labels.dart";
 import "package:desk/workspace/store/workspace.dart";
@@ -40,10 +42,7 @@ class MachineSection extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final state = context.state(link);
-    final projects = context
-        .state(workspace)
-        .projects
-        .where((project) => project.listedTabs.isNotEmpty);
+    final projects = context.state(workspace).projects;
     return Container(
       margin: const EdgeInsets.only(top: 12),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 8),
@@ -80,6 +79,11 @@ class MachineSection extends StatelessWidget {
                     style: TextStyle(fontSize: 12, color: Tone.quiet.color),
                   ),
                 ),
+                if (state is Up)
+                  GlyphButton(
+                    glyph: Glyph.add,
+                    onTap: () => unawaited(askForProject(context, name)),
+                  ),
               ],
             ),
           ),
@@ -88,7 +92,7 @@ class MachineSection extends StatelessWidget {
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),
               child: Text(
-                "No open tabs.",
+                "No projects yet: + adds one.",
                 style: TextStyle(fontSize: 13, color: Tone.quiet.color),
               ),
             ),
@@ -146,6 +150,11 @@ class ProjectFolder extends StatelessWidget {
                 ),
               ),
               ProjectCounts(project: project),
+              GlyphButton(
+                glyph: Glyph.add,
+                small: true,
+                onTap: () => unawaited(askForTab(context, machine, project)),
+              ),
             ],
           ),
         ),

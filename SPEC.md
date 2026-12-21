@@ -757,6 +757,11 @@ in place of the iOS build once planned.
   its peers alone. The phone fetches it once from the first machine that
   serves it, in the background and carrying on a cut download, keeps it in
   its own files and loads it; until then the system's emoji are shown.
+- **New projects and tabs from the phone.** + on a machine's card adds a
+  project there by its folder path on that machine; + on a project folder
+  opens a new tab in it (Claude, any agent that machine's deskd offers, or a
+  shell), off the Mac's screen, and shows it full screen once the machine
+  lists it.
 - **Limits on each machine's card:** the same windows the Mac's sidebar card
   shows (the weekly limit with its percent and reset, and any model's own),
   read from that machine's deskd. Machines on one Claude account show the
