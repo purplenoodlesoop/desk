@@ -655,13 +655,22 @@ owner or running a background command, and no shell runs a program.
   subscription until the employer's Kiro seat arrives; then its work runs in
   Kiro agent tabs.
 - **Each machine updates its own deskd** as *Updating deskd* says.
+- **Each machine keeps its own window**: its split of tabs, zoom and focus stay
+  in its deskd. Choosing a tab on another machine shows that machine's window;
+  a split never mixes machines.
+- **Who may connect.** forge and this Mac open connections to the work Mac,
+  never the reverse: island already forwards a limited device's replies and
+  drops anything it starts. Each deskd also keeps its own list of the island
+  addresses it serves (`DESK_PEERS`) and refuses any other.
 
 ## Labeled sessions
 
 - **Any program on a machine can open a tab through deskd's API**, with an
   opening message, instructions appended to Claude's system prompt, a model, a
-  permission mode (bypassing permissions included) and **labels**: a small map
-  of text keys and values the program chooses.
+  permission mode (bypassing permissions included), a working folder other than
+  the project's, and **labels**: a small map of text keys and values the
+  program chooses. Programs in other languages use the API's Connect JSON form
+  over HTTP, which deskd's server already speaks beside gRPC.
 - desk reads five labels and ignores the rest: `source` (which program opened
   it), `ticket` and `role` (the tab is named "#ticket · role" when it has both),
   `link` (a web address the tab's title opens, a ticket on the board for
