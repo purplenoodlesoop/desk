@@ -2,6 +2,8 @@ import "dart:async";
 
 import "package:caffeine/caffeine.dart";
 import "package:desk/app/appearance.dart";
+import "package:desk/attention/store/report.dart";
+import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/link/store/desk.dart";
 import "package:desk/link/store/link.dart";
 import "package:desk/machine/model/address.dart";
@@ -41,6 +43,7 @@ final machines = Store<IList<Machine>>.accum((ctx) {
             look: appearance(ctx),
             cycle: () => appearanceCycled(ctx),
             here: local ? ctx.fire : _nowhere,
+            reportsView: local,
           ),
         ),
   ];
@@ -64,9 +67,14 @@ extension on Address {
     required Appearance look,
     required Future<void> Function() cycle,
     required Future<void> Function<T>(Event<T> event, T value) here,
+    required bool reportsView,
   }) {
     final scope = Scope(
       overrides: {
+        // What is seen is told by the window that shows it; the phone has
+        // none, so a tab read there stays unseen on the Mac.
+        if (!reportsView)
+          viewReport.overrideWith(Store.accum((_) => ReportViewRequest())),
         desk.overrideWith(Desk.at(host, port)),
         remoteMachine.overrideWith(Store.accum((_) => name)),
         screen.overrideWith(

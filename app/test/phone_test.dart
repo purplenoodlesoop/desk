@@ -1,6 +1,7 @@
 import "package:caffeine/caffeine.dart";
 import "package:desk/app/theme.dart";
 import "package:desk/attention/store/needing_you.dart";
+import "package:desk/attention/store/report.dart";
 import "package:desk/attention/store/window_focus.dart";
 import "package:desk/claude/model/transcript.dart";
 import "package:desk/claude/store/actions.dart";
@@ -265,5 +266,26 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.text("mobile · forge · needs you"), findsOneWidget);
+  });
+
+  test("on the phone a machine's scope reports nothing as seen, where on a "
+      "Mac its tabs in the window are reported", () {
+    Scope remoteOf({required bool local}) {
+      final app = Scope(
+        overrides: {
+          localMachine.overrideWith(Store.accum((_) => local)),
+          machineAddresses.overrideWith(
+            Store.accum(
+              (_) => const IMapConst<String, String>({"forge": "127.0.0.1:9"}),
+            ),
+          ),
+        },
+      );
+      addTearDown(app.dispose);
+      return app.read(machines).whereType<Remote>().single.scope;
+    }
+
+    expect(remoteOf(local: false).read(viewReport).windowFocused, isFalse);
+    expect(remoteOf(local: true).read(viewReport).windowFocused, isTrue);
   });
 }
