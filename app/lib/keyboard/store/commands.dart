@@ -42,6 +42,7 @@ final commands = Store<bool>.accum((ctx) {
 
   String tabOf(Aim aim) => switch (aim) {
     AtTab(:final tab) => tab,
+    AtFocus() => workspace(ctx).focusedTab,
     _ => projectOf(aim)?.focusedTab ?? "",
   };
 

@@ -635,10 +635,13 @@ owner or running a background command, and no shell runs a program.
 *Settled with the owner on 2026-12-21; being built.*
 
 - **A machine is a deskd.** desk.app connects to every deskd in its list: this
-  Mac's over its Unix socket, every other one over island. The sidebar's top
-  level is the machine, shown once there is more than one; under each, its
-  projects and tabs, which work exactly as on this Mac. The palette and search
-  span every machine; each machine's usage card shows its own account.
+  Mac's over its Unix socket, every other one over island. Once there is more
+  than one, the sidebar is one tree, machine → project → tab: each machine a
+  folder that folds like a project does (this Mac's deskd remembers which are
+  folded), and under it its projects and tabs, which work exactly as on this
+  Mac. A machine's row adds a project there (hover "+", or its menu). The
+  palette and search span every machine; each machine's usage card shows its
+  own account. The sidebar's top has its buttons and no heading.
 - **Transport.** gRPC over HTTP/2 on the machine's island address only. deskd
   serves a connection only from an island peer in its roster; island's
   WireGuard identity is the authentication, so no other key is involved.
@@ -656,15 +659,23 @@ owner or running a background command, and no shell runs a program.
   Kiro agent tabs. Kiro is one of deskd's agents (`kiro-cli acp`, signed in
   with `kiro-cli login`), offered wherever `kiro-cli` is installed.
 - **Each machine updates its own deskd** as *Updating deskd* says.
-- **Each machine keeps its own window**: its split of tabs, zoom and focus stay
-  in its deskd. Choosing a tab on another machine shows that machine's window;
-  a split never mixes machines.
+- **One window, this Mac's.** Its split, zoom and focus stay in this Mac's
+  deskd, and it holds tabs of any machine side by side: another machine's tab
+  sits in it as a leaf `@machine/project/tab`, which deskd keeps without
+  knowing anything else about it. Choosing a tab of any machine shows it there
+  as a tab of this Mac would show; a tab dragged from any machine splits beside
+  a tab of any other; ⌃⇥, ⌘⌥ and the arrows move the focus across them. Each
+  machine draws its own tabs, knows which of them are seen and tells its own
+  deskd. A pane whose machine cannot be reached says so and keeps its place,
+  and the tab comes back by itself; a tab closed on its machine leaves the
+  window a few seconds after that machine answers without it.
 - **The machine list** is `services.desk.machines` in the home-manager module
   (name → island `host:port`), written to `~/.config/desk/machines.json`; this
-  Mac comes first as "This Mac". Choosing anything in a machine's part of the
-  sidebar makes it the active machine: the tabs, the palette, the shortcuts and
-  the usage card are then its. The sidebar itself, pinned or not and its width,
-  stays this Mac's, so it does not move when the active machine changes.
+  Mac comes first as "This Mac". The active machine is the one whose tab the
+  window focuses: new tabs, the tab shortcuts, the palette and the usage card
+  are its. A new tab of another machine opens off its own screen there and
+  then comes into this Mac's window where it was asked for. The sidebar
+  itself, pinned or not and its width, is this Mac's.
 - **Who may connect.** forge and this Mac open connections to the work Mac,
   never the reverse: island already forwards a limited device's replies and
   drops anything it starts. Each deskd also keeps its own list of the island

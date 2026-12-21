@@ -1,21 +1,29 @@
 import "dart:async";
 
+import "package:desk/app/hover.dart";
+import "package:desk/app/menu.dart";
+import "package:desk/app/menu_entry.dart";
+import "package:desk/app/motion.dart";
+import "package:desk/app/press.dart";
 import "package:desk/app/scroll/smooth_scroll.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/app/when.dart";
+import "package:desk/keyboard/store/commands.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/link.dart";
-import "package:desk/machine/store/machines.dart";
 import "package:desk/machine/widget/machine_set.dart";
+import "package:desk/workspace/model/sidebar_width.dart";
+import "package:desk/workspace/store/actions.dart";
 import "package:desk/workspace/store/workspace.dart";
+import "package:desk/workspace/widget/disclosure.dart";
 import "package:desk/workspace/widget/project_list.dart";
-import "package:desk/workspace/widget/project_row.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
-/// The sidebar's projects: this Mac's alone, or with several machines each
-/// machine's under its name.
+/// The sidebar's tree: this Mac's projects alone, or with several machines
+/// each machine a folder of its projects, as each project is of its tabs.
+/// Which machines are folded is the window's, kept by this Mac.
 class MachineList extends StatelessWidget {
   const MachineList({super.key});
 
@@ -25,21 +33,20 @@ class MachineList extends StatelessWidget {
     if (set == null || !set.several) {
       return const ProjectList();
     }
+    final sidebar = context.state(workspace).sidebar;
     return SmoothScroll(
       builder: (context, controller) => ListView(
         controller: controller,
         children: [
           for (final machine in set.machines)
-            Listener(
+            OnMachine(
               key: ValueKey(machine.name),
-              behavior: HitTestBehavior.translucent,
-              onPointerDown: (_) =>
-                  unawaited(set.app.fire(machineChosen, machine.name)),
-              child: OnMachine(
-                machine: machine,
-                child: _Section(
-                  name: machine.name,
-                  active: machine.name == set.activeMachine.name,
+              machine: machine,
+              child: MachineFolder(
+                name: machine.name,
+                open: !sidebar.foldedMachines.contains(machine.name),
+                onFold: () => unawaited(
+                  set.app.fire(sidebarSet, sidebar.folding(machine.name)),
                 ),
               ),
             ),
@@ -49,11 +56,17 @@ class MachineList extends StatelessWidget {
   }
 }
 
-class _Section extends StatelessWidget {
-  const _Section({required this.name, required this.active});
+class MachineFolder extends StatelessWidget {
+  const MachineFolder({
+    required this.name,
+    required this.open,
+    required this.onFold,
+    super.key,
+  });
 
   final String name;
-  final bool active;
+  final bool open;
+  final VoidCallback onFold;
 
   @override
   Widget build(BuildContext context) {
@@ -61,31 +74,38 @@ class _Section extends StatelessWidget {
     final state = context.state(link);
     final ids = snapshot.projects.map((project) => project.id).toIList();
     return Padding(
-      padding: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.only(bottom: 6),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _Header(name: name, active: active, link: state),
-          IgnorePointer(
-            ignoring: state is Down,
-            child: Opacity(
-              opacity: state is Down ? 0.55 : 1,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final project in snapshot.projects)
-                    ProjectEntry(
-                      key: ValueKey(project.id),
-                      project: project,
-                      order: ids,
-                      look: switch (snapshot.lookOf(project.id)) {
-                        RowLook.focused when !active => RowLook.shown,
-                        final look => look,
-                      },
+          _MachineRow(name: name, open: open, link: state, onFold: onFold),
+          AnimatedSize(
+            duration: Motion.fold.duration,
+            curve: Motion.curve,
+            alignment: Alignment.topCenter,
+            child: open
+                ? IgnorePointer(
+                    ignoring: state is Down,
+                    child: Opacity(
+                      opacity: state is Down ? 0.55 : 1,
+                      child: Padding(
+                        padding: const EdgeInsets.only(left: 12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            for (final project in snapshot.projects)
+                              ProjectEntry(
+                                key: ValueKey(project.id),
+                                project: project,
+                                order: ids,
+                                look: snapshot.lookOf(project.id),
+                              ),
+                          ],
+                        ),
+                      ),
                     ),
-                ],
-              ),
-            ),
+                  )
+                : const SizedBox(width: double.infinity),
           ),
         ],
       ),
@@ -93,38 +113,91 @@ class _Section extends StatelessWidget {
   }
 }
 
-class _Header extends StatelessWidget {
-  const _Header({required this.name, required this.active, required this.link});
+class _MachineRow extends StatelessWidget {
+  const _MachineRow({
+    required this.name,
+    required this.open,
+    required this.link,
+    required this.onFold,
+  });
 
   final String name;
-  final bool active;
+  final bool open;
   final Link link;
+  final VoidCallback onFold;
 
   @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(12, 6, 12, 4),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 2,
-      children: [
-        Text(
-          name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: active ? Tone.text.color : Tone.muted.color,
+  Widget build(BuildContext context) {
+    void add() => unawaited(context.fire(folderWanted, null));
+    return Hover(
+      builder: (context, hovered) => Menu(
+        entries: [MenuEntry(onPressed: add, child: const Text("Add project"))],
+        builder: (context, menu, _) => Press(
+          onTap: onFold,
+          onSecondaryTapDown: (details) =>
+              menu.open(position: details.localPosition),
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(9)),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(4, 4, 6, 4),
+            child: Row(
+              spacing: 4,
+              children: [
+                Disclosure(open: open, onTap: onFold),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    spacing: 2,
+                    children: [
+                      Text(
+                        name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: Tone.text.color,
+                        ),
+                      ),
+                      if (link case Down(:final since))
+                        Text(
+                          "offline since ${since.sent(DateTime.now())}",
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: Tone.quiet.color,
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                Reveal(
+                  shown: hovered,
+                  child: Press(
+                    onTap: add,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: Center(
+                        child: Text(
+                          "+",
+                          style: TextStyle(
+                            fontSize: 14,
+                            color: Tone.muted.color,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
-        if (link case Down(:final since))
-          Text(
-            "offline since ${since.sent(DateTime.now())}",
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 11.5, color: Tone.quiet.color),
-          ),
-      ],
-    ),
-  );
+      ),
+    );
+  }
 }

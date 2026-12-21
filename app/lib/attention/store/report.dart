@@ -6,7 +6,7 @@ import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/link/model/call.dart";
 import "package:desk/link/store/calls.dart";
 import "package:desk/link/store/link.dart";
-import "package:desk/machine/store/remote.dart";
+import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 
@@ -20,17 +20,16 @@ final viewReport = Store<ReportViewRequest>.accum((ctx) {
     ..on(shownTabs, (_) async* {
       unawaited(viewWanted(ctx));
     })
-    ..on(onScreen, (_) async* {
-      unawaited(viewWanted(ctx));
-    })
     ..on(linked, (_) async* {
       yield ReportViewRequest();
       unawaited(viewWanted(ctx));
     })
     ..on(viewWanted, (_) async* {
+      // The window is this Mac's; each machine reports its own tabs in it.
+      final snapshot = workspace(ctx);
       final report = ReportViewRequest(
-        windowFocused: windowFocused(ctx) && onScreen(ctx),
-        shownTabIds: shownTabs(ctx),
+        windowFocused: windowFocused(ctx),
+        shownTabIds: shownTabs(ctx).where((id) => snapshot.tab(id) != null),
       );
       if (report.windowFocused == ctx.current.windowFocused &&
           report.shownTabIds.toIList() == ctx.current.shownTabIds.toIList()) {

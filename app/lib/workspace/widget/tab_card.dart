@@ -6,8 +6,11 @@ import "package:desk/app/tone.dart";
 import "package:desk/claude/widget/claude_card.dart";
 import "package:desk/gen/desk/v1/layout.pb.dart" as layout;
 import "package:desk/gen/desk/v1/workspace.pb.dart";
+import "package:desk/machine/store/screen.dart";
+import "package:desk/machine/widget/machine_set.dart";
 import "package:desk/shell/widget/shell_card.dart";
 import "package:desk/workspace/model/shown.dart";
+import "package:desk/workspace/model/tab_drag.dart";
 import "package:desk/workspace/store/hovered_pane.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
@@ -52,7 +55,10 @@ class TabCard extends StatelessWidget {
               layout.Edge.EDGE_ABOVE,
               layout.Edge.EDGE_BELOW,
             ])
-              _EdgeZone(target: tabId, edge: edge),
+              _EdgeZone(
+                target: context.state(screen).leaf(project.id, tabId),
+                edge: edge,
+              ),
           ],
         ),
       ),
@@ -83,7 +89,8 @@ class _PaneFrame extends StatelessWidget {
   }
 }
 
-/// Dropping a tab here, from any project, splits this tab on that edge.
+/// Dropping a tab here, from any project of any machine, splits this tab on
+/// that edge; [target] is this tab's name in the window.
 class _EdgeZone extends StatelessWidget {
   const _EdgeZone({required this.target, required this.edge});
 
@@ -92,12 +99,11 @@ class _EdgeZone extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final target = DragTarget<String>(
-      onWillAcceptWithDetails: (details) =>
-          details.data != this.target &&
-          context.state(workspace, listen: false).tab(details.data) != null,
-      onAcceptWithDetails: (details) =>
-          unawaited(context.fire(tabSplit, (details.data, this.target, edge))),
+    final target = DragTarget<TabDrag>(
+      onWillAcceptWithDetails: (details) => details.data.leaf != this.target,
+      onAcceptWithDetails: (details) => unawaited(
+        context.fireOnWindow(tabSplit, (details.data.leaf, this.target, edge)),
+      ),
       builder: (context, candidates, _) => IgnorePointer(
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 90),

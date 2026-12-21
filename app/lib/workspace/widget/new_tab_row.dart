@@ -5,7 +5,9 @@ import "package:desk/app/ring.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/keyboard/store/overlays.dart";
+import "package:desk/machine/store/screen.dart";
 import "package:desk/workspace/model/shown.dart";
+import "package:desk/workspace/model/tab_drag.dart";
 import "package:desk/workspace/model/tab_move.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
@@ -24,9 +26,14 @@ class NewTabRow extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => DragTarget<String>(
-    onWillAcceptWithDetails: (details) => project.tab(details.data) != null,
-    onAcceptWithDetails: (details) => _dropped(context, details.data),
+  Widget build(BuildContext context) => DragTarget<TabDrag>(
+    onWillAcceptWithDetails: (details) =>
+        project.tab(details.data.tab) != null &&
+        context
+                .state(screen, listen: false)
+                .leaf(project.id, details.data.tab) ==
+            details.data.leaf,
+    onAcceptWithDetails: (details) => _dropped(context, details.data.tab),
     builder: (context, candidates, _) => Press(
       onTap: () => _open(context),
       decoration: BoxDecoration(borderRadius: BorderRadius.circular(7)),

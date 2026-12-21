@@ -11,15 +11,12 @@ import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:desk/gen/desk/v1/layout.pb.dart" as layout;
 import "package:desk/gen/desk/v1/status.pb.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
-import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/store/commands.dart";
 import "package:desk/keyboard/store/overlays.dart";
-import "package:desk/keyboard/widget/keys.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/link.dart";
 import "package:desk/machine/model/machine.dart";
 import "package:desk/machine/store/machines.dart";
-import "package:desk/machine/store/remote.dart";
 import "package:desk/machine/widget/machine_set.dart";
 import "package:desk/palette/store/palette.dart";
 import "package:desk/palette/widget/palette.dart";
@@ -33,9 +30,7 @@ import "package:desk/workspace/store/sessions.dart";
 import "package:desk/workspace/store/shown_sidebar.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
-import "package:desk/workspace/widget/sidebar.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
-import "package:flutter/services.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart" hide Tab;
@@ -117,98 +112,7 @@ final class _Machine {
   };
 }
 
-extension on WidgetTester {
-  Future<void> sidebar(_Machine here, _Machine forge) async {
-    view
-      ..physicalSize = const Size(900, 800)
-      ..devicePixelRatio = 1;
-    addTearDown(view.reset);
-    addTearDown(forge.scope.dispose);
-    addTearDown(here.scope.dispose);
-    await pumpWidget(
-      Caffeine(
-        scopeFactory: (_) => here.scope,
-        child: MaterialApp(
-          theme: Brightness.dark.desk,
-          builder: (context, child) => Machines(child: Keys(child: child!)),
-          home: const Material(
-            child: Align(
-              alignment: Alignment.topLeft,
-              child: SizedBox(width: 260, height: 800, child: SidebarContent()),
-            ),
-          ),
-        ),
-      ),
-    );
-    await pump();
-  }
-
-  Future<void> chord(SingleActivator keys) async {
-    final modifiers = [
-      if (keys.meta) LogicalKeyboardKey.metaLeft,
-      if (keys.control) LogicalKeyboardKey.controlLeft,
-      if (keys.alt) LogicalKeyboardKey.altLeft,
-      if (keys.shift) LogicalKeyboardKey.shiftLeft,
-    ];
-    for (final key in modifiers) {
-      await sendKeyDownEvent(key);
-    }
-    await sendKeyEvent(keys.trigger);
-    for (final key in modifiers.reversed) {
-      await sendKeyUpEvent(key);
-    }
-    await pump();
-  }
-}
-
 void main() {
-  late _Machine here;
-  late _Machine forge;
-
-  setUp(() {
-    forge = _Machine(
-      _snapshot("far", {
-        "f-1": {},
-        "f-2": {"link": "https://board.example/12"},
-        "f-quiet": {"hidden": "yes", "ticket": "12"},
-      }),
-    );
-    here = _Machine(
-      _snapshot("near", {"n-1": {}, "n-2": {}}),
-      more: {
-        machines.overrideWith(
-          Store.accum(
-            (_) => IList<Machine>([
-              const Machine.local(),
-              Remote(name: "forge", scope: forge.scope),
-            ]),
-          ),
-        ),
-      },
-    );
-  });
-
-  testWidgets("each machine lists its own projects under its name; a hidden "
-      "tab is not listed; choosing a tab acts on its machine alone, and "
-      "shortcuts then reach that machine", (tester) async {
-    await tester.sidebar(here, forge);
-    expect(find.text(Machine.thisMac), findsOneWidget);
-    expect(find.text("forge"), findsOneWidget);
-    expect(find.text("n-2"), findsOneWidget);
-    expect(find.text("f-2"), findsOneWidget);
-    expect(find.text("f-quiet"), findsNothing);
-
-    await tester.tap(find.text("f-2"));
-    await tester.pump();
-    expect(here.scope.read(activeMachine), "forge");
-    expect(forge.focusedTab, "f-2");
-    expect(here.focusedTab, "n-1");
-
-    await tester.chord(Command.newShell.activator);
-    expect(forge.ran, isNotEmpty);
-    expect(here.ran, isEmpty);
-  });
-
   testWidgets("the look cycled from a machine's scope is the app's, and every "
       "machine shows it", (tester) async {
     await tester.runAsync(() async {
@@ -237,7 +141,7 @@ void main() {
   });
 
   testWidgets("the palette finds words on every machine; a hit on another "
-      "machine makes it active and shows the tab there", (tester) async {
+      "machine shows the tab there", (tester) async {
     final found = (
       "ratio",
       IList([
@@ -289,20 +193,7 @@ void main() {
     expect(find.text("f-2 · forge"), findsOneWidget);
     await tester.tap(find.text("the ratio type"));
     await tester.pump();
-    expect(near.scope.read(activeMachine), "forge");
     expect(there.focusedTab, "f-2");
     expect(there.scope.read(jumps).unlock, {"f-2": "m-9"});
-  });
-
-  testWidgets("only the active machine reports its tabs as seen, and a "
-      "project on another machine is added by typing its folder", (
-    tester,
-  ) async {
-    await tester.sidebar(here, forge);
-    expect(here.scope.read(onScreen), isTrue);
-    await tester.tap(find.text("f-2"));
-    await tester.pump();
-    expect(forge.scope.read(onScreen), isTrue);
-    expect(here.scope.read(onScreen), isFalse);
   });
 }

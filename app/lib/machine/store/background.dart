@@ -9,6 +9,7 @@ import "package:desk/claude/store/transcripts.dart";
 import "package:desk/keyboard/store/commands.dart";
 import "package:desk/keyboard/store/focus_follow.dart";
 import "package:desk/link/store/calls.dart";
+import "package:desk/machine/store/screen.dart";
 import "package:desk/palette/store/palette.dart";
 import "package:desk/shell/store/shells.dart";
 import "package:desk/status/store/status.dart";
@@ -38,7 +39,7 @@ extension Waking on Scope {
     commands,
     sessions,
     paletteSelection,
-    if (here) notifier,
+    if (here) ...[notifier, screenFeed],
     viewReport,
     focusFollower,
     sidebarDrag,

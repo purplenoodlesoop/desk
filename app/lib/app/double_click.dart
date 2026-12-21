@@ -22,21 +22,26 @@ class DoubleClick extends StatefulWidget {
 
 class _DoubleClickState extends State<DoubleClick> {
   PointerDownEvent? _first;
-  var _second = false;
+  PointerDownEvent? _second;
 
   void _down(PointerDownEvent event) {
     final first = _first;
-    _second =
+    final second =
         event.buttons == kPrimaryButton &&
         first != null &&
         event.timeStamp - first.timeStamp <= DoubleClick.within &&
         (event.position - first.position).distance <= kTouchSlop;
-    _first = _second || event.buttons != kPrimaryButton ? null : event;
+    _second = second ? event : null;
+    _first = second || event.buttons != kPrimaryButton ? null : event;
   }
 
-  void _up(PointerUpEvent _) {
-    if (_second) {
-      _second = false;
+  /// A second press let go where it began; one dragged away is a drag.
+  void _up(PointerUpEvent event) {
+    final second = _second;
+    _second = null;
+    if (second != null &&
+        mounted &&
+        (event.position - second.position).distance <= kTouchSlop) {
       widget.onDoubleClick();
     }
   }

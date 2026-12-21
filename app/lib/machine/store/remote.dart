@@ -7,17 +7,6 @@ final remoteMachine = Store<String?>.accum(
   debugLabel: "remoteMachine",
 );
 
-/// Whether this machine's window is the one on screen: only the active
-/// machine's tabs are seen, whatever its own window holds.
-final machineShown = Event<bool>(debugLabel: "machineShown");
-
-final onScreen = Store<bool>.accum((ctx) {
-  ctx.on(machineShown, (shown) async* {
-    yield shown;
-  });
-  return true;
-}, debugLabel: "onScreen");
-
 /// A folder on another machine is wanted; the sheet asks for its path.
 final folderAsked = Event<bool>(debugLabel: "folderAsked");
 

@@ -10,8 +10,11 @@ import "package:desk/keyboard/model/aim.dart";
 import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/widget/command_button.dart";
 import "package:desk/keyboard/widget/command_entry.dart";
+import "package:desk/machine/store/screen.dart";
+import "package:desk/machine/widget/machine_set.dart";
 import "package:desk/workspace/model/drop_spot.dart";
 import "package:desk/workspace/model/shown.dart";
+import "package:desk/workspace/model/tab_drag.dart";
 import "package:desk/workspace/model/tab_move.dart";
 import "package:desk/workspace/store/actions.dart";
 import "package:desk/workspace/store/renaming.dart";
@@ -42,31 +45,46 @@ class TabRow extends StatelessWidget {
     return Spot.at(box.globalToLocal(pointer).dy, box.size.height);
   }
 
-  void _moved(BuildContext context, DragTargetDetails<String> details) {
+  void _moved(BuildContext context, DragTargetDetails<TabDrag> details) {
     final spot = _spotAt(context, details.offset);
     if (spot != null) {
       unawaited(context.fire(dropMoved, DropSpot(tab.id, spot)));
     }
   }
 
-  void _dropped(BuildContext context, DragTargetDetails<String> details) {
+  /// Dropped onto the row, the tab splits beside this one, from any machine;
+  /// above or below, a tab of the same project moves there.
+  void _dropped(BuildContext context, DragTargetDetails<TabDrag> details) {
     unawaited(context.fire(dropLeft, tab.id));
     final dragged = details.data;
     final spot = _spotAt(context, details.offset);
+    final here = context.state(screen, listen: false);
     if (spot == null) {
       return;
     }
     if (spot == Spot.onto) {
-      unawaited(context.fire(tabSplit, (dragged, tab.id, Edge.EDGE_RIGHT)));
+      unawaited(
+        context.fireOnWindow(tabSplit, (
+          dragged.leaf,
+          here.leaf(project.id, tab.id),
+          Edge.EDGE_RIGHT,
+        )),
+      );
       return;
     }
-    unawaited(
-      context.fire(tabsReordered, (
-        project.id,
-        project.placed(dragged, tab.id, spot),
-      )),
-    );
+    if (_ownProject(here, dragged)) {
+      unawaited(
+        context.fire(tabsReordered, (
+          project.id,
+          project.placed(dragged.tab, tab.id, spot),
+        )),
+      );
+    }
   }
+
+  bool _ownProject(Screen here, TabDrag dragged) =>
+      project.tab(dragged.tab) != null &&
+      here.leaf(project.id, dragged.tab) == dragged.leaf;
 
   @override
   Widget build(BuildContext context) {
@@ -74,14 +92,14 @@ class TabRow extends StatelessWidget {
     final spot = drop?.tab == tab.id ? drop?.spot : null;
     final face = TabFace(tab: tab, focused: focused);
     final onScreen = context.state(workspace).shownTabs.contains(tab.id);
-    return DragTarget<String>(
-      onWillAcceptWithDetails: (details) =>
-          details.data != tab.id && project.tab(details.data) != null,
+    final leaf = context.state(screen).leaf(project.id, tab.id);
+    return DragTarget<TabDrag>(
+      onWillAcceptWithDetails: (details) => details.data.leaf != leaf,
       onMove: (details) => _moved(context, details),
       onLeave: (_) => unawaited(context.fire(dropLeft, tab.id)),
       onAcceptWithDetails: (details) => _dropped(context, details),
-      builder: (context, candidates, _) => Draggable<String>(
-        data: tab.id,
+      builder: (context, candidates, _) => Draggable<TabDrag>(
+        data: TabDrag(tab: tab.id, leaf: leaf),
         dragAnchorStrategy: pointerDragAnchorStrategy,
         feedback: _Feedback(face: face),
         childWhenDragging: Opacity(opacity: 0.4, child: face),

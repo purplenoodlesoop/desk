@@ -1,14 +1,19 @@
 import "package:caffeine/caffeine.dart";
+import "package:collection/collection.dart";
 import "package:desk/keyboard/model/command.dart";
 import "package:desk/machine/model/machine.dart";
+import "package:desk/machine/model/remote_tab.dart";
 import "package:desk/machine/store/machines.dart";
+import "package:desk/workspace/model/shown.dart";
+import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
 /// Puts the machines and the active one where every widget below finds
 /// them, with the app's own scope: this Mac's, which also holds what is the
-/// app's rather than one machine's.
+/// app's rather than one machine's, the window among it. The active machine
+/// is the one whose tab the window focuses.
 class Machines extends StatelessWidget {
   const Machines({required this.child, super.key});
 
@@ -18,7 +23,9 @@ class Machines extends StatelessWidget {
   Widget build(BuildContext context) => MachineSet(
     app: Caffeine.of(context),
     machines: context.state(machines),
-    active: context.state(activeMachine),
+    active:
+        remoteTabOf(context.state(workspace).focusedTab)?.machine ??
+        Machine.thisMac,
     child: child,
   );
 }
@@ -48,10 +55,13 @@ class MachineSet extends InheritedWidget {
     Remote(:final scope) => scope,
   };
 
-  /// Where a command acts: the sidebar is the window's, kept by this Mac;
-  /// everything else acts on the active machine.
+  Machine? named(String name) =>
+      machines.firstWhereOrNull((machine) => machine.name == name);
+
+  /// Where a command acts: a move across the window, kept by this Mac, acts
+  /// there; everything else on the active machine.
   Scope scopeFor(Command? command) =>
-      command == Command.sidebar ? app : scopeOf(activeMachine);
+      command?.onWindow ?? false ? app : scopeOf(activeMachine);
 
   static MachineSet? of(BuildContext context) =>
       context.dependOnInheritedWidgetOfExactType<MachineSet>();
@@ -104,7 +114,34 @@ class OnActive extends StatelessWidget {
   }
 }
 
+/// [child] once for every machine, each in its own scope, stacked: for
+/// what a machine opens over the window, such as its folder sheet.
+class OnEach extends StatelessWidget {
+  const OnEach({required this.child, super.key});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final set = MachineSet.of(context);
+    if (set == null || !set.several) {
+      return child;
+    }
+    return Stack(
+      children: [
+        for (final machine in set.machines)
+          OnMachine(machine: machine, child: child),
+      ],
+    );
+  }
+}
+
 extension FireOnActive on BuildContext {
+  /// Fires [event] in this Mac's scope, where the window is, from a widget of
+  /// any machine.
+  Future<void> fireOnWindow<T>(Event<T> event, T value) =>
+      (MachineSet.read(this)?.app ?? Caffeine.of(this)).fire(event, value);
+
   /// Fires where [command] acts (see [MachineSet.scopeFor]), from a widget
   /// that sits above every machine's scope, as the shortcuts do.
   Future<void> fireOnActive<T>(Event<T> event, T value, {Command? command}) =>

@@ -92,20 +92,7 @@ class _Top extends StatelessWidget {
     child: Row(
       spacing: 4,
       children: [
-        Expanded(
-          child: Text(
-            "PROJECTS",
-            maxLines: 1,
-            softWrap: false,
-            overflow: TextOverflow.fade,
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w600,
-              letterSpacing: 1.1,
-              color: Tone.quiet.color,
-            ),
-          ),
-        ),
+        const Spacer(),
         CommandButton(
           command: Command.theme,
           glyph: context.state(appearance).glyph,

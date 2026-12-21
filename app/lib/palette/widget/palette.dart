@@ -9,7 +9,6 @@ import "package:desk/claude/store/jumps.dart";
 import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/keyboard/widget/keystroke.dart";
 import "package:desk/machine/model/machine.dart";
-import "package:desk/machine/store/machines.dart";
 import "package:desk/machine/widget/machine_set.dart";
 import "package:desk/palette/model/jump.dart";
 import "package:desk/palette/store/palette.dart";
@@ -119,17 +118,15 @@ class _PanelState extends State<_Panel> {
     super.dispose();
   }
 
-  /// A hit on another machine: that machine becomes the active one, then
-  /// shows the tab and brings the message into view.
+  /// A hit on another machine: the window shows the tab, which makes that
+  /// machine the active one, and brings the message into view.
   void _chooseElsewhere(HitJump hit) {
-    final set = MachineSet.read(context);
     final found = _elsewhere.where((each) => each.$1.name == hit.machine);
-    if (set == null || found.isEmpty) {
+    if (found.isEmpty) {
       return;
     }
     final scope = found.first.$2;
     unawaited(context.fire(paletteToggled, false));
-    unawaited(set.app.fire(machineChosen, hit.machine));
     unawaited(scope.fire(tabRevealed, hit.hit.tabId));
     unawaited(scope.fire(jumpWanted, (hit.hit.tabId, hit.hit.itemId)));
   }

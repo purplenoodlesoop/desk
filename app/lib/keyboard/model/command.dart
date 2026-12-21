@@ -143,6 +143,19 @@ enum Command {
   final String keys;
   final SingleActivator activator;
 
+  /// Whether the command moves across the window rather than acting on the
+  /// focused tab's machine: the window and its sidebar are this Mac's.
+  bool get onWindow => switch (this) {
+    sidebar ||
+    focusLeft ||
+    focusRight ||
+    focusUp ||
+    focusDown ||
+    focusNext ||
+    focusPrevious => true,
+    _ => false,
+  };
+
   /// The commands a terminal would otherwise send to its shell as Control
   /// keys.
   static final Map<ShortcutActivator, Intent> overTerminal = {

@@ -11,9 +11,11 @@ import "package:desk/keyboard/widget/shortcut_sheet.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/link.dart";
 import "package:desk/link/widget/disconnected.dart";
+import "package:desk/machine/model/remote_tab.dart";
 import "package:desk/machine/store/background.dart";
 import "package:desk/machine/widget/folder_sheet.dart";
 import "package:desk/machine/widget/machine_set.dart";
+import "package:desk/machine/widget/remote_pane.dart";
 import "package:desk/palette/widget/palette.dart";
 import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/model/sidebar_width.dart";
@@ -53,7 +55,7 @@ class WindowScreen extends StatelessWidget {
           Positioned.fill(child: FloatingSidebar()),
           OnActive(child: Palette()),
           OnActive(child: ShortcutSheet()),
-          OnActive(child: FolderSheet()),
+          OnEach(child: FolderSheet()),
         ],
       ),
     );
@@ -65,7 +67,7 @@ class _Main extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) =>
-      OnActive(child: _Shown(pinned: context.state(shownSidebar).pinned));
+      _Shown(pinned: context.state(shownSidebar).pinned);
 }
 
 class _Shown extends StatelessWidget {
@@ -90,8 +92,9 @@ class _Shown extends StatelessWidget {
   }
 }
 
-/// The tabs on screen as one split (or the zoomed tab alone), with the new
-/// tab sheet over them when it is open.
+/// The tabs on screen as one split (or the zoomed tab alone), tabs of any
+/// machine side by side, with a machine's new tab sheet over them when it is
+/// open.
 class ShownTabs extends StatelessWidget {
   const ShownTabs({super.key});
 
@@ -99,7 +102,6 @@ class ShownTabs extends StatelessWidget {
   Widget build(BuildContext context) {
     final shown = context.state(workspace);
     final split = shown.shownSplit;
-    final sheetFor = shown.project(context.state(newTabFor) ?? "");
     return Stack(
       children: [
         Positioned.fill(
@@ -108,19 +110,32 @@ class ShownTabs extends StatelessWidget {
               : SplitView(
                   split: split,
                   gap: 10,
-                  leaf: (id) => TabCard(tabId: id),
+                  leaf: (id) => switch (remoteTabOf(id)) {
+                    null => TabCard(tabId: id),
+                    final remote => RemotePane(remote: remote),
+                  },
                 ),
         ),
-        if (sheetFor != null)
-          Positioned(
-            top: 0,
-            left: 0,
-            child: TapRegion(
-              onTapOutside: (_) => unawaited(context.fire(newTabClosed, null)),
-              child: NewTabSheet(project: sheetFor),
-            ),
-          ),
+        const Positioned(top: 0, left: 0, child: OnEach(child: _NewTab())),
       ],
+    );
+  }
+}
+
+class _NewTab extends StatelessWidget {
+  const _NewTab();
+
+  @override
+  Widget build(BuildContext context) {
+    final sheetFor = context
+        .state(workspace)
+        .project(context.state(newTabFor) ?? "");
+    if (sheetFor == null) {
+      return const SizedBox.shrink();
+    }
+    return TapRegion(
+      onTapOutside: (_) => unawaited(context.fire(newTabClosed, null)),
+      child: NewTabSheet(project: sheetFor),
     );
   }
 }

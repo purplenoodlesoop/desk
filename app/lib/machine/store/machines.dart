@@ -8,9 +8,9 @@ import "package:desk/machine/model/address.dart";
 import "package:desk/machine/model/machine.dart";
 import "package:desk/machine/store/background.dart";
 import "package:desk/machine/store/remote.dart";
+import "package:desk/machine/store/screen.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 
-final machineChosen = Event<String>(debugLabel: "machineChosen");
 final appearanceMirrored = Event<Appearance>(debugLabel: "appearanceMirrored");
 
 final machineAddresses = Store<IMap<String, String>>.accum(
@@ -32,6 +32,7 @@ final machines = Store<IList<Machine>>.accum((ctx) {
             name: key,
             look: appearance(ctx),
             cycle: () => appearanceCycled(ctx),
+            here: ctx.fire,
           ),
         ),
   ];
@@ -49,41 +50,19 @@ final machines = Store<IList<Machine>>.accum((ctx) {
   return [const Machine.local(), ...remote].lock;
 }, debugLabel: "machines");
 
-final activeMachine = Store<String>.accum((ctx) {
-  ctx.on(machineChosen, (name) async* {
-    if (name != ctx.current) {
-      // Only the active machine's window is on screen.
-      for (final machine in machines(ctx)) {
-        final shown = machine.name == name;
-        unawaited(switch (machine) {
-          Local() => machineShown(ctx, shown),
-          Remote(:final scope) => scope.fire(machineShown, shown),
-        });
-      }
-      yield name;
-    }
-  });
-  return Machine.thisMac;
-}, debugLabel: "activeMachine");
-
 extension on Address {
   Scope open({
     required String name,
     required Appearance look,
     required Future<void> Function() cycle,
+    required Future<void> Function<T>(Event<T> event, T value) here,
   }) {
     final scope = Scope(
       overrides: {
         desk.overrideWith(Desk.at(host, port)),
         remoteMachine.overrideWith(Store.accum((_) => name)),
-        // Another machine is off screen until it is chosen.
-        onScreen.overrideWith(
-          Store<bool>.accum((ctx) {
-            ctx.on(machineShown, (shown) async* {
-              yield shown;
-            });
-            return false;
-          }, debugLabel: "onScreen of $name"),
+        screen.overrideWith(
+          Store.accum((_) => Screen.remote(machine: name, toWindow: here)),
         ),
         appearance.overrideWith(
           Store<Appearance>.accum((ctx) {
@@ -101,7 +80,8 @@ extension on Address {
     );
     return scope
       ..read(appearance)
-      ..read(onScreen)
+      ..read(screenWindow)
+      ..read(screenTidy)
       ..read(askingFolder)
       ..wake(here: false)
       ..read(link);
