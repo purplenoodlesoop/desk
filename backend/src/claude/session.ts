@@ -317,12 +317,16 @@ export const createSession = (context: SessionContext, init: SessionInit, events
   };
 
   const refuse = (reason: string): void => {
+    // A turn that cannot run is not running: nothing to carry on after a restart.
+    events.binding({ running: false });
     self.phase = { kind: "failed", reason };
     context.log(`claude tab ${init.tabId} refused: ${reason}`);
     emitState();
   };
 
   const fail = (reason: string): void => {
+    // A turn that cannot run is not running: nothing to carry on after a restart.
+    events.binding({ running: false });
     const live = self.phase.kind === "open" ? self.phase.live : undefined;
     self.phase = { kind: "failed", reason };
     processGone("The session stopped during this turn.");

@@ -272,6 +272,8 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
   };
 
   const fail = (reason: string, signIn: boolean): void => {
+    // A turn that cannot run is not running: nothing to carry on after a restart.
+    events.binding({ running: false });
     const live = openLive();
     self.phase = { kind: "failed", reason, signIn };
     unwatchCommands();

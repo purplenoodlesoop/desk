@@ -85,24 +85,25 @@ const claudeBinding = (running: boolean): Binding => ({ kind: "claude", sessionI
 const agentBinding = (running: boolean): Binding => ({ kind: "agent", agentId: "kiro", sessionId: "s", model: undefined, effort: undefined, permissionMode: undefined, running });
 const shellBinding: Binding = { kind: "shell", command: undefined };
 
-await test("after a stop, exactly the sessions whose turn was running are told to carry on, the owner's and programs' alike, never a shell", () => {
+await test("after a stop, exactly the sessions whose turn was running are told to carry on, the owner's and programs' alike, never a shell or a finished ticket's hidden session", () => {
   const tabArb = fc.record({
     id: fc.uuid(),
     source: fc.constantFrom("", "loop", "eved"),
+    hidden: fc.boolean(),
     binding: fc.oneof(fc.boolean().map(claudeBinding), fc.boolean().map(agentBinding), fc.constant(shellBinding)),
   });
   fc.assert(
     fc.property(fc.uniqueArray(tabArb, { selector: (each) => each.id, maxLength: 8 }), (drawn) => {
-      const tabs: Tab[] = drawn.map(({ id, source, binding }) => ({
+      const tabs: Tab[] = drawn.map(({ id, source, hidden, binding }) => ({
         id,
         name: "t",
         customName: undefined,
         binding,
-        ...(source === "" ? {} : { labels: { source } }),
+        ...(source === "" && !hidden ? {} : { labels: { ...(source === "" ? {} : { source }), ...(hidden ? { hidden: "yes" } : {}) } }),
       }));
       const told = toResume(tabs);
       const expected = drawn
-        .filter((each) => each.binding.kind !== "shell" && each.binding.running)
+        .filter((each) => each.binding.kind !== "shell" && each.binding.running && !each.hidden)
         .map((each) => each.id);
       assert.deepEqual(told, expected);
       assert.equal(new Set(told).size, told.length);
@@ -130,4 +131,18 @@ await test("live: each turn's end reports the session's cost so far, saying whet
     await settle();
     assert.deepEqual(reported, [[1.25, resumed]]);
   }
+});
+
+await test("a session refused before its turn could run is not left marked running, so a restart does not try to carry it on", async () => {
+  const changes: { running?: boolean }[] = [];
+  const { session } = harness({
+    account: { apiProvider: "bedrock" },
+    onBinding: (change) => {
+      changes.push(change);
+    },
+  });
+  await session.send("Go", [], false).catch(() => undefined);
+  await settle();
+  const running = changes.filter((change) => change.running !== undefined).map((change) => change.running);
+  assert.equal(running.at(-1), false);
 });

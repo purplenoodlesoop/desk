@@ -1,5 +1,5 @@
 import type { AccountInfo } from "@anthropic-ai/claude-agent-sdk";
-import { createSession, type Session } from "../src/claude/session.ts";
+import { createSession, type BindingPatch, type Session } from "../src/claude/session.ts";
 import type { Environment } from "../src/gate/environment.ts";
 import { admitted } from "../src/gate/verdict.ts";
 import type { Images } from "../src/host/images.ts";
@@ -34,6 +34,7 @@ export const harness = (options: {
   readonly binding?: ClaudeBinding;
   readonly env?: Environment;
   readonly spent?: (total: number, resumed: boolean) => void;
+  readonly onBinding?: (change: BindingPatch) => void;
 }): Harness => {
   const fake = fakeSdk(options.account ?? subscription);
   const cwd = "/work/project";
@@ -57,7 +58,7 @@ export const harness = (options: {
       item: () => undefined,
       delta: () => undefined,
       historyReset: () => undefined,
-      binding: () => undefined,
+      binding: options.onBinding ?? (() => undefined),
       queue: () => undefined,
       draft: () => undefined,
       waiting: () => undefined,

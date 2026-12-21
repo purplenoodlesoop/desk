@@ -34,7 +34,13 @@ export const resumeText =
  */
 export const toResume = (tabs: readonly Tab[]): readonly string[] =>
   tabs
-    .filter((tab) => (tab.binding.kind === "claude" || tab.binding.kind === "agent") && tab.binding.running)
+    .filter(
+      (tab) =>
+        (tab.binding.kind === "claude" || tab.binding.kind === "agent") &&
+        tab.binding.running &&
+        // A finished ticket's session (hidden) has nothing left to carry on.
+        (tab.labels?.["hidden"] ?? "") === "",
+    )
     .map((tab) => tab.id);
 
 /**
