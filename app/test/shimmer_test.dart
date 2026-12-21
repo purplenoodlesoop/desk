@@ -3,10 +3,10 @@ import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 
 final class _Counting extends CustomPainter {
-  int paints = 0;
+  var _paints = 0;
 
   @override
-  void paint(Canvas canvas, Size size) => paints++;
+  void paint(Canvas canvas, Size size) => _paints++;
 
   @override
   bool shouldRepaint(_Counting old) => false;
@@ -26,10 +26,10 @@ void main() {
         ),
       ),
     );
-    counting.paints = 0;
+    counting._paints = 0;
     for (var at = 0; at < 120; at++) {
       await tester.pump(const Duration(microseconds: 8333));
     }
-    expect(counting.paints, inInclusiveRange(15, 21));
+    expect(counting._paints, inInclusiveRange(15, 21));
   });
 }
