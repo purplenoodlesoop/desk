@@ -103,7 +103,7 @@ export const claudeService = (desk: Desk, images: Images): ServiceImpl<typeof Cl
     return {};
   },
   setModel: async (request) => {
-    await desk.session(request.tabId).setModel(request.model);
+    await desk.setModel(request.tabId, request.model);
     return {};
   },
   setEffort: async (request) => {
@@ -111,7 +111,7 @@ export const claudeService = (desk: Desk, images: Images): ServiceImpl<typeof Cl
     return {};
   },
   listModels: async (request) => ({
-    models: (await desk.session(request.tabId).models()).map((model) =>
+    models: (await desk.listModels(request.tabId)).map((model) =>
       create(ModelSchema, {
         value: model.value,
         displayName: model.displayName,

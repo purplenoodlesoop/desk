@@ -46,6 +46,8 @@ export type SessionContext = {
   readonly images: Images;
   readonly log: Log;
   readonly now: () => Date;
+  /** The model and effort a tab without its own choice runs on (deskd's setting). */
+  readonly defaults?: { readonly model: string | undefined; readonly effort: string | undefined };
 };
 
 export type BindingPatch = Partial<Omit<ClaudeBinding, "kind">>;
@@ -137,10 +139,27 @@ const toolResultsOnly = (content: unknown): unknown => (Array.isArray(content) ?
 const signInFailure = (error: string): string => `Claude Code could not sign in (${error}). Sign in again.`;
 
 /* A tab that was never given a model, effort or mode runs on the owner's
-   defaults for every tab: Opus 5.5, high effort, auto mode. */
+   defaults for every tab: Opus 5.6, high effort, auto mode (deskd's setting
+   can name others). */
 const defaultMode = "auto";
-const defaultModel = "claude-opus-5-5";
+const defaultModel = "claude-opus-5-6";
 const defaultEffort = "high";
+
+const aliases: ReadonlySet<string> = new Set(["fable", "opus", "sonnet", "haiku", "mythos"]);
+
+/**
+ * Whether the model Claude Code says it runs is the one the tab chose: the
+ * same id (a `[1m]`-style suffix aside), or an alias's family (`fable` runs
+ * as `claude-fable-5-2`).
+ */
+const bare = (id: string): string => id.replace(/\[[^\]]*\]$/u, "");
+
+export const modelMatches = (chosen: string, running: string): boolean => {
+  if (chosen === "default") {
+    return true;
+  }
+  return aliases.has(chosen) ? bare(running).startsWith(`claude-${chosen}-`) : bare(running) === bare(chosen);
+};
 
 const mcpSettleMs = 15_000;
 
@@ -170,7 +189,10 @@ export const createSession = (context: SessionContext, init: SessionInit, events
     working: boolean;
     held: boolean;
     sessionId: string | undefined;
+    /** The model the tab chose (its stored binding), which every open starts with. */
     model: string | undefined;
+    /** The model Claude Code last said it runs, which the header shows. */
+    running: string | undefined;
     effort: string | undefined;
     appliedEffort: string | undefined;
     liveness: pulse.Liveness | undefined;
@@ -191,8 +213,9 @@ export const createSession = (context: SessionContext, init: SessionInit, events
     working: false,
     held: false,
     sessionId: init.binding.sessionId,
-    model: init.binding.model ?? defaultModel,
-    effort: init.binding.effort ?? defaultEffort,
+    model: init.binding.model ?? context.defaults?.model ?? defaultModel,
+    running: undefined,
+    effort: init.binding.effort ?? context.defaults?.effort ?? defaultEffort,
     appliedEffort: undefined,
     liveness: undefined,
     background: [],
@@ -232,7 +255,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
       tabId: init.tabId,
       sessionId: self.sessionId,
       turn: turn(),
-      model: self.model,
+      model: self.running ?? self.model,
       effort: self.effort ?? self.appliedEffort,
       permissionMode: self.permissionMode,
       context: self.contextUsage,
@@ -377,11 +400,26 @@ export const createSession = (context: SessionContext, init: SessionInit, events
     }
   };
 
+  /* Claude Code can run another model than the tab's choice: a refusal that
+     fell back to another model, a session taken up again after an error.
+     The tab's choice is put back, and the log says so. */
+  const holdChoice = async (live: Live): Promise<void> => {
+    const chosen = self.model;
+    const running = self.running;
+    if (chosen === undefined || running === undefined || modelMatches(chosen, running)) {
+      return;
+    }
+    context.log(`claude tab ${init.tabId}: running ${running}, not its chosen ${chosen}; putting ${chosen} back`);
+    await live.query.setModel(chosen);
+    self.running = chosen;
+    emitState();
+  };
+
   const refreshContext = async (live: Live): Promise<void> => {
     const usage = await live.query.getContextUsage({ detail: "summary" });
     self.contextUsage = { used: usage.totalTokens, max: usage.maxTokens };
     // A tab that has not run a turn yet knows its model only from this.
-    self.model ??= usage.model;
+    self.running ??= usage.model;
     emitState();
   };
 
@@ -451,7 +489,8 @@ export const createSession = (context: SessionContext, init: SessionInit, events
           live.admittedInit.value = true;
           context.log(`claude tab ${init.tabId}: session ${message.session_id} admitted, apiKeySource ${message.apiKeySource}`);
         }
-        self.model = message.model;
+        self.running = message.model;
+        background("the tab's model", holdChoice(live));
         self.permissionMode = message.permissionMode;
         self.appliedEffort = message.effort ?? self.appliedEffort;
         self.slash = message.slash_commands;
@@ -642,6 +681,10 @@ export const createSession = (context: SessionContext, init: SessionInit, events
           return;
         }
         const api = apiMessageOf(message.message);
+        if (api?.model !== undefined && (message.parent_tool_use_id ?? "") === "" && api.model !== self.running) {
+          self.running = api.model;
+          emitStateSoon();
+        }
         if (api !== undefined) {
           const items = transcript.assistant(api, message.parent_tool_use_id ?? "", now);
           emitItems(items);
@@ -726,6 +769,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
         if ((message.subtype === "success" ? (message.queued_turn_count ?? 0) : 0) === 0) {
           turnEnded(live);
         }
+        background("the tab's model", holdChoice(live));
         break;
       }
       case "prompt_suggestion": {
@@ -969,6 +1013,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
         await target.query.setModel(chosen);
       }
       self.model = chosen;
+      self.running = chosen;
       events.binding({ model: chosen });
       emitState();
     },

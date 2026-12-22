@@ -5,6 +5,7 @@ import "package:desk/app/tone.dart";
 import "package:desk/claude/model/labels.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/widget/header.dart";
+import "package:desk/claude/widget/model_id_sheet.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
@@ -60,6 +61,21 @@ class SettingsMenu extends StatelessWidget {
                       ),
                     ),
                   ),
+                MenuEntry(
+                  onPressed: () => unawaited(() async {
+                    final id = await askModelId(context);
+                    if (id != null && context.mounted) {
+                      await context.fire(
+                        modelSet,
+                        SetModelRequest(tabId: tab, model: id),
+                      );
+                    }
+                  }()),
+                  child: Text(
+                    "Other model…",
+                    style: TextStyle(color: Tone.muted.color),
+                  ),
+                ),
                 if (onSignIn case final signIn?)
                   MenuEntry(
                     onPressed: signIn,

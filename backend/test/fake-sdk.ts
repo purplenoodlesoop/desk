@@ -7,6 +7,10 @@ export type FakeProcess = {
   readonly received: SDKUserMessage[];
   readonly emit: (message: SDKMessage) => void;
   readonly closed: () => boolean;
+  /** Ends the process's output, as when Claude Code exits. */
+  readonly end: () => void;
+  /** Every model the session switched this process to with setModel. */
+  readonly models: (string | undefined)[];
 };
 
 export type FakeSdk = {
@@ -16,14 +20,14 @@ export type FakeSdk = {
 
 export const sdkMessage = (value: object): SDKMessage => value as unknown as SDKMessage;
 
-export const initMessage = (sessionId: string, apiKeySource: string): SDKMessage =>
+export const initMessage = (sessionId: string, apiKeySource: string, model = "claude-test"): SDKMessage =>
   sdkMessage({
     type: "system",
     subtype: "init",
     apiKeySource,
     session_id: sessionId,
     uuid: crypto.randomUUID(),
-    model: "claude-test",
+    model,
     permissionMode: "default",
     slash_commands: [],
     mcp_servers: [],
@@ -59,13 +63,17 @@ export const fakeSdk = (account: AccountInfo): FakeSdk => {
         }
       };
       consume().catch(() => undefined);
-      processes.push({ options, received, emit: output.push, closed: () => state.closed });
+      const models: (string | undefined)[] = [];
+      processes.push({ options, received, emit: output.push, closed: () => state.closed, models, end: output.end });
       const query: ClaudeQuery = {
         [Symbol.asyncIterator]: () => output.values[Symbol.asyncIterator](),
         accountInfo: () => Promise.resolve(account),
         interrupt: () => Promise.resolve(undefined),
         setPermissionMode: (mode) => Promise.resolve({ mode } as unknown as Awaited<ReturnType<ClaudeQuery["setPermissionMode"]>>),
-        setModel: () => Promise.resolve(),
+        setModel: (model) => {
+          models.push(model);
+          return Promise.resolve();
+        },
         applyFlagSettings: () => Promise.resolve(),
         supportedModels: () => Promise.resolve([]),
         getContextUsage: () =>

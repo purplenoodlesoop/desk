@@ -178,7 +178,18 @@ Nerd Font Mono 14 for shells and code. No light mode in 0.1.0.
 - The tab card's header shows the session's name, model, effort, permission mode,
   context meter and state (idle, working, waiting for you, failed). Model, effort
   and permission mode can be switched from the header; models come from the
-  session's own list of supported models.
+  session's own list of supported models, then any model typed in by its id
+  ("Other model…"), which deskd remembers and offers every tab after: a new
+  release works by its id before Claude Code's list names it. The header shows
+  the model that actually runs.
+- A tab that never chose a model runs on deskd's default, Opus 5.6
+  (`claude-opus-5-6`) at high effort, which the host can change
+  (`DESK_CLAUDE_MODEL`, `DESK_CLAUDE_EFFORT`); a tab's own choice, and a
+  program's (loop), always wins. Every open of the session, a reopen after an
+  error or a restart included, starts on the tab's choice; when Claude Code
+  reports running another model (a refusal that fell back, a session taken up
+  again), deskd puts the choice back and logs it. An alias's own family is no
+  mismatch (`fable` runs as `claude-fable-5-2`).
 - **MCP servers.** The header lists the session's MCP servers with their status
   (connected, failed, needs sign-in, disabled); one can be reconnected or turned
   off. A server that needs sign-in gets a **Sign in** button that opens a shell
@@ -614,6 +625,15 @@ subscription.
 - Any API-key, Console, cloud-provider or gateway path, ever.
 
 ## Updating deskd
+
+The agents deskd runs are kept current too: once a day, the first time at
+start, at a moment the same rule allows (none of the owner's work would be
+touched), deskd runs `claude update` for Claude Code and each agent's own
+update (Kiro's `kiro-cli update`; an agent's entry names it as `update`). New
+sessions start on the new version; running ones are untouched. The versions
+before and after are logged; a failed update is tried again the next day. A
+binary in the Nix store, or one deskd cannot write, is left to its host and the
+log says so.
 
 deskd runs through a stable link to the installed deskd. Installing a newer
 one moves the link and restarts nothing; deskd sees it and restarts into the

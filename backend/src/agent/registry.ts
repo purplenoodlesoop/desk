@@ -16,6 +16,9 @@ export type AgentSpec = {
   readonly modelFlag?: string;
   readonly effortFlag?: string;
   readonly trustArgs?: readonly string[];
+  /** The arguments that update the agent in place, where it updates itself;
+      deskd runs them once a day (see host/agent-updates.ts). */
+  readonly update?: readonly string[];
 };
 
 export type KnownAgent = AgentSpec & { readonly path: string | undefined };
@@ -34,6 +37,7 @@ export const defaultAgents: readonly AgentSpec[] = [
     modelFlag: "--model",
     effortFlag: "--effort",
     trustArgs: ["--trust-all-tools"],
+    update: ["update"],
   },
 ];
 
@@ -46,6 +50,7 @@ const override = z.object({
   modelFlag: z.string().min(1).optional(),
   effortFlag: z.string().min(1).optional(),
   trustArgs: z.array(z.string()).optional(),
+  update: z.array(z.string()).optional(),
   disabled: z.boolean().optional(),
 });
 
@@ -70,6 +75,7 @@ const applied = (base: AgentSpec | undefined, change: Override): AgentSpec | und
   const modelFlag = change.modelFlag ?? base?.modelFlag;
   const effortFlag = change.effortFlag ?? base?.effortFlag;
   const trustArgs = change.trustArgs ?? base?.trustArgs;
+  const update = change.update ?? base?.update;
   return {
     id: change.id,
     name: change.name ?? base?.name ?? change.id,
@@ -79,6 +85,7 @@ const applied = (base: AgentSpec | undefined, change: Override): AgentSpec | und
     ...(modelFlag === undefined ? {} : { modelFlag }),
     ...(effortFlag === undefined ? {} : { effortFlag }),
     ...(trustArgs === undefined ? {} : { trustArgs }),
+    ...(update === undefined ? {} : { update }),
   };
 };
 

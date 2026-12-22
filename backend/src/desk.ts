@@ -2,6 +2,7 @@ import { runFile } from "./host/run.ts";
 import { parsePs } from "./agent/commands.ts";
 import type {
   AccountInfo,
+  ModelInfo,
   SDKControlGetUsageResponse,
   SDKRateLimitInfo,
   SDKSessionInfo,
@@ -22,6 +23,7 @@ import { readAuthStatus } from "./host/auth-status.ts";
 import type { Images } from "./host/images.ts";
 import { describe, type Log } from "./host/log.ts";
 import { byProgram, mayUpdate, resumeText, toResume } from "./host/update.ts";
+import { offeredModels, readModels, rememberModel, writeModels } from "./host/models.ts";
 import type { Paths } from "./host/paths.ts";
 import type { Edge } from "./layout/tree.ts";
 import * as layout from "./layout/workspace.ts";
@@ -52,6 +54,8 @@ export type DeskDeps = {
   readonly paths: Paths;
   readonly log: Log;
   readonly now: () => Date;
+  /** The model and effort a Claude tab without its own choice runs on. */
+  readonly claudeDefaults?: { readonly model: string | undefined; readonly effort: string | undefined };
 };
 
 /** What a program opening a tab may add (see the spec's Labeled sessions). */
@@ -139,6 +143,8 @@ export const createDesk = (deps: DeskDeps) => {
     sessions: new Map<string, Session>(),
     agentSessions: new Map<string, Session>(),
     agents: [] as readonly KnownAgent[],
+    /** Model ids typed into a picker that Claude Code does not list yet. */
+    models: readModels(join(deps.paths.home, "models.json")),
     terminals: new Map<string, Terminal>(),
     signals: new Map<string, attention.Signals>(),
     activities: new Map<string, Activity>(),
@@ -396,6 +402,7 @@ export const createDesk = (deps: DeskDeps) => {
         onRateLimit,
         onAccount,
         weekShare: () => weekShareOf(tabId),
+        ...(deps.claudeDefaults === undefined ? {} : { defaults: deps.claudeDefaults }),
         images: deps.images,
         log: deps.log,
         now: deps.now,
@@ -723,6 +730,20 @@ export const createDesk = (deps: DeskDeps) => {
     status: () => statusSnapshot(self.usage, self.signIn, self.plan),
     session: sessionOrThrow,
     terminal: terminalOrThrow,
+    agents: (): readonly KnownAgent[] => self.agents,
+    /** A tab's models: Claude Code's list, then ids it does not list yet. */
+    listModels: async (tabId: string): Promise<readonly ModelInfo[]> => {
+      const listed = await sessionOrThrow(tabId).models();
+      return self.sessions.has(tabId) ? offeredModels(listed, self.models, deps.claudeDefaults?.model ?? "claude-opus-5-6") : listed;
+    },
+    /** Sets a tab's model; an id typed in by hand is remembered for every tab. */
+    setModel: async (tabId: string, model: string): Promise<void> => {
+      await sessionOrThrow(tabId).setModel(model);
+      if (self.sessions.has(tabId) && model !== "") {
+        self.models = rememberModel(self.models, model);
+        writeModels(join(deps.paths.home, "models.json"), self.models);
+      }
+    },
 
     addProject: async (folder: string): Promise<string> => {
       if (!isAbsolute(folder)) {

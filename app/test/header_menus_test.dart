@@ -112,6 +112,31 @@ void main() {
   );
 
   testWidgets(
+    "a model Claude Code does not list yet is chosen by typing its id",
+    (tester) async {
+      final ran = <Object>[];
+      await _pump(
+        tester,
+        SettingsMenu(
+          tab: "t",
+          state: ClaudeTabState(model: "claude-opus-5-5", effort: "high"),
+          models: _models,
+          compact: false,
+        ),
+        ran,
+      );
+      await tester.tap(find.text("Opus 5.5 · high"));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text("Other model…"));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), "claude-opus-5-6");
+      await tester.tap(find.text("Use"));
+      await tester.pumpAndSettle();
+      expect(ran, ["claude-opus-5-6"]);
+    },
+  );
+
+  testWidgets(
     "MCP servers show their short name and status, and their actions on hover",
     (tester) async {
       final ran = <Object>[];

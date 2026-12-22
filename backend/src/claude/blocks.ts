@@ -45,6 +45,7 @@ export const blocksOf = (content: unknown): readonly Block[] => {
 const apiMessage = z.looseObject({
   id: z.string().optional(),
   role: z.string().optional(),
+  model: z.string().optional(),
   content: z.unknown(),
 });
 

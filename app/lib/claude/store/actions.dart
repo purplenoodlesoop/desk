@@ -75,7 +75,12 @@ final claudeActions = Store<bool>.accum((ctx) {
       );
     })
     ..on(modelSet, (request) async* {
-      send("switch the model", (d) => d.claude.setModel(request));
+      send("switch the model", (d) async {
+        final answer = await d.claude.setModel(request);
+        // An id typed in by hand joins the list deskd offers every tab.
+        unawaited(modelsWanted(ctx, request.tabId));
+        return answer;
+      });
     })
     ..on(effortSet, (request) async* {
       send("switch the effort", (d) => d.claude.setEffort(request));

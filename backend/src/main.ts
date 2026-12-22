@@ -12,6 +12,8 @@ import { sessionEnvironment } from "./host/session-env.ts";
 import { createImages } from "./host/images.ts";
 import { describe, log } from "./host/log.ts";
 import { loginShell, readLoginEnvironment, resolveExecutable } from "./host/login-env.ts";
+import { canWrite, realFile, runIn, updatablesOf, watchAgentUpdates } from "./host/agent-updates.ts";
+import { claudeDefaultsOf } from "./host/models.ts";
 import { pathsFrom } from "./host/paths.ts";
 import { watchForUpdate } from "./host/update.ts";
 import { serve, type Island } from "./server.ts";
@@ -100,8 +102,20 @@ const main = async (): Promise<void> => {
     paths,
     log,
     now: () => new Date(),
+    claudeDefaults: claudeDefaultsOf(process.env),
   });
   desk.start();
+  /* Claude Code and the agents that update themselves are kept current, once
+     a day, never while the owner's work would be touched. */
+  watchAgentUpdates({
+    ready: desk.updateReady,
+    updatables: async () => updatablesOf(await resolveExecutable("claude", env), desk.agents()),
+    run: runIn(env),
+    realpath: realFile,
+    writable: canWrite,
+    log,
+    now: () => new Date(),
+  });
   /* A program's turn cut short by the last stop carries on before deskd
      answers anyone, so a program reading its tabs finds them busy again. */
   await Promise.race([desk.resumeInterrupted(), delay(30_000)]);
