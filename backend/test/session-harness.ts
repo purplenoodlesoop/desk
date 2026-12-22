@@ -32,6 +32,7 @@ export type Harness = FakeSdk & { readonly session: Session; readonly cwd: strin
 export const harness = (options: {
   readonly account?: AccountInfo;
   readonly binding?: ClaudeBinding;
+  readonly program?: boolean;
   readonly env?: Environment;
   readonly spent?: (total: number, resumed: boolean) => void;
   readonly onBinding?: (change: BindingPatch) => void;
@@ -52,7 +53,7 @@ export const harness = (options: {
       log: () => undefined,
       now: () => new Date(0),
     },
-    { tabId: "tab", cwd, binding: options.binding ?? freshBinding, queue: [], draft: { text: "", images: [] } },
+    { tabId: "tab", cwd, binding: options.binding ?? freshBinding, queue: [], draft: { text: "", images: [] }, ...(options.program === undefined ? {} : { program: options.program }) },
     {
       state: () => undefined,
       item: () => undefined,

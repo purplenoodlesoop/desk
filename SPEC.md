@@ -174,7 +174,10 @@ Nerd Font Mono 14 for shells and code. No light mode in 0.1.0.
   transcript.
 - **Permission requests** appear inline in the tab: tool, input, and Allow / Deny.
   `AskUserQuestion` shows its question and options as buttons. Until answered, the
-  session waits, even with the window closed.
+  session waits, even with the window closed. In a tab a program opened with
+  permissions bypassed nobody is there to answer, and Claude Code still asks
+  before some commands (deleting by a pattern, say): such a request is refused
+  at once, with word to do it another way, and never waits.
 - The tab card's header shows the session's name, model, effort, permission mode,
   context meter and state (idle, working, waiting for you, failed). Model, effort
   and permission mode can be switched from the header; models come from

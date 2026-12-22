@@ -38,10 +38,18 @@ export type RequestsDeps = {
   readonly transcript: Transcript;
   readonly item: (item: Item) => void;
   readonly changed: (waiting: boolean) => void;
+  readonly unattended: () => boolean;
   readonly now: () => Date;
 };
 
 const deniedByOwner = "The owner denied this.";
+
+const nobodyHere: Readonly<Record<Kind, string>> = {
+  permission:
+    "This did not run: Claude Code asks before it even with permissions bypassed, and nobody watches this session to answer. Do it another way, for instance by naming the exact files instead of a pattern or a variable, or leave it out.",
+  question: "Nobody watches this session to answer. Decide it yourself, or put it to the owner the way your instructions say.",
+  plan: "Nobody watches this session to approve a plan. Carry on by your instructions.",
+};
 
 const kindOf = (toolName: string): Kind => {
   if (toolName === "AskUserQuestion") {
@@ -140,12 +148,21 @@ export const createRequests = (deps: RequestsDeps): Requests => {
     deps.changed(pending.size > 0);
   };
 
-  const canUseTool: CanUseTool = (toolName, input, options) =>
-    new Promise<PermissionResult>((resolve) => {
-      const requestId = randomUUID();
-      const parent = deps.transcript.get(options.toolUseID)?.parentToolUseId ?? "";
+  const canUseTool: CanUseTool = (toolName, input, options) => {
+    const kind = kindOf(toolName);
+    const requestId = randomUUID();
+    const parent = deps.transcript.get(options.toolUseID)?.parentToolUseId ?? "";
+    const put = (): void => {
+      deps.item(deps.transcript.put(requestId, parent, contentOf(kind, requestId, toolName, input, options.title), deps.now()));
+    };
+    if (deps.unattended()) {
+      put();
+      answered(requestId, false);
+      return Promise.resolve({ behavior: "deny", message: nobodyHere[kind] });
+    }
+    return new Promise<PermissionResult>((resolve) => {
       pending.set(requestId, { input, resolve });
-      deps.item(deps.transcript.put(requestId, parent, contentOf(kindOf(toolName), requestId, toolName, input, options.title), deps.now()));
+      put();
       deps.changed(true);
       options.signal.addEventListener(
         "abort",
@@ -155,6 +172,7 @@ export const createRequests = (deps: RequestsDeps): Requests => {
         { once: true },
       );
     });
+  };
 
   const answer = (requestId: string, reply: Answer): void => {
     const request = pending.get(requestId);

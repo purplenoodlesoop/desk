@@ -109,3 +109,40 @@ await test("Claude Code's guess at the next prompt shows after a turn and clears
   assert.equal(session.state().suggestion, "");
   session.close();
 });
+
+const asked = async (program: boolean, permissionMode: string, toolName: string) => {
+  const { session, processes } = harness({ binding: { ...freshBinding, permissionMode }, program });
+  await session.send("clean up", [], false);
+  const canUseTool = processes[0]?.options.canUseTool;
+  assert.ok(canUseTool !== undefined);
+  const ended = new AbortController();
+  const input = { command: "rm -f db/*" };
+  const waiting = Symbol("waiting");
+  const answer = canUseTool(toolName, input, { signal: ended.signal, toolUseID: "tool", requestId: "request" });
+  await settle();
+  const outcome = await Promise.race([answer, Promise.resolve(waiting)]);
+  const items = session.items().filter((item) => ["permission", "question", "plan"].includes(item.content.case ?? ""));
+  ended.abort();
+  session.close();
+  return { waits: outcome === waiting, outcome, answered: items.map((item) => (item.content.value as { answered?: boolean }).answered) };
+};
+
+await test("in a program's tab with permissions bypassed a request is refused at once with a way on; in the owner's, or with permissions asked, it waits", async () => {
+  await fc.assert(
+    fc.asyncProperty(fc.constantFrom("Bash", "AskUserQuestion", "ExitPlanMode"), async (toolName) => {
+      const alone = await asked(true, "bypassPermissions", toolName);
+      assert.equal(alone.waits, false);
+      assert.deepEqual(alone.answered, [true]);
+      assert.ok(typeof alone.outcome === "object" && alone.outcome?.behavior === "deny" && alone.outcome.message.startsWith(toolName === "Bash" ? "This did not run" : "Nobody watches"));
+      for (const [program, mode] of [
+        [false, "bypassPermissions"],
+        [true, "default"],
+      ] as const) {
+        const watched = await asked(program, mode, toolName);
+        assert.equal(watched.waits, true);
+        assert.deepEqual(watched.answered, [false]);
+      }
+    }),
+    { numRuns: 6 },
+  );
+});

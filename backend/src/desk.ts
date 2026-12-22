@@ -418,6 +418,7 @@ export const createDesk = (deps: DeskDeps) => {
         queue: self.stored.queues.get(tabId) ?? [],
         draft: self.stored.drafts.get(tabId) ?? emptyDraft,
         ...(tab.instructions === undefined ? {} : { instructions: tab.instructions }),
+        program: (tab.labels?.["source"] ?? "") !== "",
       },
       {
         state: (value) => {

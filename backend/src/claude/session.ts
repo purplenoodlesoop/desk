@@ -76,6 +76,7 @@ export type SessionInit = {
   readonly binding: ClaudeBinding;
   /** Instructions a program gave the tab, appended to Claude's system prompt. */
   readonly instructions?: string;
+  readonly program?: boolean;
   readonly queue: queueOps.Queue;
   readonly draft: Draft;
 };
@@ -309,6 +310,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
       events.waiting(waiting);
       emitState();
     },
+    unattended: () => init.program === true && self.permissionMode === "bypassPermissions",
     now: context.now,
   });
 
