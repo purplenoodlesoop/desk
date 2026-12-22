@@ -239,8 +239,10 @@ them.
   without the file-system or terminal client capabilities (the agent uses its own
   tools), then `session/new`. The ACP session ID is stored with the tab; after a
   restart deskd sends `session/load` when the agent advertises `loadSession`, and
-  the agent replays the conversation. Messages go as `session/prompt`, with
-  images when the agent's `promptCapabilities.image` is set. Esc sends
+  the agent replays the conversation. Reading that conversation therefore starts
+  the agent, so desk reads it only when the tab is opened, never ahead as it does
+  for Claude tabs: connecting starts no agent. Messages go as `session/prompt`,
+  with images when the agent's `promptCapabilities.image` is set. Esc sends
   `session/cancel`.
 - **What shows.** `session/update` notifications fold into the Claude tab's
   pieces: message chunks stream as assistant text, thought chunks as thinking,

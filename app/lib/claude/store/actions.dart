@@ -1,6 +1,7 @@
 import "dart:async";
 
 import "package:caffeine/caffeine.dart";
+import "package:desk/claude/model/transcript.dart";
 import "package:desk/claude/store/transcripts.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:desk/link/model/call.dart";
@@ -98,13 +99,13 @@ final claudeActions = Store<bool>.accum((ctx) {
   return true;
 }, debugLabel: "claudeActions");
 
+/// Each tab's models, asked for once its conversation is loaded: asking an
+/// agent starts it, and an agent's conversation loads only in an opened tab.
 final models = Store<IMap<String, IList<Model>>>.accum((ctx) {
   ctx
     ..on(transcripts, (all) async* {
       final wanted = all.entries
-          .where(
-            (e) => e.value.known != null && !ctx.current.containsKey(e.key),
-          )
+          .where((e) => e.value is Loaded && !ctx.current.containsKey(e.key))
           .map((e) => e.key)
           .toIList();
       if (wanted.isEmpty) {

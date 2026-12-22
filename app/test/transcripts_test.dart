@@ -1,20 +1,24 @@
 import "package:caffeine/caffeine.dart";
 import "package:desk/claude/store/transcripts.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
+import "package:desk/link/store/link.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_test/flutter_test.dart";
 
 final _tabAppeared = Event<String>(debugLabel: "tabAppeared");
 
-WorkspaceSnapshot _with(List<String> tabs) => WorkspaceSnapshot(
+WorkspaceSnapshot _with(
+  List<String> tabs, {
+  TabKind kind = TabKind.TAB_KIND_CLAUDE,
+}) => WorkspaceSnapshot(
   projects: [
     Project(
       id: "p",
       name: "p",
       tabs: [
         for (final id in tabs)
-          Tab(id: id, projectId: "p", name: id, kind: TabKind.TAB_KIND_AGENT),
+          Tab(id: id, projectId: "p", name: id, kind: kind),
       ],
     ),
   ],
@@ -91,4 +95,45 @@ void main() {
       expect(now, ["open"]);
     },
   );
+
+  test("connecting never asks for an agent tab's history, which would start "
+      "its agent; opening the tab does", () async {
+    final asked = <String>[];
+    final scope = Scope(
+      overrides: {
+        shownTabs.overrideWith(
+          Store.accum((_) => const IListConst<String>([])),
+        ),
+        workspace.overrideWith(
+          Store.accum((ctx) {
+            ctx.on(_tabAppeared, (id) async* {
+              yield _with(["kiro", id], kind: TabKind.TAB_KIND_AGENT);
+            });
+            return _with(["kiro"], kind: TabKind.TAB_KIND_AGENT);
+          }),
+        ),
+      },
+    );
+    addTearDown(scope.dispose);
+    final watcher = Store<bool>.accum((ctx) {
+      ctx
+        ..on(historyAhead, (id) async* {
+          asked.add(id);
+        })
+        ..on(historyWanted, (id) async* {
+          asked.add(id);
+        });
+      return true;
+    });
+    scope
+      ..read(watcher)
+      ..read(transcripts);
+    await scope.fire(linked, null);
+    await scope.fire(_tabAppeared, "seat");
+    await Future<void>.delayed(Duration.zero);
+    expect(asked, isEmpty);
+    await scope.fire(tabRead, "kiro");
+    await Future<void>.delayed(Duration.zero);
+    expect(asked, ["kiro"]);
+  });
 }
