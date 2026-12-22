@@ -7,6 +7,7 @@ import "package:desk/gen/desk/v1/shell.pbgrpc.dart";
 import "package:desk/gen/desk/v1/status.pbgrpc.dart";
 import "package:desk/gen/desk/v1/tabs.pbgrpc.dart";
 import "package:desk/gen/desk/v1/workspace.pbgrpc.dart";
+import "package:desk/link/model/line.dart";
 import "package:grpc/grpc.dart";
 
 final class Desk {
@@ -19,25 +20,21 @@ final class Desk {
       events = EventsClient(channel);
 
   factory Desk.local() => Desk(
-    ClientChannel(
-      InternetAddress(Desk.socketPath, type: InternetAddressType.unix),
-      port: 0,
-      options: const ChannelOptions(
-        credentials: ChannelCredentials.insecure(),
-        connectTimeout: Duration(seconds: 3),
+    Line(
+      () => ClientChannel(
+        InternetAddress(Desk.socketPath, type: InternetAddressType.unix),
+        port: 0,
+        options: _options,
       ),
     ),
   );
 
-  factory Desk.remote(String host, int port) => Desk(
-    ClientChannel(
-      host,
-      port: port,
-      options: const ChannelOptions(
-        credentials: ChannelCredentials.insecure(),
-        connectTimeout: Duration(seconds: 3),
-      ),
-    ),
+  factory Desk.remote(String host, int port) =>
+      Desk(Line(() => ClientChannel(host, port: port, options: _options)));
+
+  static const _options = ChannelOptions(
+    credentials: ChannelCredentials.insecure(),
+    connectTimeout: Duration(seconds: 3),
   );
 
   static Store<Desk> at(String host, int port) => Store<Desk>.accum((ctx) {
@@ -60,7 +57,7 @@ final class Desk {
 
   static String get socketPath => "$home/deskd.sock";
 
-  final ClientChannel channel;
+  final Line channel;
   final WorkspaceClient workspace;
   final TabsClient tabs;
   final ClaudeClient claude;

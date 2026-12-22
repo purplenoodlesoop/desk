@@ -63,4 +63,32 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(asked, contains("seat"));
   });
+
+  test(
+    "the tab a phone has open is asked for at once, not after the rest",
+    () async {
+      final now = <String>[];
+      final scope = Scope(
+        overrides: {
+          shownTabs.overrideWith(
+            Store.accum((_) => const IListConst<String>([])),
+          ),
+          workspace.overrideWith(Store.accum((_) => _with(["a", "b", "open"]))),
+        },
+      );
+      addTearDown(scope.dispose);
+      final watcher = Store<bool>.accum((ctx) {
+        ctx.on(historyWanted, (id) async* {
+          now.add(id);
+        });
+        return true;
+      });
+      scope
+        ..read(watcher)
+        ..read(transcripts);
+      await scope.fire(tabRead, "open");
+      await Future<void>.delayed(Duration.zero);
+      expect(now, ["open"]);
+    },
+  );
 }

@@ -16,10 +16,21 @@ final historyWanted = Event<String>(debugLabel: "historyWanted");
 /// time, so switching to it never waits on its history.
 final historyAhead = Event<String>(debugLabel: "historyAhead");
 
+/// The tab a screen without a window (the phone's) has open.
+final tabRead = Event<String>(debugLabel: "tabRead");
+
+final reading = Store<String?>.accum((ctx) {
+  ctx.on(tabRead, (tab) async* {
+    yield tab;
+  });
+  return null;
+}, debugLabel: "reading");
+
 final transcripts = Store<IMap<String, Transcript>>.accum((ctx) {
   void want(IMap<String, Transcript> now) {
     final snapshot = workspace(ctx);
-    final shown = snapshot.shownTabs;
+    // What is being read comes first; the rest waits its turn behind it.
+    final shown = {...snapshot.shownTabs, ?reading(ctx)};
     bool missing(String id) =>
         (snapshot.tab(id)?.kind.converses ?? false) &&
         now[id] is! Loading &&
@@ -71,6 +82,9 @@ final transcripts = Store<IMap<String, Transcript>>.accum((ctx) {
         yield kept;
       }
       want(kept);
+    })
+    ..on(reading, (_) async* {
+      want(ctx.current);
     })
     // A tab that appears later (a seat loop opened, a tab opened on another
     // device) has its history loaded too, shown or not: a phone shows no

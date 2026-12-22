@@ -3,6 +3,7 @@ import "dart:async";
 import "package:auto_route/auto_route.dart";
 import "package:desk/app/glyph.dart";
 import "package:desk/app/tone.dart";
+import "package:desk/claude/store/transcripts.dart";
 import "package:desk/claude/widget/claude_card.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/machine/widget/machine_set.dart";
@@ -55,13 +56,29 @@ class PhoneTabScreen extends StatelessWidget {
   }
 }
 
-class _Tab extends StatelessWidget {
+class _Tab extends StatefulWidget {
   const _Tab({required this.tab});
 
   final String tab;
 
   @override
+  State<_Tab> createState() => _TabState();
+}
+
+class _TabState extends State<_Tab> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(context.fire(tabRead, widget.tab));
+      }
+    });
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final tab = widget.tab;
     final snapshot = context.state(workspace);
     final project = snapshot.projectOfTab(tab);
     final entry = project?.tab(tab);

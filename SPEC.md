@@ -755,6 +755,14 @@ desk on the owner's Android phone: the same Flutter app, built for Android,
 with every machine remote over island. Settled with the owner on 2026-12-21
 in place of the iOS build once planned.
 
+A phone's connection often dies without a word: Android sleeps, the network
+changes, and the event stream neither ends nor fails. So a link to another
+machine is checked while it is up, every 15 seconds with desk in front and
+every minute behind, and at once when desk comes back to the front. A check
+unanswered for 5 seconds drops the whole connection and dials a new one. After
+a reconnect the open tab's conversation is loaded first. The Mac app checks its
+links to other machines the same way.
+
 - **No machine of its own.** The phone runs no deskd: this Mac, forge and the
   work Mac are all remote, reached as the Mac reaches forge (HTTP/2 gRPC to
   `host:port` on island). Their list is the phone's own, kept in the app's
