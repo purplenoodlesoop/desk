@@ -24,6 +24,8 @@ type Run = {
   readonly items: Map<string, Item>;
   readonly deltas: Map<string, string>;
   readonly states: ClaudeTabState[];
+  /** What deskd was given to keep, in its places. */
+  readonly kept: Item[];
 };
 
 type Opening = {
@@ -33,6 +35,8 @@ type Opening = {
   readonly effort?: string;
   readonly permissionMode?: string;
   readonly instructions?: string;
+  readonly sessionId?: string;
+  readonly kept?: readonly Item[];
 };
 
 const open = (scenario: string, opening: Opening = {}): Run => {
@@ -40,6 +44,7 @@ const open = (scenario: string, opening: Opening = {}): Run => {
   const items = new Map<string, Item>();
   const deltas = new Map<string, string>();
   const states: ClaudeTabState[] = [];
+  const kept: Item[] = [];
   const session = createAgentSession(
     {
       agent: () => ({
@@ -64,7 +69,7 @@ const open = (scenario: string, opening: Opening = {}): Run => {
       binding: {
         kind: "agent",
         agentId: "fake",
-        sessionId: undefined,
+        sessionId: opening.sessionId,
         model: opening.model,
         effort: opening.effort,
         permissionMode: opening.permissionMode,
@@ -73,6 +78,7 @@ const open = (scenario: string, opening: Opening = {}): Run => {
       instructions: opening.instructions,
       queue: [],
       draft: { text: "", images: [] },
+      kept: () => opening.kept ?? [],
     },
     {
       state: (state) => {
@@ -86,6 +92,11 @@ const open = (scenario: string, opening: Opening = {}): Run => {
       },
       historyReset: () => undefined,
       binding: () => undefined,
+      keep: (changed) => {
+        for (const { position, item } of changed) {
+          kept[position] = item;
+        }
+      },
       queue: () => undefined,
       draft: () => undefined,
       waiting: () => undefined,
@@ -93,7 +104,7 @@ const open = (scenario: string, opening: Opening = {}): Run => {
       name: () => undefined,
     },
   );
-  return { session, items, deltas, states };
+  return { session, items, deltas, states, kept };
 };
 
 const until = async (what: string, ready: () => boolean): Promise<void> => {
@@ -332,4 +343,27 @@ await test("an agent that reports its model the older way shows that model", asy
   } finally {
     run.session.close();
   }
+});
+
+await test("a kept conversation is read without starting the agent, and a whole one is what deskd is given to keep", async () => {
+  const first = open("turn");
+  await first.session.send("what is in src?", [], false);
+  await until("the turn to end", () => idle(first));
+  first.session.close();
+  const said = first.session.items();
+  assert.deepEqual(first.kept, said);
+
+  /* As after a restart: the same tab, its agent not running. */
+  const again = open("turn", { sessionId: "earlier", kept: first.kept });
+  await again.session.history();
+  assert.deepEqual(again.session.items(), said);
+  assert.equal(again.session.isOpen(), false);
+  assert.equal(again.states.length, 0, "nothing started");
+
+  /* The next message starts it, and the conversation goes on, not doubled. */
+  await again.session.send("and now?", [], false);
+  await until("the second turn to end", () => again.session.isOpen() && idle(again));
+  assert.deepEqual(again.session.items().slice(0, said.length), said);
+  assert.equal(again.session.items().filter((item) => item.content.case === "userText").length, 2);
+  again.session.close();
 });

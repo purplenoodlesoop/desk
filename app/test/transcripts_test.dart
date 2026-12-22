@@ -136,4 +136,37 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(asked, ["kiro"]);
   });
+
+  test("an agent tab whose deskd keeps its conversation is loaded ahead, as "
+      "a Claude tab is", () async {
+    final asked = <String>[];
+    final scope = Scope(
+      overrides: {
+        shownTabs.overrideWith(
+          Store.accum((_) => const IListConst<String>([])),
+        ),
+        workspace.overrideWith(
+          Store.accum((_) {
+            final now = _with(["kept", "not"], kind: TabKind.TAB_KIND_AGENT);
+            now.projects.single.tabs.first.kept = true;
+            return now;
+          }),
+        ),
+      },
+    );
+    addTearDown(scope.dispose);
+    final watcher = Store<bool>.accum((ctx) {
+      ctx.on(historyAhead, (id) async* {
+        asked.add(id);
+      });
+      return true;
+    });
+    scope
+      ..read(watcher)
+      ..read(transcripts);
+    await scope.fire(linked, null);
+    await Future<void>.delayed(Duration.zero);
+    expect(asked, contains("kept"));
+    expect(asked, isNot(contains("not")));
+  });
 }

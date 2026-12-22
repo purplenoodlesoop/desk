@@ -11,6 +11,7 @@ import "package:desk/machine/model/machine.dart";
 import "package:desk/machine/store/background.dart";
 import "package:desk/machine/store/remote.dart";
 import "package:desk/machine/store/screen.dart";
+import "package:desk/phone/store/seen.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 
 final appearanceMirrored = Event<Appearance>(debugLabel: "appearanceMirrored");
@@ -71,8 +72,8 @@ extension on Address {
   }) {
     final scope = Scope(
       overrides: {
-        // What is seen is told by the window that shows it; the phone has
-        // none, so a tab read there stays unseen on the Mac.
+        // What a window shows is told by the window; the phone has none, and
+        // says which tab is read there instead (phoneSeen).
         if (!reportsView)
           viewReport.overrideWith(Store.accum((_) => ReportViewRequest())),
         desk.overrideWith(Desk.at(host, port)),
@@ -94,6 +95,9 @@ extension on Address {
         ),
       },
     );
+    if (!reportsView) {
+      scope.read(phoneSeen);
+    }
     return scope
       ..read(appearance)
       ..read(screenWindow)

@@ -42,6 +42,9 @@ export const pending = (signals: Signals, waiting: boolean, now: Date): Signals 
 export const viewed = (signals: Signals, view: View, tabId: string): Signals =>
   isSeen(view, tabId) ? { ...signals, unseenSince: undefined } : signals;
 
+/** Read somewhere without a window: seen, whatever the window shows. */
+export const seen = (signals: Signals): Signals => ({ ...signals, unseenSince: undefined });
+
 const rank = (mark: Mark): number => {
   switch (mark.kind) {
     case "none": {

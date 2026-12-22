@@ -31,7 +31,7 @@ import { RefusedError } from "./refused.ts";
 import { activityOfTurn, displayName, statusSnapshot, workspaceSnapshot } from "./rpc/convert.ts";
 import type { TurnState } from "./gen/desk/v1/claude_pb.js";
 import { Activity, type WorkspaceSnapshot } from "./gen/desk/v1/workspace_pb.js";
-import { openTerminal, type Terminal } from "./shell/terminal.ts";
+import type { HeldTerminal, Shells } from "./shell/shells.ts";
 import type { Draft, Store, Stored } from "./state/store.ts";
 import { applyRateLimit, applyUsageReport, emptyUsage, lift, nextLift, sendsStopped } from "./status/usage.ts";
 import { keepTabs, recordTurn, shareOf } from "./status/spend.ts";
@@ -47,6 +47,8 @@ export type DeskDeps = {
   /** Where agents' commands are looked for; read again whenever agents are. */
   readonly agentPath: () => readonly string[];
   readonly shell: string;
+  /** Where the shells are held, so they outlive deskd. */
+  readonly shells: Shells;
   readonly claude: () => Promise<string | undefined>;
   /** Whether deskd signs Claude in with its own subscription token, from a file. */
   readonly ownToken: boolean;
@@ -145,7 +147,9 @@ export const createDesk = (deps: DeskDeps) => {
     agents: [] as readonly KnownAgent[],
     /** Model ids typed into a picker that Claude Code does not list yet. */
     models: readModels(join(deps.paths.home, "models.json")),
-    terminals: new Map<string, Terminal>(),
+    terminals: new Map<string, HeldTerminal>(),
+    /** The agent tabs whose conversation deskd keeps. */
+    kept: new Set(deps.store.conversations.tabs()),
     signals: new Map<string, attention.Signals>(),
     activities: new Map<string, Activity>(),
     view: attention.noView,
@@ -178,7 +182,7 @@ export const createDesk = (deps: DeskDeps) => {
 
   const agentOf = (agentId: string): KnownAgent | undefined => self.agents.find((agent) => agent.id === agentId);
 
-  const snapshot = (): WorkspaceSnapshot => workspaceSnapshot(self.stored.workspace, markOf, activityOf, self.agents);
+  const snapshot = (): WorkspaceSnapshot => workspaceSnapshot(self.stored.workspace, markOf, activityOf, self.agents, (tabId) => self.kept.has(tabId));
 
   const publishWorkspace = (): void => {
     deps.bus.publish({ case: "workspace", value: snapshot() });
@@ -506,6 +510,7 @@ export const createDesk = (deps: DeskDeps) => {
         instructions: tab.instructions,
         queue: self.stored.queues.get(tabId) ?? [],
         draft: self.stored.drafts.get(tabId) ?? emptyDraft,
+        kept: () => (self.kept.has(tabId) ? deps.store.conversations.read(tabId) : []),
       },
       {
         state: (value) => {
@@ -523,6 +528,16 @@ export const createDesk = (deps: DeskDeps) => {
         },
         binding: (patch) => {
           persistAgentBinding(tabId, patch);
+        },
+        keep: (items) => {
+          if (layout.findTab(self.stored.workspace, tabId) === undefined) {
+            return;
+          }
+          deps.store.conversations.write(tabId, items);
+          if (!self.kept.has(tabId)) {
+            self.kept.add(tabId);
+            publishWorkspace();
+          }
         },
         queue: (queue) => {
           if (!self.stopping) {
@@ -560,25 +575,21 @@ export const createDesk = (deps: DeskDeps) => {
       return;
     }
     const tabId = tab.id;
-    try {
-      const terminal = openTerminal(
-        { tabId, shell: deps.shell, command, cwd: project.folder, env: deps.env, log: deps.log },
-        {
-          output: (data) => {
-            deps.bus.publish({ case: "shellOutput", value: { tabId, data } });
-          },
-          exited: (exitCode) => {
-            deps.bus.publish({ case: "shellExited", value: { tabId, exitCode } });
-          },
-          title: (name) => {
-            setAutoName(tabId, name);
-          },
+    const terminal = deps.shells.attach(
+      { tabId, shell: deps.shell, command, cwd: project.folder, env: deps.env },
+      {
+        output: (data) => {
+          deps.bus.publish({ case: "shellOutput", value: { tabId, data } });
         },
-      );
-      self.terminals.set(tabId, terminal);
-    } catch (error) {
-      deps.log(`shell tab ${tabId}: could not start in ${project.folder}: ${describe(error)}`);
-    }
+        exited: (exitCode) => {
+          deps.bus.publish({ case: "shellExited", value: { tabId, exitCode } });
+        },
+        foreground: (name) => {
+          setAutoName(tabId, name);
+        },
+      },
+    );
+    self.terminals.set(tabId, terminal);
   };
 
   const stopTab = (tabId: string): void => {
@@ -600,6 +611,13 @@ export const createDesk = (deps: DeskDeps) => {
     ),
   });
 
+  /** Lets go of the conversations of tabs that are gone. */
+  const forgetGone = (): void => {
+    const there = layout.allTabs(self.stored.workspace).map((tab) => tab.id);
+    deps.store.conversations.keepOnly(there);
+    self.kept = new Set([...self.kept].filter((tabId) => there.includes(tabId)));
+  };
+
   /** Whether deskd may stop for a newer one now (see `mayUpdate`). */
   const updateReady = (): boolean =>
     mayUpdate(
@@ -612,7 +630,6 @@ export const createDesk = (deps: DeskDeps) => {
           waiting: self.signals.get(tabId)?.pendingSince !== undefined,
         };
       }),
-      [...self.terminals.values()].some((terminal) => terminal.busy()),
     );
 
   /** Tells each program tab whose turn deskd's last stop cut short to carry
@@ -641,8 +658,7 @@ export const createDesk = (deps: DeskDeps) => {
           await claude.history();
           return { tabId: tab.id, items: claude.items() };
         }
-        /* An agent tab's conversation is known once its agent has run;
-           starting every agent to read it would cost more than a search. */
+        /* An agent tab's, as deskd keeps it: reading it starts no agent. */
         return { tabId: tab.id, items: self.agentSessions.get(tab.id)?.items() ?? [] };
       }),
     );
@@ -673,7 +689,7 @@ export const createDesk = (deps: DeskDeps) => {
     return session;
   };
 
-  const terminalOrThrow = (tabId: string): Terminal => {
+  const terminalOrThrow = (tabId: string): HeldTerminal => {
     const terminal = self.terminals.get(tabId);
     if (terminal === undefined) {
       throw new RefusedError(layout.findTab(self.stored.workspace, tabId) === undefined ? "notFound" : "failedPrecondition", "No shell is running in that tab");
@@ -693,6 +709,7 @@ export const createDesk = (deps: DeskDeps) => {
     const referenced = new Set([
       ...[...self.stored.drafts.values()].flatMap((draft) => draft.images.map((image) => image.file)),
       ...[...self.stored.queues.values()].flatMap((queue) => queue.flatMap((message) => message.images.map((image) => image.file))),
+      ...deps.store.conversations.images(),
     ]);
     deps.images.keepOnly(referenced);
     for (const project of self.stored.workspace.projects) {
@@ -702,6 +719,7 @@ export const createDesk = (deps: DeskDeps) => {
         startTerminal(tab, project, undefined);
       }
     }
+    background(() => deps.shells.keepOnly((tabId) => layout.findTab(self.stored.workspace, tabId) !== undefined))();
     background(refreshAgents)();
     setInterval(background(refreshAgents), agentsCheckMs).unref();
     background(async () => {
@@ -720,7 +738,7 @@ export const createDesk = (deps: DeskDeps) => {
     for (const tabId of [...self.sessions.keys(), ...self.agentSessions.keys(), ...self.terminals.keys()]) {
       self.sessions.get(tabId)?.close();
       self.agentSessions.get(tabId)?.close();
-      self.terminals.get(tabId)?.close();
+      self.terminals.get(tabId)?.detach();
     }
   };
 
@@ -785,6 +803,7 @@ export const createDesk = (deps: DeskDeps) => {
         stopTab(tabId);
       }
       apply(layout.removeProject(self.stored.workspace, projectId), withoutTabs(tabIds));
+      forgetGone();
     },
     showProject: (projectId: string): void => {
       apply(layout.showProject(self.stored.workspace, projectId, randomUUID()));
@@ -817,6 +836,11 @@ export const createDesk = (deps: DeskDeps) => {
         updateSignals(tabId, (signals) => attention.viewed(signals, self.view, tabId));
         self.sessions.get(tabId)?.ensureStarted();
         self.agentSessions.get(tabId)?.ensureStarted();
+      }
+    },
+    markSeen: (tabIds: readonly string[]): void => {
+      for (const tabId of tabIds) {
+        updateSignals(tabId, attention.seen);
       }
     },
 
@@ -900,6 +924,7 @@ export const createDesk = (deps: DeskDeps) => {
       }
       stopTab(tabId);
       apply(layout.closeTab(self.stored.workspace, tabId), withoutTabs([tabId]));
+      forgetGone();
       return false;
     },
     renameTab: (tabId: string, name: string): void => {

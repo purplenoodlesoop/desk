@@ -11,8 +11,10 @@ export const shellService = (desk: Desk): ServiceImpl<typeof Shell> => ({
     desk.terminal(request.tabId).resize(request.columns, request.rows);
     return {};
   },
-  read: (request) => {
-    const output = desk.terminal(request.tabId).read();
+  read: async (request) => {
+    const terminal = desk.terminal(request.tabId);
+    await terminal.ready;
+    const output = terminal.read();
     return { data: output.data, sequence: desk.sequence(), exited: output.exited, exitCode: output.exitCode };
   },
 });

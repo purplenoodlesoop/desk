@@ -44,6 +44,10 @@ export const workspaceService = (desk: Desk): ServiceImpl<typeof Workspace> => (
     return {};
   },
   showNextNeedingYou: () => ({ tabId: desk.showNextNeedingYou() }),
+  markSeen: (request) => {
+    desk.markSeen(request.tabIds);
+    return {};
+  },
   reportView: (request) => {
     desk.reportView(request.windowFocused, request.shownTabIds);
     return {};

@@ -98,6 +98,8 @@ let
       environment = {
         DESK_HOME = instance.home;
         DESK_INSTALLED = "/etc/${etc}/deskd";
+        # The shells are held by a unit of their own; deskd starts none.
+        DESK_SHELLS = "unit";
         DESK_AGENT_PATH_FILE = "/etc/${etc}/agent-path";
         DESK_SESSION_ENV = builtins.toJSON instance.sessionEnvironment;
         DESK_SESSION_SECRETS = builtins.toJSON instance.sessionSecrets;
@@ -118,6 +120,43 @@ let
         Restart = "always";
         RestartSec = 5;
         KillMode = "control-group";
+      };
+    };
+
+  # The shells of a deskd's tabs, held beside it so they run on through its
+  # restarts: stopping deskd's unit ends everything deskd itself started. It
+  # runs exactly as its deskd does, whatever the host adds to that unit (an
+  # account, a slice, what it may not reach): a shell is never less confined
+  # than the deskd it belongs to.
+  shellsOf =
+    {
+      unit,
+      etc,
+      instance,
+    }:
+    let
+      deskd = config.systemd.services.${unit};
+    in
+    {
+      description = "desk-shells, the shells of ${unit}'s tabs";
+      wantedBy = [
+        "multi-user.target"
+        "${unit}.service"
+      ];
+      before = [ "${unit}.service" ];
+      inherit (deskd)
+        after
+        wants
+        requires
+        ;
+      # It takes a newly installed version by itself once no shell is open.
+      restartIfChanged = false;
+      environment = {
+        DESK_HOME = instance.home;
+        DESK_INSTALLED = "/etc/${etc}/deskd";
+      };
+      serviceConfig = deskd.serviceConfig // {
+        ExecStart = "/etc/${etc}/deskd/bin/desk-shells";
       };
     };
 in
@@ -167,7 +206,10 @@ in
     ) running;
 
     systemd.services = lib.listToAttrs (
-      map (each: lib.nameValuePair each.unit (serviceOf each)) running
+      lib.concatMap (each: [
+        (lib.nameValuePair each.unit (serviceOf each))
+        (lib.nameValuePair "${each.unit}-shells" (shellsOf each))
+      ]) running
     );
   };
 }

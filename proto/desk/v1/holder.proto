@@ -1,0 +1,69 @@
+syntax = "proto3";
+
+package desk.v1;
+
+// What deskd asks of desk-shells, the small process that holds the shells so
+// they outlive deskd. Spoken only between those two, over a Unix socket. A
+// holder with shells in it outlives many versions of deskd, so this contract
+// only ever grows.
+service Holder {
+  // The tabs a shell is held for.
+  rpc ListHeld(ListHeldRequest) returns (ListHeldResponse);
+  // One tab's shell for as long as the caller listens: the first request
+  // opens it, or finds it if it is held; the first response is what it has
+  // shown so far. The shell stays when the call ends.
+  rpc Attach(stream AttachRequest) returns (stream AttachResponse);
+  // Ends a tab's shell.
+  rpc Release(ReleaseRequest) returns (ReleaseResponse);
+}
+
+message ListHeldRequest {}
+
+message ListHeldResponse {
+  repeated string tab_ids = 1;
+}
+
+message AttachRequest {
+  oneof what {
+    OpenShell open = 1;
+    bytes input = 2;
+    TerminalSize size = 3;
+  }
+}
+
+message OpenShell {
+  string tab_id = 1;
+  string shell = 2;
+  // Run instead of an interactive shell when not empty.
+  string command = 3;
+  string cwd = 4;
+  map<string, string> env = 5;
+}
+
+message TerminalSize {
+  uint32 columns = 1;
+  uint32 rows = 2;
+}
+
+message AttachResponse {
+  oneof what {
+    HeldShell held = 1;
+    bytes output = 2;
+    // The program in the foreground, when it changes.
+    string foreground = 3;
+    int32 exited = 4;
+  }
+}
+
+message HeldShell {
+  bytes shown = 1;
+  string foreground = 2;
+  bool exited = 3;
+  int32 exit_code = 4;
+}
+
+message ReleaseRequest {
+  string tab_id = 1;
+}
+
+message ReleaseResponse {}

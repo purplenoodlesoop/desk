@@ -13,17 +13,27 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 final historyWanted = Event<String>(debugLabel: "historyWanted");
 
 /// A tab that is not on screen, loaded ahead in the background, one at a
-/// time, so switching to it never waits on its history. Never an agent's tab:
-/// reading that one starts its agent, so it waits until the tab is opened.
+/// time, so switching to it never waits on its history. Not an agent's
+/// tab whose deskd does not keep its conversation yet: reading that starts its
+/// agent, so it waits until the tab is opened.
 final historyAhead = Event<String>(debugLabel: "historyAhead");
 
 /// The tab a screen without a window (the phone's) has open.
 final tabRead = Event<String>(debugLabel: "tabRead");
 
+/// That screen closed its tab.
+final tabLeft = Event<String>(debugLabel: "tabLeft");
+
 final reading = Store<String?>.accum((ctx) {
-  ctx.on(tabRead, (tab) async* {
-    yield tab;
-  });
+  ctx
+    ..on(tabRead, (tab) async* {
+      yield tab;
+    })
+    ..on(tabLeft, (tab) async* {
+      if (ctx.current == tab) {
+        yield null;
+      }
+    });
   return null;
 }, debugLabel: "reading");
 
@@ -41,7 +51,7 @@ final transcripts = Store<IMap<String, Transcript>>.accum((ctx) {
     }
     final rest = snapshot.projects
         .expand((project) => project.tabs)
-        .where((tab) => tab.kind.readsAtRest)
+        .where((tab) => tab.readsAtRest)
         .map((tab) => tab.id)
         .where((id) => !shown.contains(id) && missing(id));
     for (final id in rest) {

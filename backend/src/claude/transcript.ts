@@ -22,6 +22,8 @@ export type Transcript = {
   readonly worked: (id: string, ms: number, at: Date) => Item;
   readonly describe: (toolUseId: string) => string | undefined;
   readonly streamStart: (messageId: string, index: number, parent: string, at: Date) => Item;
+  /** Puts back items kept from before, in their order. */
+  readonly restore: (items: readonly Item[]) => void;
   readonly loadHistory: (messages: readonly SessionMessage[], at: Date) => void;
   readonly tasks: () => Tasks;
   readonly prompts: () => readonly string[];
@@ -71,7 +73,7 @@ const opensTurn = (message: ApiMessage, parent: string, marks: unknown): boolean
   return kind === "owner" || kind === "notice";
 };
 
-export const createTranscript = (keep: KeepImage): Transcript => {
+export const createTranscript = (keep: KeepImage, changed: (id: string) => void = () => undefined): Transcript => {
   const state = {
     order: [] as string[],
     byId: new Map<string, Item>(),
@@ -95,6 +97,7 @@ export const createTranscript = (keep: KeepImage): Transcript => {
       state.order.push(id);
     }
     state.byId.set(id, item);
+    changed(id);
     return item;
   };
 
@@ -275,6 +278,14 @@ export const createTranscript = (keep: KeepImage): Transcript => {
     worked,
     describe,
     streamStart,
+    restore: (items) => {
+      for (const item of items) {
+        if (!state.byId.has(item.id)) {
+          state.order.push(item.id);
+        }
+        state.byId.set(item.id, item);
+      }
+    },
     loadHistory,
     tasks: () => state.tasks,
     prompts,

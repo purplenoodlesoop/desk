@@ -38,8 +38,12 @@ class _SelectableState extends State<Selectable> {
 
   void _down(PointerDownEvent _) {
     _settling?.cancel();
+    // The phone has no window to bring a tab to the front of, and a keyboard
+    // that comes up only for a tap on the input box.
+    final window = context.state(workspace, listen: false);
     _arriving |=
-        context.state(workspace, listen: false).focusedTab != widget.tab;
+        window.shownTabs.contains(widget.tab) &&
+        window.focusedTab != widget.tab;
   }
 
   void _up(PointerUpEvent _) {

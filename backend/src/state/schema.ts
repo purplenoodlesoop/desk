@@ -1,4 +1,4 @@
-import { integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
+import { blob, integer, primaryKey, real, sqliteTable, text } from "drizzle-orm/sqlite-core";
 
 export const projects = sqliteTable("projects", {
   id: text().primaryKey(),
@@ -94,3 +94,19 @@ export const spend = sqliteTable("spend", {
   spent: real().notNull(),
   seen: real(),
 });
+
+/* Agent tabs' conversations, one row an item as the app's contract encodes
+   it: an agent replays its own only by running. Rows outlive their tab row,
+   which every save writes anew. */
+export const conversation = sqliteTable(
+  "conversation",
+  {
+    tabId: text("tab_id").notNull(),
+    itemId: text("item_id").notNull(),
+    position: integer().notNull(),
+    item: blob({ mode: "buffer" }).notNull(),
+    /* JSON of the keys of its images, which are kept while it is. */
+    images: text(),
+  },
+  (table) => [primaryKey({ columns: [table.tabId, table.itemId] })],
+);

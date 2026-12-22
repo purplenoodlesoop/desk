@@ -70,13 +70,13 @@ await test("a newer deskd takes over only when installed and ready", () => {
   assert.equal(updateStep("/x", "/y", true), "restart");
 });
 
-await test("deskd may update exactly when no tab waits on the owner, no shell runs a program, and only programs' tabs are busy", () => {
+await test("deskd may update exactly when no tab waits on the owner and only programs' tabs are busy", () => {
   const tab = fc.record({ program: fc.boolean(), busy: fc.boolean(), waiting: fc.boolean() });
   fc.assert(
-    fc.property(fc.array(tab, { maxLength: 8 }), fc.boolean(), (tabs, shellBusy) => {
+    fc.property(fc.array(tab, { maxLength: 8 }), (tabs) => {
       const cutsOwner = tabs.some((each) => each.busy && !each.program);
       const waits = tabs.some((each) => each.waiting);
-      assert.equal(mayUpdate(tabs, shellBusy), !shellBusy && !waits && !cutsOwner);
+      assert.equal(mayUpdate(tabs), !waits && !cutsOwner);
     }),
   );
 });

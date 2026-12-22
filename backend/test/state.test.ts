@@ -1,3 +1,4 @@
+import { create } from "@bufbuild/protobuf";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -6,6 +7,7 @@ import { test } from "node:test";
 import fc from "fast-check";
 import type { Queue } from "../src/claude/queue.ts";
 import type { Binding, Tab, Workspace } from "../src/layout/workspace.ts";
+import { ItemSchema, type Item } from "../src/gen/desk/v1/claude_pb.js";
 import { openStore, type Draft, type Stored } from "../src/state/store.ts";
 import type { Spend } from "../src/status/spend.ts";
 import { opsArbitrary, run } from "./workspace-ops.ts";
@@ -144,6 +146,36 @@ await test("any workspace saved and loaded again is unchanged, on a fresh databa
       }),
       { numRuns: 60 },
     );
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+const said = (id: string, words: string, images: readonly string[] = []): Item =>
+  create(ItemSchema, { id, content: { case: "userText", value: words }, userImageCount: images.length, userImageKeys: [...images] });
+
+await test("an agent's conversation is kept item by item, survives every save of the workspace, and goes when its tab does", () => {
+  const dir = mkdtempSync(join(tmpdir(), "deskd-state-"));
+  try {
+    const file = join(dir, "desk.sqlite");
+    const store = openStore(file);
+    store.conversations.write("a", [
+      { position: 0, item: said("1", "hello", ["shot"]) },
+      { position: 1, item: said("2", "half") },
+    ]);
+    store.conversations.write("b", [{ position: 0, item: said("1", "other tab") }]);
+    store.conversations.write("a", [{ position: 1, item: said("2", "half, then whole") }]);
+    store.save(store.load());
+    store.close();
+    const reopened = openStore(file);
+    assert.deepEqual(reopened.conversations.read("a"), [said("1", "hello", ["shot"]), said("2", "half, then whole")]);
+    assert.deepEqual([...reopened.conversations.tabs()].toSorted(), ["a", "b"]);
+    assert.deepEqual(reopened.conversations.images(), ["shot"]);
+    reopened.conversations.keepOnly(["b"]);
+    assert.deepEqual([...reopened.conversations.tabs()], ["b"]);
+    reopened.conversations.keepOnly([]);
+    assert.equal(reopened.conversations.tabs().size, 0);
+    reopened.close();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

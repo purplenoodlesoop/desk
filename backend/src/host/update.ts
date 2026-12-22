@@ -13,14 +13,15 @@ export type TabActivity = { readonly program: boolean; readonly busy: boolean; r
 export const byProgram = (tab: Pick<Tab, "labels">): boolean => (tab.labels?.["source"] ?? "") !== "";
 
 /**
- * Whether deskd may stop for a newer one now: no tab waits on the owner, no
- * shell runs a program, and every busy tab is a program's. A program's turn
+ * Whether deskd may stop for a newer one now: no tab waits on the owner, and
+ * every busy tab is a program's. Shells don't count: they are held outside
+ * deskd and run on through its restart (shell/holder.ts). A program's turn
  * cut short is carried on after the restart (see `toResume`); the owner's own
  * work is never cut by an update, so a machine whose programs never rest still
  * updates.
  */
-export const mayUpdate = (tabs: readonly TabActivity[], shellBusy: boolean): boolean =>
-  !shellBusy && tabs.every((tab) => !tab.waiting && (tab.program || !tab.busy));
+export const mayUpdate = (tabs: readonly TabActivity[]): boolean =>
+  tabs.every((tab) => !tab.waiting && (tab.program || !tab.busy));
 
 /** What a session is told when deskd stopped during its turn. */
 export const resumeText =

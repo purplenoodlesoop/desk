@@ -1,14 +1,16 @@
 import Database from "better-sqlite3";
 import { z } from "zod";
-import { asc } from "drizzle-orm";
+import { fromBinary, toBinary } from "@bufbuild/protobuf";
+import { asc, eq, isNotNull, notInArray, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/better-sqlite3";
 import { migrate } from "drizzle-orm/better-sqlite3/migrator";
 import { fileURLToPath } from "node:url";
 import type { Attachment, Queue } from "../claude/queue.ts";
 import { leaves, type Tree } from "../layout/tree.ts";
 import { fromLegacy, type Binding, type LegacyProject, type Tab, type Workspace } from "../layout/workspace.ts";
+import { ItemSchema, type Item } from "../gen/desk/v1/claude_pb.js";
 import type { Spends } from "../status/spend.ts";
-import { attachments, drafts, projects, queued, spend, splitNodes, tabs, windowLayout } from "./schema.ts";
+import { attachments, conversation, drafts, projects, queued, spend, splitNodes, tabs, windowLayout } from "./schema.ts";
 
 export type Draft = {
   readonly text: string;
@@ -22,7 +24,20 @@ export type Stored = {
   readonly spends: Spends;
 };
 
+/** Agent tabs' conversations, kept so reading one starts no agent. */
+export type Conversations = {
+  /** The tabs with one. */
+  readonly tabs: () => ReadonlySet<string>;
+  readonly read: (tabId: string) => readonly Item[];
+  /** Writes items at their places in the tab's conversation, new or changed. */
+  readonly write: (tabId: string, items: readonly { readonly position: number; readonly item: Item }[]) => void;
+  /** The images they show. */
+  readonly images: () => readonly string[];
+  readonly keepOnly: (tabIds: readonly string[]) => void;
+};
+
 export type Store = {
+  readonly conversations: Conversations;
   readonly load: () => Stored;
   readonly save: (stored: Stored) => void;
   readonly close: () => void;
@@ -148,10 +163,10 @@ const labeledOf = (row: typeof tabs.$inferSelect): Pick<Tab, "labels" | "instruc
   };
 };
 
-const machinesSchema = z.array(z.string());
+const namesSchema = z.array(z.string());
 
-const foldedOf = (text: string | null | undefined): readonly string[] => {
-  const parsed = text === null || text === undefined ? undefined : machinesSchema.safeParse(JSON.parse(text));
+const namesOf = (text: string | null | undefined): readonly string[] => {
+  const parsed = text === null || text === undefined ? undefined : namesSchema.safeParse(JSON.parse(text));
   return parsed?.success === true ? parsed.data : [];
 };
 
@@ -206,7 +221,7 @@ export const openStore = (file: string): Store => {
     const sidebar = {
       width: layout?.sidebarWidth ?? undefined,
       collapsed: layout?.sidebarCollapsed ?? false,
-      foldedMachines: foldedOf(layout?.foldedMachines),
+      foldedMachines: namesOf(layout?.foldedMachines),
     };
     const projectIds = new Set(loadedProjects.map((project) => project.id));
     /* A workspace stored before the window held tabs: its window split
@@ -336,7 +351,49 @@ export const openStore = (file: string): Store => {
     });
   };
 
+  const conversations: Conversations = {
+    tabs: () => new Set(db.selectDistinct({ tabId: conversation.tabId }).from(conversation).all().map((row) => row.tabId)),
+    read: (tabId) =>
+      db
+        .select()
+        .from(conversation)
+        .where(eq(conversation.tabId, tabId))
+        .orderBy(asc(conversation.position))
+        .all()
+        .map((row) => fromBinary(ItemSchema, row.item)),
+    write: (tabId, items) => {
+      db.transaction((tx) => {
+        for (const { position, item } of items) {
+          tx.insert(conversation)
+            .values({
+              tabId,
+              itemId: item.id,
+              position,
+              item: Buffer.from(toBinary(ItemSchema, item)),
+              images: item.userImageKeys.length === 0 ? null : JSON.stringify(item.userImageKeys),
+            })
+            .onConflictDoUpdate({
+              target: [conversation.tabId, conversation.itemId],
+              set: { position: sql`excluded.position`, item: sql`excluded.item`, images: sql`excluded.images` },
+            })
+            .run();
+        }
+      });
+    },
+    images: () =>
+      db
+        .select({ images: conversation.images })
+        .from(conversation)
+        .where(isNotNull(conversation.images))
+        .all()
+        .flatMap((row) => namesOf(row.images)),
+    keepOnly: (tabIds) => {
+      db.delete(conversation).where(notInArray(conversation.tabId, [...tabIds])).run();
+    },
+  };
+
   return {
+    conversations,
     load,
     save,
     close: () => {

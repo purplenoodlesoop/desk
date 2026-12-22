@@ -17,6 +17,9 @@ service Workspace {
   rpc Resize(ResizeRequest) returns (ResizeResponse);
   rpc ShowNextNeedingYou(ShowNextNeedingYouRequest) returns (ShowNextNeedingYouResponse);
   rpc ReportView(ReportViewRequest) returns (ReportViewResponse);
+  // The owner read these tabs somewhere without a window (the phone): their
+  // finished turns are seen. The window's own view is left as it is.
+  rpc MarkSeen(MarkSeenRequest) returns (MarkSeenResponse);
   rpc SetSidebar(SetSidebarRequest) returns (SetSidebarResponse);
   rpc FoldProject(FoldProjectRequest) returns (FoldProjectResponse);
 }
@@ -66,6 +69,9 @@ message Tab {
   // What the program that opened the tab labelled it with; desk reads
   // source, ticket, role, link and hidden (see the spec's Labeled sessions).
   map<string, string> labels = 11;
+  // For an agent tab: deskd keeps its conversation, so reading it (Claude's
+  // History) starts no agent.
+  bool kept = 12;
 }
 
 // A folder and its tabs. focused_tab is the tab last focused in it, where a
@@ -187,6 +193,12 @@ message ReportViewRequest {
 }
 
 message ReportViewResponse {}
+
+message MarkSeenRequest {
+  repeated string tab_ids = 1;
+}
+
+message MarkSeenResponse {}
 
 message SetSidebarRequest {
   Sidebar sidebar = 1;

@@ -1,3 +1,4 @@
+import { spawn } from "node:child_process";
 import { setTimeout as delay } from "node:timers/promises";
 import { readFileSync } from "node:fs";
 import { mkdir, rm } from "node:fs/promises";
@@ -17,6 +18,7 @@ import { claudeDefaultsOf } from "./host/models.ts";
 import { pathsFrom } from "./host/paths.ts";
 import { watchForUpdate } from "./host/update.ts";
 import { serve, type Island } from "./server.ts";
+import { createShells } from "./shell/shells.ts";
 import { openStore } from "./state/store.ts";
 
 const exit = (): void => {
@@ -66,6 +68,22 @@ const islandOf = (env: NodeJS.ProcessEnv): Island | undefined => {
   return Number.isInteger(port) && port > 0 && peers.size > 0 ? { host: listen.slice(0, at), port, peers } : undefined;
 };
 
+/* Starts desk-shells in a session of its own, so it stays when deskd stops;
+   where it is a unit of its own (NixOS), its host does. */
+const startHolder = (): void => {
+  if (process.env["DESK_SHELLS"] === "unit") {
+    return;
+  }
+  const holder = spawn(process.execPath, [fileURLToPath(new URL("shell/main.ts", import.meta.url))], {
+    detached: true,
+    stdio: ["ignore", "inherit", "inherit"],
+  });
+  holder.on("error", (error) => {
+    log(`desk-shells did not start: ${describe(error)}`);
+  });
+  holder.unref();
+};
+
 const main = async (): Promise<void> => {
   const paths = pathsFrom(process.env);
   await mkdir(paths.home, { recursive: true, mode: 0o700 });
@@ -96,6 +114,7 @@ const main = async (): Promise<void> => {
     env,
     agentPath,
     shell,
+    shells: createShells({ socket: paths.shellsSocket, start: startHolder, log }),
     claude: () => resolveExecutable("claude", env),
     ownToken: ownToken !== undefined,
     images,

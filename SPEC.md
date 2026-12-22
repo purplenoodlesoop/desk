@@ -242,11 +242,15 @@ them.
   without the file-system or terminal client capabilities (the agent uses its own
   tools), then `session/new`. The ACP session ID is stored with the tab; after a
   restart deskd sends `session/load` when the agent advertises `loadSession`, and
-  the agent replays the conversation. Reading that conversation therefore starts
-  the agent, so desk reads it only when the tab is opened, never ahead as it does
-  for Claude tabs: connecting starts no agent. Messages go as `session/prompt`,
+  the agent replays the conversation. Messages go as `session/prompt`,
   with images when the agent's `promptCapabilities.image` is set. Esc sends
   `session/cancel`.
+- **deskd keeps the conversation.** An agent can show an earlier conversation
+  only by running, so deskd keeps each agent tab's itself, item by item in its
+  database, a second behind at most. A kept one opens at once, is searched and is
+  loaded ahead like a Claude tab's, and starts nothing; the agent starts when its
+  tab is opened. A tab from before deskd kept them is kept from the first time it
+  is opened, and is not read ahead until then. It goes when its tab is closed.
 - **What shows.** `session/update` notifications fold into the Claude tab's
   pieces: message chunks stream as assistant text, thought chunks as thinking,
   `tool_call` and `tool_call_update` as one collapsed tool line (title, input,
@@ -367,12 +371,20 @@ reason and a **Sign in** button. The button opens a shell tab running
 | Event | Layout | Claude sessions | Shells |
 |---|---|---|---|
 | Window closed or app quit | kept | keep running; reopened as they are | keep running; output redrawn |
-| deskd restarted (upgrade, crash) | kept | process stops; resumed by ID on the next message; history from the transcript | restarted in their folders |
+| deskd restarted (upgrade, crash) | kept | process stops; resumed by ID on the next message; history from the transcript | keep running, with what they wrote meanwhile |
 | Logout or reboot | kept | as above | restarted in their folders |
 | Claude Code updated | kept | running sessions keep the binary they started with; new ones use the new binary | unaffected |
 
 A turn that was running when its process stopped is shown as interrupted. The
 next message continues the conversation.
+
+Shells are held by **desk-shells**, a small process of its own beside deskd,
+which deskd asks for them over a Unix socket (`shells.sock`,
+`proto/desk/v1/holder.proto`). deskd starts it the first time it needs one and
+finds it again after a restart; closing a tab ends its shell. A newer version
+takes its place once it holds no shell, so that contract only grows. On NixOS it
+is the unit `<deskd's unit>-shells`, since stopping deskd's unit ends everything
+deskd started; it runs confined exactly as its deskd does.
 
 ## Architecture
 
@@ -644,8 +656,7 @@ log says so.
 deskd runs through a stable link to the installed deskd. Installing a newer
 one moves the link and restarts nothing; deskd sees it and restarts into the
 newer one by itself at the first moment none of the owner's work would be cut
-short: no tab waits on the owner, no shell runs a program, and every tab that
-is working or running a background command is a program's (it carries a
+short: no tab waits on the owner, and every tab that is working or running a background command is a program's (it carries a
 `source` label). A machine whose programs never rest, such as loop's seats on
 forge, still updates.
 
@@ -657,12 +668,17 @@ owner's own tabs as much as for a program's: an update never cuts the owner's
 turn, but a restart they allowed (a switch, a stop) does, and nothing of it
 is left for them to take up by hand.
 
+desk.app replaces itself with a newly installed one the same way: when nobody is
+at the Mac (the screen is locked, or nothing was touched for ten minutes) it
+relaunches, in front if it was in front, behind the other apps if not, and in
+full screen if it was. A full-screen desk behind another app waits, since opening
+it would take the screen. Until then the sidebar offers "Relaunch to update".
+
 ## Search and spend
 
 - The palette finds text in every tab's conversation, the owner's messages and
   the replies, newest first, a few per tab. Choosing one shows the tab and
-  brings the message into view. Agent tabs are searched once their agent has
-  run.
+  brings the message into view.
 - Each Claude tab shows "week N%": its share of the weekly limit used this
   week. deskd adds up the cost Claude Code reports per turn for every tab and
   splits the limit's use so far between them by that cost, so use from outside
@@ -805,9 +821,12 @@ links to other machines the same way.
   or Esc anywhere: tooltips name the action alone, the composer says
   "Message" beside its send and stop buttons, and a queued message offers
   "Steer now". One switch, set where the form is chosen, says so.
-- **Nothing seen from the phone.** The phone moves no machine's window and
-  reports nothing as seen, so a tab read on the phone stays unseen on the
-  Mac.
+- **Read is read.** A tab open on the phone, with desk in front, is seen: a turn
+  that finished in it stops showing as unseen on every device. The phone moves
+  no machine's window and says nothing else about what is on screen.
+- **The keyboard comes up for the input box alone.** A tap on the conversation
+  leaves it down. Claude Code's suggested next prompt is taken with the ✓ beside
+  the input box, there being no Tab key.
 - **Notifications** while the app runs: a quiet persistent notification keeps
   it connected (a foreground service), and a tab that starts needing the
   owner notifies once; a tap opens it. What already waited when the phone

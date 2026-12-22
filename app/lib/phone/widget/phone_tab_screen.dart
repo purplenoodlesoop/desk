@@ -1,6 +1,7 @@
 import "dart:async";
 
 import "package:auto_route/auto_route.dart";
+import "package:caffeine/caffeine.dart";
 import "package:desk/app/glyph.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/claude/store/transcripts.dart";
@@ -66,14 +67,32 @@ class _Tab extends StatefulWidget {
 }
 
 class _TabState extends State<_Tab> {
+  Scope? _scope;
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
+        _scope = Caffeine.of(context);
         unawaited(context.fire(tabRead, widget.tab));
       }
     });
+  }
+
+  @override
+  void dispose() {
+    // After this frame: a store may not rebuild widgets while it is drawn.
+    if (_scope case final scope?) {
+      final tab = widget.tab;
+      scheduleMicrotask(() {
+        // A machine taken off the list goes with its tab.
+        if (!scope.isDisposed) {
+          unawaited(scope.fire(tabLeft, tab));
+        }
+      });
+    }
+    super.dispose();
   }
 
   @override

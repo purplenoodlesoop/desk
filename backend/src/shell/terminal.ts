@@ -7,7 +7,8 @@ import { append, contents, emptyTail } from "./tail.ts";
 export type TerminalEvents = {
   readonly output: (data: Buffer) => void;
   readonly exited: (exitCode: number) => void;
-  readonly title: (name: string) => void;
+  /** The program in the foreground, when it changes. */
+  readonly foreground: (name: string) => void;
 };
 
 export type TerminalSpec = {
@@ -22,13 +23,11 @@ export type TerminalSpec = {
 export type Terminal = {
   readonly write: (data: Uint8Array) => void;
   readonly resize: (columns: number, rows: number) => void;
-  readonly read: () => { readonly data: Buffer; readonly exited: boolean; readonly exitCode: number };
-  /** Whether a program runs in it: a command it was opened with, or anything but the shell at its prompt. */
-  readonly busy: () => boolean;
+  readonly read: () => { readonly data: Buffer; readonly foreground: string; readonly exited: boolean; readonly exitCode: number };
   readonly close: () => void;
 };
 
-const titleInterval = 1000;
+const foregroundInterval = 1000;
 
 export const openTerminal = (spec: TerminalSpec, events: TerminalEvents): Terminal => {
   const args = spec.command === undefined ? ["-l"] : ["-l", "-c", spec.command];
@@ -44,23 +43,23 @@ export const openTerminal = (spec: TerminalSpec, events: TerminalEvents): Termin
     tail: emptyTail,
     exited: false,
     exitCode: 0,
-    title: "",
+    foreground: "",
   };
-  const reportTitle = (): void => {
+  const reportForeground = (): void => {
     if (self.exited) {
       return;
     }
     try {
       const name = basename(pty.process);
-      if (name !== "" && name !== self.title) {
-        self.title = name;
-        events.title(name);
+      if (name !== "" && name !== self.foreground) {
+        self.foreground = name;
+        events.foreground(name);
       }
     } catch (error) {
       spec.log(`shell tab ${spec.tabId}: foreground process unknown: ${describe(error)}`);
     }
   };
-  const timer = setInterval(reportTitle, titleInterval);
+  const timer = setInterval(reportForeground, foregroundInterval);
   timer.unref();
   pty.onData((data) => {
     const chunk = Buffer.from(data, "utf8");
@@ -73,7 +72,7 @@ export const openTerminal = (spec: TerminalSpec, events: TerminalEvents): Termin
     clearInterval(timer);
     events.exited(exitCode);
   });
-  reportTitle();
+  reportForeground();
   return {
     write: (data) => {
       if (!self.exited) {
@@ -85,17 +84,7 @@ export const openTerminal = (spec: TerminalSpec, events: TerminalEvents): Termin
         pty.resize(columns, rows);
       }
     },
-    read: () => ({ data: contents(self.tail), exited: self.exited, exitCode: self.exitCode }),
-    busy: () => {
-      if (self.exited) {
-        return false;
-      }
-      try {
-        return spec.command !== undefined || basename(pty.process) !== basename(spec.shell);
-      } catch {
-        return true;
-      }
-    },
+    read: () => ({ data: contents(self.tail), foreground: self.foreground, exited: self.exited, exitCode: self.exitCode }),
     close: () => {
       clearInterval(timer);
       if (!self.exited) {

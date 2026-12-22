@@ -17,6 +17,7 @@ let
   protoFiles = lib.concatStringsSep " " [
     "desk/v1/claude.proto"
     "desk/v1/events.proto"
+    "desk/v1/holder.proto"
     "desk/v1/layout.proto"
     "desk/v1/shell.proto"
     "desk/v1/status.proto"

@@ -106,10 +106,15 @@ class _Field extends StatelessWidget {
   final List<String> commands;
 
   /// Claude Code's guess at the next prompt: shown in the empty field,
-  /// taken with Tab.
+  /// taken with Tab, or with a button where there is no such key.
   final String suggestion;
 
   bool get _suggesting => suggestion.isNotEmpty && !during;
+
+  void _take() => composer.field.value = TextEditingValue(
+    text: suggestion,
+    selection: TextSelection.collapsed(offset: suggestion.length),
+  );
 
   KeyEventResult _key(BuildContext context, KeyEvent event) {
     if (event is KeyUpEvent) {
@@ -146,10 +151,7 @@ class _Field extends StatelessWidget {
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.tab && empty && _suggesting) {
-      composer.field.value = TextEditingValue(
-        text: suggestion,
-        selection: TextSelection.collapsed(offset: suggestion.length),
-      );
+      _take();
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.tab && matches.isNotEmpty) {
@@ -223,6 +225,17 @@ class _Field extends StatelessWidget {
               ),
             ),
           ),
+          if (_suggesting && !KeyHints.shown)
+            ValueListenableBuilder(
+              valueListenable: composer.field,
+              builder: (context, value, _) => value.text.isEmpty
+                  ? ComposerButton(
+                      hint: const Hint.key("Use the suggestion", "⇥"),
+                      glyph: Glyph.check,
+                      onTap: _take,
+                    )
+                  : const SizedBox.shrink(),
+            ),
           if (ImageSource.pick case final pick?)
             ComposerButton(
               hint: const Hint.key("Attach images", ""),

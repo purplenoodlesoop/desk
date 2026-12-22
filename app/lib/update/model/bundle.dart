@@ -1,5 +1,7 @@
 import "dart:io";
 
+import "package:desk/update/model/presence.dart";
+
 class Bundle {
   const Bundle(this.app);
 
@@ -42,12 +44,21 @@ class Bundle {
   static String _read(ProcessResult result) =>
       result.exitCode == 0 ? "${result.stdout}".trim() : "";
 
-  Future<Never> relaunch() async {
+  /// Starts the installed desk in this one's place: in front when it is, else
+  /// behind whatever is, and in full screen when it was.
+  Future<Never> relaunch(Presence? presence) async {
     await Process.start("/bin/sh", [
       "-c",
-      r'sleep 1; /usr/bin/open "$0"',
+      r'sleep 1; exec /usr/bin/open "$@"',
+      "desk",
+      if (!(presence?.active ?? true)) "-g",
+      "-a",
       app,
+      if (presence?.fullScreen ?? false) ...["--args", fullScreenArg],
     ], mode: ProcessStartMode.detached);
     exit(0);
   }
+
+  /// Read by the window as it opens (MainFlutterWindow.swift).
+  static const fullScreenArg = "--full-screen";
 }

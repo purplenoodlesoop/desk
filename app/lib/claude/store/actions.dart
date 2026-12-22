@@ -7,6 +7,7 @@ import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:desk/link/model/call.dart";
 import "package:desk/link/store/calls.dart";
 import "package:desk/link/store/desk.dart";
+import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 
 final messageSent = Event<SendRequest>(debugLabel: "messageSent");
@@ -99,26 +100,30 @@ final claudeActions = Store<bool>.accum((ctx) {
   return true;
 }, debugLabel: "claudeActions");
 
-/// Each tab's models, asked for once its conversation is loaded: asking an
-/// agent starts it, and an agent's conversation loads only in an opened tab.
+/// Each opened tab's models, asked for once its conversation is loaded and it
+/// is on screen: asking an agent starts it, which only opening its tab may do.
 final models = Store<IMap<String, IList<Model>>>.accum((ctx) {
+  Stream<IMap<String, IList<Model>>> want() async* {
+    final loaded = transcripts(ctx);
+    final wanted = {...shownTabs(ctx), ?reading(ctx)}
+        .where((tab) => loaded[tab] is Loaded && !ctx.current.containsKey(tab))
+        .toIList();
+    if (wanted.isEmpty) {
+      return;
+    }
+    yield wanted.fold(
+      ctx.current,
+      (known, tab) => known.add(tab, const IListConst([])),
+    );
+    for (final tab in wanted) {
+      unawaited(modelsWanted(ctx, tab));
+    }
+  }
+
   ctx
-    ..on(transcripts, (all) async* {
-      final wanted = all.entries
-          .where((e) => e.value is Loaded && !ctx.current.containsKey(e.key))
-          .map((e) => e.key)
-          .toIList();
-      if (wanted.isEmpty) {
-        return;
-      }
-      yield wanted.fold(
-        ctx.current,
-        (known, tab) => known.add(tab, const IListConst([])),
-      );
-      for (final tab in wanted) {
-        unawaited(modelsWanted(ctx, tab));
-      }
-    })
+    ..on(transcripts, (_) => want())
+    ..on(shownTabs, (_) => want())
+    ..on(reading, (_) => want())
     ..on(modelsWanted, (tab) async* {
       try {
         final answer = await desk(ctx).claude

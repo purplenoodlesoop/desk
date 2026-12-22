@@ -5,6 +5,7 @@ class MainFlutterWindow: NSWindow {
   private let headless = ProcessInfo.processInfo.environment["DESK_HEADLESS"] == "1"
   private var awake: NSObjectProtocol?
   private var folders: FlutterMethodChannel?
+  private var presence: FlutterMethodChannel?
 
   override func awakeFromNib() {
     if #available(macOS 14.0, *) { NativeCaret.hide() }
@@ -56,6 +57,40 @@ class MainFlutterWindow: NSWindow {
       }
     }
     self.folders = folders
+
+    // Whether the owner is at the Mac, so an update relaunches desk unseen
+    // (lib/update/model/presence.dart).
+    let presence = FlutterMethodChannel(
+      name: "desk/presence",
+      binaryMessenger: flutterViewController.engine.binaryMessenger
+    )
+    presence.setMethodCallHandler { [weak self] call, result in
+      guard call.method == "now", let window = self, !window.headless else {
+        result(FlutterMethodNotImplemented)
+        return
+      }
+      let session = CGSessionCopyCurrentDictionary() as? [String: Any]
+      let anyInput = CGEventType(rawValue: ~0)!
+      result([
+        "idle": CGEventSource.secondsSinceLastEventType(
+          .combinedSessionState, eventType: anyInput),
+        "locked": session?["CGSSessionScreenIsLocked"] as? Bool ?? false,
+        "active": NSApp.isActive,
+        "fullScreen": window.styleMask.contains(.fullScreen),
+      ])
+    }
+    self.presence = presence
+
+    if !headless, CommandLine.arguments.contains("--full-screen") {
+      NotificationCenter.default.addObserver(
+        forName: NSApplication.didFinishLaunchingNotification, object: nil, queue: .main
+      ) { [weak self] _ in
+        DispatchQueue.main.async {
+          guard let window = self, !window.styleMask.contains(.fullScreen) else { return }
+          window.toggleFullScreen(nil)
+        }
+      }
+    }
 
     super.awakeFromNib()
   }

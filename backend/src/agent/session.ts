@@ -19,7 +19,7 @@ import type { Tasks } from "../claude/tasks.ts";
 import { createTranscript } from "../claude/transcript.ts";
 import * as pulse from "../claude/liveness.ts";
 import type { Environment } from "../gate/environment.ts";
-import { ClaudeTabStateSchema, type ClaudeTabState } from "../gen/desk/v1/claude_pb.js";
+import { ClaudeTabStateSchema, type ClaudeTabState, type Item } from "../gen/desk/v1/claude_pb.js";
 import type { Images } from "../host/images.ts";
 import { describe, type Log } from "../host/log.ts";
 import type { AgentBinding } from "../layout/workspace.ts";
@@ -48,7 +48,11 @@ const commandsEveryMs = 2000;
 
 export type AgentSessionEvents = Omit<SessionEvents, "binding"> & {
   readonly binding: (patch: Partial<Omit<AgentBinding, "kind" | "agentId">>) => void;
+  /** Items of the conversation, new or changed, to keep at their places. */
+  readonly keep: (items: readonly { readonly position: number; readonly item: Item }[]) => void;
 };
+
+const keepEveryMs = 1000;
 
 export type AgentSessionInit = {
   readonly tabId: string;
@@ -58,6 +62,8 @@ export type AgentSessionInit = {
   readonly instructions?: string | undefined;
   readonly queue: queueOps.Queue;
   readonly draft: Draft;
+  /** The conversation deskd kept, read when it is first needed. */
+  readonly kept: () => readonly Item[];
 };
 
 type Live = { readonly link: AgentLink; readonly sessionId: string; readonly images: boolean };
@@ -107,7 +113,46 @@ const quietly = (task: Promise<unknown>): Promise<void> =>
 
 export const createAgentSession = (context: AgentSessionContext, init: AgentSessionInit, events: AgentSessionEvents): Session => {
   const keepImage = (mediaType: string, data: Uint8Array): string => context.images.put(mediaType, data).file;
-  const transcript = createTranscript(keepImage);
+  const kept = { recalled: false, whole: false, changed: new Set<string>(), timer: undefined as NodeJS.Timeout | undefined };
+
+  /* Written a moment after it changes, and only once the conversation is whole
+     here: one the agent is still replaying would be kept in part. */
+  const keepChanged = (): void => {
+    clearTimeout(kept.timer);
+    kept.timer = undefined;
+    if (!kept.whole || kept.changed.size === 0) {
+      return;
+    }
+    const items = transcript.items().flatMap((item, position) => (kept.changed.has(item.id) ? [{ position, item }] : []));
+    kept.changed.clear();
+    events.keep(items);
+  };
+
+  const keepSoon = (): void => {
+    if (kept.timer === undefined) {
+      kept.timer = setTimeout(keepChanged, keepEveryMs);
+      kept.timer.unref();
+    }
+  };
+
+  const transcript = createTranscript(keepImage, (id) => {
+    kept.changed.add(id);
+    keepSoon();
+  });
+
+  /** The conversation as deskd kept it, if it did, before anything reads or adds to it. */
+  const recall = (): void => {
+    if (kept.recalled) {
+      return;
+    }
+    kept.recalled = true;
+    const items = init.kept();
+    if (items.length > 0) {
+      transcript.restore(items);
+      kept.whole = true;
+    }
+  };
+
   const self: {
     phase: Phase;
     working: boolean;
@@ -454,6 +499,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
   };
 
   const start = async (): Promise<Live | undefined> => {
+    recall();
     const agent = context.agent();
     if (agent === undefined) {
       fail(`${init.binding.agentId} is no longer a configured agent`, false);
@@ -516,6 +562,8 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
       }
       const live: Live = { link, sessionId, images: initialized.agentCapabilities?.promptCapabilities?.image === true };
       self.phase = { kind: "open", live };
+      kept.whole = true;
+      keepSoon();
       watchCommands(live.link);
       context.log(`agent tab ${init.tabId}: ${agent.name} session ${sessionId} open${self.reported.model === undefined ? "" : `, model ${self.reported.model.value}`}`);
       if (self.interruptedAtLoad) {
@@ -575,9 +623,18 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
 
   return {
     state,
-    history: () => (self.sessionId === undefined && !self.interruptedAtLoad ? Promise.resolve() : quietly(live())),
-    items: () => transcript.items(),
-    prompts: () => Promise.resolve(transcript.prompts()),
+    history: () => {
+      recall();
+      return kept.whole || (self.sessionId === undefined && !self.interruptedAtLoad) ? Promise.resolve() : quietly(live());
+    },
+    items: () => {
+      recall();
+      return transcript.items();
+    },
+    prompts: () => {
+      recall();
+      return Promise.resolve(transcript.prompts());
+    },
     send: async (text, images) => {
       const target = await live();
       if (images.length > 0 && !target.images) {
@@ -688,6 +745,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
       self.phase = { kind: "closed" };
       unwatchCommands();
       processGone("The tab was closed during this turn.");
+      keepChanged();
       target?.link.close();
     },
   };

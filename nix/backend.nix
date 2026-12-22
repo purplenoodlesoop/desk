@@ -129,6 +129,7 @@ let
       mkdir -p $out/lib/deskd $out/bin
       cp -r package.json src drizzle node_modules $out/lib/deskd/
       makeWrapper ${nodejs}/bin/node $out/bin/deskd --add-flags $out/lib/deskd/src/main.ts ${lib.optionalString pkgs.stdenv.hostPlatform.isDarwin "--set DESK_EMOJI_TOOL ${emojiTool}"}
+      makeWrapper ${nodejs}/bin/node $out/bin/desk-shells --add-flags $out/lib/deskd/src/shell/main.ts
       runHook postInstall
     '';
     meta = {

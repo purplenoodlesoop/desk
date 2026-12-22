@@ -160,6 +160,7 @@ export const workspaceSnapshot = (
   markOf: (tabId: string) => Mark,
   activityOf: (tabId: string) => Activity,
   agents: readonly KnownAgent[],
+  keptOf: (tabId: string) => boolean = () => false,
 ): WorkspaceSnapshot =>
   create(WorkspaceSnapshotSchema, {
     projects: workspace.projects.map((project) => {
@@ -185,6 +186,7 @@ export const workspaceSnapshot = (
             activity: activityOf(tab.id),
             ...agentFields(tab.binding, agents),
             labels: { ...tab.labels },
+            kept: keptOf(tab.id),
           });
         }),
         focusedTab: project.focusedTab ?? "",
