@@ -91,7 +91,9 @@ void main() {
     events = _Events();
     final server = Server.create(services: [_Workspace(), _Status(), events]);
     await server.serve(address: InternetAddress.loopbackIPv4, port: 0);
-    addTearDown(server.shutdown);
+    // Not waited for: grpc's server can wait for ever on a connection cut
+    // under it a moment before.
+    addTearDown(() => server.shutdown().ignore());
     network = _Network(
       await ServerSocket.bind(InternetAddress.loopbackIPv4, 0),
       server.port ?? 0,

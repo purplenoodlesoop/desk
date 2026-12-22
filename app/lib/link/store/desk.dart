@@ -40,7 +40,7 @@ final class Desk {
   static Store<Desk> at(String host, int port) => Store<Desk>.accum((ctx) {
     final client = Desk.remote(host, port);
     ctx.on(ctx.dispose, (_) async* {
-      await client.channel.shutdown();
+      await client.channel.terminate();
     });
     return client;
   }, debugLabel: "desk at $host:$port");
@@ -68,8 +68,9 @@ final class Desk {
 
 final desk = Store<Desk>.accum((ctx) {
   final client = Desk.local();
+  // Cut, not shut down: that waits for the event stream, which never ends.
   ctx.on(ctx.dispose, (_) async* {
-    await client.channel.shutdown();
+    await client.channel.terminate();
   });
   return client;
 }, debugLabel: "desk");

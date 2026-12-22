@@ -94,7 +94,9 @@ void main() {
     final claude = _Claude();
     final server = Server.create(services: [service, claude]);
     await server.serve(address: "127.0.0.1", port: 0);
-    addTearDown(server.shutdown);
+    // Not waited for: grpc's server can wait for ever on a connection cut
+    // under it a moment before.
+    addTearDown(() => server.shutdown().ignore());
     final scope = Scope(
       overrides: {
         desk.overrideWith(Desk.at("127.0.0.1", server.port ?? 0)),
