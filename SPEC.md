@@ -177,8 +177,9 @@ Nerd Font Mono 14 for shells and code. No light mode in 0.1.0.
   session waits, even with the window closed.
 - The tab card's header shows the session's name, model, effort, permission mode,
   context meter and state (idle, working, waiting for you, failed). Model, effort
-  and permission mode can be switched from the header; models come from the
-  session's own list of supported models, then any model typed in by its id
+  and permission mode can be switched from the header; models come from
+  Claude Code's own list, the same for every Claude tab (asking for it never
+  starts a tab's session), then any model typed in by its id
   ("Other model…"), which deskd remembers and offers every tab after: a new
   release works by its id before Claude Code's list names it. The header shows
   the model that actually runs.

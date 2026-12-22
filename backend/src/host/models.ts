@@ -22,6 +22,28 @@ export const offeredModels = (
   return [...listed, ...extra.map((id) => ({ value: id, displayName: id, description: "", supportedEffortLevels: [...efforts] }))];
 };
 
+type Listing = Promise<readonly ModelInfo[] | undefined>;
+
+export const createModelList = (probe: () => Listing) => {
+  const self = { listing: undefined as Listing | undefined };
+  const keep = (listing: Listing): Listing => {
+    self.listing = listing;
+    const forget = (): void => {
+      if (self.listing === listing) {
+        self.listing = undefined;
+      }
+    };
+    listing.then((models) => {
+      if (models === undefined) {
+        forget();
+      }
+    }, forget);
+    return listing;
+  };
+  return async (running: Listing | undefined): Promise<readonly ModelInfo[]> =>
+    (await (running === undefined ? (self.listing ?? keep(probe())) : keep(running))) ?? [];
+};
+
 /** A model chosen by id joins the remembered ones, newest first. */
 export const rememberModel = (remembered: readonly string[], id: string): readonly string[] =>
   id === "" ? remembered : [id, ...remembered.filter((each) => each !== id)].slice(0, kept);

@@ -94,7 +94,7 @@ export type Session = {
   readonly setPermissionMode: (mode: string) => Promise<void>;
   readonly setModel: (model: string) => Promise<void>;
   readonly setEffort: (effort: string) => Promise<void>;
-  readonly models: () => Promise<readonly ModelInfo[]>;
+  readonly models: () => Promise<readonly ModelInfo[]> | undefined;
   readonly reconnectMcp: (name: string) => Promise<void>;
   readonly toggleMcp: (name: string, enabled: boolean) => Promise<void>;
   readonly saveDraft: (draft: Draft) => void;
@@ -1030,7 +1030,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
       events.binding({ effort: parsed });
       emitState();
     },
-    models: async () => (await live()).query.supportedModels(),
+    models: () => openLive()?.query.supportedModels(),
     reconnectMcp: async (name) => {
       const target = await live();
       await target.query.reconnectMcpServer(name);

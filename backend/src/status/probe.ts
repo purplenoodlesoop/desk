@@ -1,8 +1,8 @@
-import type { AccountInfo, SDKControlGetUsageResponse, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { AccountInfo, ModelInfo, SDKControlGetUsageResponse, SDKUserMessage } from "@anthropic-ai/claude-agent-sdk";
 import { createChannel } from "../claude/channel.ts";
 import { describe } from "../host/log.ts";
 import { sessionOptions } from "../claude/options.ts";
-import type { Sdk } from "../claude/sdk.ts";
+import type { ClaudeQuery, Sdk } from "../claude/sdk.ts";
 import { judgeAccount } from "../gate/account.ts";
 import type { Environment } from "../gate/environment.ts";
 
@@ -19,7 +19,7 @@ export type Probed = {
   readonly report: SDKControlGetUsageResponse;
 };
 
-export const probeUsage = async (deps: ProbeDeps): Promise<Probed | undefined> => {
+const probe = async <T>(deps: ProbeDeps, what: string, ask: (query: ClaudeQuery, account: AccountInfo) => Promise<T>): Promise<T | undefined> => {
   const claude = await deps.claude();
   if (claude === undefined) {
     return undefined;
@@ -36,7 +36,7 @@ export const probeUsage = async (deps: ProbeDeps): Promise<Probed | undefined> =
         permissionMode: undefined,
         model: undefined,
         effort: undefined,
-        canUseTool: () => Promise.resolve({ behavior: "deny", message: "desk's usage probe runs no tools" }),
+        canUseTool: () => Promise.resolve({ behavior: "deny", message: "desk's probe runs no tools" }),
         stderr: () => undefined,
         onEffort: () => undefined,
       }),
@@ -48,13 +48,20 @@ export const probeUsage = async (deps: ProbeDeps): Promise<Probed | undefined> =
     if (judgeAccount(account).kind !== "admitted") {
       return undefined;
     }
-    const report = await query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true });
-    return { account, report };
+    return await ask(query, account);
   } catch (error: unknown) {
-    deps.log(`usage probe failed: ${describe(error)}`);
+    deps.log(`${what} probe failed: ${describe(error)}`);
     return undefined;
   } finally {
     input.end();
     query.close();
   }
 };
+
+export const probeUsage = (deps: ProbeDeps): Promise<Probed | undefined> =>
+  probe(deps, "usage", async (query, account) => ({
+    account,
+    report: await query.usage_EXPERIMENTAL_MAY_CHANGE_DO_NOT_RELY_ON_THIS_API_YET({ skipBehaviors: true }),
+  }));
+
+export const probeModels = (deps: ProbeDeps): Promise<readonly ModelInfo[] | undefined> => probe(deps, "models", (query) => query.supportedModels());

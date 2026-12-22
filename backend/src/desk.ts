@@ -23,7 +23,7 @@ import { readAuthStatus } from "./host/auth-status.ts";
 import type { Images } from "./host/images.ts";
 import { describe, type Log } from "./host/log.ts";
 import { byProgram, mayUpdate, resumeText, toResume } from "./host/update.ts";
-import { offeredModels, readModels, rememberModel, writeModels } from "./host/models.ts";
+import { createModelList, offeredModels, readModels, rememberModel, writeModels } from "./host/models.ts";
 import type { Paths } from "./host/paths.ts";
 import type { Edge } from "./layout/tree.ts";
 import * as layout from "./layout/workspace.ts";
@@ -37,7 +37,7 @@ import { applyRateLimit, applyUsageReport, emptyUsage, lift, nextLift, sendsStop
 import { keepTabs, recordTurn, shareOf } from "./status/spend.ts";
 import { search, type Hit } from "./claude/search.ts";
 import { judgeRateLimit } from "./gate/limit.ts";
-import { probeUsage } from "./status/probe.ts";
+import { probeModels, probeUsage, type ProbeDeps } from "./status/probe.ts";
 
 export type DeskDeps = {
   readonly store: Store;
@@ -347,11 +347,15 @@ export const createDesk = (deps: DeskDeps) => {
     }
   };
 
+  const probeDeps: ProbeDeps = { sdk: deps.sdk, env: deps.env, claude: deps.claude, cwd: deps.paths.home, log: deps.log };
+
+  const claudeModels = createModelList(() => (self.signIn.verdict.kind === "admitted" ? probeModels(probeDeps) : Promise.resolve(undefined)));
+
   const reportFromProbe = async (): Promise<SDKControlGetUsageResponse | undefined> => {
     if (self.signIn.verdict.kind !== "admitted") {
       return undefined;
     }
-    const probed = await probeUsage({ sdk: deps.sdk, env: deps.env, claude: deps.claude, cwd: deps.paths.home, log: deps.log });
+    const probed = await probeUsage(probeDeps);
     return probed?.report;
   };
 
@@ -733,8 +737,10 @@ export const createDesk = (deps: DeskDeps) => {
     agents: (): readonly KnownAgent[] => self.agents,
     /** A tab's models: Claude Code's list, then ids it does not list yet. */
     listModels: async (tabId: string): Promise<readonly ModelInfo[]> => {
-      const listed = await sessionOrThrow(tabId).models();
-      return self.sessions.has(tabId) ? offeredModels(listed, self.models, deps.claudeDefaults?.model ?? "claude-opus-5-6") : listed;
+      const listed = sessionOrThrow(tabId).models();
+      return self.sessions.has(tabId)
+        ? offeredModels(await claudeModels(listed), self.models, deps.claudeDefaults?.model ?? "claude-opus-5-6")
+        : ((await listed) ?? []);
     },
     /** Sets a tab's model; an id typed in by hand is remembered for every tab. */
     setModel: async (tabId: string, model: string): Promise<void> => {

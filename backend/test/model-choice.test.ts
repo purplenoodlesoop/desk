@@ -4,7 +4,7 @@ import fc from "fast-check";
 import type { KnownAgent } from "../src/agent/registry.ts";
 import { modelMatches } from "../src/claude/session.ts";
 import { inNixStore, updatablesOf, updateDue, updateOne, type UpdateDeps } from "../src/host/agent-updates.ts";
-import { claudeDefaultsOf, offeredModels, rememberModel } from "../src/host/models.ts";
+import { claudeDefaultsOf, createModelList, offeredModels, rememberModel } from "../src/host/models.ts";
 import { initMessage, sdkMessage, settle } from "./fake-sdk.ts";
 import { freshBinding, harness } from "./session-harness.ts";
 
@@ -96,6 +96,35 @@ await test("a tab is offered Claude Code's models, then the default and ids type
   );
   assert.deepEqual(rememberModel(["a", "b"], "b"), ["b", "a"]);
   assert.equal(rememberModel(Array.from({ length: 30 }, (_, i) => `m${String(i)}`), "new").length, 20);
+});
+
+await test("asking a closed tab for its models starts no Claude Code; an open one answers from its own", async () => {
+  const { session, processes } = harness({ binding: { ...freshBinding, sessionId: "finished" } });
+  assert.equal(session.models(), undefined);
+  await settle();
+  assert.equal(processes.length, 0);
+  await session.send("hi", [], false);
+  assert.deepEqual(await session.models(), []);
+  assert.equal(processes.length, 1);
+  session.close();
+});
+
+const model = (value: string) => ({ value, displayName: value, description: "" });
+
+await test("every tab asking at once shares one probe, a running session's list replaces it, and a failed one is asked again", async () => {
+  const answers = [undefined, [model("opus")], [model("never")]];
+  const state = { probes: 0 };
+  const list = createModelList(() => {
+    state.probes += 1;
+    return Promise.resolve(answers[state.probes - 1]);
+  });
+  assert.deepEqual(await list(undefined), []);
+  await settle();
+  assert.deepEqual(await Promise.all(Array.from({ length: 29 }, () => list(undefined))), Array.from({ length: 29 }, () => [model("opus")]));
+  assert.equal(state.probes, 2);
+  assert.deepEqual(await list(Promise.resolve([model("fable")])), [model("fable")]);
+  assert.deepEqual(await list(undefined), [model("fable")]);
+  assert.equal(state.probes, 2);
 });
 
 const agent = (id: string, extra: Partial<KnownAgent>): KnownAgent => ({ id, name: id, command: id, args: [], signIn: "", path: `/bin/${id}`, ...extra });
