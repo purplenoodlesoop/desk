@@ -37,7 +37,8 @@ export type SessionContext = {
   readonly sdk: Sdk;
   readonly env: Environment;
   readonly claude: () => Promise<string | undefined>;
-  readonly admitNew: () => Verdict;
+  /** Whether Claude may run here; settles once the sign-in has been read. */
+  readonly admitNew: () => Promise<Verdict>;
   readonly stopped: () => Stop;
   readonly onRateLimit: (info: SDKRateLimitInfo) => void;
   readonly onAccount: (account: AccountInfo) => void;
@@ -824,7 +825,7 @@ export const createSession = (context: SessionContext, init: SessionInit, events
 
   const start = async (): Promise<Live | undefined> => {
     await loadHistory();
-    const admission = context.admitNew();
+    const admission = await context.admitNew();
     if (admission.kind === "refused") {
       refuse(admission.reason);
       return undefined;

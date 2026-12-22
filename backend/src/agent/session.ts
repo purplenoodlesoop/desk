@@ -33,6 +33,8 @@ import { argsFor, trusting, type KnownAgent } from "./registry.ts";
 import { createUpdates } from "./updates.ts";
 
 export type AgentSessionContext = {
+  /** Settles once the configured agents have been read. */
+  readonly known: () => Promise<unknown>;
   readonly agent: () => KnownAgent | undefined;
   readonly env: Environment;
   readonly images: Images;
@@ -500,6 +502,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
 
   const start = async (): Promise<Live | undefined> => {
     recall();
+    await context.known();
     const agent = context.agent();
     if (agent === undefined) {
       fail(`${init.binding.agentId} is no longer a configured agent`, false);

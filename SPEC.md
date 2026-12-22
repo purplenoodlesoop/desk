@@ -666,7 +666,8 @@ sent one message saying its turn was cut by a restart and to carry on from
 where it stopped, which takes its session up again by ID. That holds for the
 owner's own tabs as much as for a program's: an update never cuts the owner's
 turn, but a restart they allowed (a switch, a stop) does, and nothing of it
-is left for them to take up by hand.
+is left for them to take up by hand. A session asked for while deskd is still
+reading the sign-in and the agents waits for them; it is never refused for that.
 
 desk.app replaces itself with a newly installed one the same way: when nobody is
 at the Mac (the screen is locked, or nothing was touched for ten minutes) it

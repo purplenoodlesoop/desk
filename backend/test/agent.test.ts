@@ -47,6 +47,7 @@ const open = (scenario: string, opening: Opening = {}): Run => {
   const kept: Item[] = [];
   const session = createAgentSession(
     {
+      known: () => Promise.resolve(),
       agent: () => ({
         id: "fake",
         name: "Fake",

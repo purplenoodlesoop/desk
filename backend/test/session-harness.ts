@@ -44,7 +44,7 @@ export const harness = (options: {
       sdk: fake.sdk,
       env: options.env ?? {},
       claude: () => Promise.resolve(claudePath),
-      admitNew: () => admitted,
+      admitNew: () => Promise.resolve(admitted),
       stopped: () => ({ kind: "none" }),
       onRateLimit: () => undefined,
       onAccount: () => undefined,

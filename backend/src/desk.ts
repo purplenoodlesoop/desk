@@ -161,6 +161,11 @@ export const createDesk = (deps: DeskDeps) => {
     liftTimer: undefined as NodeJS.Timeout | undefined,
   };
 
+  /* What a starting session needs and deskd reads only as it starts: one
+     asked for before then (a turn a restart cut, a program that was waiting
+     for deskd) waits for it, and is never refused for deskd's own sake. */
+  const firstRead = { signIn: Promise.withResolvers<true>(), agents: Promise.withResolvers<true>() };
+
   const background =
     (task: () => Promise<void>) =>
     (): void => {
@@ -405,7 +410,10 @@ export const createDesk = (deps: DeskDeps) => {
         sdk: deps.sdk,
         env: deps.env,
         claude: deps.claude,
-        admitNew: () => self.signIn.verdict,
+        admitNew: async () => {
+          await firstRead.signIn.promise;
+          return self.signIn.verdict;
+        },
         stopped: () => sendsStopped(self.usage, deps.now()),
         onRateLimit,
         onAccount,
@@ -489,6 +497,7 @@ export const createDesk = (deps: DeskDeps) => {
     const { agentId } = tab.binding;
     const session = createAgentSession(
       {
+        known: () => firstRead.agents.promise,
         agent: () => agentOf(agentId),
         env: agentEnv(),
         images: deps.images,
@@ -720,10 +729,16 @@ export const createDesk = (deps: DeskDeps) => {
       }
     }
     background(() => deps.shells.keepOnly((tabId) => layout.findTab(self.stored.workspace, tabId) !== undefined))();
-    background(refreshAgents)();
+    background(() =>
+      refreshAgents().finally(() => {
+        firstRead.agents.resolve(true);
+      }),
+    )();
     setInterval(background(refreshAgents), agentsCheckMs).unref();
     background(async () => {
-      await checkSignIn();
+      await checkSignIn().finally(() => {
+        firstRead.signIn.resolve(true);
+      });
       await pollUsage();
     })();
     setInterval(background(checkSignIn), signInCheckMs).unref();
