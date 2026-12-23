@@ -266,13 +266,14 @@ them.
   `session_info_update` as the tab's name. The status line, queue, drafts,
   recall, attention, the working and waiting counts and notifications work as in
   a Claude tab. Messages sent during a turn are queued for the next one: ACP has
-  no steering. The model can be switched from the header when the agent reports a
-  model option or takes a model on its command line, and the effort when it takes
-  one there (Kiro). An agent that takes them only at its start is started again
-  on the same conversation; during a turn, or while a command it left runs, that
-  waits. A Kiro tab given no effort starts at high, and the header shows the
-  effort Kiro says it runs at. Permission modes, MCP servers and runs are Claude
-  Code's and not shown.
+  no steering. The model and the effort can be switched from the header when the
+  agent reports them as session options (`model`, `thought_level`). The owner's
+  Kiro tabs run on its engine that does (`--agent-engine v3`), and a new one
+  starts on Opus 5.5 at high; its `auto` takes no effort. A tab a program opened
+  (loop) gets both on Kiro's command line, on the engine before; another choice
+  there starts Kiro again on the same conversation, after the turn and after any
+  command it left running. The header shows what Kiro says it runs at. Permission
+  modes, MCP servers and runs are Claude Code's and not shown.
 - **Permission requests** (`session/request_permission`) appear inline with
   Allow and Deny, answered with the agent's allow-once or reject-once option.
   Until answered, the turn waits. In a tab a program opened with permissions

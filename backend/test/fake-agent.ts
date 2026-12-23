@@ -1,6 +1,6 @@
 import { Readable, Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
-import { agent, ndJsonStream, PROTOCOL_VERSION, RequestError, type AgentContext, type ContentBlock, type SessionUpdate } from "@agentclientprotocol/sdk";
+import { agent, ndJsonStream, PROTOCOL_VERSION, RequestError, type AgentContext, type ContentBlock, type SessionConfigOption, type SessionUpdate } from "@agentclientprotocol/sdk";
 
 const scenario = process.argv[2] ?? "turn";
 
@@ -20,6 +20,39 @@ const configOptions = [
       { value: "other/model", name: "Other / Model" },
     ],
   },
+];
+
+/* An agent that switches model and effort while it runs, as Kiro's newer
+   engine: each model has its own efforts, and "auto" has none. */
+const live = { model: "auto", effort: "medium" };
+
+const levels = ["low", "medium", "high"];
+
+const liveOptions = (): SessionConfigOption[] => [
+  {
+    id: "model",
+    name: "Model",
+    category: "model",
+    type: "select",
+    currentValue: live.model,
+    options: [
+      { value: "auto", name: "auto", _meta: { kiro: { hasEffort: false } } },
+      { value: "big", name: "big", _meta: { kiro: { hasEffort: true, effortLevels: levels } } },
+      { value: "small", name: "small", _meta: { kiro: { hasEffort: true, effortLevels: levels } } },
+    ],
+  },
+  ...(live.model === "auto"
+    ? []
+    : [
+        {
+          id: "effortLevel",
+          name: "Effort",
+          category: "thought_level",
+          type: "select" as const,
+          currentValue: live.effort,
+          options: levels.map((level) => ({ value: level, name: level })),
+        },
+      ]),
 ];
 
 const cancelled: { resolve: () => void } = { resolve: () => undefined };
@@ -82,6 +115,14 @@ const scenarios: Readonly<Record<string, (client: AgentContext, prompt: readonly
     await say(client, text(`${JSON.stringify(process.argv.slice(3))};`));
     return "end_turn";
   },
+  lost: async (client) => {
+    await say(client, text(JSON.stringify(process.argv.slice(3))));
+    return "end_turn";
+  },
+  live: async (client) => {
+    await say(client, text(`${process.argv.slice(3).join(" ")} ${live.model} ${live.effort};`));
+    return "end_turn";
+  },
   /* The text blocks of each prompt, as the agent received them. */
   prompt: async (client, prompt) => {
     await say(client, text(JSON.stringify(prompt.flatMap((block) => (block.type === "text" ? [block.text] : [])))));
@@ -110,7 +151,7 @@ const respond = scenarios[scenario] ?? scenarios["turn"];
 agent({ name: "fake" })
   .onRequest("initialize", () => ({
     protocolVersion: PROTOCOL_VERSION,
-    agentCapabilities: { loadSession: scenario === "kiro", promptCapabilities: { image: true } },
+    agentCapabilities: { loadSession: scenario === "kiro" || scenario === "lost" || scenario === "live", promptCapabilities: { image: true } },
     authMethods: [{ id: "login", name: "Log in" }],
   }))
   .onRequest("session/new", () => {
@@ -118,12 +159,29 @@ agent({ name: "fake" })
       throw RequestError.authRequired();
     }
     /* An agent that reports its model the older way, as Kiro does. */
+    if (scenario === "live") {
+      return { sessionId, configOptions: liveOptions() };
+    }
     if (scenario === "legacy" || scenario === "kiro") {
       return { sessionId, ...legacyModels() };
     }
     return { sessionId, configOptions };
   })
-  .onRequest("session/load", () => legacyModels())
+  .onRequest("session/load", () => {
+    if (scenario === "lost") {
+      throw RequestError.internalError("Session not found");
+    }
+    return scenario === "live" ? { configOptions: liveOptions() } : legacyModels();
+  })
+  .onRequest("session/set_config_option", ({ params }) => {
+    if (params.configId === "model") {
+      live.model = String(params.value);
+      live.effort = "medium";
+    } else {
+      live.effort = String(params.value);
+    }
+    return { configOptions: liveOptions() };
+  })
   .onRequest("session/prompt", async ({ client, params }) => ({
     stopReason: respond === undefined ? "end_turn" : await respond(client, params.prompt),
   }))

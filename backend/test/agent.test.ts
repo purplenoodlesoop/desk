@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
 import fc from "fast-check";
 import { argsFor, signInAt, type AgentSpec } from "../src/agent/registry.ts";
 import { createAgentSession } from "../src/agent/session.ts";
@@ -30,7 +31,7 @@ type Run = {
 
 type Opening = {
   readonly env?: Readonly<Record<string, string>>;
-  readonly flags?: Pick<AgentSpec, "modelFlag" | "effortFlag" | "trustArgs" | "efforts" | "effort">;
+  readonly flags?: Pick<AgentSpec, "modelFlag" | "effortFlag" | "trustArgs" | "liveArgs" | "model" | "effort">;
   readonly model?: string;
   readonly effort?: string;
   readonly permissionMode?: string;
@@ -335,7 +336,9 @@ await test("a tab's instructions lead the first prompt of its session, and only 
   }
 });
 
-const kiro = { modelFlag: "--model", effortFlag: "--effort", efforts: ["low", "medium", "high"], effort: "high" };
+const kiro = { modelFlag: "--model", effortFlag: "--effort", effort: "high" };
+
+const liveKiro = { ...kiro, liveArgs: ["--live"], model: "big" };
 
 const asked = async (run: Run, text: string): Promise<void> => {
   const before = assistantText(run);
@@ -380,10 +383,82 @@ await test("an effort chosen during a turn waits for its end, and the queued mes
   try {
     await run.session.send("one", [], false);
     await run.session.send("two", [], false);
+    const told = async (): Promise<boolean> => ((await run.session.models()) ?? []).some((model) => model.supportedEffortLevels?.includes("low"));
+    while (!(await told())) {
+      await delay(5);
+    }
     await run.session.setEffort("low");
     assert.equal(run.session.state().effort, "low");
     await until("both answers", () => idle(run) && assistantText(run).split(";").length === 3);
     assert.equal(assistantText(run), `["--effort","high"];["--effort","low"];`);
+  } finally {
+    run.session.close();
+  }
+});
+
+await test("the owner's tab of an agent that switches while it runs starts without flags, on the agent's usual model and effort", async () => {
+  const run = open("live", { flags: liveKiro });
+  try {
+    await asked(run, "one");
+    assert.equal(assistantText(run), "--live big high;");
+    assert.equal(run.session.state().model, "big");
+    assert.equal(run.session.state().effort, "high");
+    const offered = (await run.session.models()) ?? [];
+    assert.deepEqual(offered.map((model) => [model.value, model.supportedEffortLevels]), [
+      ["auto", []],
+      ["big", ["low", "medium", "high"]],
+      ["small", ["low", "medium", "high"]],
+    ]);
+  } finally {
+    run.session.close();
+  }
+});
+
+await test("it switches while it runs, and the effort holds through another model and one that takes none", async () => {
+  const run = open("live", { flags: liveKiro });
+  try {
+    await run.session.setEffort("low");
+    await run.session.setModel("small");
+    await asked(run, "one");
+    await run.session.setModel("auto");
+    assert.equal(run.session.state().effort, "");
+    await assert.rejects(run.session.setEffort("high"), /no effort setting for this model/u);
+    await run.session.setModel("big");
+    await asked(run, "two");
+    assert.equal(assistantText(run), "--live small low;--live big low;");
+    await assert.rejects(run.session.setEffort("huge"), /does not take the effort huge/u);
+  } finally {
+    run.session.close();
+  }
+});
+
+await test("a reloaded tab without a choice of its own keeps the model its session has", async () => {
+  const run = open("live", { flags: liveKiro, sessionId: "fake-session" });
+  try {
+    await asked(run, "one");
+    assert.equal(run.session.state().model, "auto");
+  } finally {
+    run.session.close();
+  }
+});
+
+await test("a program's tab of such an agent is started with the flags", async () => {
+  const run = open("args", { flags: { ...liveKiro, trustArgs: ["--trust"] }, model: "small", effort: "low", permissionMode: "bypassPermissions" });
+  try {
+    await asked(run, "one");
+    assert.deepEqual(JSON.parse(assistantText(run)), ["--model", "small", "--effort", "low", "--trust"]);
+  } finally {
+    run.session.close();
+  }
+});
+
+await test("a session that cannot be reloaded gives way to a new one, whose agent still has its flags", async () => {
+  const run = open("lost", { flags: kiro, sessionId: "gone" });
+  try {
+    await asked(run, "one");
+    assert.deepEqual(JSON.parse(assistantText(run)), ["--effort", "high"]);
+    assert.equal(run.session.items().filter((item) => item.content.case === "notice").length, 1);
+    assert.equal(run.session.state().sessionId, "fake-session");
   } finally {
     run.session.close();
   }

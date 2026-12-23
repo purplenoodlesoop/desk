@@ -1,16 +1,20 @@
 import type { SessionConfigOption, SessionConfigSelectOption } from "@agentclientprotocol/sdk";
 import { z } from "zod";
 
-export type ModelChoice = { readonly value: string; readonly name: string };
+export type ModelChoice = { readonly value: string; readonly name: string; readonly efforts?: readonly string[] };
+
+/** An effort the agent switches while it runs, and those its present model takes. */
+export type EffortOption = { readonly configId: string; readonly current: string; readonly choices: readonly string[] };
 
 export type Reported = {
   readonly model: ModelChoice | undefined;
   readonly provider: string | undefined;
   readonly choices: readonly ModelChoice[];
   readonly configId: string | undefined;
+  readonly effort: EffortOption | undefined;
 };
 
-export const nothingReported: Reported = { model: undefined, provider: undefined, choices: [], configId: undefined };
+export const nothingReported: Reported = { model: undefined, provider: undefined, choices: [], configId: undefined, effort: undefined };
 
 const flatten = (options: Extract<SessionConfigOption, { type: "select" }>["options"]): readonly SessionConfigSelectOption[] =>
   options.flatMap((entry) => ("group" in entry ? entry.options : [entry]));
@@ -24,16 +28,34 @@ const providerOf = (value: string, name: string): string | undefined => {
   return separator > 0 ? name.slice(0, separator) : undefined;
 };
 
+const selectOf = (options: readonly SessionConfigOption[], category: string): Extract<SessionConfigOption, { type: "select" }> | undefined =>
+  options.find((option): option is Extract<SessionConfigOption, { type: "select" }> => option.type === "select" && option.category === category);
+
+/* Kiro names the efforts of each model it offers beside the protocol. */
+const effortsMeta = z.object({ kiro: z.object({ effortLevels: z.array(z.string()) }) });
+
+const effortsOf = (option: SessionConfigSelectOption): readonly string[] => {
+  const parsed = effortsMeta.safeParse(option["_meta"]);
+  return parsed.success ? parsed.data.kiro.effortLevels : [];
+};
+
 export const reportedOf = (options: readonly SessionConfigOption[] | null | undefined): Reported => {
-  const select = (options ?? []).find(
-    (option): option is Extract<SessionConfigOption, { type: "select" }> => option.type === "select" && option.category === "model",
-  );
+  const select = selectOf(options ?? [], "model");
   if (select === undefined) {
     return nothingReported;
   }
-  const choices = flatten(select.options).map((option) => ({ value: option.value, name: option.name }));
+  const thought = selectOf(options ?? [], "thought_level");
+  const effort = thought === undefined ? undefined : { configId: thought.id, current: thought.currentValue, choices: flatten(thought.options).map((option) => option.value) };
+  const choices = flatten(select.options).map((option) => {
+    const efforts = effortsOf(option);
+    return {
+      value: option.value,
+      name: option.name,
+      efforts: efforts.length === 0 && option.value === select.currentValue ? (effort?.choices ?? []) : efforts,
+    };
+  });
   const current = choices.find((choice) => choice.value === select.currentValue) ?? { value: select.currentValue, name: select.currentValue };
-  return { model: current, provider: providerOf(current.value, current.name), choices, configId: select.id };
+  return { model: current, provider: providerOf(current.value, current.name), choices, configId: select.id, effort };
 };
 
 const legacyModels = z.object({
@@ -55,7 +77,7 @@ export const legacyModelsOf = (response: unknown): Reported => {
   const { currentModelId, availableModels } = parsed.data.models;
   const choices = availableModels.map((model) => ({ value: model.modelId, name: model.name }));
   const current = choices.find((choice) => choice.value === currentModelId) ?? { value: currentModelId, name: currentModelId };
-  return { model: current, provider: providerOf(current.value, current.name), choices, configId: undefined };
+  return { model: current, provider: providerOf(current.value, current.name), choices, configId: undefined, effort: undefined };
 };
 
 export type Reasoning = { readonly effort: string; readonly efforts: readonly string[] };

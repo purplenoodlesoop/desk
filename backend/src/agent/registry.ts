@@ -16,9 +16,12 @@ export type AgentSpec = {
   readonly modelFlag?: string;
   readonly effortFlag?: string;
   readonly trustArgs?: readonly string[];
-  /** The efforts the agent takes until it says so itself, and the one a tab
-      starts at that was given none. */
-  readonly efforts?: readonly string[];
+  /* An agent that can switch model and effort while it runs: the arguments
+     that start it so. The owner's tabs are started with these and none of the
+     flags; a tab a program opened, whose tools run unasked, with the flags. */
+  readonly liveArgs?: readonly string[];
+  /** The model and effort of a tab that was given none, where the agent offers them. */
+  readonly model?: string;
   readonly effort?: string;
   /** The arguments that update the agent in place, where it updates itself;
       deskd runs them once a day (see host/agent-updates.ts). */
@@ -41,7 +44,8 @@ export const defaultAgents: readonly AgentSpec[] = [
     modelFlag: "--model",
     effortFlag: "--effort",
     trustArgs: ["--trust-all-tools"],
-    efforts: ["low", "medium", "high", "xhigh", "max"],
+    liveArgs: ["--agent-engine", "v3"],
+    model: "claude-opus-5.5",
     effort: "high",
     update: ["update"],
   },
@@ -56,7 +60,8 @@ const override = z.object({
   modelFlag: z.string().min(1).optional(),
   effortFlag: z.string().min(1).optional(),
   trustArgs: z.array(z.string()).optional(),
-  efforts: z.array(z.string().min(1)).optional(),
+  liveArgs: z.array(z.string()).optional(),
+  model: z.string().min(1).optional(),
   effort: z.string().min(1).optional(),
   update: z.array(z.string()).optional(),
   disabled: z.boolean().optional(),
@@ -83,7 +88,8 @@ const applied = (base: AgentSpec | undefined, change: Override): AgentSpec | und
   const modelFlag = change.modelFlag ?? base?.modelFlag;
   const effortFlag = change.effortFlag ?? base?.effortFlag;
   const trustArgs = change.trustArgs ?? base?.trustArgs;
-  const efforts = change.efforts ?? base?.efforts;
+  const liveArgs = change.liveArgs ?? base?.liveArgs;
+  const model = change.model ?? base?.model;
   const effort = change.effort ?? base?.effort;
   const update = change.update ?? base?.update;
   return {
@@ -95,7 +101,8 @@ const applied = (base: AgentSpec | undefined, change: Override): AgentSpec | und
     ...(modelFlag === undefined ? {} : { modelFlag }),
     ...(effortFlag === undefined ? {} : { effortFlag }),
     ...(trustArgs === undefined ? {} : { trustArgs }),
-    ...(efforts === undefined ? {} : { efforts }),
+    ...(liveArgs === undefined ? {} : { liveArgs }),
+    ...(model === undefined ? {} : { model }),
     ...(effort === undefined ? {} : { effort }),
     ...(update === undefined ? {} : { update }),
   };
@@ -145,18 +152,28 @@ export const signInAt = (signIn: string, command: string, path: string | undefin
 /** Whether a tab's tools run unasked. */
 export const trusting = (permissionMode: string | undefined): boolean => permissionMode === "bypassPermissions";
 
-/**
- * The agent's command line for a tab: its own arguments, then the model,
- * effort and trust the tab starts with, each only where the agent takes it.
- */
-export const argsFor = (
-  spec: AgentSpec,
-  wanted: { readonly model: string | undefined; readonly effort: string | undefined; readonly permissionMode: string | undefined },
-): readonly string[] => [
-  ...spec.args,
+/** Whether a tab's model and effort are given on the agent's command line, not switched while it runs. */
+export const byFlags = (spec: AgentSpec, permissionMode: string | undefined): boolean => spec.liveArgs === undefined || trusting(permissionMode);
+
+type Wanted = { readonly model: string | undefined; readonly effort: string | undefined; readonly permissionMode: string | undefined };
+
+const flagsFor = (spec: AgentSpec, wanted: Wanted): readonly string[] => [
   ...(spec.modelFlag === undefined || wanted.model === undefined ? [] : [spec.modelFlag, wanted.model]),
   ...(spec.effortFlag === undefined || wanted.effort === undefined ? [] : [spec.effortFlag, wanted.effort]),
   ...(trusting(wanted.permissionMode) ? (spec.trustArgs ?? []) : []),
+];
+
+/**
+ * The agent's command line for a tab: its own arguments, then those that let it
+ * switch while it runs, or the model, effort and trust the tab starts with, each
+ * only where the agent takes it.
+ */
+export const argsFor = (
+  spec: AgentSpec,
+  wanted: Wanted,
+): readonly string[] => [
+  ...spec.args,
+  ...(byFlags(spec, wanted.permissionMode) ? flagsFor(spec, wanted) : (spec.liveArgs ?? [])),
 ];
 
 export const loadAgents = async (deps: RegistryDeps): Promise<readonly KnownAgent[]> => {
