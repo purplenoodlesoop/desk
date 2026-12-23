@@ -165,6 +165,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
     sessionId: string | undefined;
     wantedModel: string | undefined;
     wantedEffort: string | undefined;
+    mode: string;
     reasoning: Reasoning | undefined;
     reported: Reported;
     liveness: pulse.Liveness | undefined;
@@ -186,6 +187,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
     sessionId: init.binding.sessionId,
     wantedModel: init.binding.model,
     wantedEffort: init.binding.effort,
+    mode: init.binding.permissionMode ?? "default",
     reasoning: undefined,
     reported: nothingReported,
     liveness: undefined,
@@ -236,7 +238,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
         turn: turn(),
         model: self.reported.model?.value ?? self.wantedModel,
         effort: effortShown(),
-        permissionMode: init.binding.permissionMode,
+        permissionMode: self.mode,
         context: self.contextUsage,
         mcpServers: [],
         tasks: self.tasks,
@@ -295,7 +297,12 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
   };
 
   const permissions = createPermissions({
-    trusted: trusting(init.binding.permissionMode),
+    answers: () => {
+      if (trusting(init.binding.permissionMode)) {
+        return "unasked";
+      }
+      return self.mode === "auto" ? "auto" : "owner";
+    },
     transcript,
     item: events.item,
     changed: (waiting) => {
@@ -775,7 +782,21 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
     answer: (requestId: string, answer: Answer) => {
       permissions.answer(requestId, answer);
     },
-    setPermissionMode: () => Promise.reject(notHere("permission modes")),
+    /* "auto" allows what the agent asks as a matter of course. What a guard of
+       the machine's asks still comes to the owner, and what it refuses stays
+       refused. */
+    setPermissionMode: (mode) => {
+      if (trusting(init.binding.permissionMode)) {
+        return Promise.reject(new RefusedError("failedPrecondition", "The program that opened this tab lets its tools run unasked"));
+      }
+      if (mode !== "default" && mode !== "auto") {
+        return Promise.reject(new RefusedError("invalid", `${agentName()} tabs ask, or run on auto`));
+      }
+      self.mode = mode;
+      events.binding({ permissionMode: mode });
+      emitState();
+      return Promise.resolve();
+    },
     setModel: async (value) => {
       const target = await live();
       const { configId, choices } = self.reported;

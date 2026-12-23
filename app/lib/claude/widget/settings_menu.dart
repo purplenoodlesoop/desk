@@ -21,6 +21,7 @@ class SettingsMenu extends StatelessWidget {
     required this.state,
     required this.models,
     required this.compact,
+    this.modes = Mode.values,
     this.onSignIn,
     super.key,
   });
@@ -29,6 +30,9 @@ class SettingsMenu extends StatelessWidget {
   final ClaudeTabState state;
   final IList<Model> models;
   final bool compact;
+
+  /// The modes this tab can be put on.
+  final List<Mode> modes;
 
   /// An agent tab's own sign-in, for adding a provider's key: the last entry
   /// under the models.
@@ -107,7 +111,7 @@ class SettingsMenu extends StatelessWidget {
               _Column(
                 title: "Mode",
                 children: [
-                  for (final mode in Mode.values)
+                  for (final mode in modes)
                     _Choice(
                       label: mode.label,
                       chosen: mode.value == state.permissionMode,

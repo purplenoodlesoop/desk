@@ -1,5 +1,6 @@
 import "package:caffeine/caffeine.dart";
 import "package:desk/app/theme.dart";
+import "package:desk/claude/model/labels.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/widget/mcp_menu.dart";
 import "package:desk/claude/widget/settings_menu.dart";
@@ -118,6 +119,34 @@ void main() {
       expect(find.text("Model"), findsNothing);
     },
   );
+
+  testWidgets("an agent's tab is put on ask or auto, and on nothing else", (
+    tester,
+  ) async {
+    final ran = <Object>[];
+    await _pump(
+      tester,
+      SettingsMenu(
+        tab: "t",
+        state: ClaudeTabState(
+          model: "opus",
+          effort: "high",
+          permissionMode: "default",
+        ),
+        models: _models,
+        compact: false,
+        modes: Mode.agents,
+      ),
+      ran,
+    );
+    await tester.tap(find.text("Opus 5.5 · high · ask"));
+    await tester.pumpAndSettle();
+    expect(find.text("plan"), findsNothing);
+    expect(find.text("bypass"), findsNothing);
+    await tester.tap(find.text("auto"));
+    await tester.pumpAndSettle();
+    expect(ran, ["auto"]);
+  });
 
   testWidgets(
     "each opening of the model popup asks again what the tab offers",

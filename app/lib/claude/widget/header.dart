@@ -82,6 +82,9 @@ class ClaudeHeader extends SteadyWatch {
                   state: state,
                   models: known,
                   compact: constraints.maxWidth < compactBelow,
+                  modes: tab.kind == TabKind.TAB_KIND_AGENT
+                      ? Mode.agents
+                      : Mode.values,
                   onSignIn:
                       tab.kind == TabKind.TAB_KIND_AGENT &&
                           _signInOf(context, tab).isNotEmpty

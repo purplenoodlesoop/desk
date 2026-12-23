@@ -14,8 +14,9 @@ export type Permissions = {
 };
 
 export type PermissionsDeps = {
-  /** A tab whose tools run unasked: every request is allowed at once. */
-  readonly trusted: boolean;
+  /** Who answers a request now: the owner; on auto, deskd for what the agent
+      asks as a matter of course; in a tab whose tools run unasked, deskd. */
+  readonly answers: () => "owner" | "auto" | "unasked";
   readonly transcript: Transcript;
   readonly item: (item: Item) => void;
   readonly changed: (waiting: boolean) => void;
@@ -37,10 +38,17 @@ export const chosenOption = (options: readonly PermissionOption[], allowed: bool
     .map((kind) => options.find((option) => option.kind === kind))
     .find((option) => option !== undefined);
 
-const allowedAtOnce = (request: RequestPermissionRequest): RequestPermissionResponse => {
-  const option = chosenOption(request.options, true);
+const decided = (request: RequestPermissionRequest, allowed: boolean): RequestPermissionResponse => {
+  const option = chosenOption(request.options, allowed);
   return option === undefined ? cancelled : { outcome: { outcome: "selected", optionId: option.optionId } };
 };
+
+/* Kiro asks in the same way when a guard of the machine's wants a person to
+   decide, and before what it holds to be unsafe. */
+const forAPerson = (request: RequestPermissionRequest): boolean => /^(?:hook-ask-|safety-override-)/u.test(request.toolCall.toolCallId);
+
+/** A request the agent would also take a standing yes to: it asks as a matter of course. */
+const isOrdinary = (request: RequestPermissionRequest): boolean => !forAPerson(request) && request.options.some((option) => option.kind === "allow_always");
 
 const inputOf = (request: RequestPermissionRequest): string => {
   const raw: unknown = request.toolCall.rawInput;
@@ -75,8 +83,20 @@ export const createPermissions = (deps: PermissionsDeps): Permissions => {
     deps.changed(pending.size > 0);
   };
 
-  const ask = (request: RequestPermissionRequest, signal: AbortSignal): Promise<RequestPermissionResponse> =>
-    deps.trusted ? Promise.resolve(allowedAtOnce(request)) : asked(request, signal);
+  const ask = (request: RequestPermissionRequest, signal: AbortSignal): Promise<RequestPermissionResponse> => {
+    switch (deps.answers()) {
+      case "unasked": {
+        // Nobody is there: what needs a person is refused, never waited on.
+        return Promise.resolve(decided(request, !forAPerson(request)));
+      }
+      case "auto": {
+        return isOrdinary(request) ? Promise.resolve(decided(request, true)) : asked(request, signal);
+      }
+      case "owner": {
+        return asked(request, signal);
+      }
+    }
+  };
 
   const asked = (request: RequestPermissionRequest, signal: AbortSignal): Promise<RequestPermissionResponse> =>
     new Promise((resolve) => {

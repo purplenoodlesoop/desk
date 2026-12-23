@@ -319,6 +319,53 @@ await test("in a tab whose tools run unasked, an agent's permission request is a
   }
 });
 
+await test("the owner's tab asks until it is put on auto, and asks again when that is taken back", async () => {
+  const run = open("permission");
+  const asks = (): number => run.session.items().filter((item) => item.content.case === "permission").length;
+  const waiting = (): boolean => run.session.state().turn === TurnState.WAITING_FOR_YOU;
+  try {
+    assert.equal(run.session.state().permissionMode, "default");
+    await run.session.send("clean up", [], false);
+    await until("the first question", waiting);
+    await run.session.interrupt();
+    await until("the end of the turn", () => idle(run));
+    await run.session.setPermissionMode("auto");
+    assert.equal(run.session.state().permissionMode, "auto");
+    await run.session.send("clean up", [], false);
+    await until("the allowed turn to end", () => idle(run) && assistantText(run).endsWith("chose yes"));
+    assert.equal(asks(), 1);
+    await run.session.setPermissionMode("default");
+    await run.session.send("clean up", [], false);
+    await until("the second question", waiting);
+    assert.equal(asks(), 2);
+    await assert.rejects(run.session.setPermissionMode("plan"), /ask, or run on auto/u);
+  } finally {
+    run.session.close();
+  }
+});
+
+await test("what a guard asks is the owner's to answer on auto too, and is refused where nobody is there", async () => {
+  const auto = open("guard");
+  const unasked = open("guard", { permissionMode: "bypassPermissions" });
+  try {
+    await auto.session.setPermissionMode("auto");
+    await auto.session.send("clean up", [], false);
+    await until("the guard's question", () => auto.session.state().turn === TurnState.WAITING_FOR_YOU);
+    await unasked.session.send("clean up", [], false);
+    await until("the refused turn to end", () => idle(unasked) && assistantText(unasked) !== "");
+    assert.equal(assistantText(unasked), "chose no");
+  } finally {
+    auto.session.close();
+    unasked.session.close();
+  }
+});
+
+await test("the mode of a program's tab is the program's", async () => {
+  const run = open("permission", { permissionMode: "bypassPermissions" });
+  await assert.rejects(run.session.setPermissionMode("default"), /opened this tab/u);
+  assert.equal(run.session.state().permissionMode, "bypassPermissions");
+});
+
 await test("a tab's instructions lead the first prompt of its session, and only that one", async () => {
   const run = open("prompt", { instructions: "Work the ticket." });
   try {

@@ -61,6 +61,21 @@ const say = (client: AgentContext, update: SessionUpdate): Promise<void> => clie
 
 const text = (value: string): SessionUpdate => ({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: value } });
 
+const askAndSay = async (client: AgentContext, toolCallId: string): Promise<"end_turn"> => {
+  await say(client, { sessionUpdate: "tool_call", toolCallId, title: "rm -rf build", kind: "execute", status: "pending" });
+  const answer = await client.request("session/request_permission", {
+    sessionId,
+    toolCall: { toolCallId, title: "rm -rf build" },
+    options: [
+      { optionId: "yes", name: "Allow", kind: "allow_once" },
+      { optionId: "no", name: "Reject", kind: "reject_once" },
+      ...(toolCallId.startsWith("hook-ask-") ? [] : [{ optionId: "always", name: "Always", kind: "allow_always" as const }]),
+    ],
+  });
+  await say(client, text(answer.outcome.outcome === "selected" ? `chose ${answer.outcome.optionId}` : "cancelled"));
+  return "end_turn";
+};
+
 const scenarios: Readonly<Record<string, (client: AgentContext, prompt: readonly ContentBlock[]) => Promise<"end_turn" | "cancelled">>> = {
   turn: async (client) => {
     await say(client, { sessionUpdate: "agent_thought_chunk", content: { type: "text", text: "Looking at the files" } });
@@ -82,19 +97,9 @@ const scenarios: Readonly<Record<string, (client: AgentContext, prompt: readonly
     await say(client, text("one file."));
     return "end_turn";
   },
-  permission: async (client) => {
-    await say(client, { sessionUpdate: "tool_call", toolCallId: "call-2", title: "rm -rf build", kind: "execute", status: "pending" });
-    const answer = await client.request("session/request_permission", {
-      sessionId,
-      toolCall: { toolCallId: "call-2", title: "rm -rf build" },
-      options: [
-        { optionId: "yes", name: "Allow", kind: "allow_once" },
-        { optionId: "no", name: "Reject", kind: "reject_once" },
-      ],
-    });
-    await say(client, text(answer.outcome.outcome === "selected" ? `chose ${answer.outcome.optionId}` : "cancelled"));
-    return "end_turn";
-  },
+  permission: (client) => askAndSay(client, "call-2"),
+  /* As Kiro when a guard's hook wants a person to decide. */
+  guard: (client) => askAndSay(client, "hook-ask-1"),
   cancel: async (client) => {
     await say(client, text("working"));
     await new Promise<void>((resolve) => {
