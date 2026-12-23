@@ -37,7 +37,7 @@ void main() {
     }
   });
 
-  test("Kelp has the colours of any other language", () {
+  test("Kelp has the colours of any other language, and effects stand out", () {
     const code = r'''
 /// The owner's yes.
 opaque type Yes(Item item)
@@ -46,32 +46,25 @@ Verdict check[Model, Memory](Int count) {
   if count == 10_080 { "${name(count)} left" |> done } else { abort None }
 }''';
     final inks = <String, Color?>{};
-    void read(InlineSpan span, Color? around) {
-      if (span is TextSpan) {
-        final color = span.style?.color ?? around;
-        final text = span.text;
-        if (text != null) {
-          inks[text] = color;
+    final span = coloured(code, "kelp")
+      ..visitChildren((span) {
+        if (span is TextSpan && span.text != null) {
+          inks[span.text!] = span.style?.color;
         }
-        for (final child in span.children ?? const <InlineSpan>[]) {
-          read(child, color);
-        }
-      }
-    }
-
-    final span = coloured(code, "kelp");
-    read(span, null);
+        return true;
+      });
     expect(span.toPlainText(), code);
     for (final (text, tone) in [
-      ("/// The owner's yes.", Tone.quiet),
+      ("/// The owner's yes.", Tone.muted),
       ("opaque", Tone.codeKeyword),
       ("if", Tone.codeKeyword),
       ("abort", Tone.codeKeyword),
-      ("|>", Tone.codeKeyword),
       ("Yes", Tone.codeType),
-      ("Memory", Tone.codeType),
+      ("None", Tone.codeVariant),
+      ("Memory", Tone.codeEffect),
       ("check", Tone.codeName),
       ("name", Tone.codeName),
+      ("count", Tone.codeParameter),
       ("10_080", Tone.codeValue),
       (' left"', Tone.codeString),
     ]) {
