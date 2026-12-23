@@ -1,4 +1,5 @@
 import { Readable, Writable } from "node:stream";
+import { setTimeout as delay } from "node:timers/promises";
 import { agent, ndJsonStream, PROTOCOL_VERSION, RequestError, type AgentContext, type ContentBlock, type SessionUpdate } from "@agentclientprotocol/sdk";
 
 const scenario = process.argv[2] ?? "turn";
@@ -77,7 +78,7 @@ const scenarios: Readonly<Record<string, (client: AgentContext, prompt: readonly
   kiro: async (client) => {
     const effort = process.argv[process.argv.indexOf("--effort") + 1] ?? "";
     await client.notify("_kiro.dev/metadata", { sessionId, reasoning: { support: "alwaysOn", effort, effortLevels: ["low", "high", "max"] } });
-    await new Promise((resolve) => setTimeout(resolve, 150));
+    await delay(150);
     await say(client, text(`${JSON.stringify(process.argv.slice(3))};`));
     return "end_turn";
   },
