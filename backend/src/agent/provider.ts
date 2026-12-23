@@ -32,12 +32,9 @@ const selectOf = (options: readonly SessionConfigOption[], category: string): Ex
   options.find((option): option is Extract<SessionConfigOption, { type: "select" }> => option.type === "select" && option.category === category);
 
 /* Kiro names the efforts of each model it offers beside the protocol. */
-const effortsMeta = z.object({ kiro: z.object({ effortLevels: z.array(z.string()) }) });
+const namedEfforts = z.object({ _meta: z.object({ kiro: z.object({ effortLevels: z.array(z.string()) }) }) }).transform(({ _meta: meta }) => meta.kiro.effortLevels);
 
-const effortsOf = (option: SessionConfigSelectOption): readonly string[] => {
-  const parsed = effortsMeta.safeParse(option._meta);
-  return parsed.success ? parsed.data.kiro.effortLevels : [];
-};
+const effortsOf = (option: SessionConfigSelectOption): readonly string[] => namedEfforts.safeParse(option).data ?? [];
 
 export const reportedOf = (options: readonly SessionConfigOption[] | null | undefined): Reported => {
   const select = selectOf(options ?? [], "model");
