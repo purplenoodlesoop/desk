@@ -1,5 +1,6 @@
 import "package:desk/app/tone.dart";
 import "package:desk/claude/widget/code_block.dart";
+import "package:desk/claude/widget/items.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
 
@@ -70,5 +71,35 @@ Verdict check[Model, Memory](Int count) {
     ]) {
       expect(inks[text], tone.color, reason: text);
     }
+  });
+
+  testWidgets("inline code of an answer has the colours of its Kelp blocks, "
+      "and other inline code stays as it is", (tester) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          body: Prose(
+            text:
+                "Use `Orders.save` and `Fail<String>`, run `git push`:\n\n"
+                "```kelp\neffect Orders {\n  save(Order order)\n}\n```\n",
+          ),
+        ),
+      ),
+    );
+    final inks = <String, Color?>{};
+    for (final text in tester.widgetList<RichText>(
+      find.bySubtype<RichText>(),
+    )) {
+      text.text.visitChildren((span) {
+        if (span is TextSpan && span.text != null) {
+          inks[span.text!] = span.style?.color;
+        }
+        return true;
+      });
+    }
+    expect(inks["Orders"], Tone.codeEffect.color);
+    expect(inks["Fail"], Tone.codeEffect.color);
+    expect(inks["String"], Tone.codeType.color);
+    expect(inks.keys, contains("git push"));
   });
 }

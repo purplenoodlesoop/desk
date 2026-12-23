@@ -4,8 +4,12 @@ import "package:desk/app/family.dart";
 import "package:desk/app/motion.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
+import "package:desk/claude/kelp/names.dart";
+import "package:desk/claude/kelp/pieces.dart";
 import "package:desk/claude/widget/code_block.dart";
+import "package:desk/claude/widget/kelp_code.dart";
 import "package:desk/keyboard/store/overlays.dart";
+import "package:flutter/foundation.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:gpt_markdown/gpt_markdown.dart";
 import "package:material_ui/material_ui.dart";
@@ -23,6 +27,20 @@ class Prose extends StatefulWidget {
 
 class _ProseState extends State<Prose> {
   (String, Color?, Widget)? _parsed;
+  var _blocks = const <String>[];
+  Names? _names;
+
+  /// What the Kelp blocks of the text tell of names: its inline code and the
+  /// other blocks are read with them. An answer that grows after a block keeps
+  /// them, and the block its colours.
+  Names? _told() {
+    final blocks = kelpBlocks(widget.text);
+    if (!listEquals(blocks, _blocks)) {
+      _blocks = blocks;
+      _names = blocks.isEmpty ? null : kelpNames(blocks);
+    }
+    return _names;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -32,6 +50,7 @@ class _ProseState extends State<Prose> {
         parsed.$2 == widget.color) {
       return parsed.$3;
     }
+    final names = _told();
     final markdown = GptMarkdown(
       widget.text,
       style: TextStyle(
@@ -40,7 +59,15 @@ class _ProseState extends State<Prose> {
         color: widget.color ?? Tone.text.color,
       ),
       codeBuilder: (context, name, code, closed) =>
-          CodeBlock(code: code, language: name),
+          CodeBlock(code: code, language: name, around: names),
+      inlineCodeBuilder: (context, code, style, codeStyle) =>
+          names != null && isKelp(code, names)
+          ? CodeTextSpan.revealing(
+              codeStyle: codeStyle,
+              style: style,
+              children: kelpSpans(code, around: names),
+            )
+          : CodeTextSpan(text: code, codeStyle: codeStyle, style: style),
       onLinkTap: (url, _) => unawaited(openLink(url)),
     );
     // Replies are selectable: the text cursor shows over them, and links

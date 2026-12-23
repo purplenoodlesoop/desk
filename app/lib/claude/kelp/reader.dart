@@ -31,22 +31,7 @@ const _closers = {"(": ")", "[": "]", "{": "}"};
 const _literals = {"number", "string", "character"};
 const _inTypeArguments = {"upper", "lower", ".", ",", "string", "fn"};
 const _inArmHeads = {"upper", "lower", "_", ".", "-", "|", "as", ..._literals};
-const _commonVariants = {
-  "None",
-  "Some",
-  "Ok",
-  "Err",
-  "Less",
-  "Equal",
-  "Greater",
-};
 
-/// Types that no value is written like, so `log(String)` is a signature and
-/// no call.
-final _builtIn = RegExp(
-  r"^(?:U?Int(?:8|16|32|64)?|Float(?:32)?"
-  r"|Byte|Bool|Char|String|Never|Array|Option|Result)$",
-);
 final _punctuation = RegExp(r"^[()\[\]{},._]$");
 
 /// The index of the token that closes each bracket and each text with
@@ -81,7 +66,7 @@ List<int> _matchBrackets(List<Token> tokens) {
 /// https://github.com/purplenoodlesoop/kelp line by line; a change belongs
 /// there first, where it is held to the compiler (doc/highlighting.md).
 class Reader {
-  Reader(this._source, this._tokens)
+  Reader(this._source, this._tokens, this._names)
     : _close = _matchBrackets(_tokens),
       _kinds = List.filled(_tokens.length, null);
 
@@ -89,7 +74,9 @@ class Reader {
   final List<Token> _tokens;
   final List<int> _close;
   final List<Kind?> _kinds;
-  final _names = Names();
+
+  /// What the reader learns of names goes here.
+  final Names _names;
   List<_Scope> _scopes = [];
   var _at = 0;
 
@@ -259,10 +246,11 @@ class Reader {
     if (known != null) {
       return known;
     }
-    if (use != _Use.bare) {
-      _names.called.add(name);
+    if (use == _Use.bare) {
+      return Kind.local;
     }
-    return _names.called.contains(name) ? Kind.function : Kind.local;
+    _names.call(name);
+    return Kind.function;
   }
 
   // Looking ahead: the index after something, or -1
@@ -336,7 +324,9 @@ class Reader {
     final fits =
         _inTypeArguments.contains(kind) ||
         // The size of `Go.Array<Byte, 32>`, and not a comparison with 32.
-        (kind == "number" && _kindOf(at - 1) == "," && next == ">") ||
+        (kind == "number" &&
+            next == ">" &&
+            const [",", "<"].contains(_kindAt(at - 1))) ||
         (kind == "line" && (_loose || next == ">" || next == ","));
     return fits ? at + 1 : -1;
   }
@@ -379,7 +369,7 @@ class Reader {
   bool _typed(int open) => _items(open).any(
     (item) =>
         _nameAfterType(item) > 0 ||
-        (_builtIn.hasMatch(_text(item)) &&
+        ((isBuiltIn(_text(item)) || _kindAt(item + 1) == "<") &&
             const [",", ")"].contains(_kindAt(_typeEnd(item)))),
   );
 
@@ -462,7 +452,7 @@ class Reader {
       _scoped(_expression);
     }
     if (known == Kind.constant) {
-      _names.declared[text] = known;
+      _names.declare(text, known);
     } else {
       _scopes.first[text] = known;
     }
@@ -487,7 +477,7 @@ class Reader {
     }
     final text = _text(name);
     _function();
-    _names.declared[text] = Kind.function;
+    _names.declare(text, Kind.function);
     return true;
   }
 
@@ -551,7 +541,14 @@ class Reader {
     }
     final kind = _kind();
     if (kind == "(" && _closeOf(_at) + 1 == end) {
-      return _typed(_at);
+      final types = _items(_at).every((item) {
+        final name = _text(item);
+        return _kindAt(item) == "upper" &&
+            const [",", ")"].contains(_kindAt(_typeEnd(item))) &&
+            !const ["True", "False"].contains(name) &&
+            _names.alone(name) != Kind.variant;
+      });
+      return _typed(_at) || (types && end > _at + 2);
     }
     return kind != "lower" || end > _at + 1;
   }
@@ -563,12 +560,14 @@ class Reader {
 
   void _typeOnItsOwn() {
     final name = _text(_at);
-    if (_kind() != "upper" || _typeEnd(_at) != _at + 1) {
+    if (_kind() != "upper" || _typeEnd(_at) != _argumentsEnd(_at + 1)) {
       _typeExpression();
     } else if (name == "True" || name == "False") {
       _take(Kind.literal);
     } else {
-      _take(_commonVariants.contains(name) ? Kind.variant : _names.alone(name));
+      // `Fail<String>` is an effect here as it is in brackets.
+      _take(_names.alone(name));
+      _typeArguments();
     }
   }
 
@@ -580,7 +579,7 @@ class Reader {
       _take(Kind.external_);
       _got("as");
       if (_kind() == "upper") {
-        _names.goes.add(_take(Kind.module));
+        _names.go(_take(Kind.module));
       }
       return;
     }
@@ -594,12 +593,14 @@ class Reader {
     final alias = _got("as") && _kind() == "upper"
         ? _take(Kind.module)
         : path.lastOrNull;
-    _names.modules.add(alias ?? "");
+    _names.module(alias ?? "");
     if (_kind() == "(") {
       _list(() {
         final name = _text(_at);
-        _names.imported[name] = path.join(".");
-        _take(_kind() == "upper" ? _names.alone(name) : Kind.function);
+        _names.import(name, path.join("."));
+        _take(
+          _kind() == "upper" ? _names.of(name) ?? Kind.type : Kind.function,
+        );
       });
     }
   }
@@ -625,7 +626,7 @@ class Reader {
     _take();
     final at = _at;
     final name = _take(Kind.type);
-    _names.declared[name] = Kind.type;
+    _names.declare(name, Kind.type);
     _variables();
     if (_kind() == "(") {
       _fields();
@@ -635,7 +636,7 @@ class Reader {
     }
     if (_kind() == "[") {
       _kinds[at] = Kind.effect;
-      _names.declared[name] = Kind.effect;
+      _names.declare(name, Kind.effect);
       _row(Kind.effect);
     } else if (_kind() == "|" ||
         (_kind() == "upper" && const ["(", "|"].contains(_kind(1)))) {
@@ -652,6 +653,7 @@ class Reader {
   }
 
   void _variant() {
+    _names.declare(_text(_at), Kind.variant);
     _take(Kind.variant);
     if (_kind() == "(") {
       _fields();
@@ -676,7 +678,7 @@ class Reader {
   void _members() {
     final kind = _take() == "effect" ? Kind.effect : Kind.class_;
     if (_kind() == "upper") {
-      _names.declared[_text(_at)] = kind;
+      _names.declare(_text(_at), kind);
       _take(kind);
     }
     _variables();
@@ -798,7 +800,7 @@ class Reader {
         _take(Kind.module);
         _take();
       }
-      _take(Kind.type);
+      _names.meet(_take(Kind.type));
       _typeArguments();
     } else if (kind == "lower") {
       _take(Kind.typeVariable);
@@ -1091,7 +1093,7 @@ class Reader {
     }
     _take(Kind.module);
     _take();
-    final go = _names.goes.contains(text);
+    final go = _names.isGo(text);
     if (!go && _kind(1) == "." && _kind(2) == "lower") {
       // Repo.Users.find: an effect or a class of a module, and its member.
       _take(_names.of(member) == Kind.class_ ? Kind.class_ : Kind.effect);
@@ -1102,7 +1104,7 @@ class Reader {
     final use = how(_at + 1, upper: true);
     // A piece may lack the import, and then such a name is Go's more often than
     // not.
-    final foreign = go || (!_names.modules.contains(text) && text != "Prelude");
+    final foreign = go || (!_names.isModule(text) && text != "Prelude");
     _take(
       !foreign || use == _Use.built
           ? Kind.variant

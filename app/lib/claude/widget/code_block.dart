@@ -1,5 +1,6 @@
 import "package:desk/app/family.dart";
 import "package:desk/app/tone.dart";
+import "package:desk/claude/kelp/names.dart";
 import "package:desk/claude/widget/kelp_code.dart";
 import "package:material_ui/material_ui.dart";
 import "package:re_highlight/languages/all.dart";
@@ -7,10 +8,18 @@ import "package:re_highlight/re_highlight.dart";
 
 /// A fenced block of code, coloured when its fence names a known language.
 class CodeBlock extends StatefulWidget {
-  const CodeBlock({required this.code, this.language = "", super.key});
+  const CodeBlock({
+    required this.code,
+    this.language = "",
+    this.around,
+    super.key,
+  });
 
   final String code;
   final String language;
+
+  /// What the Kelp blocks of the same answer tell of names.
+  final Names? around;
 
   @override
   State<CodeBlock> createState() => _CodeBlockState();
@@ -22,12 +31,15 @@ class _CodeBlockState extends State<CodeBlock> {
   @override
   void didUpdateWidget(CodeBlock old) {
     super.didUpdateWidget(old);
-    if (old.code != widget.code || old.language != widget.language) {
+    if (old.code != widget.code ||
+        old.language != widget.language ||
+        old.around != widget.around) {
       _shown = _coloured();
     }
   }
 
-  TextSpan _coloured() => coloured(widget.code, widget.language);
+  TextSpan _coloured() =>
+      coloured(widget.code, widget.language, around: widget.around);
 
   @override
   Widget build(BuildContext context) => Container(
@@ -53,10 +65,10 @@ class _CodeBlockState extends State<CodeBlock> {
 final _highlight = Highlight()..registerLanguages(builtinAllLanguages);
 
 /// The code as coloured text, or as it is when its language is not known.
-TextSpan coloured(String code, String language) {
+TextSpan coloured(String code, String language, {Names? around}) {
   final name = language.trim().split(RegExp(r"[\s{,:]")).first.toLowerCase();
   if (name == "kelp") {
-    return kelpCode(code);
+    return kelpCode(code, around: around);
   }
   if (name.isEmpty || _highlight.getLanguage(name) == null) {
     return TextSpan(text: code);

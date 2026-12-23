@@ -36,6 +36,17 @@ final _twoWays = RegExp(
   r"|^\((?:[a-z]\w*(?:, [a-z]\w*)*|[A-Z]\w*\([a-z]\w*\))\) ->",
 );
 
+/// A name out of a signature stands alone without what declares it, and the
+/// type `(k, v)` looks like two values.
+bool _alone(Object? what, String told, String taken, String source) {
+  const kinds = ["type", "effect", "class"];
+  return const ["type", "requirement"].contains(what) &&
+      (kinds.contains(told) && kinds.contains(taken) ||
+          _pair.hasMatch(source) && what == "type");
+}
+
+final _pair = RegExp(r"^\(\w+(?:, \w+)+\)$");
+
 /// The kind of every character.
 List<String> _kinds(String source) {
   final kinds = List.filled(source.length, "");
@@ -77,7 +88,8 @@ void main() {
           final excused =
               sample["what"] != "file" &&
               ((_untold[told[at]]?.contains(taken[at]) ?? false) ||
-                  _twoWays.hasMatch(source));
+                  _twoWays.hasMatch(source) ||
+                  _alone(sample["what"], told[at], taken[at], source));
           if (told[at] != taken[at] && !excused) {
             wrong.add(
               "${sample["from"]}: ${name[0]} is ${told[at]}, not ${taken[at]}",
@@ -95,6 +107,8 @@ void main() {
       ("Go", "Go:effect"),
       ("None", "None:variant"),
       ("Option<Order>", "Option:type Order:type"),
+      ("Fail<String>", "Fail:effect String:type"),
+      ("Show<a>", "Show:class a:typevar"),
       ("[Orders, Go]", "Orders:effect Go:effect"),
       ("(order) -> ...", "order:parameter ->:operator ...:operator"),
       (
@@ -109,6 +123,31 @@ void main() {
       ),
     ]) {
       expect(_told(source), want, reason: source);
+    }
+  });
+
+  test("a piece of an answer knows what its blocks declare", () {
+    final names = kelpNames(["effect Orders {\n  save(Order order)\n}"]);
+    String told(String source) =>
+        [for (final piece in kelpPieces(source, around: names)) piece.kind.name]
+            .join(" ");
+    expect(told("Orders"), "effect");
+    expect(told("Orders.save"), "effect punctuation function");
+    expect(told("type Orders"), "keyword type");
+    for (final (source, kelp) in [
+      ("Orders", true),
+      ("Orders.save(order)", true),
+      ("Fail<String>", true),
+      ("Order", true),
+      ("Map<String, Order>", true),
+      ("match", true),
+      ("order", false),
+      ("git push", false),
+      ("Main.kelp", false),
+      ("lib/effect/a.dart", false),
+      ("Widget", false),
+    ]) {
+      expect(isKelp(source, names), kelp, reason: source);
     }
   });
 
