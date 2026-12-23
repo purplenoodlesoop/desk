@@ -383,7 +383,7 @@ await test("an effort chosen during a turn waits for its end, and the queued mes
   try {
     await run.session.send("one", [], false);
     await run.session.send("two", [], false);
-    const told = async (): Promise<boolean> => ((await run.session.models()) ?? []).some((model) => model.supportedEffortLevels?.includes("low"));
+    const told = async (): Promise<boolean> => ((await run.session.models()) ?? []).some((model) => model.supportedEffortLevels?.includes("low") === true);
     while (!(await told())) {
       await delay(5);
     }

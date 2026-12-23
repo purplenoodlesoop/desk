@@ -35,7 +35,7 @@ const selectOf = (options: readonly SessionConfigOption[], category: string): Ex
 const effortsMeta = z.object({ kiro: z.object({ effortLevels: z.array(z.string()) }) });
 
 const effortsOf = (option: SessionConfigSelectOption): readonly string[] => {
-  const parsed = effortsMeta.safeParse(option["_meta"]);
+  const parsed = effortsMeta.safeParse(option._meta);
   return parsed.success ? parsed.data.kiro.effortLevels : [];
 };
 
