@@ -412,8 +412,23 @@ class Reader {
     }
   }
 
+  /// Whether a step `with` stands here, and no signature that begins with a
+  /// type variable.
+  bool _loneWith() {
+    final open = _at + 2;
+    final signature =
+        _kindAt(open) == "[" ||
+        (_kindAt(open) == "(" &&
+            (_typed(open) || _kindAt(_after(open)) == "{"));
+    return _withAhead(_assign()) && (_kindAt(_at + 1) != "lower" || !signature);
+  }
+
   void _loneItem() {
-    if (_declaration()) {
+    if (_at == 0 && _text(0) == "with" && _isWhole(1)) {
+      _take(Kind.keyword);
+      return;
+    }
+    if (!_loneWith() && _declaration()) {
       return;
     }
     if (_armAhead()) {
@@ -785,10 +800,10 @@ class Reader {
     });
   }
 
-  /// Whether `<a>` or `<f<a>>` stands at `index`.
+  /// Whether `<a>`, `<f<a>>` or `<Each<f, a>>` stands at `index`.
   bool _appliedToVariable(int index) =>
       _kindAt(index) == "<" &&
-      _kindAt(index + 1) == "lower" &&
+      (_kindAt(index + 1) == "lower" || _text(index + 1) == "Each") &&
       _kindAt(_argumentsEnd(index + 2)) == ">";
 
   // Types
@@ -857,7 +872,10 @@ class Reader {
 
   /// The index of the "=" that makes a step a binding, or -1.
   int _assign() {
-    var at = max(_typeEnd(_at), _at);
+    // `with Map<String, Int> counts = ...`
+    final typed = _text(_at) == "with" && _kindAt(_at + 1) == "upper";
+    final from = typed ? _at + 1 : _at;
+    var at = max(_typeEnd(from), from);
     while (at < _tokens.length) {
       final kind = _kindOf(at);
       if (kind == "=") {
@@ -884,8 +902,31 @@ class Reader {
     return -1;
   }
 
+  /// Whether a step `with f(x)` or `with name = f(x)` begins here. `with` is no
+  /// reserved word: it is read so only where something follows that cannot
+  /// follow a name.
+  bool _withAhead(int assign) {
+    if (_text(_at) != "with") {
+      return false;
+    }
+    return assign == -1
+        ? const [
+            "upper",
+            "lower",
+            "head",
+            "if",
+            "match",
+            "fn",
+            ..._literals,
+          ].contains(_kind(1))
+        : assign > _at + 1;
+  }
+
   void _step() {
     final assign = _assign();
+    if (_withAhead(assign)) {
+      _take(Kind.keyword);
+    }
     if (assign <= _at) {
       _expression();
       return;
