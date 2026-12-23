@@ -1,6 +1,6 @@
 import "package:desk/app/family.dart";
 import "package:desk/app/tone.dart";
-import "package:desk/claude/widget/kelp_language.dart";
+import "package:desk/claude/widget/kelp_code.dart";
 import "package:material_ui/material_ui.dart";
 import "package:re_highlight/languages/all.dart";
 import "package:re_highlight/re_highlight.dart";
@@ -50,13 +50,14 @@ class _CodeBlockState extends State<CodeBlock> {
   );
 }
 
-final _highlight = Highlight()
-  ..registerLanguages(builtinAllLanguages)
-  ..registerLanguage("kelp", langKelp);
+final _highlight = Highlight()..registerLanguages(builtinAllLanguages);
 
 /// The code as coloured text, or as it is when its language is not known.
 TextSpan coloured(String code, String language) {
   final name = language.trim().split(RegExp(r"[\s{,:]")).first.toLowerCase();
+  if (name == "kelp") {
+    return kelpCode(code);
+  }
   if (name.isEmpty || _highlight.getLanguage(name) == null) {
     return TextSpan(text: code);
   }

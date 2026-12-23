@@ -42,7 +42,15 @@ enum Tone {
   codeString(Color(0xFF8FE3A8), Color(0xFF1B7F42)),
   codeName(Color(0xFF82B8FF), Color(0xFF2460C9)),
   codeType(Color(0xFF6FD9E5), Color(0xFF0E7C8F)),
-  codeValue(Color(0xFFFF9BC8), Color(0xFF7A3FC4));
+  codeValue(Color(0xFFFF9BC8), Color(0xFF7A3FC4)),
+  codeEscape(Color(0xFFD9F2A6), Color(0xFF5B7300)),
+  codeEffect(Color(0xFFFFA270), Color(0xFFB8480F)),
+  codeClass(Color(0xFFA9B6FF), Color(0xFF4A52C8)),
+  codeVariant(Color(0xFFF2D488), Color(0xFF7D6100)),
+  codeVariable(Color(0xFFB4E6EC), Color(0xFF3A7682)),
+  codeModule(Color(0xFF9DB0C6), Color(0xFF56697F)),
+  codeParameter(Color(0xFFEADFCB), Color(0xFF5C4A2C)),
+  codeField(Color(0xFFBCD0E6), Color(0xFF3A5474));
 
   const Tone(this.dark, this.light);
 
