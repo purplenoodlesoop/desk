@@ -58,6 +58,16 @@ export const legacyModelsOf = (response: unknown): Reported => {
   return { model: current, provider: providerOf(current.value, current.name), choices, configId: undefined };
 };
 
+export type Reasoning = { readonly effort: string; readonly efforts: readonly string[] };
+
+const metadata = z.object({ reasoning: z.object({ effort: z.string().min(1), effortLevels: z.array(z.string()) }) });
+
+/** The effort a session runs at and those its model takes, as Kiro tells of them in its own notification. */
+export const reasoningOf = (params: unknown): Reasoning | undefined => {
+  const parsed = metadata.safeParse(params);
+  return parsed.success ? { effort: parsed.data.reasoning.effort, efforts: parsed.data.reasoning.effortLevels } : undefined;
+};
+
 const anthropic = /anthropic/iu;
 
 /**

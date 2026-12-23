@@ -267,8 +267,12 @@ them.
   recall, attention, the working and waiting counts and notifications work as in
   a Claude tab. Messages sent during a turn are queued for the next one: ACP has
   no steering. The model can be switched from the header when the agent reports a
-  model option; effort, permission modes, MCP servers and runs are Claude Code's
-  and not shown.
+  model option or takes a model on its command line, and the effort when it takes
+  one there (Kiro). An agent that takes them only at its start is started again
+  on the same conversation; during a turn, or while a command it left runs, that
+  waits. A Kiro tab given no effort starts at high, and the header shows the
+  effort Kiro says it runs at. Permission modes, MCP servers and runs are Claude
+  Code's and not shown.
 - **Permission requests** (`session/request_permission`) appear inline with
   Allow and Deny, answered with the agent's allow-once or reject-once option.
   Until answered, the turn waits. In a tab a program opened with permissions

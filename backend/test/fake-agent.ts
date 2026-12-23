@@ -73,6 +73,14 @@ const scenarios: Readonly<Record<string, (client: AgentContext, prompt: readonly
     await say(client, text(JSON.stringify(process.argv.slice(3))));
     return "end_turn";
   },
+  /* As Kiro: its effort is an argument, and it tells of it beside the protocol. */
+  kiro: async (client) => {
+    const effort = process.argv[process.argv.indexOf("--effort") + 1] ?? "";
+    await client.notify("_kiro.dev/metadata", { sessionId, reasoning: { support: "alwaysOn", effort, effortLevels: ["low", "high", "max"] } });
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    await say(client, text(`${JSON.stringify(process.argv.slice(3))};`));
+    return "end_turn";
+  },
   /* The text blocks of each prompt, as the agent received them. */
   prompt: async (client, prompt) => {
     await say(client, text(JSON.stringify(prompt.flatMap((block) => (block.type === "text" ? [block.text] : [])))));
@@ -85,12 +93,23 @@ const scenarios: Readonly<Record<string, (client: AgentContext, prompt: readonly
   },
 };
 
+const legacyModels = (): { readonly configOptions: null; readonly models: unknown } => ({
+  configOptions: null,
+  models: {
+    currentModelId: process.argv.includes("--model") ? process.argv[process.argv.indexOf("--model") + 1] : "claude-opus-5.5",
+    availableModels: [
+      { modelId: "auto", name: "auto" },
+      { modelId: "claude-opus-5.5", name: "claude-opus-5.5" },
+    ],
+  },
+});
+
 const respond = scenarios[scenario] ?? scenarios["turn"];
 
 agent({ name: "fake" })
   .onRequest("initialize", () => ({
     protocolVersion: PROTOCOL_VERSION,
-    agentCapabilities: { loadSession: false, promptCapabilities: { image: true } },
+    agentCapabilities: { loadSession: scenario === "kiro", promptCapabilities: { image: true } },
     authMethods: [{ id: "login", name: "Log in" }],
   }))
   .onRequest("session/new", () => {
@@ -98,20 +117,12 @@ agent({ name: "fake" })
       throw RequestError.authRequired();
     }
     /* An agent that reports its model the older way, as Kiro does. */
-    if (scenario === "legacy") {
-      return {
-        sessionId,
-        models: {
-          currentModelId: "claude-opus-5.5",
-          availableModels: [
-            { modelId: "auto", name: "auto" },
-            { modelId: "claude-opus-5.5", name: "claude-opus-5.5" },
-          ],
-        },
-      };
+    if (scenario === "legacy" || scenario === "kiro") {
+      return { sessionId, ...legacyModels() };
     }
     return { sessionId, configOptions };
   })
+  .onRequest("session/load", () => legacyModels())
   .onRequest("session/prompt", async ({ client, params }) => ({
     stopReason: respond === undefined ? "end_turn" : await respond(client, params.prompt),
   }))

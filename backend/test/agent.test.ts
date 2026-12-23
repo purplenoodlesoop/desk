@@ -30,7 +30,7 @@ type Run = {
 
 type Opening = {
   readonly env?: Readonly<Record<string, string>>;
-  readonly flags?: Pick<AgentSpec, "modelFlag" | "effortFlag" | "trustArgs">;
+  readonly flags?: Pick<AgentSpec, "modelFlag" | "effortFlag" | "trustArgs" | "efforts" | "effort">;
   readonly model?: string;
   readonly effort?: string;
   readonly permissionMode?: string;
@@ -330,6 +330,60 @@ await test("a tab's instructions lead the first prompt of its session, and only 
     await run.session.send("Go on.", [], false);
     await until("the second reply", () => idle(run) && assistantText(run).includes("Go on."));
     assert.ok(assistantText(run).endsWith(JSON.stringify(["Go on."])));
+  } finally {
+    run.session.close();
+  }
+});
+
+const kiro = { modelFlag: "--model", effortFlag: "--effort", efforts: ["low", "medium", "high"], effort: "high" };
+
+const asked = async (run: Run, text: string): Promise<void> => {
+  const before = assistantText(run);
+  await run.session.send(text, [], false);
+  await until(`the answer to ${text}`, () => idle(run) && assistantText(run) !== before);
+};
+
+await test("a tab given no effort starts its agent at the agent's usual one, and shows what the agent says it runs at", async () => {
+  const run = open("kiro", { flags: kiro });
+  try {
+    assert.equal(run.session.state().effort, "high");
+    await asked(run, "one");
+    assert.equal(assistantText(run), `["--effort","high"];`);
+    assert.equal(run.session.state().effort, "high");
+    const offered = (await run.session.models()) ?? [];
+    assert.deepEqual(offered.map((model) => model.supportedEffortLevels), [["low", "high", "max"], ["low", "high", "max"]]);
+  } finally {
+    run.session.close();
+  }
+});
+
+await test("another effort or model starts the agent again on the same conversation", async () => {
+  const run = open("kiro", { flags: kiro });
+  try {
+    await asked(run, "one");
+    await run.session.setEffort("max");
+    assert.equal(run.session.state().effort, "max");
+    await run.session.setModel("auto");
+    assert.equal(run.session.state().model, "auto");
+    await asked(run, "two");
+    assert.equal(assistantText(run), `["--effort","high"];["--model","auto","--effort","max"];`);
+    assert.equal(run.session.state().sessionId, "fake-session");
+    assert.equal(run.session.items().some((item) => item.content.case === "notice" || item.content.case === "interrupted"), false);
+    await assert.rejects(run.session.setEffort("medium"), /does not take the effort medium/u);
+  } finally {
+    run.session.close();
+  }
+});
+
+await test("an effort chosen during a turn waits for its end, and the queued message runs at it", async () => {
+  const run = open("kiro", { flags: kiro });
+  try {
+    await run.session.send("one", [], false);
+    await run.session.send("two", [], false);
+    await run.session.setEffort("low");
+    assert.equal(run.session.state().effort, "low");
+    await until("both answers", () => idle(run) && assistantText(run).split(";").length === 3);
+    assert.equal(assistantText(run), `["--effort","high"];["--effort","low"];`);
   } finally {
     run.session.close();
   }

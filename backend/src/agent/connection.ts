@@ -19,6 +19,8 @@ export type Launch = {
 
 export type ConnectionHandlers = {
   readonly update: (notification: SessionNotification) => void;
+  /** What Kiro tells of its session beside the protocol. */
+  readonly metadata: (params: unknown) => void;
   readonly permission: (request: RequestPermissionRequest, signal: AbortSignal) => Promise<RequestPermissionResponse>;
   readonly stderr: (text: string) => void;
   readonly ended: (why: string) => void;
@@ -54,6 +56,13 @@ export const connectAgent = (launch: Launch, handlers: ConnectionHandlers): Agen
     .onNotification("session/update", ({ params }) => {
       handlers.update(params);
     })
+    .onNotification(
+      "_kiro.dev/metadata",
+      (params: unknown) => params,
+      ({ params }) => {
+        handlers.metadata(params);
+      },
+    )
     .onRequest("session/request_permission", ({ params, signal }) => handlers.permission(params, signal))
     .connect(ndJsonStream(Writable.toWeb(child.stdin), Readable.toWeb(child.stdout)));
   child.on("error", (error) => {

@@ -10,6 +10,7 @@ import {
 } from "@agentclientprotocol/sdk";
 import { randomUUID } from "node:crypto";
 import type { OutgoingImage } from "../claude/messages.ts";
+import { asEffort } from "../claude/options.ts";
 import * as queueOps from "../claude/queue.ts";
 import type { Answer } from "../claude/requests.ts";
 import type { RunOutput, Session, SessionEvents } from "../claude/session.ts";
@@ -28,7 +29,7 @@ import type { Draft } from "../state/store.ts";
 import { commandsUnder, treeOf, type Proc } from "./commands.ts";
 import { connectAgent, type AgentLink } from "./connection.ts";
 import { createPermissions } from "./permissions.ts";
-import { anthropicRefusal, isAnthropic, legacyModelsOf, nothingReported, reportedOf, type Reported } from "./provider.ts";
+import { anthropicRefusal, isAnthropic, legacyModelsOf, nothingReported, reasoningOf, reportedOf, type Reasoning, type Reported } from "./provider.ts";
 import { argsFor, trusting, type KnownAgent } from "./registry.ts";
 import { createUpdates } from "./updates.ts";
 
@@ -68,7 +69,9 @@ export type AgentSessionInit = {
   readonly kept: () => readonly Item[];
 };
 
-type Live = { readonly link: AgentLink; readonly sessionId: string; readonly images: boolean };
+type StartedWith = { readonly model: string | undefined; readonly effort: string | undefined };
+
+type Live = { readonly link: AgentLink; readonly sessionId: string; readonly images: boolean; readonly with: StartedWith };
 
 type Phase =
   | { readonly kind: "closed" }
@@ -161,6 +164,8 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
     held: boolean;
     sessionId: string | undefined;
     wantedModel: string | undefined;
+    wantedEffort: string | undefined;
+    reasoning: Reasoning | undefined;
     reported: Reported;
     liveness: pulse.Liveness | undefined;
     tasks: Tasks;
@@ -180,6 +185,8 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
     held: false,
     sessionId: init.binding.sessionId,
     wantedModel: init.binding.model,
+    wantedEffort: init.binding.effort,
+    reasoning: undefined,
     reported: nothingReported,
     liveness: undefined,
     tasks: [],
@@ -197,14 +204,28 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
 
   const agentName = (): string => context.agent()?.name ?? init.binding.agentId;
 
+  /** The effort the agent is to start at: the tab's own choice, or its agent's usual one. */
+  const effort = (): string | undefined => {
+    const agent = context.agent();
+    return agent?.effortFlag === undefined ? undefined : (self.wantedEffort ?? agent.effort);
+  };
+
+  /** The efforts to choose from: those the agent told of, or those it is known to take. */
+  const efforts = (): readonly string[] => {
+    const agent = context.agent();
+    return agent?.effortFlag === undefined ? [] : (self.reasoning?.efforts ?? agent.efforts ?? []);
+  };
+
+  const startsWith = (): StartedWith => ({ model: context.agent()?.modelFlag === undefined ? undefined : self.wantedModel, effort: effort() });
+
   const state = (): ClaudeTabState =>
     create(ClaudeTabStateSchema, {
       ...claudeTabState({
         tabId: init.tabId,
         sessionId: self.sessionId,
         turn: turn(),
-        model: self.reported.model?.value ?? init.binding.model,
-        effort: init.binding.effort,
+        model: self.reported.model?.value ?? self.wantedModel,
+        effort: isDue() ? effort() : (self.reasoning?.effort ?? effort()),
         permissionMode: init.binding.permissionMode,
         context: self.contextUsage,
         mcpServers: [],
@@ -310,6 +331,13 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
 
   const openLive = (): Live | undefined => (self.phase.kind === "open" ? self.phase.live : undefined);
 
+  /** Whether the agent runs with another model or effort than the tab is to have, which only a start gives it. */
+  const isDue = (): boolean => {
+    const live = openLive();
+    const wanted = startsWith();
+    return live !== undefined && (live.with.effort !== wanted.effort || (self.reported.configId === undefined && live.with.model !== wanted.model));
+  };
+
   const processGone = (why: string): void => {
     if (self.working) {
       line("interrupted", why);
@@ -390,7 +418,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
   );
 
   const sendHead = (live: Live): void => {
-    if (self.held || self.working) {
+    if (self.held || self.working || openLive() !== live) {
       return;
     }
     const [head, rest] = queueOps.takeHead(self.queue);
@@ -410,7 +438,13 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
     }
     events.turnFinished();
     emitState();
-    sendHead(live);
+    if (isDue()) {
+      current().then(sendHead, (error: unknown) => {
+        context.log(`agent tab ${init.tabId}: not started again: ${describe(error)}`);
+      });
+    } else {
+      sendHead(live);
+    }
   };
 
   const signInReason = (): string => `${agentName()} needs you to sign in`;
@@ -513,10 +547,13 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
       return undefined;
     }
     const sessionOf: { id: string | undefined } = { id: self.sessionId };
+    const startedWith = startsWith();
+    self.reasoning = undefined;
+    self.reported = nothingReported;
     const link = connectAgent(
       {
         path: agent.path,
-        args: argsFor(agent, { model: init.binding.model, effort: init.binding.effort, permissionMode: init.binding.permissionMode }),
+        args: argsFor(agent, { ...startedWith, permissionMode: init.binding.permissionMode }),
         cwd: init.cwd,
         env: context.env,
       },
@@ -524,6 +561,13 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
         update: (notification) => {
           if (notification.sessionId === sessionOf.id && !self.skipReplay) {
             updates.apply(notification.update);
+          }
+        },
+        metadata: (params) => {
+          const reasoning = reasoningOf(params);
+          if (reasoning !== undefined) {
+            self.reasoning = reasoning;
+            emitState();
           }
         },
         permission: permissions.ask,
@@ -563,7 +607,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
         link.close();
         return undefined;
       }
-      const live: Live = { link, sessionId, images: initialized.agentCapabilities?.promptCapabilities?.image === true };
+      const live: Live = { link, sessionId, images: initialized.agentCapabilities?.promptCapabilities?.image === true, with: startedWith };
       self.phase = { kind: "open", live };
       kept.whole = true;
       keepSoon();
@@ -610,6 +654,22 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
     return started;
   };
 
+  /**
+   * The agent as the tab is to have it now. One that takes its model or effort
+   * only at its start is started again on the same conversation, unless it is at
+   * work or a command it left running would end with it: then after that.
+   */
+  const current = async (): Promise<Live> => {
+    const target = await live();
+    if (!isDue() || self.working || self.commands.length > 0) {
+      return target;
+    }
+    self.phase = { kind: "closed" };
+    unwatchCommands();
+    target.link.close();
+    return live();
+  };
+
   const notHere = (what: string): RefusedError => new RefusedError("invalid", `${agentName()} tabs have no ${what}`);
 
   const changeQueue = (next: queueOps.Queue): void => {
@@ -639,7 +699,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
       return Promise.resolve(transcript.prompts());
     },
     send: async (text, images) => {
-      const target = await live();
+      const target = await current();
       if (images.length > 0 && !target.images) {
         throw new RefusedError("invalid", `${agentName()} does not take images`);
       }
@@ -690,23 +750,36 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
       const target = await live();
       const { configId, choices } = self.reported;
       const choice = choices.find((each) => each.value === value);
-      if (configId === undefined || choice === undefined) {
+      if (choice === undefined || (configId === undefined && context.agent()?.modelFlag === undefined)) {
         throw new RefusedError("invalid", `${agentName()} does not offer ${value}`);
       }
       if (isAnthropic(choice)) {
         throw new RefusedError("failedPrecondition", anthropicRefusal(agentName(), choice).split("\n")[0] ?? "");
       }
-      const changed = await target.link.agent.request("session/set_config_option", { sessionId: target.sessionId, configId, value });
-      applyConfig(changed.configOptions);
+      if (configId !== undefined) {
+        const changed = await target.link.agent.request("session/set_config_option", { sessionId: target.sessionId, configId, value });
+        applyConfig(changed.configOptions);
+      }
       self.wantedModel = value;
       events.binding({ model: value });
+      await current();
+      emitState();
     },
-    setEffort: () => Promise.reject(notHere("effort setting")),
+    setEffort: async (value) => {
+      await live();
+      if (!efforts().includes(value)) {
+        throw efforts().length === 0 ? notHere("effort setting") : new RefusedError("invalid", `${agentName()} does not take the effort ${value}`);
+      }
+      self.wantedEffort = value;
+      events.binding({ effort: value });
+      emitState();
+      await current();
+    },
     models: async (): Promise<readonly ModelInfo[]> => {
       await live();
       return self.reported.choices
         .filter((choice) => !isAnthropic(choice))
-        .map((choice) => ({ value: choice.value, displayName: choice.name, description: "" }));
+        .map((choice) => ({ value: choice.value, displayName: choice.name, description: "", supportedEffortLevels: efforts().flatMap((each) => asEffort(each) ?? []) }));
     },
     reconnectMcp: () => Promise.reject(notHere("MCP servers")),
     toggleMcp: () => Promise.reject(notHere("MCP servers")),

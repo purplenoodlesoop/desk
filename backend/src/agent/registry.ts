@@ -16,6 +16,10 @@ export type AgentSpec = {
   readonly modelFlag?: string;
   readonly effortFlag?: string;
   readonly trustArgs?: readonly string[];
+  /** The efforts the agent takes until it says so itself, and the one a tab
+      starts at that was given none. */
+  readonly efforts?: readonly string[];
+  readonly effort?: string;
   /** The arguments that update the agent in place, where it updates itself;
       deskd runs them once a day (see host/agent-updates.ts). */
   readonly update?: readonly string[];
@@ -37,6 +41,8 @@ export const defaultAgents: readonly AgentSpec[] = [
     modelFlag: "--model",
     effortFlag: "--effort",
     trustArgs: ["--trust-all-tools"],
+    efforts: ["low", "medium", "high", "xhigh", "max"],
+    effort: "high",
     update: ["update"],
   },
 ];
@@ -50,6 +56,8 @@ const override = z.object({
   modelFlag: z.string().min(1).optional(),
   effortFlag: z.string().min(1).optional(),
   trustArgs: z.array(z.string()).optional(),
+  efforts: z.array(z.string().min(1)).optional(),
+  effort: z.string().min(1).optional(),
   update: z.array(z.string()).optional(),
   disabled: z.boolean().optional(),
 });
@@ -75,6 +83,8 @@ const applied = (base: AgentSpec | undefined, change: Override): AgentSpec | und
   const modelFlag = change.modelFlag ?? base?.modelFlag;
   const effortFlag = change.effortFlag ?? base?.effortFlag;
   const trustArgs = change.trustArgs ?? base?.trustArgs;
+  const efforts = change.efforts ?? base?.efforts;
+  const effort = change.effort ?? base?.effort;
   const update = change.update ?? base?.update;
   return {
     id: change.id,
@@ -85,6 +95,8 @@ const applied = (base: AgentSpec | undefined, change: Override): AgentSpec | und
     ...(modelFlag === undefined ? {} : { modelFlag }),
     ...(effortFlag === undefined ? {} : { effortFlag }),
     ...(trustArgs === undefined ? {} : { trustArgs }),
+    ...(efforts === undefined ? {} : { efforts }),
+    ...(effort === undefined ? {} : { effort }),
     ...(update === undefined ? {} : { update }),
   };
 };
