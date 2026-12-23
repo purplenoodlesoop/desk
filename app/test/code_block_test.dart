@@ -1,3 +1,4 @@
+import "package:desk/app/tone.dart";
 import "package:desk/claude/widget/code_block.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart";
@@ -33,6 +34,48 @@ void main() {
       final span = coloured("if (x) { return 1; }", language);
       expect(span.toPlainText(), "if (x) { return 1; }");
       expect(_colours(span), isEmpty);
+    }
+  });
+
+  test("Kelp has the colours of any other language", () {
+    const code = r'''
+/// The owner's yes.
+opaque type Yes(Item item)
+
+Verdict check[Model, Memory](Int count) {
+  if count == 10_080 { "${name(count)} left" |> done } else { abort None }
+}''';
+    final inks = <String, Color?>{};
+    void read(InlineSpan span, Color? around) {
+      if (span is TextSpan) {
+        final color = span.style?.color ?? around;
+        final text = span.text;
+        if (text != null) {
+          inks[text] = color;
+        }
+        for (final child in span.children ?? const <InlineSpan>[]) {
+          read(child, color);
+        }
+      }
+    }
+
+    final span = coloured(code, "kelp");
+    read(span, null);
+    expect(span.toPlainText(), code);
+    for (final (text, tone) in [
+      ("/// The owner's yes.", Tone.quiet),
+      ("opaque", Tone.codeKeyword),
+      ("if", Tone.codeKeyword),
+      ("abort", Tone.codeKeyword),
+      ("|>", Tone.codeKeyword),
+      ("Yes", Tone.codeType),
+      ("Memory", Tone.codeType),
+      ("check", Tone.codeName),
+      ("name", Tone.codeName),
+      ("10_080", Tone.codeValue),
+      (' left"', Tone.codeString),
+    ]) {
+      expect(inks[text], tone.color, reason: text);
     }
   });
 }
