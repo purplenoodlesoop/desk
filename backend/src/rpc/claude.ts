@@ -2,6 +2,7 @@ import { create } from "@bufbuild/protobuf";
 import { timestampFromMs } from "@bufbuild/protobuf/wkt";
 import type { ServiceImpl } from "@connectrpc/connect";
 import { asImageMediaType, type ImageMediaType, type OutgoingImage } from "../claude/messages.ts";
+import { pageOf } from "../claude/pages.ts";
 import type { Attachment } from "../claude/queue.ts";
 import { draftMessage } from "../claude/state.ts";
 import type { Answer } from "../claude/requests.ts";
@@ -139,7 +140,19 @@ export const claudeService = (desk: Desk, images: Images): ServiceImpl<typeof Cl
   history: async (request) => {
     const session = desk.session(request.tabId);
     await session.history();
-    return { items: [...session.items()], state: session.state(), sequence: desk.sequence() };
+    const items = session.items();
+    const page = request.paged ? pageOf(items, request.before, request.brief) : { items, earlier: false };
+    if (page === undefined) {
+      throw new RefusedError("notFound", "The conversation has changed");
+    }
+    return { items: [...page.items], earlier: page.earlier, state: session.state(), sequence: desk.sequence() };
+  },
+  readItem: (request) => {
+    const item = desk.session(request.tabId).items().find((each) => each.id === request.itemId);
+    if (item === undefined) {
+      throw new RefusedError("notFound", "No such item");
+    }
+    return { item };
   },
   readImage: async (request) => {
     const data = await images.read(request.key);

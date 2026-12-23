@@ -7,7 +7,7 @@ import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:material_ui/material_ui.dart";
 
-typedef TranscriptFeed = ({IList<Item> items, bool streaming});
+typedef TranscriptFeed = ({IList<Item> items, bool streaming, bool earlier});
 
 class TranscriptList extends TabWatch<TranscriptFeed?> {
   const TranscriptList({required super.tab, required this.query, super.key});
@@ -24,6 +24,7 @@ class TranscriptList extends TabWatch<TranscriptFeed?> {
     final items = transcript.items;
     return (
       items: items,
+      earlier: transcript.earlier,
       streaming:
           state.turn == TurnState.TURN_STATE_WORKING &&
           state.duringTurn &&
@@ -35,7 +36,8 @@ class TranscriptList extends TabWatch<TranscriptFeed?> {
   @override
   bool same(TranscriptFeed? before, TranscriptFeed? after) =>
       identical(before?.items, after?.items) &&
-      before?.streaming == after?.streaming;
+      before?.streaming == after?.streaming &&
+      before?.earlier == after?.earlier;
 
   @override
   Widget show(BuildContext context, TranscriptFeed? value) => value == null
@@ -47,6 +49,7 @@ class TranscriptList extends TabWatch<TranscriptFeed?> {
             tab: tab,
             items: value.items,
             streaming: value.streaming,
+            earlier: value.earlier,
             query: query,
           ),
         );

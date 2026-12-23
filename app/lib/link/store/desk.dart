@@ -30,11 +30,18 @@ final class Desk {
   );
 
   factory Desk.remote(String host, int port) =>
-      Desk(Line(() => ClientChannel(host, port: port, options: _options)));
+      Desk(Line(() => ClientChannel(host, port: port, options: _overNetwork)));
 
   static const _options = ChannelOptions(
     credentials: ChannelCredentials.insecure(),
     connectTimeout: Duration(seconds: 3),
+  );
+
+  /// Another machine's answers come compressed, to a quarter of their size.
+  static final _overNetwork = ChannelOptions(
+    credentials: _options.credentials,
+    connectTimeout: _options.connectTimeout,
+    codecRegistry: CodecRegistry(codecs: const [GzipCodec(), IdentityCodec()]),
   );
 
   static Store<Desk> at(String host, int port) => Store<Desk>.accum((ctx) {
@@ -46,6 +53,10 @@ final class Desk {
   }, debugLabel: "desk at $host:$port");
 
   static final _unary = CallOptions(timeout: const Duration(seconds: 15));
+
+  /// For what may take a slow connection a while: a deskd from before pages
+  /// sends a whole conversation, tens of megabytes of it.
+  static final patient = CallOptions(timeout: const Duration(seconds: 60));
 
   /// desk's own directory: DESK_HOME, or Application Support.
   static String get home {

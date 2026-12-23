@@ -178,6 +178,13 @@ Nerd Font Mono 14 for shells and code. No light mode in 0.1.0.
   permissions bypassed nobody is there to answer, and Claude Code still asks
   before some commands (deleting by a pattern, say): such a request is refused
   at once, with word to do it another way, and never waits.
+- **A tab opens with its last turns**, however long its conversation: the app asks
+  for whole turns, newest first, and for the ones before as the view nears the top,
+  when a found message lies further back, or all of them while searching in the
+  tab. Another machine's answers come compressed and leave out large tool inputs
+  and results, which are fetched when that tool line is opened (a search there does
+  not look inside those). A tab whose conversation is on its way says so, and one
+  that could not be loaded says it is trying again: never an empty tab.
 - The tab card's header shows the session's name, model, effort, permission mode,
   context meter and state (idle, working, waiting for you, failed). Model, effort
   and permission mode can be switched from the header; models come from

@@ -9,7 +9,12 @@ part "transcript.freezed.dart";
 sealed class Transcript with _$Transcript {
   const Transcript._();
 
-  const factory Transcript.unloaded({ClaudeTabState? state}) = Unloaded;
+  const factory Transcript.unloaded({
+    ClaudeTabState? state,
+
+    /// The last try to load it failed.
+    @Default(false) bool failed,
+  }) = Unloaded;
   const factory Transcript.loading({
     ClaudeTabState? state,
     @Default(IListConst([])) IList<wire.Event> pending,
@@ -18,6 +23,9 @@ sealed class Transcript with _$Transcript {
     required ClaudeTabState state,
     required IList<Item> items,
     required int sequence,
+
+    /// The conversation goes on before these items, still to be loaded.
+    @Default(false) bool earlier,
   }) = Loaded;
 
   ClaudeTabState? get known => switch (this) {
@@ -33,12 +41,28 @@ sealed class Transcript with _$Transcript {
 
   Transcript get forgotten => Transcript.unloaded(state: known);
 
+  Transcript get refused => Transcript.unloaded(state: known, failed: true);
+
+  /// With the turns before the first one here.
+  Transcript withEarlier(HistoryResponse page) => switch (this) {
+    final Loaded loaded => loaded.preceded(page),
+    Unloaded() || Loading() => this,
+  };
+
+  /// With one item whole that a brief history trimmed.
+  Transcript withWhole(Item item) => switch (this) {
+    final Loaded loaded when loaded.items.any((here) => here.id == item.id) =>
+      loaded.copyWith(items: loaded.items.upserted(item)),
+    Loaded() || Unloaded() || Loading() => this,
+  };
+
   Transcript withHistory(HistoryResponse history) => switch (this) {
     Loading(:final pending) => pending.fold(
       Transcript.loaded(
         state: history.state,
         items: history.items.toIList(),
         sequence: history.sequence.toInt(),
+        earlier: history.earlier,
       ),
       (transcript, event) => transcript.applied(event),
     ),
@@ -46,9 +70,9 @@ sealed class Transcript with _$Transcript {
   };
 
   Transcript applied(wire.Event event) => switch (this) {
-    Unloaded() =>
+    Unloaded(:final failed) =>
       event.hasClaudeState()
-          ? Transcript.unloaded(state: event.claudeState)
+          ? Transcript.unloaded(state: event.claudeState, failed: failed)
           : this,
     Loading(:final pending) => Transcript.loading(
       state: event.hasClaudeState() ? event.claudeState : known,
@@ -60,13 +84,38 @@ sealed class Transcript with _$Transcript {
 }
 
 extension on Loaded {
+  Loaded preceded(HistoryResponse page) {
+    final here = {for (final item in items) item.id};
+    return copyWith(
+      items: page.items
+          .where((item) => !here.contains(item.id))
+          .toIList()
+          .addAll(items),
+      earlier: page.earlier,
+    );
+  }
+
+  /// Whether [item] belongs to the turns still to be loaded, which bring it
+  /// as it is by then.
+  bool precedes(Item item) {
+    final first = items.firstOrNull;
+    return earlier &&
+        first != null &&
+        item.hasAt() &&
+        first.hasAt() &&
+        item.at.toDateTime().isBefore(first.at.toDateTime()) &&
+        !items.any((here) => here.id == item.id);
+  }
+
   Transcript folded(wire.Event event) => switch (event.whichKind()) {
     wire.Event_Kind.claudeState => copyWith(
       state: event.claudeState,
       sequence: event.sequence.toInt(),
     ),
     wire.Event_Kind.item => copyWith(
-      items: items.upserted(event.item.item),
+      items: precedes(event.item.item)
+          ? items
+          : items.upserted(event.item.item),
       sequence: event.sequence.toInt(),
     ),
     wire.Event_Kind.textDelta => copyWith(

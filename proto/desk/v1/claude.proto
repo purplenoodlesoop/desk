@@ -20,6 +20,8 @@ service Claude {
   rpc SaveDraft(SaveDraftRequest) returns (SaveDraftResponse);
   rpc SavePaste(SavePasteRequest) returns (SavePasteResponse);
   rpc History(HistoryRequest) returns (HistoryResponse);
+  // One item whole, such as a tool call a brief history trimmed.
+  rpc ReadItem(ReadItemRequest) returns (ReadItemResponse);
   rpc Prompts(PromptsRequest) returns (PromptsResponse);
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
   rpc ReadImage(ReadImageRequest) returns (ReadImageResponse);
@@ -222,6 +224,8 @@ message ToolCall {
   bool done = 7;
   string diff = 8;
   AgentUsage agent = 9;
+  // Its input and result were left out of a brief history; ReadItem has them.
+  bool trimmed = 10;
 }
 
 message PermissionRequest {
@@ -415,14 +419,33 @@ message SavePasteResponse {
   string path = 1;
 }
 
+// A tab's conversation: all of it, or a page of whole turns, the newest first
+// and then the ones before.
 message HistoryRequest {
   string tab_id = 1;
+  bool paged = 2;
+  // The first item the caller has: the page is the turns before it. Empty for
+  // the last turns.
+  string before = 3;
+  // Large tool inputs and results are left out (ToolCall.trimmed).
+  bool brief = 4;
 }
 
 message HistoryResponse {
   repeated Item items = 1;
   ClaudeTabState state = 2;
   uint64 sequence = 3;
+  // The conversation goes on before these items.
+  bool earlier = 4;
+}
+
+message ReadItemRequest {
+  string tab_id = 1;
+  string item_id = 2;
+}
+
+message ReadItemResponse {
+  Item item = 1;
 }
 
 message ReadImageRequest {

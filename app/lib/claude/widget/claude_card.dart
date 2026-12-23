@@ -6,6 +6,7 @@ import "package:desk/claude/model/transcript.dart";
 import "package:desk/claude/widget/composer_box.dart";
 import "package:desk/claude/widget/find_bar.dart";
 import "package:desk/claude/widget/header.dart";
+import "package:desk/claude/widget/loading_note.dart";
 import "package:desk/claude/widget/refused.dart";
 import "package:desk/claude/widget/tab_watch.dart";
 import "package:desk/claude/widget/task_list.dart";
@@ -108,7 +109,7 @@ class _Find extends TabWatch<IList<Item>?> {
   );
 }
 
-class _Body extends TabWatch<(String, String, bool)> {
+class _Body extends TabWatch<(String, String, bool, bool)> {
   _Body({required this.project, required this.entry, required this.query})
     : super(tab: entry.id);
 
@@ -117,19 +118,20 @@ class _Body extends TabWatch<(String, String, bool)> {
   final String? query;
 
   @override
-  (String, String, bool) pick(IMap<String, Transcript> value) {
+  (String, String, bool, bool) pick(IMap<String, Transcript> value) {
     final transcript = value[tab];
     return (
       transcript?.known?.failure ?? "",
       transcript?.known?.signIn ?? "",
       transcript is Loaded,
+      transcript is Unloaded && transcript.failed,
     );
   }
 
   @override
-  Widget show(BuildContext context, (String, String, bool) value) =>
+  Widget show(BuildContext context, (String, String, bool, bool) value) =>
       switch (value) {
-        (final failure, final signIn, _) when failure.isNotEmpty =>
+        (final failure, final signIn, _, _) when failure.isNotEmpty =>
           entry.kind == TabKind.TAB_KIND_AGENT
               ? Refused(
                   project: project,
@@ -139,8 +141,8 @@ class _Body extends TabWatch<(String, String, bool)> {
                   signInCommand: signIn,
                 )
               : Refused(project: project, reason: failure, signIn: true),
-        (_, _, true) => TranscriptList(tab: tab, query: query),
-        _ => const SizedBox.shrink(),
+        (_, _, true, _) => TranscriptList(tab: tab, query: query),
+        (_, _, _, final failed) => LoadingNote(failed: failed),
       };
 }
 

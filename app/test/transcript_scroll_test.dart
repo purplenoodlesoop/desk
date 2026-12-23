@@ -2,6 +2,7 @@ import "dart:math";
 
 import "package:caffeine/caffeine.dart";
 import "package:desk/claude/store/jumps.dart";
+import "package:desk/claude/store/transcripts.dart";
 import "package:desk/claude/widget/prompt_header.dart";
 import "package:desk/claude/widget/transcript_scroller.dart";
 import "package:desk/claude/widget/user_message.dart";
@@ -28,6 +29,10 @@ final class _Chat {
     ],
   ];
   final List<double> painted = [];
+
+  /// Turns still on the machine: asked for as the view nears the top.
+  List<Item> away = [];
+  final asks = <String>[];
   var _recording = false;
 
   static const frame = Duration(microseconds: 8333);
@@ -77,11 +82,20 @@ final class _Chat {
     }
     await tester.pumpWidget(
       Caffeine(
-        scopeFactory: (_) => Scope(),
+        scopeFactory: (_) => Scope()
+          ..read(
+            Store<bool>.accum((ctx) {
+              ctx.on(earlierWanted, (tab) async* {
+                asks.add(tab);
+              });
+              return true;
+            }),
+          ),
         child: MaterialApp(
           home: Material(
             child: TranscriptScroller(
               tab: "t",
+              earlier: away.isNotEmpty,
               items: items.lock,
               streaming: false,
               query: null,
@@ -285,6 +299,35 @@ void main() {
       final before = tester.getTopLeft(read.first).dy;
       await chat.frames(30);
       expect(chat.turnsShown, greaterThan(opened));
+      expect(tester.getTopLeft(read.first).dy, closeTo(before, 0.5));
+    },
+  );
+
+  testWidgets(
+    "turns still on the machine are asked for near the top of those here, and "
+    "their arrival moves nothing that is read",
+    variant: TargetPlatformVariant.only(TargetPlatform.macOS),
+    (tester) async {
+      final chat = _Chat(tester);
+      // Seven turns here, so all are shown; the 23 before are not loaded.
+      chat
+        ..away = chat.items.sublist(0, 23 * 9)
+        ..items.removeRange(0, 23 * 9);
+      await chat.show();
+      await chat.frames(3);
+      expect(chat.turnsShown, 7);
+      expect(chat.asks, isEmpty, reason: "the end is far from the top");
+      final read = find.text("Prompt number 23, asking something");
+      chat.position.jumpTo(chat.position.minScrollExtent + 40);
+      await chat.frames(2);
+      expect(chat.asks, contains("t"));
+      final before = tester.getTopLeft(read.first).dy;
+      chat
+        ..items.insertAll(0, chat.away)
+        ..away = [];
+      await chat.show();
+      await chat.frames(30);
+      expect(chat.turnsShown, greaterThan(7));
       expect(tester.getTopLeft(read.first).dy, closeTo(before, 0.5));
     },
   );

@@ -3,6 +3,7 @@ import "dart:async";
 import "package:desk/app/scroll/smooth_scroll.dart";
 import "package:desk/claude/model/threads.dart";
 import "package:desk/claude/store/jumps.dart";
+import "package:desk/claude/store/transcripts.dart";
 import "package:desk/claude/widget/item_view.dart";
 import "package:desk/claude/widget/items.dart";
 import "package:desk/claude/widget/prompt_header.dart";
@@ -19,6 +20,7 @@ class TranscriptScroller extends StatefulWidget {
     required this.items,
     required this.streaming,
     required this.query,
+    this.earlier = false,
     super.key,
   });
 
@@ -26,6 +28,10 @@ class TranscriptScroller extends StatefulWidget {
   final IList<Item> items;
   final bool streaming;
   final String? query;
+
+  /// The conversation goes on before [items]; more is asked for as the view
+  /// nears the top.
+  final bool earlier;
 
   @override
   State<TranscriptScroller> createState() => _TranscriptScrollerState();
@@ -72,6 +78,28 @@ class _TranscriptScrollerState extends State<TranscriptScroller> {
     _controller
       ..takeShift = _takeShift
       ..addListener(_nearTop);
+    _lookUp();
+  }
+
+  @override
+  void didUpdateWidget(TranscriptScroller old) {
+    super.didUpdateWidget(old);
+    if (old.items.firstOrNull?.id != widget.items.firstOrNull?.id) {
+      _lookUp();
+    }
+  }
+
+  /// Looks again once laid out: a page too short to fill the view is not
+  /// scrolled, and one that came while the view was at the top is due now.
+  void _lookUp() {
+    if (!widget.earlier && widget.items.isEmpty) {
+      return;
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _controller.hasClients) {
+        _nearTop();
+      }
+    });
   }
 
   @override
@@ -133,6 +161,9 @@ class _TranscriptScrollerState extends State<TranscriptScroller> {
     final turns = _rows.turns;
     final from = turns.indexWhere((turn) => turn.first.id == _first);
     if (from <= 0) {
+      if (widget.earlier) {
+        unawaited(context.fire(earlierWanted, widget.tab));
+      }
       return;
     }
     setState(() {

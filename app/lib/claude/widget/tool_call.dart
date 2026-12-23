@@ -6,6 +6,7 @@ import "package:desk/app/motion.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/claude/model/threads.dart";
+import "package:desk/claude/store/transcripts.dart";
 import "package:desk/claude/widget/agent_progress.dart";
 import "package:desk/claude/widget/diff_text.dart";
 import "package:desk/claude/widget/item_view.dart";
@@ -58,6 +59,7 @@ class _Call extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 8,
       children: [
+        if (call.trimmed) _Inside(tab: tab, call: call),
         if (call.inputJson.isNotEmpty) _Mono(text: call.inputJson.pretty),
         if (call.result.isNotEmpty)
           _Mono(text: call.isError ? "error: ${call.result}" : call.result),
@@ -67,6 +69,35 @@ class _Call extends StatelessWidget {
       ],
     ),
   );
+}
+
+/// The place of a trimmed call's input and result until they are here: asked
+/// for when the call is opened.
+class _Inside extends StatefulWidget {
+  const _Inside({required this.tab, required this.call});
+
+  final String tab;
+  final ToolCall call;
+
+  @override
+  State<_Inside> createState() => _InsideState();
+}
+
+class _InsideState extends State<_Inside> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) {
+        unawaited(
+          context.fire(insideWanted, (widget.tab, widget.call.toolUseId)),
+        );
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => const _Mono(text: "Loading…");
 }
 
 class _DiffBox extends StatelessWidget {
