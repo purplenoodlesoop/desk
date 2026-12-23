@@ -129,12 +129,12 @@ class SettingsMenu extends StatelessWidget {
       builder: (context, menu, _) => HeaderButton(
         label: compact ? state.modelLabel(models) : state.settingsLabel(models),
         onTap: () {
-          if (models.isEmpty) {
-            unawaited(context.fire(modelsWanted, tab));
-          }
           if (menu.isOpen) {
             menu.close();
           } else {
+            // What a tab offers changes under a running app: a newer deskd, an
+            // agent's update, another model.
+            unawaited(context.fire(modelsWanted, tab));
             menu.open();
           }
         },

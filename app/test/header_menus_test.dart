@@ -17,7 +17,12 @@ final _models = IList([
   Model(value: "sonnet", displayName: "Sonnet 5.5", efforts: ["medium"]),
 ]);
 
-Future<void> _pump(WidgetTester tester, Widget child, List<Object> ran) async {
+Future<void> _pump(
+  WidgetTester tester,
+  Widget child,
+  List<Object> ran, {
+  List<String>? asked,
+}) async {
   tester.view
     ..physicalSize = const Size(900, 600)
     ..devicePixelRatio = 1;
@@ -37,6 +42,9 @@ Future<void> _pump(WidgetTester tester, Widget child, List<Object> ran) async {
                 })
                 ..on(modeSet, (request) async* {
                   ran.add(request.mode);
+                })
+                ..on(modelsWanted, (tab) async* {
+                  asked?.add(tab);
                 })
                 ..on(mcpReconnected, (request) async* {
                   ran.add(("reconnect", request.name));
@@ -108,6 +116,29 @@ void main() {
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.text("Model"), findsNothing);
+    },
+  );
+
+  testWidgets(
+    "each opening of the model popup asks again what the tab offers",
+    (tester) async {
+      final asked = <String>[];
+      await _pump(
+        tester,
+        SettingsMenu(
+          tab: "t",
+          state: ClaudeTabState(model: "claude-opus-5-5", effort: "high"),
+          models: _models,
+          compact: false,
+        ),
+        [],
+        asked: asked,
+      );
+      for (final times in [1, 1, 2]) {
+        await tester.tap(find.text("Opus 5.5 · high"));
+        await tester.pumpAndSettle();
+        expect(asked.length, times);
+      }
     },
   );
 
