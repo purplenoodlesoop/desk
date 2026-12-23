@@ -73,7 +73,7 @@ Verdict check[Model, Memory](Int count) {
       ("check", Tone.codeName),
       ("name", Tone.codeName),
       ("10_080", Tone.codeValue),
-      (" left\"", Tone.codeString),
+      (' left"', Tone.codeString),
     ]) {
       expect(inks[text], tone.color, reason: text);
     }
