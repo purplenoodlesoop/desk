@@ -452,6 +452,21 @@ await test("a program's tab of such an agent is started with the flags", async (
   }
 });
 
+await test("a session whose process was stopped at rest goes on with the next message", async () => {
+  const run = open("kiro", { flags: kiro });
+  try {
+    await asked(run, "one");
+    run.session.close();
+    assert.equal(run.session.isOpen(), false);
+    await asked(run, "two");
+    assert.equal(run.session.state().sessionId, "fake-session");
+    assert.deepEqual(run.session.items().flatMap((item) => (item.content.case === "userText" ? [item.content.value] : [])), ["one", "two"]);
+    assert.equal(run.session.items().some((item) => item.content.case === "notice" || item.content.case === "interrupted"), false);
+  } finally {
+    run.session.close();
+  }
+});
+
 await test("a session that cannot be reloaded gives way to a new one, whose agent still has its flags", async () => {
   const run = open("lost", { flags: kiro, sessionId: "gone" });
   try {

@@ -22,6 +22,7 @@ import type { Bus } from "./events/bus.ts";
 import { readAuthStatus } from "./host/auth-status.ts";
 import type { Images } from "./host/images.ts";
 import { describe, type Log } from "./host/log.ts";
+import { toRest, type SessionNow } from "./host/rest.ts";
 import { byProgram, mayUpdate, resumeText, toResume } from "./host/update.ts";
 import { createModelList, offeredModels, readModels, rememberModel, writeModels } from "./host/models.ts";
 import type { Paths } from "./host/paths.ts";
@@ -29,7 +30,7 @@ import type { Edge } from "./layout/tree.ts";
 import * as layout from "./layout/workspace.ts";
 import { RefusedError } from "./refused.ts";
 import { activityOfTurn, displayName, statusSnapshot, workspaceSnapshot } from "./rpc/convert.ts";
-import type { TurnState } from "./gen/desk/v1/claude_pb.js";
+import { RunStatus, TurnState } from "./gen/desk/v1/claude_pb.js";
 import { Activity, type WorkspaceSnapshot } from "./gen/desk/v1/workspace_pb.js";
 import type { HeldTerminal, Shells } from "./shell/shells.ts";
 import type { Draft, Store, Stored } from "./state/store.ts";
@@ -86,6 +87,8 @@ const stoppedPollMs = 60 * 1000;
 const signInCheckMs = 60 * 60 * 1000;
 
 const agentsCheckMs = 60 * 1000;
+
+const restCheckMs = 30 * 1000;
 
 const emptyDraft: Draft = { text: "", images: [] };
 
@@ -154,6 +157,8 @@ export const createDesk = (deps: DeskDeps) => {
     kept: new Set(deps.store.conversations.tabs()),
     signals: new Map<string, attention.Signals>(),
     activities: new Map<string, Activity>(),
+    /** Since when each program's idle session has been idle. */
+    idleSince: new Map<string, number>() as ReadonlyMap<string, number>,
     view: attention.noView,
     usage: emptyUsage,
     signIn: unknownSignIn,
@@ -624,6 +629,31 @@ export const createDesk = (deps: DeskDeps) => {
     self.signals.delete(tabId);
   };
 
+  const sessionNow = (tab: layout.Tab): SessionNow => {
+    const session = self.sessions.get(tab.id) ?? self.agentSessions.get(tab.id);
+    const state = session?.isOpen() === true ? session.state() : undefined;
+    return {
+      id: tab.id,
+      program: byProgram(tab),
+      hidden: (tab.labels?.["hidden"] ?? "") !== "",
+      idle:
+        state?.turn === TurnState.IDLE &&
+        state.queue.length === 0 &&
+        state.background.length === 0 &&
+        !state.runs.some((run) => run.status === RunStatus.RUNNING),
+    };
+  };
+
+  /* Closed, a session starts again by itself with its next message. */
+  const restIdle = (): void => {
+    const { stop, since } = toRest(layout.allTabs(self.stored.workspace).map(sessionNow), self.idleSince, deps.now().getTime());
+    self.idleSince = since;
+    for (const tabId of stop) {
+      (self.sessions.get(tabId) ?? self.agentSessions.get(tabId))?.close();
+      deps.log(`tab ${tabId}: idle, its process stopped`);
+    }
+  };
+
   const withoutTabs = (tabIds: readonly string[]): Pick<Stored, "drafts" | "queues" | "spends"> => ({
     drafts: new Map([...self.stored.drafts].filter(([tabId]) => !tabIds.includes(tabId))),
     queues: new Map([...self.stored.queues].filter(([tabId]) => !tabIds.includes(tabId))),
@@ -748,6 +778,7 @@ export const createDesk = (deps: DeskDeps) => {
       }),
     )();
     setInterval(background(refreshAgents), agentsCheckMs).unref();
+    setInterval(restIdle, restCheckMs).unref();
     background(async () => {
       await checkSignIn().finally(() => {
         firstRead.signIn.resolve(true);
