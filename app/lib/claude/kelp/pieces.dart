@@ -39,7 +39,9 @@ bool isKelp(String source, Names around) {
   var known = false;
   for (final (index, Token(:kind, :start, :end)) in tokens.indexed) {
     final member = index > 0 && tokens[index - 1].kind == ".";
-    if (keywords.contains(kind)) {
+    // `with` is a word of the language at the beginning of a step.
+    final step = index == 0 && source.startsWith(RegExp(r"with\b(?!\()"));
+    if (step || keywords.contains(kind)) {
       known = true;
     } else if ((kind == "upper" || kind == "lower") && !member) {
       final told = around.knows(source.substring(start, end));

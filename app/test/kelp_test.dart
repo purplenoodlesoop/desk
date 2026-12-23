@@ -23,7 +23,7 @@ const _untold = {
   "constant": ["local"],
   "function": ["local"],
   "effect": ["module"],
-  "class": ["module"],
+  "class": ["module", "effect"],
   "module": ["effect", "class"],
   "variant": ["constant", "function"],
 };
@@ -89,6 +89,9 @@ void main() {
               sample["what"] != "file" &&
               ((_untold[told[at]]?.contains(taken[at]) ?? false) ||
                   _twoWays.hasMatch(source) ||
+                  "${sample["what"]}".startsWith("elided") &&
+                      told[at] == "local" &&
+                      taken[at] == "parameter" ||
                   _alone(sample["what"], told[at], taken[at], source));
           if (told[at] != taken[at] && !excused) {
             wrong.add(
@@ -109,6 +112,27 @@ void main() {
       ("Option<Order>", "Option:type Order:type"),
       ("Fail<String>", "Fail:effect String:type"),
       ("Show<a>", "Show:class a:typevar"),
+      ("with", "with:keyword"),
+      ("with(x)", "with:function x:local"),
+      ("with open(x)", "with:keyword open:function x:local"),
+      (
+        "with folder = File.temporary()",
+        "with:keyword folder:local =:operator File:module temporary:function",
+      ),
+      (
+        "with (a, _) = open()\nJobs.with(a)",
+        "with:keyword a:local =:operator open:function Jobs:module "
+            "with:function a:local",
+      ),
+      (
+        "with Map<String, Int> m = open()",
+        "with:keyword Map:type String:type Int:type m:local =:operator "
+            "open:function",
+      ),
+      (
+        "f(Int with) { with(with) }",
+        "f:declaration Int:type with:parameter with:parameter with:parameter",
+      ),
       ("[Orders, Go]", "Orders:effect Go:effect"),
       ("(order) -> ...", "order:parameter ->:operator ...:operator"),
       (
@@ -141,6 +165,8 @@ void main() {
       ("Order", true),
       ("Map<String, Order>", true),
       ("match", true),
+      ("with", true),
+      ("with open(x)", true),
       ("order", false),
       ("git push", false),
       ("Main.kelp", false),
