@@ -103,21 +103,77 @@ const _preludeFunctions = {
   "using",
 };
 
+/// Types that no value is written like, so `log(String)` is a signature and no
+/// call.
+final _builtIn = RegExp(
+  r"^(?:U?Int(?:8|16|32|64)?|Float(?:32)?"
+  r"|Byte|Bool|Char|String|Never|Array|Option|Result)$",
+);
+
+bool isBuiltIn(String name) => _builtIn.hasMatch(name);
+
+const _commonVariants = {
+  "None",
+  "Some",
+  "Ok",
+  "Err",
+  "Less",
+  "Equal",
+  "Greater",
+};
+
+/// An effect or a class of the libraries, unless the name is imported from
+/// another module.
+Kind? _library(String name, String? from) {
+  bool known(Map<String, String> homes) =>
+      homes.containsKey(name) && (from == null || from == homes[name]);
+  if (known(_effects)) {
+    return Kind.effect;
+  }
+  return known(_classes) ? Kind.class_ : null;
+}
+
 /// How surely one use of a name says what the name is.
 enum Sure { oneVariable, otherwise, certain }
 
 /// What a file, or a piece of one, tells about its top-level and imported
-/// names.
+/// names. A piece may stand among others, in an answer: what those tell goes
+/// behind what the piece says itself.
 class Names {
-  final declared = <String, Kind>{};
-  final imported = <String, String>{};
-  final modules = <String>{};
-  final goes = <String>{};
+  Names([this._around]);
 
-  /// Names that nothing binds and that are called somewhere, so they are
-  /// functions.
-  final called = <String>{};
+  final Names? _around;
+  final _declared = <String, Kind>{};
+  final _imported = <String, String>{};
+  final _modules = <String>{};
+  final _goes = <String>{};
+  final _variants = <String>{};
+  final _called = <String>{};
+  final _types = <String>{};
   final _seen = <String, (Kind, Sure)>{};
+
+  void declare(String name, Kind kind) {
+    if (kind == Kind.variant) {
+      _variants.add(name);
+    } else {
+      _declared[name] = kind;
+    }
+  }
+
+  void import(String name, String module) => _imported[name] = module;
+
+  /// A module, by the name that stands before the point.
+  void module(String name) => _modules.add(name);
+
+  /// The same for a package of Go.
+  void go(String name) => _goes.add(name);
+
+  /// A name that nothing binds is called, so it is a function.
+  void call(String name) => _called.add(name);
+
+  /// A type stands here, whoever declares it. That says nothing of its kind
+  /// elsewhere, only that the name is Kelp's: see [knows].
+  void meet(String name) => _types.add(name);
 
   void see(String name, Kind kind, Sure sure) {
     final before = _seen[name];
@@ -128,42 +184,76 @@ class Names {
 
   /// Whether a capitalized name is a type, an effect or a class, if that can
   /// be known.
-  Kind? of(String name) {
-    final own = declared[name];
-    if (own != null) {
-      return own;
-    }
-    final from = imported[name];
-    bool known(Map<String, String> homes) =>
-        homes.containsKey(name) && (from == null || from == homes[name]);
-    if (known(_effects)) {
-      return Kind.effect;
-    }
-    return known(_classes) ? Kind.class_ : _seen[name]?.$1;
-  }
+  Kind? of(String name) =>
+      _told(name) ?? _library(name, _from(name)) ?? _used(name);
 
-  Kind alone(String name) => of(name) ?? Kind.type;
+  /// The kind of a capitalized name that stands alone.
+  Kind alone(String name) =>
+      of(name) ??
+      (_hasVariant(name) || _commonVariants.contains(name)
+          ? Kind.variant
+          : Kind.type);
+
+  bool isModule(String name) =>
+      _modules.contains(name) || (_around?.isModule(name) ?? false);
+
+  bool isGo(String name) =>
+      _goes.contains(name) ||
+      (!_modules.contains(name) &&
+          !_declared.containsKey(name) &&
+          (_around?.isGo(name) ?? false));
 
   /// The name before a point, where [member] with a small letter follows.
   Kind qualifier(String name, String member) {
     final kind = of(name) ?? Kind.type;
-    if (goes.contains(name) || (kind != Kind.effect && kind != Kind.class_)) {
+    if (isGo(name) || (kind != Kind.effect && kind != Kind.class_)) {
       return Kind.module;
     }
-    if (declared.containsKey(name)) {
+    if (_declares(name) != null) {
       return kind;
     }
     final own = _members[name];
     if (own != null) {
       return own.contains(member) ? kind : Kind.module;
     }
-    return modules.contains(name) && !imported.containsKey(name)
-        ? Kind.module
-        : kind;
+    return isModule(name) && _from(name) == null ? Kind.module : kind;
   }
 
-  /// A name with a small letter that is bound nowhere around it.
+  /// A name with a small letter that is bound nowhere around it, if the names
+  /// tell.
   Kind? bare(String name) =>
-      declared[name] ??
-      (_preludeFunctions.contains(name) ? Kind.function : null);
+      _declares(name) ??
+      (_preludeFunctions.contains(name) || _calls(name) ? Kind.function : null);
+
+  /// Whether these names tell anything of [name], or every Kelp file knows it.
+  bool knows(String name) =>
+      of(name) != null ||
+      bare(name) != null ||
+      _hasVariant(name) ||
+      _commonVariants.contains(name) ||
+      _types.contains(name) ||
+      isModule(name) ||
+      isGo(name) ||
+      isBuiltIn(name) ||
+      name == "True" ||
+      name == "False";
+
+  /// What is declared here or, unless this imports it from elsewhere, around
+  /// it.
+  Kind? _told(String name) =>
+      _declared[name] ??
+      _library(name, _imported[name] ?? "") ??
+      _around?._told(name);
+
+  Kind? _declares(String name) => _declared[name] ?? _around?._declares(name);
+
+  String? _from(String name) => _imported[name] ?? _around?._from(name);
+
+  Kind? _used(String name) => _seen[name]?.$1 ?? _around?._used(name);
+
+  bool _calls(String name) =>
+      _called.contains(name) || (_around?._calls(name) ?? false);
+
+  bool _hasVariant(String name) =>
+      _variants.contains(name) || (_around?._hasVariant(name) ?? false);
 }
