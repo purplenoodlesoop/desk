@@ -80,6 +80,8 @@ export type OpenWhat =
 export type Desk = ReturnType<typeof createDesk>;
 
 const usagePollMs = 10 * 60 * 1000;
+/* While sends are stopped: a limit may be reset ahead of its time. */
+const stoppedPollMs = 60 * 1000;
 
 const signInCheckMs = 60 * 60 * 1000;
 
@@ -232,7 +234,7 @@ export const createDesk = (deps: DeskDeps) => {
   };
 
   const publishStatus = (): void => {
-    deps.bus.publish({ case: "status", value: statusSnapshot(self.usage, self.signIn, self.plan) });
+    deps.bus.publish({ case: "status", value: statusSnapshot(self.usage, self.signIn, self.plan, deps.now()) });
     restateClaudeTabs();
   };
 
@@ -322,6 +324,12 @@ export const createDesk = (deps: DeskDeps) => {
     }
   };
 
+  const flushQueues = (): void => {
+    for (const session of self.sessions.values()) {
+      session.flushQueue();
+    }
+  };
+
   const scheduleLift = (): void => {
     if (self.liftTimer !== undefined) {
       clearTimeout(self.liftTimer);
@@ -335,9 +343,7 @@ export const createDesk = (deps: DeskDeps) => {
     self.liftTimer = setTimeout(() => {
       self.usage = lift(self.usage, deps.now());
       publishStatus();
-      for (const session of self.sessions.values()) {
-        session.flushQueue();
-      }
+      flushQueues();
       scheduleLift();
       background(pollUsage)();
     }, Math.min(delay, 2 ** 31 - 1));
@@ -368,13 +374,20 @@ export const createDesk = (deps: DeskDeps) => {
     return probed?.report;
   };
 
+  const isStopped = (): boolean => sendsStopped(self.usage, deps.now()).kind !== "none";
+
   const pollUsage = async (): Promise<void> => {
     const open = [...self.sessions.values()].find((session) => session.isOpen());
     const report = open === undefined ? await reportFromProbe() : await open.usage();
     if (report !== undefined) {
+      const stopped = isStopped();
       self.usage = applyUsageReport(self.usage, report, deps.now());
       publishStatus();
       scheduleLift();
+      if (stopped && !isStopped()) {
+        deps.log("the limit was reset early: sends are open again");
+        flushQueues();
+      }
     }
   };
 
@@ -743,6 +756,11 @@ export const createDesk = (deps: DeskDeps) => {
     })();
     setInterval(background(checkSignIn), signInCheckMs).unref();
     setInterval(background(pollUsage), usagePollMs).unref();
+    setInterval(() => {
+      if (isStopped()) {
+        background(pollUsage)();
+      }
+    }, stoppedPollMs).unref();
   };
 
   const shutdown = (): void => {
@@ -765,7 +783,7 @@ export const createDesk = (deps: DeskDeps) => {
     searchConversations,
     sequence: () => deps.bus.sequence(),
     workspace: snapshot,
-    status: () => statusSnapshot(self.usage, self.signIn, self.plan),
+    status: () => statusSnapshot(self.usage, self.signIn, self.plan, deps.now()),
     session: sessionOrThrow,
     terminal: terminalOrThrow,
     agents: (): readonly KnownAgent[] => self.agents,

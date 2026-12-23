@@ -18,10 +18,11 @@ export type Stop =
 
 export type Usage = {
   readonly windows: ReadonlyMap<string, UsageWindow>;
-  readonly stop: Stop;
+  /** The windows that stop sends, each with when it resets, if that is known. */
+  readonly stops: ReadonlyMap<string, Date | undefined>;
 };
 
-export const emptyUsage: Usage = { windows: new Map(), stop: { kind: "none" } };
+export const emptyUsage: Usage = { windows: new Map(), stops: new Map() };
 
 const labels: Readonly<Record<string, string>> = {
   five_hour: "5-hour limit",
@@ -47,16 +48,6 @@ const levelOf = (status: string): LimitLevel => {
       return "reached";
     }
   }
-};
-
-const laterStop = (current: Stop, until: Date | undefined): Stop => {
-  if (until === undefined || current.kind === "unknownEnd") {
-    return { kind: "unknownEnd" };
-  }
-  if (current.kind === "until" && current.until.getTime() >= until.getTime()) {
-    return current;
-  }
-  return { kind: "until", until };
 };
 
 /* Reported reset times of one and the same window differ by seconds. */
@@ -94,11 +85,22 @@ export const applyRateLimit = (usage: Usage, info: SDKRateLimitInfo, now: Date):
   const verdict = judgeRateLimit(info);
   return {
     windows: new Map([...usage.windows, [kind, settled(window, now)]]),
-    stop: verdict.kind === "stop" ? laterStop(usage.stop, verdict.until) : usage.stop,
+    stops:
+      verdict.kind === "stop"
+        ? new Map([...usage.stops, [kind, verdict.until]])
+        : new Map([...usage.stops].filter(([stopped]) => stopped !== kind)),
   };
 };
 
 type Reported = { readonly utilization: number | null; readonly resets_at: string | null };
+
+/* A percentage reported under 100 ends a reached limit, even before its reset. */
+const levelReported = (reported: number | null, utilization: number, previous: UsageWindow | undefined): LimitLevel => {
+  if (utilization >= 1) {
+    return "reached";
+  }
+  return previous === undefined || (previous.level === "reached" && reported !== null) ? "allowed" : previous.level;
+};
 
 const fromReport = (kind: string, label: string, reported: Reported, known: UsageWindow | undefined, now: Date): UsageWindow => {
   const resetsAt = reported.resets_at === null ? undefined : new Date(reported.resets_at);
@@ -109,10 +111,12 @@ const fromReport = (kind: string, label: string, reported: Reported, known: Usag
     label,
     utilization,
     resetsAt: resetsAt ?? previous?.resetsAt,
-    level: utilization >= 1 ? "reached" : (previous?.level ?? "allowed"),
+    level: levelReported(reported.utilization, utilization, previous),
   };
   return settled(window, now);
 };
+
+const free = (percent: number | null): boolean => percent !== null && percent < 100;
 
 export const applyUsageReport = (usage: Usage, report: SDKControlGetUsageResponse, now: Date): Usage => {
   const limits = report.rate_limits;
@@ -133,32 +137,48 @@ export const applyUsageReport = (usage: Usage, report: SDKControlGetUsageRespons
   const updated = [...named, ...scoped].map(
     ({ kind, label, reported }) => [kind, fromReport(kind, label, reported, usage.windows.get(kind), now)] as const,
   );
-  return { ...usage, windows: new Map([...usage.windows, ...updated]) };
+  /*
+   * Anthropic may reset a limit ahead of its time (the owner, 2026-12-23, was
+   * held for four days at 0% used), so a stop ends as soon as its window is
+   * reported under 100%. A stop whose window is not in the report ends when
+   * every reported one is.
+   */
+  const used = new Map([...named, ...scoped].map(({ kind, reported }) => [kind, reported.utilization] as const));
+  const allFree = used.size > 0 && [...used.values()].every(free);
+  const over = (kind: string): boolean => {
+    const utilization = used.get(kind);
+    return utilization === undefined ? allFree : free(utilization);
+  };
+  return {
+    windows: new Map([...usage.windows, ...updated]),
+    stops: new Map([...usage.stops].filter(([kind]) => !over(kind))),
+  };
 };
 
+const standing = (usage: Usage, now: Date): Usage["stops"] =>
+  new Map([...usage.stops].filter(([, until]) => until === undefined || until.getTime() > now.getTime()));
+
+/** Whether sends are stopped, and until the last of the stopping windows resets. */
 export const sendsStopped = (usage: Usage, now: Date): Stop => {
-  switch (usage.stop.kind) {
-    case "none":
-    case "unknownEnd": {
-      return usage.stop;
-    }
-    case "until": {
-      return usage.stop.until.getTime() > now.getTime() ? usage.stop : { kind: "none" };
-    }
+  const ends = [...standing(usage, now).values()];
+  const known = ends.flatMap((end) => (end === undefined ? [] : [end.getTime()]));
+  if (known.length < ends.length) {
+    return { kind: "unknownEnd" };
   }
+  return known.length === 0 ? { kind: "none" } : { kind: "until", until: new Date(Math.max(...known)) };
 };
 
 /** Lets go of what has ended by now: the stop on sends, and the use of every window that has reset. */
 export const lift = (usage: Usage, now: Date): Usage => ({
   windows: new Map([...usage.windows].map(([kind, window]) => [kind, settled(window, now)])),
-  stop: sendsStopped(usage, now),
+  stops: standing(usage, now),
 });
 
 /** When the next window resets or the stop on sends ends. */
 export const nextLift = (usage: Usage): Date | undefined =>
   [
     ...[...usage.windows.values()].flatMap((window) => (window.resetsAt === undefined ? [] : [window.resetsAt])),
-    ...(usage.stop.kind === "until" ? [usage.stop.until] : []),
+    ...[...usage.stops.values()].flatMap((until) => (until === undefined ? [] : [until])),
   ]
     .toSorted((a, b) => a.getTime() - b.getTime())
     .at(0);

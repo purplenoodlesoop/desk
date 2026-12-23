@@ -29,7 +29,7 @@ import { strongest, type Mark } from "../attention.ts";
 import type { Binding, Folding, Tab, Workspace } from "../layout/workspace.ts";
 import type { KnownAgent } from "../agent/registry.ts";
 import { RefusedError } from "../refused.ts";
-import type { LimitLevel, Usage } from "../status/usage.ts";
+import { sendsStopped, type LimitLevel, type Usage } from "../status/usage.ts";
 
 export const splitOf = (tree: Tree): Split =>
   tree.kind === "leaf"
@@ -225,13 +225,14 @@ const limitStatusOf = (level: LimitLevel): LimitStatus => {
   }
 };
 
-const stoppedUntil = (usage: Usage): Date | undefined => {
-  switch (usage.stop.kind) {
+const stoppedUntil = (usage: Usage, now: Date): Date | undefined => {
+  const stop = sendsStopped(usage, now);
+  switch (stop.kind) {
     case "none": {
       return undefined;
     }
     case "until": {
-      return usage.stop.until;
+      return stop.until;
     }
     case "unknownEnd": {
       return [...usage.windows.values()]
@@ -242,8 +243,8 @@ const stoppedUntil = (usage: Usage): Date | undefined => {
   }
 };
 
-export const statusSnapshot = (usage: Usage, signIn: SignIn, plan: string | undefined): StatusSnapshot => {
-  const until = stoppedUntil(usage);
+export const statusSnapshot = (usage: Usage, signIn: SignIn, plan: string | undefined, now: Date): StatusSnapshot => {
+  const until = stoppedUntil(usage, now);
   return create(StatusSnapshotSchema, {
     usage: create(UsageSchema, {
       windows: [...usage.windows.values()].map((window) =>
