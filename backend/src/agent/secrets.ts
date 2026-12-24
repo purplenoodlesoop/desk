@@ -3,24 +3,12 @@
 const kept =
   /(?:^|\/)(?:\.env(?!\.(?:example|sample|template|dist)$)(?:[.\-_][^/]*)?|\.envrc|\.netrc|\.npmrc|\.pypirc|\.pgpass|\.htpasswd|key\.properties|id_(?:rsa|dsa|ecdsa|ed25519)[^/.]*)$|(?:^|\/)\.(?:ssh|aws|gnupg|kube|docker)(?:\/|$)|[^/]\.(?:pem|key|p8|p12|pfx|jks|keystore)$/iu;
 
-const named = /secret|credential/iu;
-
-/* Common in ordinary code too, such as password_field.dart. */
-const oftenCode = /passw|token/iu;
-
-const code = /\.(?:[cm]?[jt]sx?|dart|swift|kts?|java|py|rb|go|rs|hs|c|cc|cpp|h|m|mm|cs|php|vue|css|scss|html|arb|md)$/iu;
-
-/** Whether a file's name says that it may hold a secret. */
-export const mayHoldSecret = (path: string): boolean => kept.test(path) || named.test(path) || (oftenCode.test(path) && !code.test(path));
+/** Whether a file is of a kind that holds secrets, by its name. */
+export const mayHoldSecret = (path: string): boolean => kept.test(path);
 
 const between = /[\s"'`;|&()<>{}[\],=:@$]+/u;
 
-/**
- * The first word of a command that names such a file. `token` or `password`
- * alone is only a word; with a slash or a dot it is a file. The command is read
- * without its quotes and backslashes too, as the shell joins what they part.
- */
-export const secretIn = (command: string): string | undefined =>
-  [command, command.replaceAll(/["'\\]/gu, "")]
-    .flatMap((text) => text.split(between))
-    .find((word) => kept.test(word) || named.test(word) || (/[./]/u.test(word) && mayHoldSecret(word)));
+/** Whether a command names such a file. It is read without its quotes and
+    backslashes too, as the shell joins what they part. */
+export const namesSecret = (command: string): boolean =>
+  [command, command.replaceAll(/["'\\]/gu, "")].some((text) => text.split(between).some((word) => kept.test(word)));

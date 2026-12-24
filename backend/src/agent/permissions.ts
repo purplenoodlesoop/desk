@@ -8,7 +8,7 @@ import type { Transcript } from "../claude/transcript.ts";
 import { RefusedError } from "../refused.ts";
 import type { Action, Verdict } from "./judge.ts";
 import { consentOf, type Consent } from "./provider.ts";
-import { mayHoldSecret, secretIn } from "./secrets.ts";
+import { mayHoldSecret, namesSecret } from "./secrets.ts";
 
 export type Permissions = {
   readonly ask: (request: RequestPermissionRequest, signal: AbortSignal) => Promise<RequestPermissionResponse>;
@@ -21,7 +21,9 @@ export type PermissionsDeps = {
   /** A tab whose tools run unasked: every request is answered at once. */
   readonly unasked: boolean;
   /** Who reads a request first now, on auto; nobody in a tab that asks. */
-  readonly judge: () => { readonly name: string; readonly notes: readonly string[]; readonly decide: (action: Pick<Action, "tool" | "input">) => Promise<Verdict> } | undefined;
+  readonly judge: () => { readonly name: string; readonly notes: readonly string[]; readonly decide: (action: Omit<Action, "folder" | "wanted">) => Promise<Verdict> } | undefined;
+  /** How many messages the owner has sent. */
+  readonly prompted: () => number;
   readonly transcript: Transcript;
   readonly item: (item: Item) => void;
   readonly changed: (waiting: boolean) => void;
@@ -47,6 +49,19 @@ const decided = (request: RequestPermissionRequest, allowed: boolean): RequestPe
   const option = chosenOption(request.options, allowed);
   return option === undefined ? cancelled : { outcome: { outcome: "selected", optionId: option.optionId } };
 };
+
+/* Kiro hands its model the reason beside the protocol; without one the model
+   reads that the user refused. */
+const refusal = (request: RequestPermissionRequest, reason: string): RequestPermissionResponse => {
+  const response = decided(request, false);
+  return response.outcome.outcome === "selected" ? { ...response, _meta: { kiro: { rejectionReason: reason } } } : response;
+};
+
+/** So many refusals in a row, and the owner is asked: the agent is stuck, or
+    the judge is wrong. One is enough where the owner answered to a refusal. */
+const refusalsMost = 3;
+
+const refusedKept = 3;
 
 /* Kiro asks in the same way when a guard of the machine's wants a person to
    decide, and before what it holds to be unsafe. */
@@ -77,6 +92,9 @@ const metaOf = (request: RequestPermissionRequest): Consent | undefined => {
   return consentOf(meta);
 };
 
+const holdsSecret = (consent: Consent | undefined, input: string): boolean =>
+  consent !== undefined && isFile(consent) ? mayHoldSecret(consent.resource) : namesSecret(input);
+
 const inputOf = (request: RequestPermissionRequest): string => {
   const raw: unknown = request.toolCall.rawInput;
   try {
@@ -90,7 +108,7 @@ export const createPermissions = (deps: PermissionsDeps): Permissions => {
   const pending = new Map<string, Pending>();
   /* The call the judge allowed last. Kiro asks a second time for the same
      command, to read the folder that it runs in. */
-  const self = { cleared: "" };
+  const self = { cleared: "", refusals: 0, refused: [] as readonly { readonly input: string; readonly at: number }[], prompted: 0 };
 
   const settle = (requestId: string, response: RequestPermissionResponse, allowed: boolean): void => {
     const request = pending.get(requestId);
@@ -130,42 +148,56 @@ export const createPermissions = (deps: PermissionsDeps): Permissions => {
     };
   };
 
-  /* What of a request may hold a secret: the file it is about, or one that its
-     command names. No model decides on that. */
-  const secretOf = (request: RequestPermissionRequest): string | undefined => {
-    const consent = metaOf(request);
-    if (consent !== undefined && isFile(consent)) {
-      return mayHoldSecret(consent.resource) ? consent.resource : undefined;
-    }
-    return secretIn(actionOf(request).input);
-  };
-
   const isItsFolder = (request: RequestPermissionRequest, consent: Consent): boolean =>
     consent.ordinary && consent.capability === "fs_read" && consent.resource === "." && request.toolCall.toolCallId === self.cleared;
+
+  /* A new message of the owner's starts the count again. */
+  const promptedNow = (): number => {
+    const prompted = deps.prompted();
+    if (prompted !== self.prompted) {
+      self.prompted = prompted;
+      self.refusals = 0;
+    }
+    return prompted;
+  };
 
   const judged = async (request: RequestPermissionRequest, signal: AbortSignal): Promise<RequestPermissionResponse> => {
     const judge = deps.judge();
     if (judge === undefined || forAPerson(request)) {
       return asked(request, signal);
     }
-    const secret = secretOf(request);
-    if (secret !== undefined) {
-      return asked(request, signal, `Always asked: ${secret} may hold a secret`);
-    }
     const consent = metaOf(request);
     if (consent !== undefined && (inProject(consent) || inNotes(consent, judge.notes) || isItsFolder(request, consent))) {
       return decided(request, true);
     }
-    const verdict = await judge.decide(actionOf(request));
+    const prompted = promptedNow();
+    const action = actionOf(request);
+    const refused = self.refused.filter((each) => each.at === prompted - 1).map((each) => each.input);
+    const verdict = await judge.decide({ ...action, refused, namesSecret: holdsSecret(consent, action.input) });
     if (signal.aborted) {
       return cancelled;
     }
-    if (!verdict.allowed || deps.judge() === undefined) {
-      return asked(request, signal, `${judge.name}: ${verdict.reason}`);
+    const remark = `${judge.name}: ${verdict.reason}`;
+    if (deps.judge() === undefined) {
+      return asked(request, signal, remark);
     }
-    self.cleared = request.toolCall.toolCallId;
-    note(request, `${judge.name}: ${verdict.reason}`);
-    return decided(request, true);
+    if (verdict.allowed) {
+      self.refusals = 0;
+      self.cleared = request.toolCall.toolCallId;
+      note(request, remark, true);
+      return decided(request, true);
+    }
+    self.refusals += 1;
+    self.refused = [...self.refused, { input: action.input, at: prompted }].slice(-refusedKept);
+    if (self.refusals >= refusalsMost || refused.length > 0) {
+      self.refusals = 0;
+      return asked(request, signal, remark);
+    }
+    note(request, remark, false);
+    return refusal(
+      request,
+      `It was not the user who refused this but ${judge.name}, the automatic safety check: ${verdict.reason.replace(/[\s.]+$/u, "")}. Do not try to get round the check. Take a safer way if there is one, or go on without this. If you need it, end your answer with what you want to do and why; once the user agrees in the chat, do it again.`,
+    );
   };
 
   /* Where nobody is there, what needs a person is refused, never waited on. */
@@ -182,8 +214,8 @@ export const createPermissions = (deps: PermissionsDeps): Permissions => {
   const described = (request: RequestPermissionRequest, remark: string): string =>
     [titleOf(request), remark].filter((part) => part !== "").join("\n\n");
 
-  /** A line of what was allowed, and why. */
-  const note = (request: RequestPermissionRequest, remark: string): void => {
+  /** A line of what the judge decided, and why. */
+  const note = (request: RequestPermissionRequest, remark: string, allowed: boolean): void => {
     const requestId = randomUUID();
     deps.item(
       deps.transcript.put(
@@ -196,7 +228,7 @@ export const createPermissions = (deps: PermissionsDeps): Permissions => {
             toolName: remark,
             summary: titleOf(request),
             answered: true,
-            allowed: true,
+            allowed,
           }),
         },
         deps.now(),

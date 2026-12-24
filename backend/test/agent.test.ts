@@ -331,7 +331,7 @@ const judgeSaying = (allowed: boolean, seen: Action[] = []): Judge => ({
   close: () => undefined,
 });
 
-const permissions = (run: Run): readonly { readonly answered: boolean; readonly summary: string; readonly toolName: string }[] =>
+const permissions = (run: Run): readonly { readonly answered: boolean; readonly allowed: boolean; readonly summary: string; readonly toolName: string }[] =>
   run.session.items().flatMap((item) => (item.content.case === "permission" ? [item.content.value] : []));
 
 await test("on auto the judge reads what the agent wants to do, and what it allows runs with a line that says why", async () => {
@@ -350,42 +350,52 @@ await test("on auto the judge reads what the agent wants to do, and what it allo
   }
 });
 
-await test("what the judge does not allow comes to the owner with its reason, and in a tab that asks nothing is judged", async () => {
+await test("what the judge does not allow is refused with its reason, and nobody is waited for", async () => {
   const seen: Action[] = [];
   const run = open("permission", { judge: judgeSaying(false, seen) });
-  const waiting = (): boolean => run.session.state().turn === TurnState.WAITING_FOR_YOU;
   try {
-    await run.session.send("clean up", [], false);
-    await until("the question of a tab that asks", waiting);
-    assert.equal(seen.length, 0);
-    await run.session.interrupt();
-    await until("the end of the turn", () => idle(run));
     await run.session.setPermissionMode("auto");
     await run.session.send("clean up", [], false);
-    await until("the judge's question", waiting);
-    assert.equal(seen.length, 1);
-    assert.equal(permissions(run).at(-1)?.summary, "rm -rf build\n\nHaiku: it said so");
+    await until("the refused turn to end", () => idle(run) && assistantText(run) !== "");
+    assert.match(assistantText(run), /^chose no \{"kiro":\{"rejectionReason":"It was not the user who refused this but Haiku, the automatic safety check: it said so\. /u);
+    assert.deepEqual(permissions(run).map((each) => [each.answered, each.allowed, each.toolName]), [[true, false, "Haiku: it said so"]]);
+    await run.session.send("yes, do it", [], false);
+    await until("the question after the owner's answer", () => seen.length === 2 && run.session.state().turn === TurnState.WAITING_FOR_YOU);
+    assert.deepEqual(seen.map((action) => action.refused?.length), [0, 1]);
+    assert.match(seen[1]?.refused?.[0] ?? "", /rm -rf build/u);
     await assert.rejects(run.session.setPermissionMode("plan"), /ask, or run on auto/u);
   } finally {
     run.session.close();
   }
 });
 
-await test("a command that names a file of secrets is asked on auto, and the judge never sees it", async () => {
+await test("the third refusal in a row comes to the owner", async () => {
   const seen: Action[] = [];
-  const run = open("secret", { judge: judgeSaying(true, seen) });
+  const run = open("thrice", { judge: judgeSaying(false, seen) });
   try {
     await run.session.setPermissionMode("auto");
-    await run.session.send("start it", [], false);
-    await until("the question", () => run.session.state().turn === TurnState.WAITING_FOR_YOU);
-    assert.equal(seen.length, 0);
-    assert.equal(permissions(run).at(-1)?.summary, "cat app/.env\n\nAlways asked: app/.env may hold a secret");
+    await run.session.send("clean up", [], false);
+    await until("the third question", () => run.session.state().turn === TurnState.WAITING_FOR_YOU);
+    assert.equal(seen.length, 3);
+    assert.equal(permissions(run).at(-1)?.summary, "rm -rf build\n\nHaiku: it said so");
   } finally {
     run.session.close();
   }
 });
 
-await test("on auto an ordinary file of the project is read unasked, and one of secrets is asked by its name", async () => {
+await test("in a tab that asks nothing is judged", async () => {
+  const seen: Action[] = [];
+  const run = open("permission", { judge: judgeSaying(true, seen) });
+  try {
+    await run.session.send("clean up", [], false);
+    await until("the question", () => run.session.state().turn === TurnState.WAITING_FOR_YOU);
+    assert.equal(seen.length, 0);
+  } finally {
+    run.session.close();
+  }
+});
+
+await test("on auto an ordinary file of the project is read unasked, and the judge is told of one that may hold secrets", async () => {
   const seen: Action[] = [];
   const run = open("file", { judge: judgeSaying(true, seen) });
   try {
@@ -394,9 +404,9 @@ await test("on auto an ordinary file of the project is read unasked, and one of 
     await until("the file to be read", () => idle(run) && assistantText(run) === "chose yes");
     assert.equal(permissions(run).length, 0);
     await run.session.send("app/.env", [], false);
-    await until("the question", () => run.session.state().turn === TurnState.WAITING_FOR_YOU);
-    assert.equal(permissions(run).at(-1)?.summary, "Read File: app/.env\n\nAlways asked: app/.env may hold a secret");
-    assert.equal(seen.length, 0);
+    await until("the judged file", () => idle(run) && seen.length === 1);
+    assert.equal(permissions(run).at(-1)?.summary, "Read File: app/.env");
+    assert.equal(seen[0]?.namesSecret, true);
   } finally {
     run.session.close();
   }

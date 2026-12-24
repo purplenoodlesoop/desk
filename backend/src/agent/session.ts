@@ -321,6 +321,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
             decide: (action) => judge.decide({ ...action, folder: init.cwd, wanted: transcript.prompts().slice(0, wantedMost).toReversed() }),
           };
     },
+    prompted: () => transcript.prompts().length,
     transcript,
     item: events.item,
     changed: (waiting) => {

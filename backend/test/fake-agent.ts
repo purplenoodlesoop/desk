@@ -76,7 +76,8 @@ const askAndSay = async (client: AgentContext, toolCallId: string, command = "rm
       ...(toolCallId.startsWith("hook-ask-") ? [] : [{ optionId: "always", name: "Always", kind: "allow_always" as const }]),
     ],
   });
-  await say(client, text(answer.outcome.outcome === "selected" ? `chose ${answer.outcome.optionId}` : "cancelled"));
+  const { _meta: meta } = answer;
+  await say(client, text(answer.outcome.outcome === "selected" ? `chose ${answer.outcome.optionId}${meta === undefined ? "" : ` ${JSON.stringify(meta)}`}` : "cancelled"));
   return "end_turn";
 };
 
@@ -104,7 +105,11 @@ const scenarios: Readonly<Record<string, (client: AgentContext, prompt: readonly
   permission: (client) => askAndSay(client, "call-2"),
   /* As Kiro when a guard's hook wants a person to decide. */
   guard: (client) => askAndSay(client, "hook-ask-1"),
-  secret: (client) => askAndSay(client, "call-4", "cat app/.env"),
+  thrice: async (client) => {
+    await askAndSay(client, "call-8");
+    await askAndSay(client, "call-9");
+    return askAndSay(client, "call-10");
+  },
   file: (client, prompt) => askAndSay(client, "call-5", "Read File", prompt.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("")),
   /* As Kiro: first the command, then the folder it runs in. */
   folder: async (client) => {

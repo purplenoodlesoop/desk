@@ -284,24 +284,32 @@ them.
   agent has a judge (Kiro: Haiku, on the account Kiro is signed in with) can be
   put on auto in the same popup. Then deskd lets through reading and changing an
   ordinary file of the project and reading the agent's own notes (for Kiro the
-  `.md` files of `~/.kiro/memory`, `steering` and `skills`), and gives every other action to the judge: the
-  whole command or input, the project's folder and the owner's last three
-  messages, the newest last, between marks the action cannot know. Kiro asks
-  again to read the folder a command runs in; for a command just allowed that
-  is not judged twice. The judge runs without tools,
-  in an empty folder of deskd's, in a session deleted after its answer. Only one
-  line beginning with ALLOW lets an action run, and a line in the conversation
-  says why; anything else, an error, no answer in 20 s or an action over 20,000
-  characters asks the owner, with the judge's reason. `reads` of an agent in
-  `agents.json` (`{"jira-read": "Jira tickets, …"}`) tells the judge of the
-  machine's own commands that only read, by name, with what they do. Hidden files
-  are judged too. A file whose name says that it may hold a secret (`.env`, keys,
-  `.ssh`, credentials) and a command that names one always come to the owner,
-  whatever the judge would say (`agent/secrets.ts`); a secret in a file of an
-  ordinary name, or in what a command prints, is not seen by that rule. What a guard of the machine's asks
+  `.md` files of `~/.kiro/memory`, `steering` and `skills`), and gives every
+  other action to the judge: the whole command or input, the project's folder,
+  the owner's last three messages, the newest last, and what was refused just
+  before the last of them, between marks the action cannot know. Kiro asks again
+  to read the folder a command runs in; for a command just allowed that is not
+  judged twice. The judge runs without tools, in an empty folder of deskd's, in a
+  session deleted after its answer. Only one line beginning with ALLOW lets an
+  action run.
+- **A refusal goes to the agent, as in Claude Code's auto mode.** Anything but
+  ALLOW, no answer in 20 s and an action over 20,000 characters are refused with
+  the reason (Kiro: `_meta.kiro.rejectionReason`), and the agent takes another
+  way or says in the chat what it needs. The owner agrees there, and the judge
+  reads that. A line in the conversation says what was allowed or refused, and
+  why. The third refusal in a row, without a new message of the owner's, is asked
+  as in a tab that asks, and so is the first after the owner answered to one. So is, always, what a guard of the machine's asks
   through Kiro (`hook-ask-…`), and what Kiro holds to be unsafe
-  (`safety-override-…`), always comes to the owner. Kiro's own judge, *Approve
-  for me*, was off for the account on 2026-12-24, however it was asked for.
+  (`safety-override-…`).
+- **What the judge is told.** `reads` of an agent in `agents.json`
+  (`{"jira-read": "Jira tickets, …"}`) names the machine's own commands that only
+  read, with what they do. An action that names a file which holds secrets by its
+  kind (`.env`, keys, `.ssh`; `agent/secrets.ts`) is marked so, and allowed only
+  where the owner plainly asked for it. Asking the owner about each was tried on
+  2026-12-24 and dropped: of 8,238 past commands it would have stopped 237, nearly
+  all for a word such as `super.key`.
+- **Kiro's own judge,** *Approve for me*, was off for the account on 2026-12-24,
+  however it was asked for.
   A program's tab keeps the mode it was opened with.
 - **Permission requests** (`session/request_permission`) appear inline with
   Allow and Deny, answered with the agent's allow-once or reject-once option.
