@@ -12,6 +12,7 @@ import { randomUUID } from "node:crypto";
 import { isRemote } from "./layout/remote.ts";
 import { basename, isAbsolute, join } from "node:path";
 import * as attention from "./attention.ts";
+import { createJudge, type Judge } from "./agent/judge.ts";
 import { createAgentSession } from "./agent/session.ts";
 import { loadAgents, type KnownAgent } from "./agent/registry.ts";
 import { createSession, type Session } from "./claude/session.ts";
@@ -149,6 +150,7 @@ export const createDesk = (deps: DeskDeps) => {
     stored: deps.store.load(),
     sessions: new Map<string, Session>(),
     agentSessions: new Map<string, Session>(),
+    judges: new Map<string, Judge>(),
     agents: [] as readonly KnownAgent[],
     /** Model ids typed into a picker that Claude Code does not list yet. */
     models: readModels(join(deps.paths.home, "models.json")),
@@ -507,6 +509,17 @@ export const createDesk = (deps: DeskDeps) => {
     }
   };
 
+  const judgeOf = (agentId: string): Judge | undefined => {
+    const spec = agentOf(agentId)?.judge;
+    const known = self.judges.get(agentId);
+    if (spec === undefined || known !== undefined) {
+      return spec === undefined ? undefined : known;
+    }
+    const judge = createJudge({ agent: () => agentOf(agentId), spec, folder: join(deps.paths.home, "judge"), env: agentEnv(), log: deps.log });
+    self.judges.set(agentId, judge);
+    return judge;
+  };
+
   const startAgentSession = (tab: layout.Tab, project: layout.Project): void => {
     if (tab.binding.kind !== "agent") {
       return;
@@ -517,6 +530,7 @@ export const createDesk = (deps: DeskDeps) => {
       {
         known: () => firstRead.agents.promise,
         agent: () => agentOf(agentId),
+        judge: () => judgeOf(agentId),
         env: agentEnv(),
         images: deps.images,
         log: deps.log,
@@ -799,6 +813,9 @@ export const createDesk = (deps: DeskDeps) => {
       return;
     }
     self.stopping = true;
+    for (const judge of self.judges.values()) {
+      judge.close();
+    }
     for (const tabId of [...self.sessions.keys(), ...self.agentSessions.keys(), ...self.terminals.keys()]) {
       self.sessions.get(tabId)?.close();
       self.agentSessions.get(tabId)?.close();

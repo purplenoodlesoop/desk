@@ -87,6 +87,39 @@ export const reasoningOf = (params: unknown): Reasoning | undefined => {
   return parsed.success ? { effort: parsed.data.reasoning.effort, efforts: parsed.data.reasoning.effortLevels } : undefined;
 };
 
+const consent = z.object({
+  kiro: z.object({
+    toolId: z.string(),
+    command: z.string().optional(),
+    consent: z.object({ capability: z.string(), resource: z.string(), askType: z.string(), workspaceRoot: z.string().optional() }),
+  }),
+});
+
+/** What Kiro says of a request beside the protocol: the whole command, and the file as the project sees it. */
+export type Consent = {
+  readonly tool: string;
+  readonly command: string | undefined;
+  readonly capability: string;
+  readonly resource: string;
+  /** Asked only since no rule of Kiro's speaks of it, and inside the project. */
+  readonly ordinary: boolean;
+};
+
+export const consentOf = (meta: unknown): Consent | undefined => {
+  const parsed = consent.safeParse(meta);
+  if (!parsed.success) {
+    return undefined;
+  }
+  const { toolId, command, consent: asked } = parsed.data.kiro;
+  return {
+    tool: toolId,
+    command,
+    capability: asked.capability,
+    resource: asked.resource,
+    ordinary: asked.askType === "implicit" && asked.workspaceRoot !== undefined,
+  };
+};
+
 const anthropic = /anthropic/iu;
 
 /**

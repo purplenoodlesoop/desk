@@ -5,6 +5,8 @@ import { PermissionRequestSchema, type Item } from "../gen/desk/v1/claude_pb.js"
 import type { Answer } from "../claude/requests.ts";
 import type { Transcript } from "../claude/transcript.ts";
 import { RefusedError } from "../refused.ts";
+import type { Action, Verdict } from "./judge.ts";
+import { consentOf, type Consent } from "./provider.ts";
 
 export type Permissions = {
   readonly ask: (request: RequestPermissionRequest, signal: AbortSignal) => Promise<RequestPermissionResponse>;
@@ -16,6 +18,8 @@ export type Permissions = {
 export type PermissionsDeps = {
   /** A tab whose tools run unasked: every request is answered at once. */
   readonly unasked: boolean;
+  /** Who reads a request first now, on auto; nobody in a tab that asks. */
+  readonly judge: () => { readonly name: string; readonly decide: (action: Pick<Action, "tool" | "input">) => Promise<Verdict> } | undefined;
   readonly transcript: Transcript;
   readonly item: (item: Item) => void;
   readonly changed: (waiting: boolean) => void;
@@ -45,6 +49,25 @@ const decided = (request: RequestPermissionRequest, allowed: boolean): RequestPe
 /* Kiro asks in the same way when a guard of the machine's wants a person to
    decide, and before what it holds to be unsafe. */
 const forAPerson = (request: RequestPermissionRequest): boolean => /^(?:hook-ask-|safety-override-)/u.test(request.toolCall.toolCallId);
+
+/* A file whose name says that it may hold a secret, or a hidden one, such as
+   git's own or a pipeline's. */
+const guarded = /(?:^|\/)\.|secret|credential|passw|token|\.(?:pem|key|p12|jks|keystore)$/iu;
+
+/** Reading or changing an ordinary file of the project, which its git has. */
+export const inProject = (asked: Consent): boolean =>
+  asked.ordinary &&
+  (asked.capability === "fs_read" || asked.capability === "fs_write") &&
+  asked.resource !== "" &&
+  !asked.resource.startsWith("/") &&
+  !asked.resource.startsWith("~") &&
+  !asked.resource.split("/").includes("..") &&
+  !guarded.test(asked.resource);
+
+const metaOf = (request: RequestPermissionRequest): Consent | undefined => {
+  const { _meta: meta } = request;
+  return consentOf(meta);
+};
 
 const inputOf = (request: RequestPermissionRequest): string => {
   const raw: unknown = request.toolCall.rawInput;
@@ -79,15 +102,76 @@ export const createPermissions = (deps: PermissionsDeps): Permissions => {
     deps.changed(pending.size > 0);
   };
 
+  const callOf = (request: RequestPermissionRequest): { readonly name: string; readonly inputJson: string; readonly summary: string } | undefined => {
+    const item = deps.transcript.get(request.toolCall.toolCallId);
+    return item?.content.case === "toolCall" ? item.content.value : undefined;
+  };
+
+  /* The command as Kiro will run it, and what the tool was called with, such as
+     the folder to run it in. */
+  const actionOf = (request: RequestPermissionRequest): Pick<Action, "tool" | "input"> => {
+    const consent = metaOf(request);
+    const given = inputOf(request);
+    const input = given === "" ? (callOf(request)?.inputJson ?? "") : given;
+    return {
+      tool: consent?.tool ?? request.toolCall.title ?? "a tool",
+      input: [consent?.command ?? "", input].filter((part) => part !== "").join("\n\nCalled with: "),
+    };
+  };
+
+  const judged = async (request: RequestPermissionRequest, signal: AbortSignal): Promise<RequestPermissionResponse> => {
+    const judge = deps.judge();
+    if (judge === undefined || forAPerson(request)) {
+      return asked(request, signal);
+    }
+    const consent = metaOf(request);
+    if (consent !== undefined && inProject(consent)) {
+      return decided(request, true);
+    }
+    const verdict = await judge.decide(actionOf(request));
+    if (signal.aborted) {
+      return cancelled;
+    }
+    if (!verdict.allowed || deps.judge() === undefined) {
+      return asked(request, signal, `${judge.name}: ${verdict.reason}`);
+    }
+    note(request, `${judge.name}: ${verdict.reason}`);
+    return decided(request, true);
+  };
+
   /* Where nobody is there, what needs a person is refused, never waited on. */
   const ask = (request: RequestPermissionRequest, signal: AbortSignal): Promise<RequestPermissionResponse> =>
-    deps.unasked ? Promise.resolve(decided(request, !forAPerson(request))) : asked(request, signal);
+    deps.unasked ? Promise.resolve(decided(request, !forAPerson(request))) : judged(request, signal);
 
-  const asked = (request: RequestPermissionRequest, signal: AbortSignal): Promise<RequestPermissionResponse> =>
+  const described = (request: RequestPermissionRequest, remark: string): string =>
+    [request.toolCall.title ?? callOf(request)?.summary ?? "", remark].filter((part) => part !== "").join("\n\n");
+
+  /** A line of what was allowed, and why. */
+  const note = (request: RequestPermissionRequest, remark: string): void => {
+    const requestId = randomUUID();
+    deps.item(
+      deps.transcript.put(
+        requestId,
+        "",
+        {
+          case: "permission",
+          value: create(PermissionRequestSchema, {
+            requestId,
+            toolName: remark,
+            summary: request.toolCall.title ?? "",
+            answered: true,
+            allowed: true,
+          }),
+        },
+        deps.now(),
+      ),
+    );
+  };
+
+  const asked = (request: RequestPermissionRequest, signal: AbortSignal, remark = ""): Promise<RequestPermissionResponse> =>
     new Promise((resolve) => {
       const requestId = randomUUID();
-      const tool = deps.transcript.get(request.toolCall.toolCallId);
-      const call = tool?.content.case === "toolCall" ? tool.content.value : undefined;
+      const call = callOf(request);
       const input = inputOf(request);
       pending.set(requestId, { options: request.options, resolve });
       deps.item(
@@ -100,7 +184,7 @@ export const createPermissions = (deps: PermissionsDeps): Permissions => {
               requestId,
               toolName: request.toolCall.name ?? call?.name ?? "Tool",
               inputJson: input === "" ? (call?.inputJson ?? "") : input,
-              summary: request.toolCall.title ?? call?.summary ?? "",
+              summary: described(request, remark),
             }),
           },
           deps.now(),

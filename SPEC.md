@@ -280,12 +280,21 @@ them.
   there starts Kiro again on the same conversation, after the turn and after any
   command it left running. The header shows what Kiro says it runs at. MCP
   servers and runs are Claude Code's and not shown.
-- **An agent's tab always asks.** deskd could only say yes to everything, which
-  is not what auto means in a Claude tab, where Claude Code judges each call.
-  Kiro's own judge, *Approve for me*, was tried on 2026-12-24 and its classifier
-  was off for the account, whether asked for by the session or in the folder's
-  permissions file. Kiro runs an agent profile's hooks, such as an employer's
-  guard, on its older engine only.
+- **Ask or auto.** An agent's tab asks before what its agent asks for. One whose
+  agent has a judge (Kiro: Haiku, on the account Kiro is signed in with) can be
+  put on auto in the same popup. Then deskd lets through reading and changing an
+  ordinary file of the project, and gives every other action to the judge: the
+  whole command or input, the project's folder and the owner's last three
+  messages, between marks the action cannot know. The judge runs without tools,
+  in an empty folder of deskd's, in a session deleted after its answer. Only one
+  line beginning with ALLOW lets an action run, and a line in the conversation
+  says why; anything else, an error, no answer in 20 s or an action over 20,000
+  characters asks the owner, with the judge's reason. Hidden files and those
+  whose names speak of secrets are judged too. What a guard of the machine's asks
+  through Kiro (`hook-ask-…`), and what Kiro holds to be unsafe
+  (`safety-override-…`), always comes to the owner. Kiro's own judge, *Approve
+  for me*, was off for the account on 2026-12-24, however it was asked for.
+  A program's tab keeps the mode it was opened with.
 - **Permission requests** (`session/request_permission`) appear inline with
   Allow and Deny, answered with the agent's allow-once or reject-once option.
   Until answered, the turn waits. In a tab a program opened with permissions

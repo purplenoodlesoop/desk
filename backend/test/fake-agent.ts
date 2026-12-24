@@ -128,6 +128,27 @@ const scenarios: Readonly<Record<string, (client: AgentContext, prompt: readonly
     await say(client, text(`${process.argv.slice(3).join(" ")} ${live.model} ${live.effort};`));
     return "end_turn";
   },
+  /* The model that reads another agent's actions. */
+  judge: async (client, prompt) => {
+    const asked = prompt.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("");
+    const input = asked.split("The action, run_command:\n")[1] ?? "";
+    if (input.startsWith("stops the process")) {
+      process.exit(1);
+    }
+    if (input.startsWith("never answers")) {
+      await Promise.withResolvers<never>().promise;
+    }
+    if (input.startsWith("asks for a tool")) {
+      return askAndSay(client, "call-3");
+    }
+    if (input.startsWith("date")) {
+      await say(client, text("ALLOW: only reads"));
+      await say(client, text(" the clock"));
+      return "end_turn";
+    }
+    await say(client, text(input.startsWith("rambles") ? "Well. ALLOW: x" : "ASK: deletes files"));
+    return "end_turn";
+  },
   /* The text blocks of each prompt, as the agent received them. */
   prompt: async (client, prompt) => {
     await say(client, text(JSON.stringify(prompt.flatMap((block) => (block.type === "text" ? [block.text] : [])))));
@@ -164,7 +185,7 @@ agent({ name: "fake" })
       throw RequestError.authRequired();
     }
     /* An agent that reports its model the older way, as Kiro does. */
-    if (scenario === "live") {
+    if (scenario === "live" || scenario === "judge") {
       return { sessionId, configOptions: liveOptions() };
     }
     if (scenario === "legacy" || scenario === "kiro") {
@@ -178,6 +199,7 @@ agent({ name: "fake" })
     }
     return scenario === "live" ? { configOptions: liveOptions() } : legacyModels();
   })
+  .onRequest("session/delete", () => ({}))
   .onRequest("session/set_config_option", ({ params }) => {
     if (params.configId === "model") {
       live.model = String(params.value);

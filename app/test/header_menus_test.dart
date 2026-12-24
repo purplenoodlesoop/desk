@@ -1,5 +1,6 @@
 import "package:caffeine/caffeine.dart";
 import "package:desk/app/theme.dart";
+import "package:desk/claude/model/labels.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/widget/mcp_menu.dart";
 import "package:desk/claude/widget/settings_menu.dart";
@@ -119,26 +120,40 @@ void main() {
     },
   );
 
-  testWidgets("an agent's tab offers no mode", (tester) async {
-    await _pump(
-      tester,
-      SettingsMenu(
-        tab: "t",
-        state: ClaudeTabState(
-          model: "opus",
-          effort: "high",
-          permissionMode: "bypassPermissions",
+  testWidgets("an agent's tab is put on ask or auto, a program's on nothing", (
+    tester,
+  ) async {
+    final ran = <Object>[];
+    for (final (mode, modes) in [
+      ("default", Mode.agents),
+      ("bypassPermissions", const <Mode>[]),
+    ]) {
+      await _pump(
+        tester,
+        SettingsMenu(
+          key: ValueKey(mode),
+          tab: "t",
+          state: ClaudeTabState(
+            model: "opus",
+            effort: "high",
+            permissionMode: mode,
+          ),
+          models: _models,
+          compact: false,
+          modes: modes,
         ),
-        models: _models,
-        compact: false,
-        modes: const [],
-      ),
-      [],
-    );
-    await tester.tap(find.text("Opus 5.5 · high · bypass"));
-    await tester.pumpAndSettle();
-    expect(find.text("Effort"), findsOneWidget);
-    expect(find.text("Mode"), findsNothing);
+        ran,
+      );
+      await tester.tap(find.textContaining("Opus 5.5 · high"));
+      await tester.pumpAndSettle();
+      expect(find.text("plan"), findsNothing);
+      expect(find.text("Mode"), modes.isEmpty ? findsNothing : findsOneWidget);
+      if (modes.isNotEmpty) {
+        await tester.tap(find.text("auto"));
+        await tester.pumpAndSettle();
+      }
+    }
+    expect(ran, ["auto"]);
   });
 
   testWidgets(

@@ -28,6 +28,7 @@ import { RefusedError } from "../refused.ts";
 import type { Draft } from "../state/store.ts";
 import { commandsUnder, treeOf, type Proc } from "./commands.ts";
 import { connectAgent, type AgentLink } from "./connection.ts";
+import type { Judge } from "./judge.ts";
 import { createPermissions } from "./permissions.ts";
 import { anthropicRefusal, isAnthropic, legacyModelsOf, nothingReported, reasoningOf, reportedOf, type Reasoning, type Reported } from "./provider.ts";
 import { argsFor, byFlags, trusting, type KnownAgent } from "./registry.ts";
@@ -44,6 +45,8 @@ export type AgentSessionContext = {
   /** The machine's processes, to find the commands the agent left running. */
   readonly processes: () => Promise<readonly Proc[]>;
   readonly kill: (pid: number) => void;
+  /** What reads the agent's actions on auto, where it has one. */
+  readonly judge: () => Judge | undefined;
 };
 
 /* How often the commands running under an agent are looked up. */
@@ -56,6 +59,9 @@ export type AgentSessionEvents = Omit<SessionEvents, "binding"> & {
 };
 
 const keepEveryMs = 1000;
+
+/** How many of the owner's last messages the judge reads. */
+const wantedMost = 3;
 
 export type AgentSessionInit = {
   readonly tabId: string;
@@ -165,6 +171,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
     sessionId: string | undefined;
     wantedModel: string | undefined;
     wantedEffort: string | undefined;
+    mode: string;
     reasoning: Reasoning | undefined;
     reported: Reported;
     liveness: pulse.Liveness | undefined;
@@ -186,6 +193,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
     sessionId: init.binding.sessionId,
     wantedModel: init.binding.model,
     wantedEffort: init.binding.effort,
+    mode: init.binding.permissionMode ?? "default",
     reasoning: undefined,
     reported: nothingReported,
     liveness: undefined,
@@ -236,7 +244,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
         turn: turn(),
         model: self.reported.model?.value ?? self.wantedModel,
         effort: effortShown(),
-        permissionMode: trusting(init.binding.permissionMode) ? init.binding.permissionMode : undefined,
+        permissionMode: trusting(init.binding.permissionMode) || context.judge() !== undefined ? self.mode : undefined,
         context: self.contextUsage,
         mcpServers: [],
         tasks: self.tasks,
@@ -296,6 +304,12 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
 
   const permissions = createPermissions({
     unasked: trusting(init.binding.permissionMode),
+    judge: () => {
+      const judge = self.mode === "auto" ? context.judge() : undefined;
+      return judge === undefined
+        ? undefined
+        : { name: judge.name, decide: (action) => judge.decide({ ...action, folder: init.cwd, wanted: transcript.prompts().slice(-wantedMost) }) };
+    },
     transcript,
     item: events.item,
     changed: (waiting) => {
@@ -775,7 +789,21 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
     answer: (requestId: string, answer: Answer) => {
       permissions.answer(requestId, answer);
     },
-    setPermissionMode: () => Promise.reject(notHere("permission modes")),
+    setPermissionMode: (mode) => {
+      if (trusting(init.binding.permissionMode)) {
+        return Promise.reject(new RefusedError("failedPrecondition", "The program that opened this tab lets its tools run unasked"));
+      }
+      if (context.judge() === undefined) {
+        return Promise.reject(notHere("permission modes"));
+      }
+      if (mode !== "default" && mode !== "auto") {
+        return Promise.reject(new RefusedError("invalid", `${agentName()} tabs ask, or run on auto`));
+      }
+      self.mode = mode;
+      events.binding({ permissionMode: mode });
+      emitState();
+      return Promise.resolve();
+    },
     setModel: async (value) => {
       const target = await live();
       const { configId, choices } = self.reported;

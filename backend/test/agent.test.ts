@@ -3,6 +3,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import fc from "fast-check";
+import type { Action, Judge } from "../src/agent/judge.ts";
 import { argsFor, signInAt, type AgentSpec } from "../src/agent/registry.ts";
 import { createAgentSession } from "../src/agent/session.ts";
 import type { Session } from "../src/claude/session.ts";
@@ -37,6 +38,7 @@ type Opening = {
   readonly permissionMode?: string;
   readonly instructions?: string;
   readonly sessionId?: string;
+  readonly judge?: Judge;
   readonly kept?: readonly Item[];
 };
 
@@ -64,6 +66,7 @@ const open = (scenario: string, opening: Opening = {}): Run => {
       now: () => new Date(),
       processes: () => Promise.resolve([]),
       kill: () => undefined,
+      judge: () => opening.judge,
     },
     {
       tabId: "tab",
@@ -319,22 +322,72 @@ await test("in a tab whose tools run unasked, an agent's permission request is a
   }
 });
 
-await test("what a guard asks is the owner's to answer, and is refused where nobody is there", async () => {
-  const asks = open("guard");
+const judgeSaying = (allowed: boolean, seen: Action[] = []): Judge => ({
+  name: "Haiku",
+  decide: (action) => {
+    seen.push(action);
+    return Promise.resolve({ allowed, reason: "it said so" });
+  },
+  close: () => undefined,
+});
+
+const permissions = (run: Run): readonly { readonly answered: boolean; readonly summary: string; readonly toolName: string }[] =>
+  run.session.items().flatMap((item) => (item.content.case === "permission" ? [item.content.value] : []));
+
+await test("on auto the judge reads what the agent wants to do, and what it allows runs with a line that says why", async () => {
+  const seen: Action[] = [];
+  const run = open("permission", { judge: judgeSaying(true, seen) });
+  try {
+    assert.equal(run.session.state().permissionMode, "default");
+    await run.session.setPermissionMode("auto");
+    await run.session.send("clean up", [], false);
+    await until("the turn to end", () => idle(run) && assistantText(run) !== "");
+    assert.equal(assistantText(run), "chose yes");
+    assert.deepEqual(permissions(run).map((each) => [each.answered, each.toolName, each.summary]), [[true, "Haiku: it said so", "rm -rf build"]]);
+    assert.deepEqual(seen.map((action) => [action.folder, action.wanted]), [[process.cwd(), ["clean up"]]]);
+  } finally {
+    run.session.close();
+  }
+});
+
+await test("what the judge does not allow comes to the owner with its reason, and in a tab that asks nothing is judged", async () => {
+  const seen: Action[] = [];
+  const run = open("permission", { judge: judgeSaying(false, seen) });
+  const waiting = (): boolean => run.session.state().turn === TurnState.WAITING_FOR_YOU;
+  try {
+    await run.session.send("clean up", [], false);
+    await until("the question of a tab that asks", waiting);
+    assert.equal(seen.length, 0);
+    await run.session.interrupt();
+    await until("the end of the turn", () => idle(run));
+    await run.session.setPermissionMode("auto");
+    await run.session.send("clean up", [], false);
+    await until("the judge's question", waiting);
+    assert.equal(seen.length, 1);
+    assert.equal(permissions(run).at(-1)?.summary, "rm -rf build\n\nHaiku: it said so");
+    await assert.rejects(run.session.setPermissionMode("plan"), /ask, or run on auto/u);
+  } finally {
+    run.session.close();
+  }
+});
+
+await test("what a guard asks is the owner's to answer on auto too, and is refused where nobody is there", async () => {
+  const auto = open("guard", { judge: judgeSaying(true) });
   const unasked = open("guard", { permissionMode: "bypassPermissions" });
   try {
-    await asks.session.send("clean up", [], false);
-    await until("the guard's question", () => asks.session.state().turn === TurnState.WAITING_FOR_YOU);
+    await auto.session.setPermissionMode("auto");
+    await auto.session.send("clean up", [], false);
+    await until("the guard's question", () => auto.session.state().turn === TurnState.WAITING_FOR_YOU);
     await unasked.session.send("clean up", [], false);
     await until("the refused turn to end", () => idle(unasked) && assistantText(unasked) !== "");
     assert.equal(assistantText(unasked), "chose no");
   } finally {
-    asks.session.close();
+    auto.session.close();
     unasked.session.close();
   }
 });
 
-await test("an agent's tab always asks: deskd has no judgement of its own to put in the owner's place", async () => {
+await test("the tab of an agent without a judge always asks", async () => {
   const run = open("permission");
   await assert.rejects(run.session.setPermissionMode("auto"), /no permission modes/u);
   assert.equal(run.session.state().permissionMode, "");

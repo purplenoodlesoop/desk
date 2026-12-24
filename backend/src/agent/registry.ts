@@ -4,6 +4,9 @@ import { z } from "zod";
 import type { Environment } from "../gate/environment.ts";
 import { executable, resolveExecutable } from "../host/login-env.ts";
 
+/** The model that reads an agent's actions on auto, and what its process is started with. */
+export type JudgeSpec = { readonly name: string; readonly model: string; readonly effort: string; readonly args: readonly string[] };
+
 export type AgentSpec = {
   readonly id: string;
   readonly name: string;
@@ -23,6 +26,8 @@ export type AgentSpec = {
   /** The model and effort of a tab that was given none, where the agent offers them. */
   readonly model?: string;
   readonly effort?: string;
+  /** What reads its actions on auto. Without one its tabs always ask. */
+  readonly judge?: JudgeSpec;
   /** The arguments that update the agent in place, where it updates itself;
       deskd runs them once a day (see host/agent-updates.ts). */
   readonly update?: readonly string[];
@@ -47,6 +52,7 @@ export const defaultAgents: readonly AgentSpec[] = [
     liveArgs: ["--agent-engine", "v3"],
     model: "claude-opus-5.5",
     effort: "high",
+    judge: { name: "Haiku", model: "claude-haiku-5.5", effort: "low", args: ["--agent-engine", "v3", "--workspace-trust", "untrusted"] },
     update: ["update"],
   },
 ];
@@ -63,6 +69,7 @@ const override = z.object({
   liveArgs: z.array(z.string()).optional(),
   model: z.string().min(1).optional(),
   effort: z.string().min(1).optional(),
+  judge: z.object({ name: z.string().min(1), model: z.string().min(1), effort: z.string(), args: z.array(z.string()) }).optional(),
   update: z.array(z.string()).optional(),
   disabled: z.boolean().optional(),
 });
@@ -91,6 +98,7 @@ const applied = (base: AgentSpec | undefined, change: Override): AgentSpec | und
   const liveArgs = change.liveArgs ?? base?.liveArgs;
   const model = change.model ?? base?.model;
   const effort = change.effort ?? base?.effort;
+  const judge = change.judge ?? base?.judge;
   const update = change.update ?? base?.update;
   return {
     id: change.id,
@@ -104,6 +112,7 @@ const applied = (base: AgentSpec | undefined, change: Override): AgentSpec | und
     ...(liveArgs === undefined ? {} : { liveArgs }),
     ...(model === undefined ? {} : { model }),
     ...(effort === undefined ? {} : { effort }),
+    ...(judge === undefined ? {} : { judge }),
     ...(update === undefined ? {} : { update }),
   };
 };

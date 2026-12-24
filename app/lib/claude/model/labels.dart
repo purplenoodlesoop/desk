@@ -12,6 +12,10 @@ enum Mode {
 
   final String value;
   final String label;
+
+  /// What the owner puts an agent's tab on: it asks, or a model reads each
+  /// action first.
+  static const agents = [ask, auto];
 }
 
 extension ModeLabel on String {
