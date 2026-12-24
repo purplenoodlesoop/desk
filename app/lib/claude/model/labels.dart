@@ -12,10 +12,6 @@ enum Mode {
 
   final String value;
   final String label;
-
-  /// What an agent's tab (Kiro's) can be put on: it asks, or desk allows what
-  /// it asks for.
-  static const agents = [ask, auto];
 }
 
 extension ModeLabel on String {

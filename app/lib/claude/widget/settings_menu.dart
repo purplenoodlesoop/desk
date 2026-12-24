@@ -31,7 +31,7 @@ class SettingsMenu extends StatelessWidget {
   final IList<Model> models;
   final bool compact;
 
-  /// The modes this tab can be put on.
+  /// The modes this tab can be put on; an agent's has none.
   final List<Mode> modes;
 
   /// An agent tab's own sign-in, for adding a provider's key: the last entry
@@ -107,7 +107,7 @@ class SettingsMenu extends StatelessWidget {
                     ),
                 ],
               ),
-            if (state.permissionMode.isNotEmpty)
+            if (state.permissionMode.isNotEmpty && modes.isNotEmpty)
               _Column(
                 title: "Mode",
                 children: [

@@ -280,12 +280,12 @@ them.
   there starts Kiro again on the same conversation, after the turn and after any
   command it left running. The header shows what Kiro says it runs at. MCP
   servers and runs are Claude Code's and not shown.
-- **Ask or auto.** An agent's tab asks before what its agent asks for, or is put
-  on auto in the same popup: deskd then allows once, at once, what the agent
-  asks as a matter of course (it offers a standing yes). What a guard of the
-  machine's asks through Kiro (`hook-ask-…`), and what Kiro holds to be unsafe
-  (`safety-override-…`), still comes to the owner, and what they refuse stays
-  refused. A program's tab keeps the mode it was opened with.
+- **An agent's tab always asks.** deskd could only say yes to everything, which
+  is not what auto means in a Claude tab, where Claude Code judges each call.
+  Kiro's own judge, *Approve for me*, was tried on 2026-12-24 and its classifier
+  was off for the account, whether asked for by the session or in the folder's
+  permissions file. Kiro runs an agent profile's hooks, such as an employer's
+  guard, on its older engine only.
 - **Permission requests** (`session/request_permission`) appear inline with
   Allow and Deny, answered with the agent's allow-once or reject-once option.
   Until answered, the turn waits. In a tab a program opened with permissions
