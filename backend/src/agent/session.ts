@@ -231,7 +231,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
 
   const effortShown = (): string | undefined => {
     if (openLive() === undefined) {
-      return startsWith().effort ?? self.wantedEffort;
+      return self.wantedEffort ?? context.agent()?.effort;
     }
     return self.reported.effort?.current ?? (isDue() ? startsWith().effort : (self.reasoning?.effort ?? startsWith().effort));
   };

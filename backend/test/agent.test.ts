@@ -473,6 +473,7 @@ await test("an effort chosen during a turn waits for its end, and the queued mes
 await test("the owner's tab of an agent that switches while it runs starts without flags, on the agent's usual model and effort", async () => {
   const run = open("live", { flags: liveKiro });
   try {
+    assert.equal(run.session.state().effort, "high");
     await asked(run, "one");
     assert.equal(assistantText(run), "--live big high;");
     assert.equal(run.session.state().model, "big");
