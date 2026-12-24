@@ -70,15 +70,18 @@ await test("a newer deskd takes over only when installed and ready", () => {
   assert.equal(updateStep("/x", "/y", true), "restart");
 });
 
-await test("deskd may update exactly when no tab waits on the owner and only programs' tabs are busy", () => {
-  const tab = fc.record({ program: fc.boolean(), busy: fc.boolean(), waiting: fc.boolean() });
+await test("deskd may update exactly when no tab waits on the owner and nothing runs, but what a finished session left", () => {
+  const tab = fc.record({ finished: fc.boolean(), working: fc.boolean(), commands: fc.boolean(), waiting: fc.boolean() });
   fc.assert(
     fc.property(fc.array(tab, { maxLength: 8 }), (tabs) => {
-      const cutsOwner = tabs.some((each) => each.busy && !each.program);
+      const cuts = tabs.some((each) => each.working || (each.commands && !each.finished));
       const waits = tabs.some((each) => each.waiting);
-      assert.equal(mayUpdate(tabs), !waits && !cutsOwner);
+      assert.equal(mayUpdate(tabs), !waits && !cuts);
     }),
   );
+  const loops = { finished: false, working: true, commands: false, waiting: false };
+  assert.equal(mayUpdate([loops]), false);
+  assert.equal(mayUpdate([{ ...loops, working: false }]), true);
 });
 
 const claudeBinding = (running: boolean): Binding => ({ kind: "claude", sessionId: "s", model: undefined, effort: undefined, permissionMode: undefined, running });

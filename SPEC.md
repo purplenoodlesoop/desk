@@ -705,17 +705,20 @@ log says so.
 
 deskd runs through a stable link to the installed deskd. Installing a newer
 one moves the link and restarts nothing; deskd sees it and restarts into the
-newer one by itself at the first moment none of the owner's work would be cut
-short: no tab waits on the owner, and every tab that is working or running a background command is a program's (it carries a
-`source` label). A machine whose programs never rest, such as loop's seats on
-forge, still updates.
+newer one by itself at the first moment no work would be cut short: no tab waits
+on the owner, and none is working or running a background command, a program's
+(it carries a `source` label) as little as the owner's. Only commands left by a
+program's finished session (hidden) do not count. Until 2026-12-24 a program's
+work was cut and carried on, which lost what it was running: a test run of 20
+minutes that day. So a machine whose programs never rest updates only once they
+do.
 
 A turn that deskd's stop cut short carries on: when deskd starts again,
 before it answers anyone, each Claude or agent tab whose turn was running is
 sent one message saying its turn was cut by a restart and to carry on from
 where it stopped, which takes its session up again by ID. That holds for the
-owner's own tabs as much as for a program's: an update never cuts the owner's
-turn, but a restart they allowed (a switch, a stop) does, and nothing of it
+owner's own tabs as much as for a program's: an update never cuts a turn, but a
+restart they allowed (a switch, a stop) does, and nothing of it
 is left for them to take up by hand. A session asked for while deskd is still
 reading the sign-in and the agents waits for them; it is never refused for that.
 

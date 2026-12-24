@@ -691,8 +691,9 @@ export const createDesk = (deps: DeskDeps) => {
         const session = self.sessions.get(tabId) ?? self.agentSessions.get(tabId);
         const tab = layout.findTab(self.stored.workspace, tabId);
         return {
-          program: tab !== undefined && byProgram(tab),
-          busy: session !== undefined && (session.isWorking() || session.state().background.length > 0),
+          finished: tab !== undefined && byProgram(tab) && (tab.labels?.["hidden"] ?? "") !== "",
+          working: session?.isWorking() === true,
+          commands: session !== undefined && session.state().background.length > 0,
           waiting: self.signals.get(tabId)?.pendingSince !== undefined,
         };
       }),

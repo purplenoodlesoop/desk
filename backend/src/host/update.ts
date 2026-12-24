@@ -5,23 +5,23 @@ import { describe, type Log } from "./log.ts";
 
 export type UpdateStep = "none" | "wait" | "restart";
 
-/** What one tab means for an update: whether a program opened it, whether its
-    turn or a background command runs, whether it waits on the owner. */
-export type TabActivity = { readonly program: boolean; readonly busy: boolean; readonly waiting: boolean };
+/** What one tab means for an update: whether a program is done with it, whether
+    its turn or a background command runs, whether it waits on the owner. */
+export type TabActivity = { readonly finished: boolean; readonly working: boolean; readonly commands: boolean; readonly waiting: boolean };
 
 /** A tab a program opened: it carries the program's `source` label. */
 export const byProgram = (tab: Pick<Tab, "labels">): boolean => (tab.labels?.["source"] ?? "") !== "";
 
 /**
  * Whether deskd may stop for a newer one now: no tab waits on the owner, and
- * every busy tab is a program's. Shells don't count: they are held outside
- * deskd and run on through its restart (shell/holder.ts). A program's turn
- * cut short is carried on after the restart (see `toResume`); the owner's own
- * work is never cut by an update, so a machine whose programs never rest still
- * updates.
+ * none is busy, a program's as little as the owner's. A program's turn would be
+ * carried on after the restart, but what it ran is lost: on 2026-12-24 an
+ * update ended a test run of 20 minutes. Only what a finished session of a
+ * program's left running does not count. Shells don't either: they are held
+ * outside deskd and run on through its restart (shell/holder.ts).
  */
 export const mayUpdate = (tabs: readonly TabActivity[]): boolean =>
-  tabs.every((tab) => !tab.waiting && (tab.program || !tab.busy));
+  tabs.every((tab) => !tab.waiting && !tab.working && (tab.finished || !tab.commands));
 
 /** What a session is told when deskd stopped during its turn. */
 export const resumeText =
@@ -29,7 +29,7 @@ export const resumeText =
 
 /**
  * The sessions whose turn was running when deskd last stopped, the owner's as
- * much as a program's: an update never cuts the owner's turn, but a restart
+ * much as a program's: an update never cuts a turn, but a restart
  * the owner allowed (a switch, a stop) does, and that turn carries on too
  * (the owner, 2026-12-21, whose session was left cut).
  */
@@ -68,7 +68,7 @@ export type UpdateDeps = {
 
 const checkMs = 15_000;
 
-/** Restarts deskd into a newly installed one as soon as none of the owner's work would be cut short. */
+/** Restarts deskd into a newly installed one as soon as no work would be cut short. */
 export const watchForUpdate = async (deps: UpdateDeps): Promise<void> => {
   const running = await realpath(deps.running).catch(() => deps.running);
   let announced: string | undefined = undefined;
@@ -77,7 +77,7 @@ export const watchForUpdate = async (deps: UpdateDeps): Promise<void> => {
     const step = updateStep(running, installed, deps.ready());
     if (step !== "none" && announced !== installed) {
       announced = installed;
-      deps.log(`deskd update waiting: ${installed ?? ""}; it starts once none of the owner's tabs is busy`);
+      deps.log(`deskd update waiting: ${installed ?? ""}; it starts once no tab is busy`);
     }
     if (step === "restart") {
       deps.log(`deskd restarting into ${installed ?? ""}`);
