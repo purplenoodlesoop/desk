@@ -289,8 +289,11 @@ them.
   in an empty folder of deskd's, in a session deleted after its answer. Only one
   line beginning with ALLOW lets an action run, and a line in the conversation
   says why; anything else, an error, no answer in 20 s or an action over 20,000
-  characters asks the owner, with the judge's reason. Hidden files and those
-  whose names speak of secrets are judged too. What a guard of the machine's asks
+  characters asks the owner, with the judge's reason. Hidden files are
+  judged too. A file whose name says that it may hold a secret (`.env`, keys,
+  `.ssh`, credentials) and a command that names one always come to the owner,
+  whatever the judge would say (`agent/secrets.ts`); a secret in a file of an
+  ordinary name, or in what a command prints, is not seen by that rule. What a guard of the machine's asks
   through Kiro (`hook-ask-…`), and what Kiro holds to be unsafe
   (`safety-override-…`), always comes to the owner. Kiro's own judge, *Approve
   for me*, was off for the account on 2026-12-24, however it was asked for.

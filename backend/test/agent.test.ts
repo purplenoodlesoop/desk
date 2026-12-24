@@ -371,6 +371,37 @@ await test("what the judge does not allow comes to the owner with its reason, an
   }
 });
 
+await test("a command that names a file of secrets is asked on auto, and the judge never sees it", async () => {
+  const seen: Action[] = [];
+  const run = open("secret", { judge: judgeSaying(true, seen) });
+  try {
+    await run.session.setPermissionMode("auto");
+    await run.session.send("start it", [], false);
+    await until("the question", () => run.session.state().turn === TurnState.WAITING_FOR_YOU);
+    assert.equal(seen.length, 0);
+    assert.equal(permissions(run).at(-1)?.summary, "cat app/.env\n\nAlways asked: app/.env may hold a secret");
+  } finally {
+    run.session.close();
+  }
+});
+
+await test("on auto an ordinary file of the project is read unasked, and one of secrets is asked by its name", async () => {
+  const seen: Action[] = [];
+  const run = open("file", { judge: judgeSaying(true, seen) });
+  try {
+    await run.session.setPermissionMode("auto");
+    await run.session.send("lib/notes.txt", [], false);
+    await until("the file to be read", () => idle(run) && assistantText(run) === "chose yes");
+    assert.equal(permissions(run).length, 0);
+    await run.session.send("app/.env", [], false);
+    await until("the question", () => run.session.state().turn === TurnState.WAITING_FOR_YOU);
+    assert.equal(permissions(run).at(-1)?.summary, "Read File: app/.env\n\nAlways asked: app/.env may hold a secret");
+    assert.equal(seen.length, 0);
+  } finally {
+    run.session.close();
+  }
+});
+
 await test("what a guard asks is the owner's to answer on auto too, and is refused where nobody is there", async () => {
   const auto = open("guard", { judge: judgeSaying(true) });
   const unasked = open("guard", { permissionMode: "bypassPermissions" });

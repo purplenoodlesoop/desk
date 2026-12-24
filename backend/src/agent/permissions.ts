@@ -7,6 +7,7 @@ import type { Transcript } from "../claude/transcript.ts";
 import { RefusedError } from "../refused.ts";
 import type { Action, Verdict } from "./judge.ts";
 import { consentOf, type Consent } from "./provider.ts";
+import { mayHoldSecret, secretIn } from "./secrets.ts";
 
 export type Permissions = {
   readonly ask: (request: RequestPermissionRequest, signal: AbortSignal) => Promise<RequestPermissionResponse>;
@@ -54,10 +55,12 @@ const forAPerson = (request: RequestPermissionRequest): boolean => /^(?:hook-ask
    git's own or a pipeline's. */
 const guarded = /(?:^|\/)\.|secret|credential|passw|token|\.(?:pem|key|p12|jks|keystore)$/iu;
 
+const isFile = ({ capability }: Consent): boolean => capability === "fs_read" || capability === "fs_write";
+
 /** Reading or changing an ordinary file of the project, which its git has. */
 export const inProject = (asked: Consent): boolean =>
   asked.ordinary &&
-  (asked.capability === "fs_read" || asked.capability === "fs_write") &&
+  isFile(asked) &&
   asked.resource !== "" &&
   !asked.resource.startsWith("/") &&
   !asked.resource.startsWith("~") &&
@@ -119,10 +122,24 @@ export const createPermissions = (deps: PermissionsDeps): Permissions => {
     };
   };
 
+  /* What of a request may hold a secret: the file it is about, or one that its
+     command names. No model decides on that. */
+  const secretOf = (request: RequestPermissionRequest): string | undefined => {
+    const consent = metaOf(request);
+    if (consent !== undefined && isFile(consent)) {
+      return mayHoldSecret(consent.resource) ? consent.resource : undefined;
+    }
+    return secretIn(actionOf(request).input);
+  };
+
   const judged = async (request: RequestPermissionRequest, signal: AbortSignal): Promise<RequestPermissionResponse> => {
     const judge = deps.judge();
     if (judge === undefined || forAPerson(request)) {
       return asked(request, signal);
+    }
+    const secret = secretOf(request);
+    if (secret !== undefined) {
+      return asked(request, signal, `Always asked: ${secret} may hold a secret`);
     }
     const consent = metaOf(request);
     if (consent !== undefined && inProject(consent)) {
@@ -143,8 +160,15 @@ export const createPermissions = (deps: PermissionsDeps): Permissions => {
   const ask = (request: RequestPermissionRequest, signal: AbortSignal): Promise<RequestPermissionResponse> =>
     deps.unasked ? Promise.resolve(decided(request, !forAPerson(request))) : judged(request, signal);
 
+  /* What is asked, with the file it is about: Kiro's own title is only "Read File". */
+  const titleOf = (request: RequestPermissionRequest): string => {
+    const title = request.toolCall.title ?? callOf(request)?.summary ?? "";
+    const consent = metaOf(request);
+    return consent === undefined || !isFile(consent) || title.includes(consent.resource) ? title : `${title}: ${consent.resource}`;
+  };
+
   const described = (request: RequestPermissionRequest, remark: string): string =>
-    [request.toolCall.title ?? callOf(request)?.summary ?? "", remark].filter((part) => part !== "").join("\n\n");
+    [titleOf(request), remark].filter((part) => part !== "").join("\n\n");
 
   /** A line of what was allowed, and why. */
   const note = (request: RequestPermissionRequest, remark: string): void => {
@@ -158,7 +182,7 @@ export const createPermissions = (deps: PermissionsDeps): Permissions => {
           value: create(PermissionRequestSchema, {
             requestId,
             toolName: remark,
-            summary: request.toolCall.title ?? "",
+            summary: titleOf(request),
             answered: true,
             allowed: true,
           }),

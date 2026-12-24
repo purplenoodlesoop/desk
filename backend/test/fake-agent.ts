@@ -61,11 +61,12 @@ const say = (client: AgentContext, update: SessionUpdate): Promise<void> => clie
 
 const text = (value: string): SessionUpdate => ({ sessionUpdate: "agent_message_chunk", content: { type: "text", text: value } });
 
-const askAndSay = async (client: AgentContext, toolCallId: string): Promise<"end_turn"> => {
-  await say(client, { sessionUpdate: "tool_call", toolCallId, title: "rm -rf build", kind: "execute", status: "pending" });
+const askAndSay = async (client: AgentContext, toolCallId: string, command = "rm -rf build", file?: string): Promise<"end_turn"> => {
+  await say(client, { sessionUpdate: "tool_call", toolCallId, title: command, kind: "execute", status: "pending" });
   const answer = await client.request("session/request_permission", {
     sessionId,
-    toolCall: { toolCallId, title: "rm -rf build" },
+    toolCall: { toolCallId, title: command },
+    _meta: { kiro: { toolId: "run_command", command, consent: { capability: file === undefined ? "shell" : "fs_read", resource: file ?? command, askType: "implicit", workspaceRoot: "/p" } } },
     options: [
       { optionId: "yes", name: "Allow", kind: "allow_once" },
       { optionId: "no", name: "Reject", kind: "reject_once" },
@@ -100,6 +101,8 @@ const scenarios: Readonly<Record<string, (client: AgentContext, prompt: readonly
   permission: (client) => askAndSay(client, "call-2"),
   /* As Kiro when a guard's hook wants a person to decide. */
   guard: (client) => askAndSay(client, "hook-ask-1"),
+  secret: (client) => askAndSay(client, "call-4", "cat app/.env"),
+  file: (client, prompt) => askAndSay(client, "call-5", "Read File", prompt.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("")),
   cancel: async (client) => {
     await say(client, text("working"));
     await new Promise<void>((resolve) => {
