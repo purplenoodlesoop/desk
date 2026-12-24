@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { mkdir } from "node:fs/promises";
+import { setTimeout as delay } from "node:timers/promises";
 import { PROTOCOL_VERSION } from "@agentclientprotocol/sdk";
 import type { Environment } from "../gate/environment.ts";
 import { describe, type Log } from "../host/log.ts";
@@ -38,9 +39,10 @@ export const readable = 20_000;
 
 const wantedMost = 2000;
 
-export const question = (action: Action, mark: string): string =>
+export const question = (action: Action, mark: string, reads: Readonly<Record<string, string>> = {}): string =>
   [
     rules,
+    ...Object.entries(reads).map(([command, does]) => `The command ${command}, by its bare name, is the user's own and only reads: ${does}`),
     "",
     `--- ${mark}`,
     `Project folder: ${action.folder}`,
@@ -70,6 +72,8 @@ export type JudgeDeps = {
 };
 
 const usualAnswerMs = 20_000;
+
+const offeredAgainMs = 700;
 
 const restMs = 5 * 60 * 1000;
 
@@ -129,7 +133,21 @@ export const createJudge = (deps: JudgeDeps): Judge => {
     return { link, heard };
   };
 
-  const asked = async (action: Action): Promise<Verdict> => {
+  /* Kiro lists its models in the background: a session opened while it starts
+     may have none, and the next one has them. */
+  const asked = async (action: Action, triesLeft = 3): Promise<Verdict> => {
+    const verdict = await askedOnce(action);
+    if (verdict !== undefined) {
+      return verdict;
+    }
+    if (triesLeft === 0) {
+      return { allowed: false, reason: `${deps.spec.name} is not offered here` };
+    }
+    await delay(offeredAgainMs);
+    return asked(action, triesLeft - 1);
+  };
+
+  const askedOnce = async (action: Action): Promise<Verdict | undefined> => {
     self.running ??= start();
     const { link, heard } = await self.running;
     const created = await link.agent.request("session/new", { cwd: deps.folder, mcpServers: [] });
@@ -138,7 +156,7 @@ export const createJudge = (deps: JudgeDeps): Judge => {
     try {
       const offered = reportedOf(created.configOptions);
       if (offered.configId === undefined || !offered.choices.some((choice) => choice.value === deps.spec.model)) {
-        return { allowed: false, reason: `${deps.spec.name} is not offered here` };
+        return undefined;
       }
       const changed = await link.agent.request("session/set_config_option", { sessionId, configId: offered.configId, value: deps.spec.model });
       const now = reportedOf(changed.configOptions);
@@ -150,7 +168,7 @@ export const createJudge = (deps: JudgeDeps): Judge => {
       }
       const { stopReason } = await link.agent.request("session/prompt", {
         sessionId,
-        prompt: [{ type: "text", text: question(action, randomBytes(8).toString("hex")) }],
+        prompt: [{ type: "text", text: question(action, randomBytes(8).toString("hex"), deps.agent()?.reads) }],
       });
       return stopReason === "end_turn" ? verdictOf((heard.get(sessionId) ?? []).join("")) : { allowed: false, reason: "it did not finish" };
     } finally {

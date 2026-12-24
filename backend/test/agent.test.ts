@@ -549,6 +549,16 @@ await test("the owner's tab of an agent that switches while it runs starts witho
   }
 });
 
+await test("a new tab waits for the models that its agent lists a moment after it opened", async () => {
+  const run = open("late-live", { flags: liveKiro });
+  try {
+    await asked(run, "one");
+    assert.equal(assistantText(run), "--live big high;");
+  } finally {
+    run.session.close();
+  }
+});
+
 await test("it switches while it runs, and the effort holds through another model and one that takes none", async () => {
   const run = open("live", { flags: liveKiro });
   try {

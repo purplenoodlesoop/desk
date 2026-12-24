@@ -2,7 +2,10 @@ import { Readable, Writable } from "node:stream";
 import { setTimeout as delay } from "node:timers/promises";
 import { agent, ndJsonStream, PROTOCOL_VERSION, RequestError, type AgentContext, type ContentBlock, type SessionConfigOption, type SessionUpdate } from "@agentclientprotocol/sdk";
 
-const scenario = process.argv[2] ?? "turn";
+/* `late-…`: its models are not known yet when the first session opens. */
+const [, late, scenario] = /^(late-)?(.*)$/u.exec(process.argv[2] ?? "turn") ?? ["", undefined, "turn"];
+
+const opened = { sessions: 0 };
 
 const sessionId = "fake-session";
 
@@ -189,9 +192,16 @@ agent({ name: "fake" })
     agentCapabilities: { loadSession: scenario === "kiro" || scenario === "lost" || scenario === "live", promptCapabilities: { image: true } },
     authMethods: [{ id: "login", name: "Log in" }],
   }))
-  .onRequest("session/new", () => {
+  .onRequest("session/new", ({ client }) => {
+    opened.sessions += 1;
     if (scenario === "auth") {
       throw RequestError.authRequired();
+    }
+    if (late !== undefined && opened.sessions === 1) {
+      setTimeout(() => {
+        say(client, { sessionUpdate: "config_option_update", configOptions: liveOptions() }).catch(() => undefined);
+      }, 100);
+      return { sessionId, configOptions: [] };
     }
     /* An agent that reports its model the older way, as Kiro does. */
     if (scenario === "live" || scenario === "judge") {

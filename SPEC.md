@@ -292,8 +292,10 @@ them.
   in an empty folder of deskd's, in a session deleted after its answer. Only one
   line beginning with ALLOW lets an action run, and a line in the conversation
   says why; anything else, an error, no answer in 20 s or an action over 20,000
-  characters asks the owner, with the judge's reason. Hidden files are
-  judged too. A file whose name says that it may hold a secret (`.env`, keys,
+  characters asks the owner, with the judge's reason. `reads` of an agent in
+  `agents.json` (`{"jira-read": "Jira tickets, …"}`) tells the judge of the
+  machine's own commands that only read, by name, with what they do. Hidden files
+  are judged too. A file whose name says that it may hold a secret (`.env`, keys,
   `.ssh`, credentials) and a command that names one always come to the owner,
   whatever the judge would say (`agent/secrets.ts`); a secret in a file of an
   ordinary name, or in what a command prints, is not seen by that rule. What a guard of the machine's asks

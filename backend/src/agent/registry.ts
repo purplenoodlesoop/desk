@@ -30,6 +30,9 @@ export type AgentSpec = {
   readonly effort?: string;
   /** What reads its actions on auto. Without one its tabs always ask. */
   readonly judge?: JudgeSpec;
+  /** This machine's own commands that only read, by their name, with what they
+      do: the judge cannot see into them, and is told. */
+  readonly reads?: Readonly<Record<string, string>>;
   /** The arguments that update the agent in place, where it updates itself;
       deskd runs them once a day (see host/agent-updates.ts). */
   readonly update?: readonly string[];
@@ -72,6 +75,7 @@ const override = z.object({
   model: z.string().min(1).optional(),
   effort: z.string().min(1).optional(),
   judge: z.object({ name: z.string().min(1), model: z.string().min(1), effort: z.string(), args: z.array(z.string()), notes: z.array(z.string()).default([]) }).optional(),
+  reads: z.record(z.string().regex(/^[\w.-]+$/u), z.string().min(1)).optional(),
   update: z.array(z.string()).optional(),
   disabled: z.boolean().optional(),
 });
@@ -101,6 +105,7 @@ const applied = (base: AgentSpec | undefined, change: Override): AgentSpec | und
   const model = change.model ?? base?.model;
   const effort = change.effort ?? base?.effort;
   const judge = change.judge ?? base?.judge;
+  const reads = change.reads ?? base?.reads;
   const update = change.update ?? base?.update;
   return {
     id: change.id,
@@ -115,6 +120,7 @@ const applied = (base: AgentSpec | undefined, change: Override): AgentSpec | und
     ...(model === undefined ? {} : { model }),
     ...(effort === undefined ? {} : { effort }),
     ...(judge === undefined ? {} : { judge }),
+    ...(reads === undefined ? {} : { reads }),
     ...(update === undefined ? {} : { update }),
   };
 };

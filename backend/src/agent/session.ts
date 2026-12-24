@@ -1,5 +1,6 @@
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 import { create } from "@bufbuild/protobuf";
 import type { ModelInfo } from "@anthropic-ai/claude-agent-sdk";
 import {
@@ -61,6 +62,10 @@ export type AgentSessionEvents = Omit<SessionEvents, "binding"> & {
 };
 
 const keepEveryMs = 1000;
+
+const offeredWithinMs = 3000;
+
+const offeredEveryMs = 50;
 
 /** How many of the owner's last messages the judge reads. */
 const wantedMost = 3;
@@ -565,6 +570,15 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
     applyConfig(changed.configOptions);
   };
 
+  /* Kiro lists its models in the background: a session opened while it starts
+     may tell of them a moment later. */
+  const offered = async (model: string): Promise<void> => {
+    const until = Date.now() + offeredWithinMs;
+    while (!self.reported.choices.some((choice) => choice.value === model) && Date.now() < until && !hasFailed()) {
+      await delay(offeredEveryMs);
+    }
+  };
+
   /* The model first: another one takes other efforts, and starts at its own. */
   const chooseWanted = async (link: AgentLink, sessionId: string, model: string | undefined): Promise<void> => {
     const { configId, model: present, choices } = self.reported;
@@ -652,7 +666,11 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
         return undefined;
       }
       bindSession(sessionId);
-      await chooseWanted(link, sessionId, self.wantedModel ?? (fresh || self.instructionsDue ? agent.model : undefined));
+      const model = self.wantedModel ?? (fresh || self.instructionsDue ? agent.model : undefined);
+      if (model !== undefined && agent.liveArgs !== undefined && flagged() === undefined) {
+        await offered(model);
+      }
+      await chooseWanted(link, sessionId, model);
       if (hasFailed()) {
         link.close();
         return undefined;
