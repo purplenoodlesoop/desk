@@ -101,7 +101,9 @@ export type Consent = {
   readonly command: string | undefined;
   readonly capability: string;
   readonly resource: string;
-  /** Asked only since no rule of Kiro's speaks of it, and inside the project. */
+  /** Asked only since no rule of Kiro's speaks of it. */
+  readonly implicit: boolean;
+  /** That, and inside the project. */
   readonly ordinary: boolean;
 };
 
@@ -116,6 +118,7 @@ export const consentOf = (meta: unknown): Consent | undefined => {
     command,
     capability: asked.capability,
     resource: asked.resource,
+    implicit: asked.askType === "implicit",
     ordinary: asked.askType === "implicit" && asked.workspaceRoot !== undefined,
   };
 };

@@ -1,3 +1,4 @@
+import { normalize } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import { randomUUID } from "node:crypto";
 import type { PermissionOption, PermissionOptionKind, RequestPermissionRequest, RequestPermissionResponse } from "@agentclientprotocol/sdk";
@@ -20,7 +21,7 @@ export type PermissionsDeps = {
   /** A tab whose tools run unasked: every request is answered at once. */
   readonly unasked: boolean;
   /** Who reads a request first now, on auto; nobody in a tab that asks. */
-  readonly judge: () => { readonly name: string; readonly decide: (action: Pick<Action, "tool" | "input">) => Promise<Verdict> } | undefined;
+  readonly judge: () => { readonly name: string; readonly notes: readonly string[]; readonly decide: (action: Pick<Action, "tool" | "input">) => Promise<Verdict> } | undefined;
   readonly transcript: Transcript;
   readonly item: (item: Item) => void;
   readonly changed: (waiting: boolean) => void;
@@ -66,6 +67,10 @@ export const inProject = (asked: Consent): boolean =>
   !asked.resource.startsWith("~") &&
   !asked.resource.split("/").includes("..") &&
   !guarded.test(asked.resource);
+
+/** Reading a note that was written for the agent, in one of the folders given. */
+export const inNotes = (asked: Consent, folders: readonly string[]): boolean =>
+  asked.implicit && asked.capability === "fs_read" && asked.resource.endsWith(".md") && folders.some((folder) => normalize(asked.resource).startsWith(`${folder}/`));
 
 const metaOf = (request: RequestPermissionRequest): Consent | undefined => {
   const { _meta: meta } = request;
@@ -148,7 +153,7 @@ export const createPermissions = (deps: PermissionsDeps): Permissions => {
       return asked(request, signal, `Always asked: ${secret} may hold a secret`);
     }
     const consent = metaOf(request);
-    if (consent !== undefined && (inProject(consent) || isItsFolder(request, consent))) {
+    if (consent !== undefined && (inProject(consent) || inNotes(consent, judge.notes) || isItsFolder(request, consent))) {
       return decided(request, true);
     }
     const verdict = await judge.decide(actionOf(request));

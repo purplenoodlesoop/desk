@@ -4,8 +4,10 @@ import { z } from "zod";
 import type { Environment } from "../gate/environment.ts";
 import { executable, resolveExecutable } from "../host/login-env.ts";
 
-/** The model that reads an agent's actions on auto, and what its process is started with. */
-export type JudgeSpec = { readonly name: string; readonly model: string; readonly effort: string; readonly args: readonly string[] };
+/** The model that reads an agent's actions on auto, and what its process is
+    started with. `notes` are the folders, under the home folder, of what was
+    written for the agent to read. */
+export type JudgeSpec = { readonly name: string; readonly model: string; readonly effort: string; readonly args: readonly string[]; readonly notes?: readonly string[] };
 
 export type AgentSpec = {
   readonly id: string;
@@ -52,7 +54,7 @@ export const defaultAgents: readonly AgentSpec[] = [
     liveArgs: ["--agent-engine", "v3"],
     model: "claude-opus-5.5",
     effort: "high",
-    judge: { name: "Haiku", model: "claude-haiku-5.5", effort: "low", args: ["--agent-engine", "v3", "--workspace-trust", "untrusted"] },
+    judge: { name: "Haiku", model: "claude-haiku-5.5", effort: "low", args: ["--agent-engine", "v3", "--workspace-trust", "untrusted"], notes: [".kiro/memory", ".kiro/steering", ".kiro/skills"] },
     update: ["update"],
   },
 ];
@@ -69,7 +71,7 @@ const override = z.object({
   liveArgs: z.array(z.string()).optional(),
   model: z.string().min(1).optional(),
   effort: z.string().min(1).optional(),
-  judge: z.object({ name: z.string().min(1), model: z.string().min(1), effort: z.string(), args: z.array(z.string()) }).optional(),
+  judge: z.object({ name: z.string().min(1), model: z.string().min(1), effort: z.string(), args: z.array(z.string()), notes: z.array(z.string()).default([]) }).optional(),
   update: z.array(z.string()).optional(),
   disabled: z.boolean().optional(),
 });

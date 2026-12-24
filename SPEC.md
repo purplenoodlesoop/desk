@@ -283,7 +283,8 @@ them.
 - **Ask or auto.** An agent's tab asks before what its agent asks for. One whose
   agent has a judge (Kiro: Haiku, on the account Kiro is signed in with) can be
   put on auto in the same popup. Then deskd lets through reading and changing an
-  ordinary file of the project, and gives every other action to the judge: the
+  ordinary file of the project and reading the agent's own notes (for Kiro the
+  `.md` files of `~/.kiro/memory`, `steering` and `skills`), and gives every other action to the judge: the
   whole command or input, the project's folder and the owner's last three
   messages, the newest last, between marks the action cannot know. Kiro asks
   again to read the folder a command runs in; for a command just allowed that

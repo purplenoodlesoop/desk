@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { create } from "@bufbuild/protobuf";
 import type { ModelInfo } from "@anthropic-ai/claude-agent-sdk";
 import {
@@ -308,7 +310,11 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
       const judge = self.mode === "auto" ? context.judge() : undefined;
       return judge === undefined
         ? undefined
-        : { name: judge.name, decide: (action) => judge.decide({ ...action, folder: init.cwd, wanted: transcript.prompts().slice(0, wantedMost).toReversed() }) };
+        : {
+            name: judge.name,
+            notes: (context.agent()?.judge?.notes ?? []).map((folder) => join(homedir(), folder)),
+            decide: (action) => judge.decide({ ...action, folder: init.cwd, wanted: transcript.prompts().slice(0, wantedMost).toReversed() }),
+          };
     },
     transcript,
     item: events.item,

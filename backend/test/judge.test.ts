@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import fc from "fast-check";
 import { createJudge, question, readable, verdictOf, type Judge } from "../src/agent/judge.ts";
-import { inProject } from "../src/agent/permissions.ts";
+import { inNotes, inProject } from "../src/agent/permissions.ts";
 import { consentOf } from "../src/agent/provider.ts";
 import { agentEnvironment } from "../src/gate/environment.ts";
 
@@ -90,4 +90,18 @@ await test("only an ordinary file of the project goes through unjudged", () => {
   assert.equal(passes(meta("fs_read", "a.txt", {})), false);
   assert.equal(passes(meta("fs_read", "a.txt", { workspaceRoot: "/p", askType: "explicit" })), false);
   assert.equal(passes(undefined), false);
+});
+
+const isNote = (resource: string, capability = "fs_read", askType = "implicit"): boolean => {
+  const consent = consentOf(meta(capability, resource, { askType }));
+  return consent !== undefined && inNotes(consent, ["/h/.kiro/memory", "/h/.kiro/skills"]);
+};
+
+await test("only a note in the agent's own folders is read unjudged", () => {
+  assert.equal(isNote("/h/.kiro/memory/atlassian-access.md") && isNote("/h/.kiro/skills/review/SKILL.md"), true);
+  for (const file of ["/h/.kiro/settings.json", "/h/.kiro/memory/x.json", "/h/.kiro/memory/../../notes.md", "/h/.kiro/memory-old/x.md", "/h/notes.md", ".kiro/memory/x.md"]) {
+    assert.equal(isNote(file), false, file);
+  }
+  assert.equal(isNote("/h/.kiro/memory/x.md", "fs_write"), false);
+  assert.equal(isNote("/h/.kiro/memory/x.md", "fs_read", "explicit"), false);
 });
