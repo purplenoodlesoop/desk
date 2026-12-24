@@ -308,7 +308,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
       const judge = self.mode === "auto" ? context.judge() : undefined;
       return judge === undefined
         ? undefined
-        : { name: judge.name, decide: (action) => judge.decide({ ...action, folder: init.cwd, wanted: transcript.prompts().slice(-wantedMost) }) };
+        : { name: judge.name, decide: (action) => judge.decide({ ...action, folder: init.cwd, wanted: transcript.prompts().slice(0, wantedMost).toReversed() }) };
     },
     transcript,
     item: events.item,

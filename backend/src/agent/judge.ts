@@ -41,7 +41,7 @@ export const question = (action: Action, mark: string): string =>
     "",
     `--- ${mark}`,
     `Project folder: ${action.folder}`,
-    ...action.wanted.map((text) => `The user asked: ${text.slice(0, wantedMost)}`),
+    ...action.wanted.map((text, at) => `${at === action.wanted.length - 1 ? "The user asked last" : "The user asked before"}: ${text.slice(0, wantedMost)}`),
     `The action, ${action.tool}:`,
     action.input,
     `--- ${mark}`,

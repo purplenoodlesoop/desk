@@ -103,6 +103,12 @@ const scenarios: Readonly<Record<string, (client: AgentContext, prompt: readonly
   guard: (client) => askAndSay(client, "hook-ask-1"),
   secret: (client) => askAndSay(client, "call-4", "cat app/.env"),
   file: (client, prompt) => askAndSay(client, "call-5", "Read File", prompt.flatMap((block) => (block.type === "text" ? [block.text] : [])).join("")),
+  /* As Kiro: first the command, then the folder it runs in. */
+  folder: async (client) => {
+    await askAndSay(client, "call-6", "date");
+    await askAndSay(client, "call-6", "List Directory", ".");
+    return askAndSay(client, "call-7", "List Directory", ".");
+  },
   cancel: async (client) => {
     await say(client, text("working"));
     await new Promise<void>((resolve) => {

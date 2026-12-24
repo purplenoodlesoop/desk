@@ -402,6 +402,35 @@ await test("on auto an ordinary file of the project is read unasked, and one of 
   }
 });
 
+await test("the judge reads the owner's last three messages, the newest last", async () => {
+  const seen: Action[] = [];
+  const run = open("permission", { judge: judgeSaying(true, seen) });
+  try {
+    await run.session.setPermissionMode("auto");
+    for (const [at, text] of ["one", "two", "three", "four"].entries()) {
+      await run.session.send(text, [], false);
+      await until(`answer ${at}`, () => idle(run) && seen.length === at + 1);
+    }
+    assert.deepEqual(seen.at(-1)?.wanted, ["two", "three", "four"]);
+  } finally {
+    run.session.close();
+  }
+});
+
+await test("the folder of a command just allowed is not judged again, another's is", async () => {
+  const seen: Action[] = [];
+  const run = open("folder", { judge: judgeSaying(true, seen) });
+  try {
+    await run.session.setPermissionMode("auto");
+    await run.session.send("what time is it", [], false);
+    await until("the turn to end", () => idle(run) && assistantText(run) === "chose yeschose yeschose yes");
+    assert.deepEqual(permissions(run).map((each) => each.summary), ["date", "List Directory: ."]);
+    assert.equal(seen.length, 2);
+  } finally {
+    run.session.close();
+  }
+});
+
 await test("what a guard asks is the owner's to answer on auto too, and is refused where nobody is there", async () => {
   const auto = open("guard", { judge: judgeSaying(true) });
   const unasked = open("guard", { permissionMode: "bypassPermissions" });

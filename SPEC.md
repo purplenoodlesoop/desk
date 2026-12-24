@@ -285,7 +285,9 @@ them.
   put on auto in the same popup. Then deskd lets through reading and changing an
   ordinary file of the project, and gives every other action to the judge: the
   whole command or input, the project's folder and the owner's last three
-  messages, between marks the action cannot know. The judge runs without tools,
+  messages, the newest last, between marks the action cannot know. Kiro asks
+  again to read the folder a command runs in; for a command just allowed that
+  is not judged twice. The judge runs without tools,
   in an empty folder of deskd's, in a session deleted after its answer. Only one
   line beginning with ALLOW lets an action run, and a line in the conversation
   says why; anything else, an error, no answer in 20 s or an action over 20,000

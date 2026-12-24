@@ -83,6 +83,9 @@ const inputOf = (request: RequestPermissionRequest): string => {
 
 export const createPermissions = (deps: PermissionsDeps): Permissions => {
   const pending = new Map<string, Pending>();
+  /* The call the judge allowed last. Kiro asks a second time for the same
+     command, to read the folder that it runs in. */
+  const self = { cleared: "" };
 
   const settle = (requestId: string, response: RequestPermissionResponse, allowed: boolean): void => {
     const request = pending.get(requestId);
@@ -132,6 +135,9 @@ export const createPermissions = (deps: PermissionsDeps): Permissions => {
     return secretIn(actionOf(request).input);
   };
 
+  const isItsFolder = (request: RequestPermissionRequest, consent: Consent): boolean =>
+    consent.ordinary && consent.capability === "fs_read" && consent.resource === "." && request.toolCall.toolCallId === self.cleared;
+
   const judged = async (request: RequestPermissionRequest, signal: AbortSignal): Promise<RequestPermissionResponse> => {
     const judge = deps.judge();
     if (judge === undefined || forAPerson(request)) {
@@ -142,7 +148,7 @@ export const createPermissions = (deps: PermissionsDeps): Permissions => {
       return asked(request, signal, `Always asked: ${secret} may hold a secret`);
     }
     const consent = metaOf(request);
-    if (consent !== undefined && inProject(consent)) {
+    if (consent !== undefined && (inProject(consent) || isItsFolder(request, consent))) {
       return decided(request, true);
     }
     const verdict = await judge.decide(actionOf(request));
@@ -152,6 +158,7 @@ export const createPermissions = (deps: PermissionsDeps): Permissions => {
     if (!verdict.allowed || deps.judge() === undefined) {
       return asked(request, signal, `${judge.name}: ${verdict.reason}`);
     }
+    self.cleared = request.toolCall.toolCallId;
     note(request, `${judge.name}: ${verdict.reason}`);
     return decided(request, true);
   };
