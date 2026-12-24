@@ -185,6 +185,12 @@ Nerd Font Mono 14 for shells and code. No light mode in 0.1.0.
   and results, which are fetched when that tool line is opened (a search there does
   not look inside those). A tab whose conversation is on its way says so, and one
   that could not be loaded says it is trying again: never an empty tab.
+- **Going back.** Under each of the owner's messages in a Claude tab is a way back
+  to before it, asked once more before it is done: the tab then ends with Claude's
+  last words before that message, as if it and all after it were never sent. It is
+  a copy of the conversation cut there, so the one it came from stays whole among
+  the project's earlier sessions. Files stay as they are. Not while Claude works,
+  not to before a compaction, and not in an agent tab.
 - The tab card's header shows the session's name, model, effort, permission mode,
   context meter and state (idle, working, waiting for you, failed). Model, effort
   and permission mode can be switched from the header; models come from
@@ -653,7 +659,7 @@ subscription.
 ## Not in 0.1.0
 
 - Multiple windows, a settings screen.
-- Rewinding to an earlier prompt, and forking a tab.
+- Forking a tab into two.
 - A view of the files a turn changed (edits show inline as diffs), a git worktree
   per tab, quoting a selection into the input box.
 - File tree, editor, git UI, worktrees.

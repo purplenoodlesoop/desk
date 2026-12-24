@@ -36,12 +36,15 @@ export const harness = (options: {
   readonly env?: Environment;
   readonly spent?: (total: number, resumed: boolean) => void;
   readonly onBinding?: (change: BindingPatch) => void;
+  /** What Claude Code has saved, when a test needs it. */
+  readonly saved?: Partial<FakeSdk["sdk"]>;
+  readonly onReset?: () => void;
 }): Harness => {
   const fake = fakeSdk(options.account ?? subscription);
   const cwd = "/work/project";
   const session = createSession(
     {
-      sdk: fake.sdk,
+      sdk: { ...fake.sdk, ...options.saved },
       env: options.env ?? {},
       claude: () => Promise.resolve(claudePath),
       admitNew: () => Promise.resolve(admitted),
@@ -58,7 +61,7 @@ export const harness = (options: {
       state: () => undefined,
       item: () => undefined,
       delta: () => undefined,
-      historyReset: () => undefined,
+      historyReset: options.onReset ?? (() => undefined),
       binding: options.onBinding ?? (() => undefined),
       queue: () => undefined,
       draft: () => undefined,

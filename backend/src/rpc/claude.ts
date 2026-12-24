@@ -147,6 +147,10 @@ export const claudeService = (desk: Desk, images: Images): ServiceImpl<typeof Cl
     }
     return { items: [...page.items], earlier: page.earlier, state: session.state(), sequence: desk.sequence() };
   },
+  rewind: async (request) => {
+    await desk.session(request.tabId).rewind(request.itemId);
+    return {};
+  },
   readItem: (request) => {
     const item = desk.session(request.tabId).items().find((each) => each.id === request.itemId);
     if (item === undefined) {

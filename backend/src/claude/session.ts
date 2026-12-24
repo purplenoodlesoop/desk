@@ -100,6 +100,8 @@ export type Session = {
   readonly reconnectMcp: (name: string) => Promise<void>;
   readonly toggleMcp: (name: string, enabled: boolean) => Promise<void>;
   readonly saveDraft: (draft: Draft) => void;
+  /** Back to just before one of the owner's messages, as if it was never sent. */
+  readonly rewind: (itemId: string) => Promise<void>;
   readonly ensureStarted: () => void;
   readonly usage: () => Promise<SDKControlGetUsageResponse | undefined>;
   readonly isOpen: () => boolean;
@@ -964,7 +966,52 @@ export const createSession = (context: SessionContext, init: SessionInit, events
 
   const openLive = (): Live | undefined => (self.phase.kind === "open" ? self.phase.live : undefined);
 
+  const refuseWhileWorking = (): void => {
+    if (self.working || self.phase.kind === "starting") {
+      throw new RefusedError("failedPrecondition", "Claude is working: stop it first, then go back");
+    }
+  };
+
+  /* Claude Code keeps a conversation as a file of its own, so going back is a
+     copy of it cut before the message: the tab goes on in the copy, and the
+     original is left whole, a way back to it. */
+  const rewind = async (itemId: string): Promise<void> => {
+    refuseWhileWorking();
+    const before = self.sessionId;
+    const said = before === undefined ? [] : await context.sdk.getSessionMessages(before, { dir: init.cwd });
+    const at = said.findIndex((message) => message.uuid === itemId && message.type === "user");
+    if (before === undefined || at === -1) {
+      throw new RefusedError("failedPrecondition", "That message is from before the conversation was compacted, so there is no going back to it");
+    }
+    const last = said[at - 1];
+    const info = await context.sdk.getSessionInfo(before, { dir: init.cwd });
+    const title = info?.customTitle ?? info?.summary;
+    const copy =
+      last === undefined
+        ? undefined
+        : (await context.sdk.forkSession(before, { dir: init.cwd, upToMessageId: last.uuid, ...(title === undefined ? {} : { title }) })).sessionId;
+    refuseWhileWorking();
+    const target = openLive();
+    self.phase = { kind: "closed" };
+    processGone("The conversation went back.");
+    target?.input.end();
+    target?.query.close();
+    context.log(`claude tab ${init.tabId}: back from ${before} to ${copy ?? "its start"}`);
+    self.sessionId = copy;
+    self.runs = [];
+    self.suggestion = "";
+    self.contextUsage = undefined;
+    streams.clear();
+    transcript.reset();
+    self.history = undefined;
+    events.binding({ sessionId: copy, running: false });
+    await loadHistory();
+    events.historyReset();
+    emitState();
+  };
+
   return {
+    rewind,
     state,
     history: loadHistory,
     items: () => transcript.items(),

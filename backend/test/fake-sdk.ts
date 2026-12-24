@@ -94,6 +94,7 @@ export const fakeSdk = (account: AccountInfo): FakeSdk => {
     getSessionMessages: () => Promise.resolve([]),
     getSessionInfo: () => Promise.resolve(undefined),
     listSessions: () => Promise.resolve([]),
+    forkSession: () => Promise.reject(new Error("no such session")),
   };
   return { sdk, processes };
 };

@@ -22,6 +22,10 @@ service Claude {
   rpc History(HistoryRequest) returns (HistoryResponse);
   // One item whole, such as a tool call a brief history trimmed.
   rpc ReadItem(ReadItemRequest) returns (ReadItemResponse);
+  // Takes a Claude tab back to just before one of the owner's messages, as if
+  // it and all after it had never been sent. The conversation as it was stays
+  // among the project's earlier sessions; files stay as they are.
+  rpc Rewind(RewindRequest) returns (RewindResponse);
   rpc Prompts(PromptsRequest) returns (PromptsResponse);
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
   rpc ReadImage(ReadImageRequest) returns (ReadImageResponse);
@@ -438,6 +442,14 @@ message HistoryResponse {
   // The conversation goes on before these items.
   bool earlier = 4;
 }
+
+message RewindRequest {
+  string tab_id = 1;
+  // The message, by its item's id.
+  string item_id = 2;
+}
+
+message RewindResponse {}
 
 message ReadItemRequest {
   string tab_id = 1;

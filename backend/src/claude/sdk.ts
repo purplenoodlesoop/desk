@@ -1,4 +1,5 @@
 import {
+  forkSession,
   getSessionInfo,
   getSessionMessages,
   listSessions,
@@ -32,6 +33,7 @@ export type Sdk = {
   readonly getSessionMessages: typeof getSessionMessages;
   readonly getSessionInfo: typeof getSessionInfo;
   readonly listSessions: typeof listSessions;
+  readonly forkSession: typeof forkSession;
 };
 
 export const agentSdk: Sdk = {
@@ -39,4 +41,5 @@ export const agentSdk: Sdk = {
   getSessionMessages,
   getSessionInfo,
   listSessions,
+  forkSession,
 };

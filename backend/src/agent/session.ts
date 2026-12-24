@@ -830,6 +830,7 @@ export const createAgentSession = (context: AgentSessionContext, init: AgentSess
         .filter((choice) => !isAnthropic(choice))
         .map((choice) => ({ value: choice.value, displayName: choice.name, description: "", supportedEffortLevels: (choice.efforts ?? flagEfforts()).flatMap((each) => asEffort(each) ?? []) }));
     },
+    rewind: () => Promise.reject(notHere("a way back")),
     reconnectMcp: () => Promise.reject(notHere("MCP servers")),
     toggleMcp: () => Promise.reject(notHere("MCP servers")),
     saveDraft: (draft) => {

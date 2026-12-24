@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import type { AccountInfo } from "@anthropic-ai/claude-agent-sdk";
+import { randomUUID } from "node:crypto";
+import type { AccountInfo, SessionMessage } from "@anthropic-ai/claude-agent-sdk";
+import type { BindingPatch } from "../src/claude/session.ts";
 import fc from "fast-check";
 import { cleanEnvironment, scrubbed } from "../src/gate/environment.ts";
 import { initMessage, resultMessage, sdkMessage, settle } from "./fake-sdk.ts";
-import { claudePath, freshBinding, harness } from "./session-harness.ts";
+import { claudePath, freshBinding, harness, type Harness } from "./session-harness.ts";
 
 const maybe = <T>(arbitrary: fc.Arbitrary<T>): fc.Arbitrary<T | undefined> => fc.option(arbitrary, { nil: undefined });
 
@@ -145,4 +147,69 @@ await test("in a program's tab with permissions bypassed a request is refused at
     }),
     { numRuns: 6 },
   );
+});
+
+const savedMessage = (type: "user" | "assistant", text: string): SessionMessage => ({
+  type,
+  uuid: randomUUID(),
+  session_id: "saved",
+  message: type === "user" ? { role: "user", content: text } : { role: "assistant", id: randomUUID(), content: [{ type: "text", text }] },
+  parent_tool_use_id: null,
+  parent_agent_id: null,
+});
+
+const wordsOf = (session: Harness["session"]): readonly unknown[] =>
+  session.items().flatMap((item) => (item.content.case === "userText" || item.content.case === "assistantText" ? [item.content.value] : []));
+
+await test("going back leaves the tab at Claude's last words before the message, in a copy that the next message goes on in; the first message leaves it empty", async () => {
+  const talk = [savedMessage("user", "one"), savedMessage("assistant", "first"), savedMessage("user", "two"), savedMessage("assistant", "second"), savedMessage("user", "three"), savedMessage("assistant", "third")];
+  const files = new Map<string, readonly SessionMessage[]>([["old", talk]]);
+  const bindings: BindingPatch[] = [];
+  let resets = 0;
+  const { session, processes } = harness({
+    binding: { ...freshBinding, sessionId: "old" },
+    onBinding: (change) => {
+      bindings.push(change);
+    },
+    onReset: () => {
+      resets += 1;
+    },
+    saved: {
+      getSessionMessages: (id) => Promise.resolve([...(files.get(id) ?? [])]),
+      forkSession: (id, options) => {
+        const from = files.get(id) ?? [];
+        const kept = from.slice(0, from.findIndex((message) => message.uuid === options?.upToMessageId) + 1);
+        files.set(`copy of ${id}`, kept.map((message) => ({ ...message, uuid: randomUUID() })));
+        return Promise.resolve({ sessionId: `copy of ${id}` });
+      },
+    },
+  });
+  await session.history();
+  await assert.rejects(session.rewind(randomUUID()), /compacted/u);
+
+  await session.send("four", [], false);
+  await assert.rejects(session.rewind(talk[2]?.uuid ?? ""), /Claude is working/u);
+  assert.equal(resets, 0);
+  processes[0]?.emit(initMessage("old", "none"));
+  processes[0]?.emit(resultMessage("old"));
+  await settle();
+
+  await session.rewind(talk[2]?.uuid ?? "");
+  assert.deepEqual(wordsOf(session), ["one", "first"]);
+  assert.equal(resets, 1);
+  assert.equal(processes[0]?.closed(), true);
+  assert.equal(bindings.findLast((change) => "sessionId" in change)?.sessionId, "copy of old");
+  assert.equal(files.get("old")?.length, 6, "the one it came from is whole");
+
+  await session.send("another way", [], false);
+  assert.equal(processes[1]?.options.resume, "copy of old");
+  processes[1]?.emit(initMessage("copy of old", "none"));
+  processes[1]?.emit(resultMessage("copy of old"));
+  await settle();
+
+  await session.rewind(files.get("copy of old")?.[0]?.uuid ?? "");
+  assert.deepEqual(wordsOf(session), []);
+  assert.equal(session.state().sessionId, "");
+  await session.send("anew", [], false);
+  assert.equal(processes[2]?.options.resume, undefined);
 });

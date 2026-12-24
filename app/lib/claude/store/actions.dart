@@ -20,6 +20,9 @@ final queuedSteered = Event<(String, QueuedMessage)>(
   debugLabel: "queuedSteered",
 );
 final interrupted = Event<String>(debugLabel: "interrupted");
+
+/// The owner goes back to before one of their messages. (tab, item)
+final rewound = Event<(String, String)>(debugLabel: "rewound");
 final answered = Event<AnswerRequest>(debugLabel: "answered");
 final modeSet = Event<SetPermissionModeRequest>(debugLabel: "modeSet");
 final modelSet = Event<SetModelRequest>(debugLabel: "modelSet");
@@ -65,6 +68,13 @@ final claudeActions = Store<bool>.accum((ctx) {
       send(
         "interrupt the turn",
         (d) => d.claude.interrupt(InterruptRequest(tabId: tab)),
+      );
+    })
+    ..on(rewound, (where) async* {
+      send(
+        "go back",
+        (d) =>
+            d.claude.rewind(RewindRequest(tabId: where.$1, itemId: where.$2)),
       );
     })
     ..on(answered, (request) async* {

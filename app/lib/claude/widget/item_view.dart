@@ -23,7 +23,7 @@ class ItemView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => switch (item.whichContent()) {
-    Item_Content.userText => UserMessage(item: item),
+    Item_Content.userText => UserMessage(item: item, tab: tab),
     Item_Content.assistantText => Prose(text: item.assistantText),
     Item_Content.thinking => Folded(
       foldKey: "$tab/${item.id}",

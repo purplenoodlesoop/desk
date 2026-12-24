@@ -1,5 +1,6 @@
 import "package:desk/app/tone.dart";
 import "package:desk/app/when.dart";
+import "package:desk/claude/widget/rewind_line.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:desk/image/model/kept_image.dart";
 import "package:desk/image/store/image_reader.dart";
@@ -9,9 +10,17 @@ import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
 class UserMessage extends StatelessWidget {
-  const UserMessage({required this.item, this.compact = false, super.key});
+  const UserMessage({
+    required this.item,
+    this.tab,
+    this.compact = false,
+    super.key,
+  });
 
   final Item item;
+
+  /// The tab it was sent in, when it can be gone back to from here.
+  final String? tab;
   final bool compact;
 
   @override
@@ -27,29 +36,13 @@ class UserMessage extends StatelessWidget {
             spacing: 4,
             children: [
               _Full(text: item.userText, images: images),
-              if (item.at.time case final at?) _Sent(at: at),
+              if (tab case final tab? when item.parentToolUseId.isEmpty)
+                RewindLine(tab: tab, item: item)
+              else if (item.at.time case final at?)
+                Sent(at: at),
             ],
           );
   }
-}
-
-/// When a message was sent: the time today, the weekday within a week, the
-/// date before that.
-class _Sent extends StatelessWidget {
-  const _Sent({required this.at});
-
-  final DateTime at;
-
-  @override
-  Widget build(BuildContext context) => SelectionContainer.disabled(
-    child: Padding(
-      padding: const EdgeInsets.only(right: 4),
-      child: Text(
-        at.sent(DateTime.now()),
-        style: TextStyle(fontSize: 11, color: Tone.quiet.color),
-      ),
-    ),
-  );
 }
 
 class _Full extends StatelessWidget {
