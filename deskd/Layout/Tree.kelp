@@ -1,0 +1,157 @@
+/// The screen's split of tabs: side by side or stacked, with a ratio between them.
+
+import Std.Array
+import Std.Set (Set)
+import Std.String
+
+/// A tab of this machine, or the name of another machine's (see `remoteProject`).
+type TabId(String)
+
+type BranchId(String)
+
+type Axis =
+  /// Side by side.
+  | Row
+  /// Stacked.
+  | Column
+
+type Edge = Right | Below | Left | Above
+
+type Tree = Leaf(TabId) | Branch(Split)
+
+type Split(
+  BranchId id,
+  Axis axis,
+  /// The part of the first, more than 0 and less than 1.
+  Float ratio,
+  Tree first,
+  Tree second
+)
+
+/// The project that another machine's tab belongs to, `@machine/project` of `@machine/project/tab`,
+/// and nothing for a tab of this one. The ids that deskd makes are UUIDs, without `@` or `/`.
+Option<String> remoteProject(TabId id) {
+  TabId(name) = id
+  parts = name.split("/")
+  count = parts.length()
+  isNamed = parts.slice(count - 2, count).all((part) -> part != "")
+  if count < 3 || !isNamed || !name.startsWith("@") || name.startsWith("@/") {
+    None
+  } else {
+    Some(String.join(parts.slice(0, count - 1), "/"))
+  }
+}
+
+Bool isRemote(TabId id) {
+  id.remoteProject() != None
+}
+
+/// The tabs, from the first to the last.
+Array<TabId> tabs(Tree tree) {
+  match tree {
+    Leaf(tab) -> [tab],
+    Branch(split) -> split.first.tabs() ++ split.second.tabs()
+  }
+}
+
+Array<BranchId> branches(Tree tree) {
+  match tree {
+    Leaf(_) -> [],
+    Branch(split) -> [split.id] ++ split.first.branches() ++ split.second.branches()
+  }
+}
+
+/// The tab comes beside another, and they share its place.
+Tree insert(Tree tree, TabId tab, TabId beside, Edge edge, BranchId id) {
+  axis = match edge {
+    Right | Left -> Row,
+    Below | Above -> Column
+  }
+  tree._at(beside, (there) -> {
+    (first, second) = match edge {
+      Right | Below -> (there, Leaf(tab)),
+      Left | Above -> (Leaf(tab), there)
+    }
+    Branch(Split(id, axis, ratio = 0.5, first, second))
+  })
+}
+
+/// Another tab in the place of this one.
+Tree replace(Tree tree, TabId tab, TabId by) {
+  tree._at(tab, (_) -> Leaf(by))
+}
+
+Tree _at(Tree tree, TabId wanted, Tree fn(Tree) change) {
+  match tree {
+    Leaf(tab) -> if tab == wanted { change(tree) } else { tree },
+    Branch(split) -> split._map((side) -> side._at(wanted, change))
+  }
+}
+
+Tree _map(Split split, Tree fn(Tree) change) {
+  Branch(Split(...split, first = change(split.first), second = change(split.second)))
+}
+
+/// Without these tabs, or nothing when none is left. What stands alone takes the whole place.
+Option<Tree> without(Tree tree, Array<TabId> gone) {
+  tree.substitute((tab) -> if gone.contains(tab) { None } else { Some(Leaf(tab)) })
+}
+
+/// Only these tabs, each once, in its first place.
+Option<Tree> only(Tree tree, Set<TabId> kept) {
+  (left, _) = runState(kept, () -> tree.substitute((tab) ->
+    if State.modify((Set<TabId> rest) -> (rest.contains(tab), rest.remove(tab))) {
+      Some(Leaf(tab))
+    } else {
+      None
+    }
+  ))
+  left
+}
+
+/// Each leaf becomes a tree or goes away.
+Option<Tree> substitute[r](Tree tree, Option<Tree> fn[r](TabId) by) {
+  match tree {
+    Leaf(tab) -> by(tab),
+    Branch(split) -> match (split.first.substitute(by), split.second.substitute(by)) {
+      (Some(one), Some(other)) -> Some(Branch(Split(...split, first = one, second = other))),
+      (Some(one), None) | (None, Some(one)) -> Some(one),
+      (None, None) -> None
+    }
+  }
+}
+
+/// The ratio stays where both sides can still be seen.
+Tree resize(Tree tree, BranchId wanted, Float ratio) {
+  match tree {
+    Leaf(_) -> tree,
+    Branch(split) -> {
+      own = if split.id == wanted { _visible(ratio) } else { split.ratio }
+      Split(...split, ratio = own)._map((side) -> side.resize(wanted, ratio))
+    }
+  }
+}
+
+Float _visible(Float ratio) {
+  if isFinite(ratio) { ratio.max(0.05).min(0.95) } else { 0.5 }
+}
+
+Bool isFinite(Float number) {
+  number - number == 0.0
+}
+
+/// The tab that is nearest to this one, which takes the focus when this one goes.
+Option<TabId> neighbour(Tree tree, TabId id) {
+  match tree {
+    Leaf(_) -> None,
+    Branch(split) -> if split.first == Leaf(id) {
+      split.second.tabs().get(0)
+    } else if split.second == Leaf(id) {
+      split.first.tabs().last()
+    } else if split.first.tabs().contains(id) {
+      split.first.neighbour(id)
+    } else {
+      split.second.neighbour(id)
+    }
+  }
+}

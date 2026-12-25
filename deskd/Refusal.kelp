@@ -1,0 +1,17 @@
+/// Why deskd does not do what it is asked.
+
+type Refusal =
+  /// What it is asked about is not there: `tab`.
+  | NotFound(String)
+  /// It makes no sense, whenever it is asked.
+  | Invalid(String)
+  /// It cannot be done as things are now.
+  | NotNow(String)
+
+/// One line for people.
+String errorMessage(Refusal refusal) {
+  match refusal {
+    NotFound(what) -> "No such ${what}",
+    Invalid(why) | NotNow(why) -> why
+  }
+}
