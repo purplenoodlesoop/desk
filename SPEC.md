@@ -894,7 +894,8 @@ it would take the screen. Until then the sidebar offers "Relaunch to update".
 - A program's session that has been idle for ten minutes, or at once when it is
   labelled `hidden`, has its process stopped: no turn, no queued message and no
   command of it runs. The conversation stays, and its next message or opening
-  its tab starts it again. The owner's own sessions are never stopped.
+  its tab starts it again. The owner's own rest later and with more care
+  (*Sessions at rest*).
 - The program sends to, interrupts, relabels and closes its tabs, and follows
   their turns, through the same API the app uses. desk knows nothing of any
   program that opens tabs: loop is one such program (its own spec says how it

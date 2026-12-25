@@ -55,14 +55,14 @@ export const turns: Readonly<Record<string, readonly Step[]>> = {
     result("t4", "Blue"),
     reply("m8", [{ type: "text", text: "Blue it is." }]),
   ],
-  "take long": [reply("m9", [{ type: "text", text: "This takes a while." }]), { rest: 60_000 }],
+  "take long": [reply("m9", [{ type: "text", text: "This takes a while." }]), { rest: 3_600_000 }],
   "near the limit": [
     { say: { type: "rate_limit_event", rate_limit_info: { status: "allowed_warning", rateLimitType: "seven_day", utilization: 0.9, resetsAt: 4_071_081_600 } } },
     reply("m10", [{ type: "text", text: "Nearly." }]),
   ],
   "past the limit": [
     { say: { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", utilization: 1, resetsAt: 4_070_926_800 } } },
-    { rest: 60_000 },
+    { rest: 3_600_000 },
   ],
   "never mind": [
     reply("m11", [{ type: "tool_use", id: "t5", name: "Bash", input: { command: "make" } }]),
