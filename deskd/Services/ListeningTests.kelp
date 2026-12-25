@@ -1,0 +1,100 @@
+import Desk.V1.Status as Wire (GetStatusRequest, GetStatusResponse)
+import Host.Given (Island)
+import Journal (Journal)
+import Lib.Ip (Endpoint)
+import Lib.Rpc (Address, RpcError)
+import Lib.Rpc.Client (Destination, Security, Target)
+import Lib.Rpc.Server (Listen, Route)
+import Services.Listening
+import Std.Array
+import Std.Chan
+import Std.Set
+import Std.String
+import Std.Task
+import Std.Time (Clock, Duration)
+
+// What deskd wrote, and how long it waited each time.
+type _Seen(Array<String> lines, Array<Duration> rests)
+
+Array<Route<[r]>> _routes =
+  [Server.unary(Wire.statusGetStatus, (_, _) -> GetStatusResponse(status = None, sequence = 7))]
+
+// Nobody waits longer than a moment.
+a _watched[Async, State<_Seen>, r](a fn[Clock, Journal, State<_Seen>, Async, r]() action) {
+  match action() {
+    Clock.now() -> Time.fromUnix(0),
+    Clock.sleep(rest) -> {
+      State.update((seen) -> _Seen(...seen, rests = seen.rests ++ [rest]))
+      Task.sleep(Time.milliseconds(2))
+    },
+    Journal.write(line) -> State.update((seen) -> _Seen(...seen, lines = seen.lines ++ [line]))
+  }
+}
+
+_until[State<_Seen>, Async](Bool fn(_Seen) isSo) {
+  if !isSo(State.get()) {
+    Task.sleep(Time.milliseconds(2))
+    _until(isSo)
+  }
+}
+
+Bool _isAnswered[Go, Async](Endpoint endpoint) {
+  target =
+    Target(to = At(Host(host = Ip.format(endpoint.ip), port = endpoint.port)), security = Plaintext)
+  Result<RpcError, GetStatusResponse> answer = try(() -> {
+    with connection = target.connect()
+    connection.call(Wire.statusGetStatus, GetStatusRequest, Client.usual)
+  })
+  answer.toOption().any((one) -> one.sequence == 7)
+}
+
+Island _island(Endpoint endpoint, String peer) {
+  Island(endpoint, peers = Set.fromArray([peer].filterMap(Ip.parse)))
+}
+
+// The address is another's at first, as one that has not come up yet is nobody's.
+theAddressIsTriedUntilItIsThereAndServesWhomItKnows[Test, Go, Async]() {
+  ["127.0.0.1", "192.0.2.2"].forEach((peer) -> {
+    none = _Seen(lines = [], rests = [])
+    (answered, seen) = runState(none, () -> _watched(() -> try(() -> _served(peer))))
+    Test.assertEqual(Ok(peer == "127.0.0.1"), answered)
+    Test.assert(seen.rests.length() >= 3 && seen.rests.all((rest) -> rest == Time.seconds(15)))
+    Test.assert(seen.lines.get(0).any((line) -> line.startsWith("deskd could not listen on 127.")))
+  })
+}
+
+// Whether this machine is answered, when deskd knows this peer.
+Bool _served[Go, Async, Clock, Journal, State<_Seen>, Fail<RpcError>](String peer) {
+  endpoint = Server.serve(_free, Server.usual, _routes, _endpointOf)
+  isTaken = Chan.make(0)
+  Task.race(
+    () -> {
+      _ = isTaken.receive()
+      Listening.listen(_island(endpoint, peer), "http2", Server.usual, _routes)
+    },
+    () -> {
+      Server.serve(Plain(endpoint), Server.usual, _routes, (_) -> {
+        isTaken.close()
+        _until((seen) -> seen.rests.length() >= 3)
+      })
+      _until((seen) -> seen.lines.any((line) -> line.startsWith("deskd also listening on ")))
+      _isAnswered(endpoint)
+    }
+  )
+}
+
+Listen _free = Plain(_endpoint("127.0.0.1:0"))
+
+Endpoint _endpoint(String text) {
+  match Ip.parseEndpoint(text) {
+    Some(endpoint) -> endpoint,
+    None -> unreachable(text)
+  }
+}
+
+Endpoint _endpointOf(Address address) {
+  match address {
+    Host(host, port) -> _endpoint("${host}:${port}"),
+    Socket(path) -> unreachable(path)
+  }
+}

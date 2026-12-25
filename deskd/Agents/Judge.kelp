@@ -162,13 +162,22 @@ type _Court<r>(
   fn[r](String) note
 )
 
+/// How long the model may take. Then what the agent wants is refused.
+Duration patience = Time.seconds(20)
+
 Verdict _decided[_Judging, r](_Court<r> court, Action action) {
   if action.input == "" {
     _no("it cannot be seen what it does")
   } else if action.input.length() > _longestInput {
     _no("too long to be read: do it in smaller parts")
   } else {
-    Task.timeout(Time.seconds(20), () -> _twice(court, action)).getOr(_no("no answer in time"))
+    Task.race(
+      () -> _twice(court, action),
+      () -> {
+        Clock.sleep(patience)
+        _no("no answer in time")
+      }
+    )
   }
 }
 

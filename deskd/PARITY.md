@@ -201,7 +201,7 @@ A story is one of `backend/sides`, lived by both backends and compared: `day`, `
 | `refused.ts`, `rpc/errors.ts` | refusals and their codes; a fault is logged by the name of the method | `Refusal`, `Services.Refusals` | `day` |
 | `desk.ts` | all that is known, one decision at a time | `Engine.Desk` | the stories |
 | | the news of a tab: events, activity, what is stored, names | `Engine.Telling` | the stories |
-| | Claude tabs, the limits, the week, the sign-in, the models | `Engine.Claudes`, `Engine.ForClaude` | the stories; a reset that comes by the clock, and polls at their times: no test |
+| | Claude tabs, the limits, the week, the sign-in, the models | `Engine.Claudes`, `Engine.ForClaude` | the stories, `Engine.ClaudesTests.whatWaitsIsSentWhenTheLastLimitHasReset`; polls at their times: no test |
 | | agents' tabs and the agents of the machine | `Engine.AgentTabs`, `Engine.ForAgent` | `agents` |
 | | shells: known, shown, ended once | `Engine.Shells`, `Tabs.ShellTab` | `day`, `handing` |
 | | projects, opening and closing, labels, search, sessions | `Engine.Asks` | `day`, `kinds`, `lives`, random |
@@ -210,8 +210,8 @@ A story is one of `backend/sides`, lived by both backends and compared: `day`, `
 | | the stop: nobody hears that a turn has ended | `Engine.Life` | `cut` |
 | `rpc/*.ts` | the six services | `Services` | the stories |
 | `rpc/convert.ts` | the workspace, the names of tabs, the marks of a project | `Engine.Shown` | `aProgramsTabIsNamedByItsTicket`, `aHiddenTabAddsNothingToItsProject`, the stories |
-| `server.ts`, `host/listen.ts` | two sockets for the account alone, and the island's address with its port and the next one | `Main` | the sockets: the stories, over HTTP/1.1; the island: no test |
-| | only listed peers; the address is tried every 15 s until it is there | `Host.Given.admits`, `Main` | `Host.Given.onlyTheMachinesThatAreNamedAreServed`; `Lib.Rpc.Server` writes an address one way |
+| `server.ts`, `host/listen.ts` | two sockets for the account alone, and the island's address with its port and the next one | `Main` | the sockets: the stories, over HTTP/1.1; the island: the next line |
+| | only listed peers; the address is tried every 15 s until it is there | `Host.Given.admits`, `Services.Listening` | `Services.ListeningTests.theAddressIsTriedUntilItIsThereAndServesWhomItKnows`, `Host.Given.onlyTheMachinesThatAreNamedAreServed`; `Lib.Rpc.Server` writes an address one way |
 | `events/bus.ts` | numbers from the clock, 20,000 events or 32 MiB, resync | `Events.Ring`, `Events.Bus` | `Events.BusTests`, `kinds` |
 | `status/probe.ts` | asks a session of its own for the limits and the models, admitted as any other | `Engine.ForClaude` | `day` |
 | `host/auth-status.ts`, `run.ts` | other programs, with their time and their output limited | `Host.Machine`, `Host.Programs` | `Host.Programs`, `day` |
@@ -276,7 +276,7 @@ A story is one of `backend/sides`, lived by both backends and compared: `day`, `
 | `images.test.ts` | a pasted draft image rides in tab state as its key alone, and a restarted deskd serves it from disk | the story `lives` |
 | `images.test.ts` | a draft naming an image deskd no longer keeps is refused, not saved without it | the story `day` for a message; a draft: no test |
 | `judge.test.ts` | the judge lets through what its model allows, and says why | `Agents.JudgeTests.theModelsWordIsTheVerdict` |
-| `judge.test.ts` | whatever goes wrong with the judge is a no, and the next action is judged again | `Agents.JudgeTests.whateverGoesWrongIsANoAndTheNextIsJudgedAgain`; one that never answers: no test, it takes 20 s |
+| `judge.test.ts` | whatever goes wrong with the judge is a no, and the next action is judged again | `Agents.JudgeTests.whateverGoesWrongIsANoAndTheNextIsJudgedAgain`; `Agents.JudgeTests.aJudgeThatNeverAnswersIsANoInTime` |
 | `judge.test.ts` | a judge whose model is not listed yet is asked again | `Agents.JudgeTests.aModelThatIsListedLateIsAskedForAgain` |
 | `judge.test.ts` | only one line that starts with ALLOW is a yes | `Agents.JudgeTests.onlyOneLineWithAllowIsAYes` |
 | `judge.test.ts` | the action stands between marks it cannot know | `Agents.JudgeTests.theActionStandsBetweenMarksThatItCannotKnow` |

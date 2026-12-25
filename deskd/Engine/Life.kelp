@@ -46,11 +46,10 @@ a run[Living, r](a fn[Living, r]() action) {
       Task.start(_seeAgents)
       Task.start(_seeSignIn)
       Task.start(() -> _every(Time.minutes(10), ForClaude.askLimits))
-      Task.start(() -> _every(
-        Time.minutes(1),
-        () -> if Claudes.isStopped() { ForClaude.askLimits() }
-        // A limit may be reset ahead of its time.
-      ))
+      // A limit may be reset ahead of its time.
+      Task.start(() ->
+        _every(Time.minutes(1), () -> if Claudes.isStopped() { ForClaude.askLimits() })
+      )
       Task.start(() -> _every(Time.seconds(30), () -> Desk.alone(restIdle)))
       Task.forever()
     })

@@ -30,6 +30,7 @@ import Lib.Sqlite (SqliteError)
 import Lib.Unix
 import Paths (Paths)
 import Services.Conversing
+import Services.Listening
 import Services.Others
 import Services.TabsService
 import Services.Workspaces
@@ -176,28 +177,14 @@ _serve[_Serving, Calling](Paths paths, Environment environment) {
 
 _open[_Serving](Island island, Array<Route<[_Serving]>> routes) {
   Ip.Endpoint(ip, port) = island.endpoint
-  Task.start(() -> _listen(island, port, "http2", routes))
-  Task.start(() -> _listen(island, port + 1, "http1", routes))
-}
-
-// The address may not be there yet when deskd starts, since the network comes up after it.
-_listen[_Serving](Island island, UInt16 port, String protocol, Array<Route<[_Serving]>> routes) {
-  endpoint = Ip.Endpoint(ip = island.endpoint.ip, port)
-  limits = Limits(..._limits, admits = (caller) -> Given.admits(island, caller))
-  Result<RpcError, ()> served = try(() -> {
-    with _ = Server.serve(Plain(endpoint), limits, routes)
-    names = String.join(island.peers.toArray().map(Ip.format), ", ")
-    Journal.write("deskd also listening on ${endpoint.show()} (${protocol}) for ${names}")
-    Task.forever()
-  })
-  match served {
-    Ok(_) -> (),
-    Err(error) -> {
-      Journal.write("deskd could not listen on ${endpoint.show()} yet: ${error.message}")
-      Clock.sleep(Time.seconds(15))
-      _listen(island, port, protocol, routes)
-    }
-  }
+  listen = (UInt16 one, String protocol) -> Listening.listen(
+    Island(...island, endpoint = Ip.Endpoint(ip, port = one)),
+    protocol,
+    _limits,
+    routes
+  )
+  Task.start(() -> listen(port, "http2"))
+  Task.start(() -> listen(port + 1, "http1"))
 }
 
 // A newer deskd
