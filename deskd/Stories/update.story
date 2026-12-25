@@ -84,7 +84,7 @@ Tabs/Open command=tabId {"projectId":"$project","newAgent":{"agentId":"command"}
 Claude/Send until=command:working {"tabId":"$command","text":"make it","priority":"PRIORITY_NEXT"}
   $command item id 9 = {"id":"id 9","at":"<time>","userText":"make it"}
   $command item id 10:4 = {"id":"id 10:4","at":"<time>","assistantText":"I run it. "}
-  $command = {"tabId":"$command","sessionId":"fake-session","turn":"TURN_STATE_WORKING","model":"abliteration/abliterated-model","permissionMode":"default","draft":{},"liveness":{"turnStartedAt":"<time>","phase":"PHASE_RESPONDING","phaseStartedAt":"<time>","outputTokens":"3"},"runs":[{"id":"proc:66591","kind":"RUN_KIND_SHELL","description":"sleep 25; echo run >> $HOME/runs.txt; cat $HOME/runs.txt","command":"sleep 25; echo run >> $HOME/runs.txt; cat $HOME/runs.txt","background":true,"status":"RUN_STATUS_RUNNING","startedAt":"<time>"}],"provider":"abliteration"}
+  $command = {"tabId":"$command","sessionId":"fake-session","turn":"TURN_STATE_WORKING","model":"abliteration/abliterated-model","permissionMode":"default","draft":{},"liveness":{"turnStartedAt":"<time>","phase":"PHASE_RESPONDING","phaseStartedAt":"<time>","outputTokens":"3"},"provider":"abliteration"}
   workspace.projects[$project].tabs[$command].activity = "ACTIVITY_WORKING"
   workspace.projects[$project].tabs[$command].kept = true
   workspace.projects[$project].tabs[$command].sessionId = "fake-session"
@@ -141,8 +141,7 @@ install until=command:idle
   workspace.projects[$project].tabs[$command].attentionSince = "<time>"
   workspace.projects[$project].working = 1
 Claude/History {"tabId":"$command"}
-  = {"items":["id 9 as told","id 10:4 as told"],"state":{"tabId":"$command","sessionId":"fake-session","turn":"TURN_STATE_IDLE","model":"abliteration/abliterated-model","permissionMode":"default","draft":{},"runs":[{"id":"proc:66591","kind":"RUN_KIND_SHELL","description":"sleep 25; echo run >> $HOME/runs.txt; cat $HOME/runs.txt","command":"sleep 25; echo run >> $HOME/runs.txt; cat $HOME/runs.txt","background":true,"status":"RUN_STATUS_RUNNING","startedAt":"<time>"}],"provider":"abliteration"}}
-  $command.runs is gone
+  = {"items":["id 9 as told","id 10:4 as told"],"state":"as told"}
 Claude/History {"tabId":"$long"}
   = {"items":["id 12 as told","id 13:4 as told"],"state":"as told"}
 Claude/History {"tabId":"$asks"}
@@ -173,6 +172,5 @@ Claude/Send until=command:idle {"tabId":"$command","text":"once more","priority"
   $command item id 19 = {"id":"id 19","at":"<time>","userText":"once more"}
   $command item id 10:7 = {"id":"id 10:7","at":"<time>","assistantText":"I run it. "}
   $command item id 10:7 goes on: "It has run."
-  $command.runs = [{"id":"proc:67065","kind":"RUN_KIND_SHELL","description":"sleep 25; echo run >> $HOME/runs.txt; cat $HOME/runs.txt","command":"sleep 25; echo run >> $HOME/runs.txt; cat $HOME/runs.txt","background":true,"status":"RUN_STATUS_RUNNING","startedAt":"<time>"}]
 Tabs/Close {"tabId":"$s"}
   workspace.projects[$project].tabs = ["$a","$command","$long","$asks"]

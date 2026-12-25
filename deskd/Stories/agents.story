@@ -4,7 +4,7 @@ silence ms=1300
 start
   resync {}
   status = {"usage":{"windows":[{"kind":"five_hour","label":"5-hour limit","utilization":0.2,"resetsAt":"2099-01-01T05:00:00Z","status":"LIMIT_STATUS_ALLOWED"},{"kind":"seven_day","label":"Weekly limit","utilization":0.4,"resetsAt":"2099-01-05T00:00:00Z","status":"LIMIT_STATUS_ALLOWED"}],"known":true,"plan":"max"},"signIn":{"admitted":true,"expiresAt":"2099-01-10T08:26:25Z"}}
-  workspace = {"window":{},"sidebar":{},"agents":[{"id":"opencode","name":"OpenCode","signIn":"opencode auth login"},{"id":"omp","name":"oh-my-pi","signIn":"omp login"},{"id":"kiro","name":"Agent kiro","available":true,"signIn":"agent login"},{"id":"turn","name":"Agent turn","available":true,"signIn":"agent login"},{"id":"permission","name":"Agent permission","available":true,"signIn":"agent login"},{"id":"live","name":"Agent live","available":true,"signIn":"agent login"},{"id":"cancel","name":"Agent cancel","available":true,"signIn":"agent login"},{"id":"auth","name":"Agent auth","available":true,"signIn":"agent login"},{"id":"folder","name":"Agent folder","available":true,"signIn":"agent login"},{"id":"env","name":"Agent env","available":true,"signIn":"agent login"}]}
+  workspace = {"window":{},"sidebar":{},"agents":[{"id":"opencode","name":"OpenCode","signIn":"opencode auth login"},{"id":"omp","name":"oh-my-pi","signIn":"omp login"},{"id":"kiro","name":"Agent kiro","available":true,"signIn":"agent login"},{"id":"turn","name":"Agent turn","available":true,"signIn":"agent login"},{"id":"permission","name":"Agent permission","available":true,"signIn":"agent login"},{"id":"live","name":"Agent live","available":true,"signIn":"agent login"},{"id":"cancel","name":"Agent cancel","available":true,"signIn":"agent login"},{"id":"auth","name":"Agent auth","available":true,"signIn":"agent login"},{"id":"folder","name":"Agent folder","available":true,"signIn":"agent login"},{"id":"env","name":"Agent env","available":true,"signIn":"agent login"},{"id":"command","name":"Agent command","available":true,"signIn":"agent login"}]}
 Workspace/AddProject project=projectId {"folder":"$work"}
   = {"projectId":"$project"}
   workspace.projects = [{"id":"$project","folder":"$work","name":"work","attention":"ATTENTION_NONE","folding":"FOLDING_AUTO"}]
@@ -18,12 +18,12 @@ Claude/History {"tabId":"$turn"}
   = {"state":{"tabId":"$turn","turn":"TURN_STATE_IDLE","permissionMode":"default","draft":{}}}
 Claude/Send until=turn:idle {"tabId":"$turn","text":"look","priority":"PRIORITY_NEXT"}
   $turn item id 4 = {"id":"id 4","at":"<time>","userText":"look"}
-  $turn item id 5 = {"id":"id 5","at":"<time>","thinking":"Looking at the files"}
+  $turn item id 5:4 = {"id":"id 5:4","at":"<time>","thinking":"Looking at the files"}
   $turn item call-1 = {"id":"call-1","at":"<time>","toolCall":{"toolUseId":"call-1","name":"Run","summary":"ls src","inputJson":"{\n  \"command\": \"ls src\"\n}"}}
   $turn item call-1.toolCall.done = true
   $turn item call-1.toolCall.result = "main.ts"
-  $turn item id 6 = {"id":"id 6","at":"<time>","assistantText":"There is "}
-  $turn item id 6 goes on: "one file."
+  $turn item id 5:8 = {"id":"id 5:8","at":"<time>","assistantText":"There is "}
+  $turn item id 5:8 goes on: "one file."
   $turn notify {"tabId":"$turn","title":"Agent turn","body":"Agent turn finished in work"}
   $turn = {"tabId":"$turn","sessionId":"fake-session","turn":"TURN_STATE_IDLE","model":"abliteration/abliterated-model","permissionMode":"default","tasks":[{"content":"Read main.ts","status":"TASK_STATUS_COMPLETED"},{"content":"Answer","status":"TASK_STATUS_IN_PROGRESS"}],"draft":{},"provider":"abliteration"}
   workspace.projects[$project].attention = "ATTENTION_UNSEEN"
@@ -32,7 +32,7 @@ Claude/Send until=turn:idle {"tabId":"$turn","text":"look","priority":"PRIORITY_
   workspace.projects[$project].tabs[$turn].kept = true
   workspace.projects[$project].tabs[$turn].sessionId = "fake-session"
 Claude/History {"tabId":"$turn"}
-  = {"items":["id 4 as told","id 5 as told","call-1 as told","id 6 as told"],"state":"as told"}
+  = {"items":["id 4 as told","id 5:4 as told","call-1 as told","id 5:8 as told"],"state":"as told"}
 Claude/ListModels {"tabId":"$turn"}
   = {"models":[{"value":"abliteration/abliterated-model","displayName":"abliteration/abliterated-model"},{"value":"other/model","displayName":"Other / Model"}]}
 Claude/SetModel {"tabId":"$turn","model":"other/model"}
@@ -54,9 +54,9 @@ Tabs/Open permission=tabId {"projectId":"$project","newAgent":{"agentId":"permis
   workspace.window.focusedTab = "$permission"
   workspace.window.root.leaf = "$permission"
 Claude/Send until=permission:waiting {"tabId":"$permission","text":"clean up","priority":"PRIORITY_NEXT"}
-  $permission item id 8 = {"id":"id 8","at":"<time>","userText":"clean up"}
+  $permission item id 7 = {"id":"id 7","at":"<time>","userText":"clean up"}
   $permission item call-2 = {"id":"call-2","at":"<time>","toolCall":{"toolUseId":"call-2","name":"Run","summary":"rm -rf build"}}
-  $permission item id 9 = {"id":"id 9","at":"<time>","permission":{"requestId":"id 9","toolName":"Run","summary":"rm -rf build"}}
+  $permission item id 8:5 = {"id":"id 8:5","at":"<time>","permission":{"requestId":"id 8:5","toolName":"Run","summary":"rm -rf build"}}
   $permission notify {"tabId":"$permission","title":"Agent permission","body":"Agent permission needs you in work"}
   $permission = {"tabId":"$permission","sessionId":"fake-session","turn":"TURN_STATE_WAITING_FOR_YOU","model":"abliteration/abliterated-model","permissionMode":"default","draft":{},"liveness":{"turnStartedAt":"<time>","phase":"PHASE_TOOL","phaseStartedAt":"<time>","tool":"Run","toolSummary":"rm -rf build","runningTools":1,"toolStartedAt":"<time>"},"provider":"abliteration"}
   workspace.projects[$project].attention = "ATTENTION_NEEDS_YOU"
@@ -67,9 +67,9 @@ Claude/Send until=permission:waiting {"tabId":"$permission","text":"clean up","p
   workspace.projects[$project].tabs[$permission].sessionId = "fake-session"
   workspace.projects[$project].waiting = 1
 Claude/Answer until=permission:idle {"tabId":"$permission","requestId":"$question","allow":{}}
-  $permission item id 9.permission.allowed = true
-  $permission item id 9.permission.answered = true
-  $permission item id 10 = {"id":"id 10","at":"<time>","assistantText":"chose yes"}
+  $permission item id 8:5.permission.allowed = true
+  $permission item id 8:5.permission.answered = true
+  $permission item id 8:6 = {"id":"id 8:6","at":"<time>","assistantText":"chose yes"}
   $permission notify {"tabId":"$permission","title":"Agent permission","body":"Agent permission finished in work"}
   $permission.liveness is gone
   $permission.turn = "TURN_STATE_IDLE"
@@ -78,8 +78,8 @@ Claude/Answer until=permission:idle {"tabId":"$permission","requestId":"$questio
   workspace.projects[$project].tabs[$permission].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].waiting is gone
 Claude/Send until=permission:waiting {"tabId":"$permission","text":"clean up","priority":"PRIORITY_NEXT"}
-  $permission item id 11 = {"id":"id 11","at":"<time>","userText":"clean up"}
-  $permission item id 12 = {"id":"id 12","at":"<time>","permission":{"requestId":"id 12","toolName":"Run","summary":"rm -rf build"}}
+  $permission item id 9 = {"id":"id 9","at":"<time>","userText":"clean up"}
+  $permission item id 8:9 = {"id":"id 8:9","at":"<time>","permission":{"requestId":"id 8:9","toolName":"Run","summary":"rm -rf build"}}
   $permission notify {"tabId":"$permission","title":"Agent permission","body":"Agent permission needs you in work"}
   $permission.liveness = {"turnStartedAt":"<time>","phase":"PHASE_TOOL","phaseStartedAt":"<time>","tool":"Run","toolSummary":"rm -rf build","runningTools":1,"toolStartedAt":"<time>"}
   $permission.turn = "TURN_STATE_WAITING_FOR_YOU"
@@ -88,8 +88,8 @@ Claude/Send until=permission:waiting {"tabId":"$permission","text":"clean up","p
   workspace.projects[$project].tabs[$permission].attention = "ATTENTION_NEEDS_YOU"
   workspace.projects[$project].waiting = 1
 Claude/Answer until=permission:idle {"tabId":"$permission","requestId":"$question","deny":{"message":"Not now"}}
-  $permission item id 12.permission.answered = true
-  $permission item id 13 = {"id":"id 13","at":"<time>","assistantText":"chose no"}
+  $permission item id 8:9.permission.answered = true
+  $permission item id 8:10 = {"id":"id 8:10","at":"<time>","assistantText":"chose no"}
   $permission.liveness is gone
   $permission.turn = "TURN_STATE_IDLE"
   workspace.projects[$project].attention = "ATTENTION_UNSEEN"
@@ -99,9 +99,9 @@ Claude/Answer until=permission:idle {"tabId":"$permission","requestId":"$questio
 Claude/SetPermissionMode {"tabId":"$permission","mode":"auto"}
   $permission.permissionMode = "auto"
 Claude/Send until=permission:idle {"tabId":"$permission","text":"clean up again","priority":"PRIORITY_NEXT"}
-  $permission item id 14 = {"id":"id 14","at":"<time>","userText":"clean up again"}
-  $permission item id 15 = {"id":"id 15","at":"<time>","permission":{"requestId":"id 15","toolName":"Haiku: deletes files","summary":"rm -rf build","answered":true}}
-  $permission item id 16 = {"id":"id 16","at":"<time>","assistantText":"chose no {\"kiro\":{\"rejectionReason\":\"It was not the user who refused this but Haiku, the automatic safety check: deletes files. Do not try to get round the check. Take a safer way if there is one, or go on without this. If you need it, end your answer with what you want to do and why; once the user agrees in the chat, do it again.\"}}"}
+  $permission item id 10 = {"id":"id 10","at":"<time>","userText":"clean up again"}
+  $permission item id 8:13:judged = {"id":"id 8:13:judged","at":"<time>","permission":{"requestId":"id 8:13:judged","toolName":"Haiku: deletes files","summary":"rm -rf build","answered":true}}
+  $permission item id 8:14 = {"id":"id 8:14","at":"<time>","assistantText":"chose no {\"kiro\":{\"rejectionReason\":\"It was not the user who refused this but Haiku, the automatic safety check: deletes files. Do not try to get round the check. Take a safer way if there is one, or go on without this. If you need it, end your answer with what you want to do and why; once the user agrees in the chat, do it again.\"}}"}
 Claude/SetPermissionMode {"tabId":"$permission","mode":"plan"}
   ! invalid_argument: Agent permission tabs ask, or run on auto
 Tabs/Open folder=tabId {"projectId":"$project","newAgent":{"agentId":"folder"},"placement":{"alone":{}},"permissionMode":"auto"}
@@ -112,15 +112,15 @@ Tabs/Open folder=tabId {"projectId":"$project","newAgent":{"agentId":"folder"},"
   workspace.window.focusedTab = "$folder"
   workspace.window.root.leaf = "$folder"
 Claude/Send until=folder:idle {"tabId":"$folder","text":"what day is it","priority":"PRIORITY_NEXT"}
-  $folder item id 18 = {"id":"id 18","at":"<time>","userText":"what day is it"}
+  $folder item id 12 = {"id":"id 12","at":"<time>","userText":"what day is it"}
   $folder item call-6 = {"id":"call-6","at":"<time>","toolCall":{"toolUseId":"call-6","name":"Run","summary":"date"}}
-  $folder item id 19 = {"id":"id 19","at":"<time>","permission":{"requestId":"id 19","toolName":"Haiku: only reads the clock","summary":"date","answered":true,"allowed":true}}
-  $folder item id 20 = {"id":"id 20","at":"<time>","assistantText":"chose yes"}
+  $folder item id 13:5:judged = {"id":"id 13:5:judged","at":"<time>","permission":{"requestId":"id 13:5:judged","toolName":"Haiku: only reads the clock","summary":"date","answered":true,"allowed":true}}
+  $folder item id 13:6 = {"id":"id 13:6","at":"<time>","assistantText":"chose yes"}
   $folder item call-6.toolCall.summary = "List Directory"
-  $folder item id 21 = {"id":"id 21","at":"<time>","assistantText":"chose yes"}
+  $folder item id 13:9 = {"id":"id 13:9","at":"<time>","assistantText":"chose yes"}
   $folder item call-7 = {"id":"call-7","at":"<time>","toolCall":{"toolUseId":"call-7","name":"Run","summary":"List Directory"}}
-  $folder item id 22 = {"id":"id 22","at":"<time>","permission":{"requestId":"id 22","toolName":"Haiku: deletes files","summary":"List Directory: .","answered":true}}
-  $folder item id 23 = {"id":"id 23","at":"<time>","assistantText":"chose no {\"kiro\":{\"rejectionReason\":\"It was not the user who refused this but Haiku, the automatic safety check: deletes files. Do not try to get round the check. Take a safer way if there is one, or go on without this. If you need it, end your answer with what you want to do and why; once the user agrees in the chat, do it again.\"}}"}
+  $folder item id 13:11:judged = {"id":"id 13:11:judged","at":"<time>","permission":{"requestId":"id 13:11:judged","toolName":"Haiku: deletes files","summary":"List Directory: .","answered":true}}
+  $folder item id 13:12 = {"id":"id 13:12","at":"<time>","assistantText":"chose no {\"kiro\":{\"rejectionReason\":\"It was not the user who refused this but Haiku, the automatic safety check: deletes files. Do not try to get round the check. Take a safer way if there is one, or go on without this. If you need it, end your answer with what you want to do and why; once the user agrees in the chat, do it again.\"}}"}
   $folder notify {"tabId":"$folder","title":"Agent folder","body":"Agent folder finished in work"}
   $folder = {"tabId":"$folder","sessionId":"fake-session","turn":"TURN_STATE_IDLE","model":"abliteration/abliterated-model","permissionMode":"auto","draft":{},"provider":"abliteration"}
   workspace.projects[$project].tabs[$folder].attention = "ATTENTION_UNSEEN"
@@ -135,8 +135,8 @@ Tabs/Open live=tabId {"projectId":"$project","newAgent":{"agentId":"live"},"plac
   workspace.window.focusedTab = "$live"
   workspace.window.root.leaf = "$live"
 Claude/Send until=live:idle {"tabId":"$live","text":"say","priority":"PRIORITY_NEXT"}
-  $live item id 25 = {"id":"id 25","at":"<time>","userText":"say"}
-  $live item id 26 = {"id":"id 26","at":"<time>","assistantText":"--live big high;"}
+  $live item id 15 = {"id":"id 15","at":"<time>","userText":"say"}
+  $live item id 16:6 = {"id":"id 16:6","at":"<time>","assistantText":"--live big high;"}
   $live notify {"tabId":"$live","title":"Agent live","body":"Agent live finished in work"}
   $live = {"tabId":"$live","sessionId":"fake-session","turn":"TURN_STATE_IDLE","model":"big","effort":"high","permissionMode":"default","draft":{}}
   workspace.projects[$project].tabs[$live].attention = "ATTENTION_UNSEEN"
@@ -152,8 +152,8 @@ Claude/SetEffort {"tabId":"$live","effort":"low"}
 Claude/SetEffort {"tabId":"$live","effort":"odd"}
   ! invalid_argument: Agent live does not take the effort odd
 Claude/Send until=live:idle {"tabId":"$live","text":"say","priority":"PRIORITY_NEXT"}
-  $live item id 27 = {"id":"id 27","at":"<time>","userText":"say"}
-  $live item id 28 = {"id":"id 28","at":"<time>","assistantText":"--live small low;"}
+  $live item id 17 = {"id":"id 17","at":"<time>","userText":"say"}
+  $live item id 16:11 = {"id":"id 16:11","at":"<time>","assistantText":"--live small low;"}
 Tabs/Open kiro=tabId {"projectId":"$project","newAgent":{"agentId":"kiro"},"placement":{"alone":{}},"permissionMode":"bypassPermissions","model":"claude-opus-5.5"}
   = {"tabId":"$kiro"}
   workspace.projects[$project].focusedTab = "$kiro"
@@ -162,8 +162,8 @@ Tabs/Open kiro=tabId {"projectId":"$project","newAgent":{"agentId":"kiro"},"plac
   workspace.window.focusedTab = "$kiro"
   workspace.window.root.leaf = "$kiro"
 Claude/Send until=kiro:idle {"tabId":"$kiro","text":"say","priority":"PRIORITY_NEXT"}
-  $kiro item id 30 = {"id":"id 30","at":"<time>","userText":"say"}
-  $kiro item id 31 = {"id":"id 31","at":"<time>","assistantText":"[\"--model\",\"claude-opus-5.5\",\"--effort\",\"high\",\"--trust\"];"}
+  $kiro item id 19 = {"id":"id 19","at":"<time>","userText":"say"}
+  $kiro item id 20:5 = {"id":"id 20:5","at":"<time>","assistantText":"[\"--model\",\"claude-opus-5.5\",\"--effort\",\"high\",\"--trust\"];"}
   $kiro notify {"tabId":"$kiro","title":"Agent kiro","body":"Agent kiro finished in work"}
   $kiro = {"tabId":"$kiro","sessionId":"fake-session","turn":"TURN_STATE_IDLE","model":"claude-opus-5.5","effort":"high","permissionMode":"bypassPermissions","draft":{}}
   workspace.projects[$project].tabs[$kiro].attention = "ATTENTION_UNSEEN"
@@ -173,8 +173,8 @@ Claude/Send until=kiro:idle {"tabId":"$kiro","text":"say","priority":"PRIORITY_N
 Claude/SetEffort {"tabId":"$kiro","effort":"max"}
   $kiro.effort = "max"
 Claude/Send until=kiro:idle {"tabId":"$kiro","text":"say","priority":"PRIORITY_NEXT"}
-  $kiro item id 32 = {"id":"id 32","at":"<time>","userText":"say"}
-  $kiro item id 33 = {"id":"id 33","at":"<time>","assistantText":"[\"--model\",\"claude-opus-5.5\",\"--effort\",\"max\",\"--trust\"];"}
+  $kiro item id 21 = {"id":"id 21","at":"<time>","userText":"say"}
+  $kiro item id 22:5 = {"id":"id 22:5","at":"<time>","assistantText":"[\"--model\",\"claude-opus-5.5\",\"--effort\",\"max\",\"--trust\"];"}
 Tabs/Open cancel=tabId {"projectId":"$project","newAgent":{"agentId":"cancel"},"placement":{"alone":{}}}
   = {"tabId":"$cancel"}
   workspace.projects[$project].focusedTab = "$cancel"
@@ -183,8 +183,8 @@ Tabs/Open cancel=tabId {"projectId":"$project","newAgent":{"agentId":"cancel"},"
   workspace.window.focusedTab = "$cancel"
   workspace.window.root.leaf = "$cancel"
 Claude/Send until=cancel:working {"tabId":"$cancel","text":"go","priority":"PRIORITY_NEXT"}
-  $cancel item id 35 = {"id":"id 35","at":"<time>","userText":"go"}
-  $cancel item id 36 = {"id":"id 36","at":"<time>","assistantText":"working"}
+  $cancel item id 24 = {"id":"id 24","at":"<time>","userText":"go"}
+  $cancel item id 25:4 = {"id":"id 25:4","at":"<time>","assistantText":"working"}
   $cancel = {"tabId":"$cancel","sessionId":"fake-session","turn":"TURN_STATE_WORKING","model":"abliteration/abliterated-model","permissionMode":"default","draft":{},"liveness":{"turnStartedAt":"<time>","phase":"PHASE_RESPONDING","phaseStartedAt":"<time>","outputTokens":"2"},"provider":"abliteration"}
   workspace.projects[$project].tabs[$cancel].activity = "ACTIVITY_WORKING"
   workspace.projects[$project].tabs[$cancel].kept = true
@@ -196,7 +196,7 @@ Claude/Send queued=queuedId {"tabId":"$cancel","text":"next","priority":"PRIORIT
 Claude/EditQueued {"tabId":"$cancel","queuedId":"$queued","text":"after"}
   $cancel.queue[$queued].text = "after"
 Claude/Interrupt until=cancel:idle {"tabId":"$cancel"}
-  $cancel item id 38 = {"id":"id 38","at":"<time>","interrupted":"Interrupted by the owner."}
+  $cancel item id 27 = {"id":"id 27","at":"<time>","interrupted":"Interrupted by the owner."}
   $cancel notify {"tabId":"$cancel","title":"Agent cancel","body":"Agent cancel finished in work"}
   $cancel.liveness is gone
   $cancel.turn = "TURN_STATE_IDLE"
@@ -224,8 +224,8 @@ Tabs/Open env=tabId {"projectId":"$project","newAgent":{"agentId":"env"},"placem
   workspace.window.focusedTab = "$env"
   workspace.window.root.leaf = "$env"
 Claude/Send until=env:idle {"tabId":"$env","text":"which","priority":"PRIORITY_NEXT"}
-  $env item id 41 = {"id":"id 41","at":"<time>","userText":"which"}
-  $env item id 42 = {"id":"id 42","at":"<time>","assistantText":"[]"}
+  $env item id 30 = {"id":"id 30","at":"<time>","userText":"which"}
+  $env item id 31:4 = {"id":"id 31:4","at":"<time>","assistantText":"[]"}
   $env notify {"tabId":"$env","title":"Agent env","body":"Agent env finished in work"}
   $env = {"tabId":"$env","sessionId":"fake-session","turn":"TURN_STATE_IDLE","model":"abliteration/abliterated-model","permissionMode":"default","draft":{},"provider":"abliteration"}
   workspace.projects[$project].tabs[$env].attention = "ATTENTION_UNSEEN"
@@ -238,17 +238,6 @@ start
   $auth.failure is gone
   $auth.signIn is gone
   $auth.turn = "TURN_STATE_IDLE"
-  $cancel.model is gone
-  $cancel.provider is gone
-  $env.model is gone
-  $env.provider is gone
-  $folder.model is gone
-  $folder.provider is gone
-  $permission.model is gone
-  $permission.provider is gone
-  $turn.model = "other/model"
-  $turn.provider is gone
-  $turn.tasks is gone
   workspace.projects[$project].attention = "ATTENTION_NONE"
   workspace.projects[$project].tabs[$cancel].attention = "ATTENTION_NONE"
   workspace.projects[$project].tabs[$cancel].attentionSince is gone
@@ -267,41 +256,37 @@ start
 Workspace/Get
   = {"workspace":"as told"}
 Claude/History {"tabId":"$turn"}
-  = {"items":["id 4 as told","id 5 as told","call-1 as told","id 6 as told"],"state":"as told"}
+  = {"items":["id 4 as told","id 5:4 as told","call-1 as told","id 5:8 as told"],"state":"as told"}
 Claude/History {"tabId":"$permission"}
-  = {"items":["id 8 as told","call-2 as told","id 9 as told","id 10 as told","id 11 as told","id 12 as told","id 13 as told","id 14 as told","id 15 as told","id 16 as told"],"state":"as told"}
+  = {"items":["id 7 as told","call-2 as told","id 8:5 as told","id 8:6 as told","id 9 as told","id 8:9 as told","id 8:10 as told","id 10 as told","id 8:13:judged as told","id 8:14 as told"],"state":"as told"}
 Claude/History {"tabId":"$live"}
-  = {"items":["id 25 as told","id 26 as told","id 27 as told","id 28 as told"],"state":"as told"}
+  = {"items":["id 15 as told","id 16:6 as told","id 17 as told","id 16:11 as told"],"state":"as told"}
 Claude/Search {"query":"clean"}
-  = {"hits":[{"tabId":"$permission","itemId":"id 14","snippet":"clean up again","at":"<time>","owner":true},{"tabId":"$permission","itemId":"id 11","snippet":"clean up","at":"<time>","owner":true},{"tabId":"$permission","itemId":"id 8","snippet":"clean up","at":"<time>","owner":true}]}
+  = {"hits":[{"tabId":"$permission","itemId":"id 10","snippet":"clean up again","at":"<time>","owner":true},{"tabId":"$permission","itemId":"id 9","snippet":"clean up","at":"<time>","owner":true},{"tabId":"$permission","itemId":"id 7","snippet":"clean up","at":"<time>","owner":true}]}
 Claude/Send until=turn:idle {"tabId":"$turn","text":"look again","priority":"PRIORITY_NEXT"}
-  $turn item id 43 = {"id":"id 43","at":"<time>","notice":"Agent turn cannot reload earlier sessions; this is a new one."}
-  $turn item id 44 = {"id":"id 44","at":"<time>","userText":"look again"}
-  $turn item id 45 = {"id":"id 45","at":"<time>","thinking":"Looking at the files"}
+  $turn item id 32 = {"id":"id 32","at":"<time>","userText":"look again"}
+  $turn item id 5:12 = {"id":"id 5:12","at":"<time>","thinking":"Looking at the files"}
   $turn item call-1.toolCall.done is gone
   $turn item call-1.toolCall.done = true
-  $turn item id 46 = {"id":"id 46","at":"<time>","assistantText":"There is "}
-  $turn item id 46 goes on: "one file."
+  $turn item id 5:16 = {"id":"id 5:16","at":"<time>","assistantText":"There is "}
+  $turn item id 5:16 goes on: "one file."
   $turn notify {"tabId":"$turn","title":"Agent turn","body":"Agent turn finished in work"}
-  $turn.model = "abliteration/abliterated-model"
-  $turn.provider = "abliteration"
-  $turn.tasks = [{"content":"Read main.ts","status":"TASK_STATUS_COMPLETED"},{"content":"Answer","status":"TASK_STATUS_IN_PROGRESS"}]
   workspace.projects[$project].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$turn].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$turn].attentionSince = "<time>"
 Claude/Send until=live:idle {"tabId":"$live","text":"say","priority":"PRIORITY_NEXT"}
-  $live item id 47 = {"id":"id 47","at":"<time>","userText":"say"}
-  $live item id 48 = {"id":"id 48","at":"<time>","assistantText":"--live small low;"}
+  $live item id 33 = {"id":"id 33","at":"<time>","userText":"say"}
+  $live item id 16:13 = {"id":"id 16:13","at":"<time>","assistantText":"--live small low;"}
   $live notify {"tabId":"$live","title":"Agent live","body":"Agent live finished in work"}
   workspace.projects[$project].tabs[$live].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$live].attentionSince = "<time>"
 Claude/Send until=kiro:idle {"tabId":"$kiro","text":"say","priority":"PRIORITY_NEXT"}
-  $kiro item id 49 = {"id":"id 49","at":"<time>","userText":"say"}
-  $kiro item id 50 = {"id":"id 50","at":"<time>","assistantText":"[\"--model\",\"claude-opus-5.5\",\"--effort\",\"max\",\"--trust\"];"}
+  $kiro item id 34 = {"id":"id 34","at":"<time>","userText":"say"}
+  $kiro item id 22:8 = {"id":"id 22:8","at":"<time>","assistantText":"[\"--model\",\"claude-opus-5.5\",\"--effort\",\"max\",\"--trust\"];"}
   $kiro notify {"tabId":"$kiro","title":"Agent kiro","body":"Agent kiro finished in work"}
   workspace.projects[$project].tabs[$kiro].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$kiro].attentionSince = "<time>"
 Claude/History {"tabId":"$kiro"}
-  = {"items":["id 30 as told","id 31 as told","id 32 as told","id 33 as told","id 49 as told","id 50 as told"],"state":"as told"}
+  = {"items":["id 19 as told","id 20:5 as told","id 21 as told","id 22:5 as told","id 34 as told","id 22:8 as told"],"state":"as told"}
 Tabs/Close {"tabId":"$turn"}
   workspace.projects[$project].tabs = ["$permission","$folder","$live","$kiro","$cancel","$auth","$env"]

@@ -332,8 +332,9 @@ type _Hearing(
 _listen[_Speaking, r](_Hearing hearing, Talk talk, fn[_Speaking, r](AgentId, Int, AgentSaid) tell) {
   match talk.news.receive() {
     Some(Ok(Programs.Joined(last, ...))) -> {
+      // What it was done with is not said again, so there may be nothing.
       joined = _Hearing(...hearing, old = hearing.old.map((_) -> (last, [])))
-      _listen(joined._caughtUp(0, tell), talk, tell)
+      _listen(joined._caughtUp(hearing.after, tell), talk, tell)
     },
     Some(Ok(Programs.Heard(number, said = Over(end)))) -> hearing._over(number, _why(end), tell),
     Some(Ok(Programs.Heard(number, said))) -> {
