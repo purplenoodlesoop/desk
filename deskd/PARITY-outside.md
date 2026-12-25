@@ -26,7 +26,7 @@ backend. It goes into PARITY.md under "Outside" when both sides stand.
 - An agent that has not ended 5 seconds after its SIGTERM is killed with all that it started. The old
   backend sent the SIGTERM and looked no further.
 - A line of an agent that is no JSON is answered as the ACP library does, and told to the tab's side
-  too (`AgentGarbled`), where the library wrote it to deskd's own errors.
+  too (`AgentGarbled`), which writes it into the log. The library answered and said nothing.
 - An update of a kind that is known, but without what belongs to it, is told as `OtherUpdate`. The
   library refused it with a word in deskd's own errors.
 
