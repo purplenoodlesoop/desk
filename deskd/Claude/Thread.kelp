@@ -26,7 +26,7 @@ Option<Thread> of(Array<Row> rows) {
   all = _relinked(Rows.byName(rows))
   places = Map.fromArray(rows.indexed().map(((place, row)) -> (row.uuid, place)))
   _last(all, places).map(((last, end)) -> {
-    branch = _back(all, Some(last), Empty.empty(), []).reverse()
+    branch = _back(all, Some(last), Empty.empty()).reverse()
     Thread(rows = _withSiblings(all, branch), last, end, all)
   })
 }
@@ -187,15 +187,11 @@ Option<Row> _anyLast(Map<String, Row> all, Map<String, Int> places) {
 }
 
 // From the row to the beginning.
-Array<Row> _back(Map<String, Row> all, Option<Row> at, Set<String> seen, Array<Row> passed) {
+Array<Row> _back(Map<String, Row> all, Option<Row> at, Map<String, Row> passed) {
   match at {
-    Some(row) if !seen.contains(row.uuid) -> _back(
-      all,
-      row.before.flatMap((name) -> all.get(name)),
-      seen.insert(row.uuid),
-      passed ++ [row]
-    ),
-    else -> passed
+    Some(row) if !passed.contains(row.uuid) ->
+      _back(all, row.before.flatMap((name) -> all.get(name)), passed.insert(row.uuid, row)),
+    else -> passed.values()
   }
 }
 
