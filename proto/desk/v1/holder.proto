@@ -102,8 +102,8 @@ message StartProgram {
   string folder = 4;
   // All of its variables.
   map<string, string> environment = 5;
-  // A line with one of these texts in it may be dropped when too much waits for
-  // a `done`, the oldest first. No other ever is.
+  // A line that begins with one of these texts may be dropped when too much
+  // waits for a `done`, the oldest first. No other ever is, whatever is in it.
   repeated string expendable = 6;
 }
 

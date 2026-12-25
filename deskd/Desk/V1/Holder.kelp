@@ -113,8 +113,8 @@ type StartProgram(
   String folder as "4",
   /// All of its variables.
   Map<String, String> environment as "5",
-  /// A line with one of these texts in it may be dropped when too much waits for
-  /// a `done`, the oldest first. No other ever is.
+  /// A line that begins with one of these texts may be dropped when too much
+  /// waits for a `done`, the oldest first. No other ever is, whatever is in it.
   Array<String> expendable as "6"
 )
 
