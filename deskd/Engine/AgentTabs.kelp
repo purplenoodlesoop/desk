@@ -41,11 +41,13 @@ _put[State<Desk>](TabId id, AgentTab tab) {
 
 /// What follows from the input, if the tab is there.
 step[Deciding](TabId id, Input input) {
-  Desk.now().agentTabs.get(id).forEach((tab) -> {
-    (wishes, after) = _around(id, () -> tab.step(input))
-    _put(id, after)
-    wishes.forEach((wish) -> _follow(id, wish))
-  })
+  Desk.now().agentTabs
+    .get(id)
+    .forEach((tab) -> {
+      (wishes, after) = _around(id, () -> tab.step(input))
+      _put(id, after)
+      wishes.forEach((wish) -> _follow(id, wish))
+    })
 }
 
 /// The conversation as far as it is known without starting the agent.

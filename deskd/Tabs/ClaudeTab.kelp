@@ -294,6 +294,16 @@ _note[State<ClaudeTab>, State<Array<Wish>>](String what) {
   _news(Noted("claude tab ${Asked.tabName(_tab().setup.id)}: ${what}"))
 }
 
+// `tab … refused: …`
+_noteThat[State<ClaudeTab>, State<Array<Wish>>](String verb, String what) {
+  _news(Noted("claude tab ${Asked.tabName(_tab().setup.id)} ${verb}: ${what}"))
+}
+
+// What became of a turn that a stop of deskd cut.
+_noteCut[State<ClaudeTab>, State<Array<Wish>>](String what) {
+  _news(Noted("tab ${Asked.tabName(_tab().setup.id)}: ${what}"))
+}
+
 _answer[State<Array<Wish>>](CallId call, Result<Refusal, Asked.Answer> answer) {
   _news(Answered(call, answer))
 }
@@ -577,10 +587,11 @@ _admitWaiting[_Working]() {
 _goesOn[_Working]() {
   if !_tab().isWorking {
     match Around.stopped() {
-      Some(stop) -> _note("could not be told to carry on: ${Refusal.errorMessage(_limited(stop))}"),
+      Some(stop) ->
+        _noteCut("could not be told to carry on: ${Refusal.errorMessage(_limited(stop))}"),
       None -> {
         _ = _send(Asked.carryOn, [], False)
-        _note("its turn was cut by the restart; told to carry on")
+        _noteCut("its turn was cut by the restart; told to carry on")
       }
     }
   }
@@ -591,7 +602,7 @@ _refuseWaiting[_Working](String why) {
   State.update((tab) -> ClaudeTab(...tab, waiting = []))
   waiting.forEach((entry) -> match entry {
     _Sends(call, ...) | _Asks(call, ...) -> _answer(call, Err(NotNow(why))),
-    _GoesOn -> _note("could not be told to carry on: ${why}")
+    _GoesOn -> _noteCut("could not be told to carry on: ${why}")
   })
 }
 
@@ -599,7 +610,7 @@ _refuseWaiting[_Working](String why) {
 _refuse[_Working](String why) {
   _store(Layout.Session(..._tab().session, isRunning = False))
   State.update((tab) -> ClaudeTab(...tab, phase = _Failed(why)))
-  _note("refused: ${why}")
+  _noteThat("refused", "${why}")
   _tell()
   _refuseWaiting(why)
 }
@@ -609,7 +620,7 @@ _fail[_Working](String why) {
   State.update((tab) -> ClaudeTab(...tab, phase = _Failed(why)))
   _isGone("The session stopped during this turn.")
   _store(Layout.Session(..._tab().session, isRunning = False))
-  _note("failed: ${why}")
+  _noteThat("failed", "${why}")
   if isOpen { _do(Close) }
   _tell()
   _refuseWaiting(why)

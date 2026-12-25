@@ -87,7 +87,8 @@ type _Part = _All | _Some(Int start, Int end) | _Nowhere
 
 // `bytes=5-` and `bytes=5-9`, of so many. The end is the last one that is wanted.
 _Part _partOf(Option<String> range, Int size) {
-  asked = range.map((text) -> text.trim().stripPrefix("bytes=").flatMap((rest) -> rest.splitOnce("-")))
+  asked =
+    range.map((text) -> text.trim().stripPrefix("bytes=").flatMap((rest) -> rest.splitOnce("-")))
   match asked {
     None -> _All,
     Some(None) -> _Nowhere,
@@ -118,10 +119,12 @@ _Headers _headers = Http.headers()
 
 /// `/emoji/apple.ttf`, whole or from where a download stopped.
 Route<[Go, Commands, Journal, r]> route(Emoji emoji) {
-  Web.at("emoji", [Web.at("apple.ttf", [
-    // Making the copy takes longer than an answer may.
-    Web.streaming(Http.Get, (request, _) -> _served(emoji, request.valueOf(_headers.range)))
-  ])])
+  Web.at("emoji", [
+    Web.at("apple.ttf", [
+      // Making the copy takes longer than an answer may.
+      Web.streaming(Http.Get, (request, _) -> _served(emoji, request.valueOf(_headers.range)))
+    ])
+  ])
 }
 
 Web.Streamed<r> _served[Go, Async, Commands, Journal](Emoji emoji, Option<String> range) {
@@ -143,8 +146,10 @@ Web.Streamed<r> _served[Go, Async, Commands, Journal](Emoji emoji, Option<String
         .with(_headers.etag, "\"${size}-${milliseconds}\"")
       match _partOf(range, size) {
         _All -> common(_bytes(Okay, bytes)),
-        _Some(start, end) -> common(_bytes(PartialContent, bytes.slice(start, end + 1)))
-          .with(_headers.contentRange, "bytes ${start}-${end}/${size}"),
+        _Some(start, end) -> common(_bytes(PartialContent, bytes.slice(start, end + 1))).with(
+          _headers.contentRange,
+          "bytes ${start}-${end}/${size}"
+        ),
         _Nowhere ->
           _bytes(RangeNotSatisfiable, Empty.empty()).with(_headers.contentRange, "bytes */${size}")
       }

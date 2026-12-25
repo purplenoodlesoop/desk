@@ -38,9 +38,11 @@ perform[Doing](TabId id, Wish wish) {
       Order.numberIs(id, new)
       Order.inLine(id, () -> {
         begun = try(() -> Starting.begin(plan))
-        begun.toOption().forEach((one) -> State.update((order) ->
-          Order.Order(...order, agents = order.agents.insert(id, one.agent))
-        ))
+        begun
+          .toOption()
+          .forEach((one) -> State.update((order) ->
+            Order.Order(...order, agents = order.agents.insert(id, one.agent))
+          ))
         tell(Of(number = new, outcome = Begins(begun)))
       })
     },
@@ -66,7 +68,10 @@ perform[Doing](TabId id, Wish wish) {
     AgentTab.End(processes) -> processes.forEach((process) -> Machine.end(process)),
     // One that is still starting ends at once too.
     AgentTab.Stop -> {
-      names = [AgentId("${Asking.tabName(id)} ${number}"), AgentId("${Asking.tabName(id)} ${number} again")]
+      names = [
+        AgentId("${Asking.tabName(id)} ${number}"),
+        AgentId("${Asking.tabName(id)} ${number} again")
+      ]
       Order.start(() -> names.forEach((agent) -> Agents.stop(agent)))
       Order.inLine(id, () -> names.forEach((agent) -> Agents.stop(agent)))
     },

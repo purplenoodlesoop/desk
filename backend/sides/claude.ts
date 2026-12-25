@@ -122,6 +122,7 @@ const control = (request: { readonly subtype: string; readonly model?: string; r
         models: [{ value: "opus", displayName: "Opus", description: "The large one", supportedEffortLevels: ["low", "high"] }],
         account: { email: "someone@example.com", subscriptionType: "max", apiProvider: "firstParty", apiKeySource: "none" },
         pid: process.pid,
+        settings_applied: true,
       };
     }
     case "set_permission_mode": {

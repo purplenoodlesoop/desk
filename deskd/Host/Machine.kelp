@@ -69,9 +69,8 @@ a run[Go, Async, Commands, Journal, Clock, r](
     },
     Machine.endOf(file) -> _endOf(file),
     Machine.keepModels(models) -> {
-      written = try(() ->
-        File.writePrivate(settings.paths.models, Bytes.fromString(Json.encode(models)))
-      )
+      written =
+        try(() -> File.writePrivate(settings.paths.models, Bytes.fromString(Json.encode(models))))
       match written {
         Ok(_) -> Ok(()),
         Err(error) -> Err(File.errorMessage(error))
@@ -115,7 +114,9 @@ Environment _forAgents[Go](Settings settings) {
 
 Array<Known> _agents[Go, Journal](Settings settings) {
   environment = _forAgents(settings)
-  _specs(settings.paths.agents).map((spec) -> Known(spec, path = _pathOf(spec.command, environment)))
+  _specs(settings.paths.agents).map((spec) ->
+    Known(spec, path = _pathOf(spec.command, environment))
+  )
 }
 
 Array<Spec> _specs[Go, Journal](String file) {

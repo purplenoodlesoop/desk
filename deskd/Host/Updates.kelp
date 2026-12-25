@@ -16,11 +16,13 @@ type Updatable(String name, String path, Array<String> arguments)
 
 /// Claude Code, and each agent that says how it updates.
 Array<Updatable> updatable(Option<String> claude, Array<Known> agents) {
-  own = claude.fold([], (_, path) -> [Updatable(name = "Claude Code", path, arguments = ["update"])])
-  own ++ agents.filterMap((agent) -> match (agent.spec.update, agent.path) {
-    (Some(arguments), Some(path)) -> Some(Updatable(name = agent.spec.name, path, arguments)),
-    else -> None
-  })
+  own =
+    claude.fold([], (_, path) -> [Updatable(name = "Claude Code", path, arguments = ["update"])])
+  own ++
+    agents.filterMap((agent) -> match (agent.spec.update, agent.path) {
+      (Some(arguments), Some(path)) -> Some(Updatable(name = agent.spec.name, path, arguments)),
+      else -> None
+    })
 }
 
 /// At most once a day, and the first time soon after the start. After one that failed too the next is
@@ -54,13 +56,9 @@ b _run[Go, Async, Commands, Journal, Clock, r](
 
 _update[Go, Async, Commands, Journal](Environment environment, Updatable one) {
   say = (String what) -> Journal.write("agent update: ${one.name} ${what}")
-  ran = (Array<String> arguments) -> Programs.run(Run(
-    ...Programs.usual,
-    program = one.path,
-    arguments,
-    environment,
-    patience = Time.minutes(5)
-  ))
+  ran = (Array<String> arguments) -> Programs.run(
+    Run(...Programs.usual, program = one.path, arguments, environment, patience = Time.minutes(5))
+  )
   real = Paths.leadsTo(one.path).getOr(one.path)
   if real.startsWith("/nix/store/") || !Unix.mayWrite(real) {
     say("skipped, ${real} cannot update itself (its host updates it)")

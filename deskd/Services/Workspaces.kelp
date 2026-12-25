@@ -16,10 +16,9 @@ import Services.Refusals
 import Std.Array
 
 Array<Route<[Living, r]>> routes = [
-  Server.unary(Wire.workspaceGet, (_, _) -> Desk.alone(() -> Wire.GetResponse(
-    workspace = Some(Desk.snapshot()),
-    sequence = Counts.large(Bus.last())
-  ))),
+  Server.unary(Wire.workspaceGet, (_, _) -> Desk.alone(() ->
+    Wire.GetResponse(workspace = Some(Desk.snapshot()), sequence = Counts.large(Bus.last()))
+  )),
   Server.unary(Wire.workspaceAddProject, (_, request) -> {
     with Refusals.answered("AddProject")
     ProjectId(projectId) = Asks.addProject(request.folder)

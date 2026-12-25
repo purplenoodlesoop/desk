@@ -23,7 +23,12 @@ add[State<Desk>, Terminals, Async](Tab tab, Project project, Option<String> comm
       given = Desk.now().given
       Terminals.attach(
         tab.id,
-        Terminals.Shell(program = given.shell, command, folder = project.folder, environment = given.environment)
+        Terminals.Shell(
+          program = given.shell,
+          command,
+          folder = project.folder,
+          environment = given.environment
+        )
       )
     },
     else -> ()
@@ -33,21 +38,23 @@ add[State<Desk>, Terminals, Async](Tab tab, Project project, Option<String> comm
 /// The shell of the tab said this.
 hear[State<Desk>, Store, Bus, Journal, Async](TabId id, TerminalSaid said) {
   TabId(tabId) = id
-  Desk.now().shells.get(id).forEach((before) -> {
-    after = before.hear(said)
-    State.update((desk) -> Desk(...desk, shells = desk.shells.insert(id, after)))
-    match said {
-      Shown(_) -> after.known().close(),
-      Output(data) -> Bus.publish(KindShellOutput(shellOutput = Events.ShellOutput(tabId, data))),
-      Foreground(name) -> Desk.setName(id, name),
-      Exited(status) -> {
-        // A shell that is lost before it was found has shown nothing.
-        after.known().close()
-        if before.status() == None {
-          exitCode = Int32.fromInt(status).getOr(-1)
-          Bus.publish(KindShellExited(shellExited = Events.ShellExited(tabId, exitCode)))
+  Desk.now().shells
+    .get(id)
+    .forEach((before) -> {
+      after = before.hear(said)
+      State.update((desk) -> Desk(...desk, shells = desk.shells.insert(id, after)))
+      match said {
+        Shown(_) -> after.known().close(),
+        Output(data) -> Bus.publish(KindShellOutput(shellOutput = Events.ShellOutput(tabId, data))),
+        Foreground(name) -> Desk.setName(id, name),
+        Exited(status) -> {
+          // A shell that is lost before it was found has shown nothing.
+          after.known().close()
+          if before.status() == None {
+            exitCode = Int32.fromInt(status).getOr(-1)
+            Bus.publish(KindShellExited(shellExited = Events.ShellExited(tabId, exitCode)))
+          }
         }
       }
-    }
-  })
+    })
 }

@@ -71,7 +71,7 @@ Option<Environment> read[Go, Async, Commands]() {
 
 /// deskd's own variables.
 Environment own[Commands]() {
-  match Commands.run(Command.of("/usr/bin/env", ["-0"])) {
+  match Commands.run(Command.of("env", ["-0"])) {
     Ok(ran) -> _variables(String.fromBytes(ran.output).getOr("")),
     Err(_) -> Empty.empty()
   }

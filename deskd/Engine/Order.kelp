@@ -50,10 +50,13 @@ inLine[Doing](TabId id, fn[Doing]() action) {
   before = State.modify((Order order) ->
     (order.lines.get(id), Order(...order, lines = order.lines.insert(id, done)))
   )
-  Task.start(() -> finally(() -> done.close(), () -> {
-    before.forEach((line) -> { _ = line.receive() })
-    _safely(action)
-  }))
+  Task.start(() -> finally(
+    () -> done.close(),
+    () -> {
+      before.forEach((line) -> { _ = line.receive() })
+      _safely(action)
+    }
+  ))
 }
 
 /// The number of the session that the tab has now.

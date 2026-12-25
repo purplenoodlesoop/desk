@@ -20,8 +20,7 @@ tell[State<Desk>, Store, Bus, Journal, Clock, Async](TabId id, News news) {
       Bus.publish(Events.ClaudeState(claudeState = state))
       Desk.noteActivity(id, _activity(state))
     },
-    ItemIs(item) ->
-      Bus.publish(Events.Item(item = Events.ItemChanged(tabId, item = Some(item)))),
+    ItemIs(item) -> Bus.publish(Events.Item(item = Events.ItemChanged(tabId, item = Some(item)))),
     TextCame(item, text) ->
       Bus.publish(KindTextDelta(textDelta = Events.TextDelta(tabId, itemId = item, text))),
     HistoryChanged -> Bus.publish(KindHistoryReset(historyReset = Events.HistoryReset(tabId))),

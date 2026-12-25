@@ -154,8 +154,7 @@ TabId openTab[Asking](ProjectId id, What what, Placement placement, Options opti
       ConversationId(session) = conversation
       (_titleOf(project, conversation), Claude(Session(...chosen, id = Some(session))))
     },
-    NewShell(command) ->
-      (command.getOr(_lastOf(Desk.now().given.shell)), Shell(command)),
+    NewShell(command) -> (command.getOr(_lastOf(Desk.now().given.shell)), Shell(command)),
     NewAgent(id = agent) -> {
       findAgents()
       known = _agentHere(agent)
@@ -181,9 +180,7 @@ TabId openTab[Asking](ProjectId id, What what, Placement placement, Options opti
       else -> None
     })
   })
-  options.prompt.forEach((text) -> {
-    _ = ask(tab.id, Send(text, images = [], isIntoTurn = False))
-  })
+  options.prompt.forEach((text) -> { _ = ask(tab.id, Send(text, images = [], isIntoTurn = False)) })
   tab.id
 }
 
@@ -293,9 +290,9 @@ _without[Deciding, Fail<Refusal>](
 Option<TabId> showNext[Deciding, Fail<Refusal>]() {
   Desk.alone(() -> {
     signals = Desk.now().signals
-    marks = Desk.workspace().tabs().map((tab) ->
-      (tab.id, signals.get(tab.id).fold(Attention.NoMark, (_, one) -> one.mark()))
-    )
+    marks = Desk.workspace()
+      .tabs()
+      .map((tab) -> (tab.id, signals.get(tab.id).fold(Attention.NoMark, (_, one) -> one.mark())))
     next = Attention.longestWaiting(marks)
     next.forEach((id) -> {
       branch = _branch()
@@ -371,9 +368,8 @@ Array<SearchHit> search[Asking](String query) {
 // What an agent has said is read without starting it.
 Array<WireClaude.Item> _itemsOf[Deciding](TabId id) {
   match Desk.now().agentTabs.get(id) {
-    Some(_) -> Desk.alone(() ->
-      Desk.now().agentTabs.get(id).fold([], (_, tab) -> AgentTabs.read(id, tab))
-    ),
+    Some(_) ->
+      Desk.alone(() -> Desk.now().agentTabs.get(id).fold([], (_, tab) -> AgentTabs.read(id, tab))),
     None -> if Desk.now().claudes.contains(id) {
       // It may be closed meanwhile.
       match try(() -> ask(id, Read(None))) {
@@ -394,9 +390,9 @@ Array<Listed> sessions[Asking](ProjectId id) {
 ShellTab _shell[State<Desk>, Fail<Refusal>](TabId id) {
   why = "No shell is running in that tab"
   desk = Desk.now()
-  desk.shells.get(id).orFail(
-    if desk.stored.workspace.tab(id) == None { Missing(why) } else { NotNow(why) }
-  )
+  desk.shells
+    .get(id)
+    .orFail(if desk.stored.workspace.tab(id) == None { Missing(why) } else { NotNow(why) })
 }
 
 write[State<Desk>, Terminals, Fail<Refusal>](TabId id, Bytes bytes) {

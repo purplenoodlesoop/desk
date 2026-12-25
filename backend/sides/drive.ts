@@ -21,10 +21,13 @@ for (const folder of [work, bin, join(base, "claude")]) {
 }
 writeFileSync(join(bin, "claude"), `#!/bin/sh\nexec ${process.execPath} ${fileURLToPath(new URL("claude.ts", import.meta.url))} "$@"\n`);
 chmodSync(join(bin, "claude"), 0o755);
+/* A login shell without the machine's own profile, whatever that puts in PATH. */
+writeFileSync(join(bin, "shell"), `#!/bin/sh\nwhile [ "$1" = -l ] || [ "$1" = -i ]; do shift; done\nexec /bin/sh "$@"\n`);
+chmodSync(join(bin, "shell"), 0o755);
 
 const env = {
   HOME: base,
-  SHELL: "/bin/sh",
+  SHELL: join(bin, "shell"),
   PATH: `${bin}:/usr/bin:/bin:${process.env["DRIVE_PATH"] ?? ""}`,
   TMPDIR: base,
   DESK_HOME: home,
@@ -124,7 +127,6 @@ const plain = (value: unknown): unknown => {
         names.set(id, name);
         return name;
       })
-      .replaceAll(/id (\d+):\d+/gu, "a new id")
       .replaceAll(/20[23]\d-\d\d-\d\dT[\d:.]+Z/gu, "<time>");
   }
   if (Array.isArray(value)) {

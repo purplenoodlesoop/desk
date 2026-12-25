@@ -40,7 +40,10 @@ Array<Route<[Living, r]>> _said = [
     tab = TabId(request.tabId)
     Asks.demandSession(tab)
     images = request.images.map(_toSend)
-    said = Asks.ask(tab, Send(text = request.text, images, isIntoTurn = request.priority == Wire.PriorityNow))
+    said = Asks.ask(
+      tab,
+      Send(text = request.text, images, isIntoTurn = request.priority == Wire.PriorityNow)
+    )
     Wire.SendResponse(queuedId = match said {
       (Sent(Some(MessageId(id))), _) -> id,
       else -> ""
@@ -121,7 +124,9 @@ Attachment _toKeep[Pictures, Fail<Refusal>](Wire.Image image) {
 // It has to have bytes to be sent.
 Attachment _toSend[Pictures, Fail<Refusal>](Wire.Image image) {
   mediaType = _mediaType(image)
-  if image.data.length() > 0 { _new(mediaType, image.data) } else {
+  if image.data.length() > 0 {
+    _new(mediaType, image.data)
+  } else {
     key = PictureKey(image.key)
     if !Pictures.read(key).any((bytes) -> bytes.length() > 0) { fail(_gone) }
     Attachment(mediaType, key)
@@ -254,7 +259,9 @@ Array<Route<[Living, r]>> _kept(Paths paths) {
     // The name comes with the first part. One that is cut off on the way leaves nothing.
     Server.clientStreaming(Wire.claudeSaveFile, (_, parts) -> {
       (_, (name, data)) = runState(("", []), () -> parts.forEach((part) ->
-        State.update(((name, data)) -> (if name == "" { part.name } else { name }, data ++ [part.data]))
+        State.update(((name, data)) ->
+          (if name == "" { part.name } else { name }, data ++ [part.data])
+        )
       ))
       with Refusals.answered("SaveFile")
       if name == "" { fail(Invalid("A file starts with its name")) }

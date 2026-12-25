@@ -56,13 +56,15 @@ perform[Doing](TabId id, Wish wish) {
       Order.numberIs(id, number)
       of(number, Opens(Claude.open(session, opening)))
     }),
-    Say(uuid, text, images, turn) -> Order.inLine(id, () ->
-      of(Order.number(id), IsSaid(Claude.say(session, Saying(uuid, text, pictures = images.map(picture), turn))))
-    ),
+    Say(uuid, text, images, turn) -> Order.inLine(id, () -> of(
+      Order.number(id),
+      IsSaid(Claude.say(session, Saying(uuid, text, pictures = images.map(picture), turn)))
+    )),
     Reply(question, answer) ->
       Order.inLine(id, () -> _noted(id, "answer", Claude.answer(session, question, answer))),
-    EndTurn(call) ->
-      Order.inLine(id, () -> of(Order.number(id), TurnIsEnding(call, result = Claude.interrupt(session)))),
+    EndTurn(call) -> Order.inLine(id, () ->
+      of(Order.number(id), TurnIsEnding(call, result = Claude.interrupt(session)))
+    ),
     ChooseModel(call, model) -> Order.start(() ->
       of(now, ModelIsChosen(call, model, result = Claude.setModel(session, model)))
     ),
@@ -72,10 +74,10 @@ perform[Doing](TabId id, Wish wish) {
       of(now, EffortIsChosen(call, effort, result = Claude.setEffort(session, effort)))
     ),
     AskContext -> Order.start(() -> of(now, ContextIs(Claude.contextUse(session)))),
-    AskServers(call) -> Order.start(() -> of(now, ServersAre(call, servers = Claude.servers(session)))),
-    Reconnect(call, server) -> Order.start(() ->
-      of(now, ServerIsChanged(call, result = Claude.reconnect(session, server)))
-    ),
+    AskServers(call) ->
+      Order.start(() -> of(now, ServersAre(call, servers = Claude.servers(session)))),
+    Reconnect(call, server) ->
+      Order.start(() -> of(now, ServerIsChanged(call, result = Claude.reconnect(session, server)))),
     Toggle(call, server, isEnabled) -> Order.start(() ->
       of(now, ServerIsChanged(call, result = Claude.toggle(session, server, isEnabled)))
     ),
@@ -105,18 +107,14 @@ Result<String, Host> _host[Doing]() {
 
 /// The picture, with its bytes. One that is no longer kept goes without them.
 Picture picture[Pictures](Attachment image) {
-  Picture(
-    mediaType = image.mediaType,
-    bytes = Pictures.read(image.key).getOr(Bytes.fromArray([]))
-  )
+  Picture(mediaType = image.mediaType, bytes = Pictures.read(image.key).getOr(Bytes.fromArray([])))
 }
 
 _noted[Journal](TabId id, String what, Result<ClaudeError, ()> result) {
   match result {
     Ok(_) -> (),
-    Err(error) -> Journal.write(
-      "claude tab ${Asking.tabName(id)}: ${what} failed: ${ClaudeTab.why(error)}"
-    )
+    Err(error) ->
+      Journal.write("claude tab ${Asking.tabName(id)}: ${what} failed: ${ClaudeTab.why(error)}")
   }
 }
 
@@ -129,11 +127,14 @@ Option<ConversationId> _cutBefore[Conversations, Fail<Refusal>](
   broken = (Unreadable why) -> Broken(Conversations.errorMessage(why))
   with mapError(broken)
   said = Conversations.messages(folder, from).orRaise()
-  at = said.findIndex((one) -> one.uuid == message && _isOwners(one)).orFail(Asking.beforeCompaction)
-  said.get(at - 1).map((last) -> {
-    title = Conversations.find(folder, from).orRaise().map((one) -> one.title)
-    Conversations.fork(folder, from, last.uuid, title).orRaise()
-  })
+  at =
+    said.findIndex((one) -> one.uuid == message && _isOwners(one)).orFail(Asking.beforeCompaction)
+  said
+    .get(at - 1)
+    .map((last) -> {
+      title = Conversations.find(folder, from).orRaise().map((one) -> one.title)
+      Conversations.fork(folder, from, last.uuid, title).orRaise()
+    })
 }
 
 Bool _isOwners(Kept kept) {
@@ -223,4 +224,3 @@ Option<String> _folderOf[State<Desk>](TabId id) {
   project = workspace.projectOf(id)
   project.flatMap((known) -> tab.map((one) -> one.folder.getOr(known.folder)))
 }
-

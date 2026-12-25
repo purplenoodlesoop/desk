@@ -49,9 +49,9 @@ main[Go, Async]() {
   with Random.run()
   with Journal.toErrors()
   with Command.run()
-  done = try(() -> mapError(File.errorMessage, () -> mapError(Sqlite.errorMessage, () ->
-    mapError(Rpc.errorMessage, _run)
-  )))
+  done = try(() -> mapError(File.errorMessage, () ->
+    mapError(Sqlite.errorMessage, () -> mapError(Rpc.errorMessage, _run))
+  ))
   match done {
     Ok(_) -> (),
     Err(why) -> {
@@ -76,10 +76,8 @@ _run[Calling, Clock, Random, Journal, Commands, Fail<FileError>, Fail<SqliteErro
     owner = Process.variable("HOME").getOr(""),
     shell = Login.shell(login),
     environment,
-    defaults = Given.defaults(
-      Process.variable("DESK_CLAUDE_MODEL"),
-      Process.variable("DESK_CLAUDE_EFFORT")
-    )
+    defaults =
+      Given.defaults(Process.variable("DESK_CLAUDE_MODEL"), Process.variable("DESK_CLAUDE_EFFORT"))
   )
   with Store.run(paths.database)
   with Pictures.run(paths.images)
@@ -159,16 +157,16 @@ _serve[_Serving, Calling](Paths paths, Environment environment) {
   with _ = Server.serve(local(paths.socket), _limits, routes)
   with _ = Server.serve(local(paths.programsSocket), _limits, routes)
   Journal.write("deskd 0.1.0 listening on ${paths.socket}")
-  island =
-    Given.island(Process.variable("DESK_LISTEN"), Process.variable("DESK_PEERS"))
-  finally(() -> Journal.write("deskd stopping"), () -> Task.race(_untilNewer, () ->
-    Task.scope(() -> {
+  island = Given.island(Process.variable("DESK_LISTEN"), Process.variable("DESK_PEERS"))
+  finally(
+    () -> Journal.write("deskd stopping"),
+    () -> Task.race(_untilNewer, () -> Task.scope(() -> {
       island.forEach((one) -> _open(one, routes))
       Updates.run(environment, Life.mayUpdate, () ->
         Updates.updatable(Machine.claude(), Desk.now().agents)
       )
-    })
-  ))
+    }))
+  )
 }
 
 _open[_Serving](Island island, Array<Route<[_Serving]>> routes) {
@@ -181,10 +179,13 @@ _open[_Serving](Island island, Array<Route<[_Serving]>> routes) {
 _listen[_Serving](Island island, UInt16 port, String protocol, Array<Route<[_Serving]>> routes) {
   peers = island.peers
   endpoint = Ip.Endpoint(ip = island.endpoint.ip, port)
-  limits = Limits(..._limits, admits = (caller) -> match caller {
-    Remote(from) -> peers.contains(from.ip),
-    Local -> False
-  })
+  limits = Limits(
+    ..._limits,
+    admits = (caller) -> match caller {
+      Remote(from) -> peers.contains(from.ip),
+      Local -> False
+    }
+  )
   Result<RpcError, ()> served = try(() -> {
     with _ = Server.serve(Plain(endpoint), limits, routes)
     names = String.join(peers.toArray().map(Ip.format), ", ")

@@ -287,11 +287,14 @@ setName[State<Desk>, Store, Bus, Journal](TabId id, String name) {
 keepSession[State<Desk>, Store, Bus, Journal](TabId id, Session session) {
   before = workspace().tab(id).flatMap((tab) -> tab.session())
   if !now().isStopping {
-    changeTab(id, (tab) -> Tab(...tab, kind = match tab.kind {
-      Workspace.Claude(_) -> Workspace.Claude(session),
-      Workspace.Agent(agent, ...) -> Workspace.Agent(agent, session),
-      Workspace.Shell(command) -> Workspace.Shell(command)
-    }))
+    changeTab(id, (tab) -> Tab(
+      ...tab,
+      kind = match tab.kind {
+        Workspace.Claude(_) -> Workspace.Claude(session),
+        Workspace.Agent(agent, ...) -> Workspace.Agent(agent, session),
+        Workspace.Shell(command) -> Workspace.Shell(command)
+      }
+    ))
     isAnother = session.id != None && before.any((one) -> one.id != session.id)
     if isAnother { tellWorkspace() }
   }

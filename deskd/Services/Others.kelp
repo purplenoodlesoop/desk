@@ -38,10 +38,9 @@ Array<Route<[Living, r]>> routes = [
       exitCode = status.flatMap(Int32.fromInt).getOr(0)
     )
   }),
-  Server.unary(Status.statusGetStatus, (_, _) -> Desk.alone(() -> Status.GetStatusResponse(
-    status = Some(Claudes.status()),
-    sequence = Counts.large(Bus.last())
-  ))),
+  Server.unary(Status.statusGetStatus, (_, _) -> Desk.alone(() ->
+    Status.GetStatusResponse(status = Some(Claudes.status()), sequence = Counts.large(Bus.last()))
+  )),
   Server.streaming(Events.eventsSubscribe, (_, request, send) -> {
     after = Int.fromUInt64(request.afterSequence).getOr(Bounded.maximum())
     Bus.follow(after, (event) -> send(Events.SubscribeResponse(event = Some(event))))

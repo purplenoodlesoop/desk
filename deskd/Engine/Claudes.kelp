@@ -52,11 +52,13 @@ _put[State<Desk>](TabId id, ClaudeTab tab) {
 
 /// What follows from the input, if the tab is there.
 step[Deciding](TabId id, Input input) {
-  Desk.now().claudes.get(id).forEach((tab) -> {
-    (wishes, after) = around(id, () -> tab.step(input))
-    _put(id, after)
-    wishes.forEach((wish) -> _follow(id, wish))
-  })
+  Desk.now().claudes
+    .get(id)
+    .forEach((tab) -> {
+      (wishes, after) = around(id, () -> tab.step(input))
+      _put(id, after)
+      wishes.forEach((wish) -> _follow(id, wish))
+    })
 }
 
 /// Tells a tab what it has to know beside its own.
@@ -114,10 +116,14 @@ tellStatus[Deciding]() {
 
 /// The sign-in is this now.
 signInIs[Deciding](SignIn signIn) {
-  State.update((desk) -> Desk(...desk, signIn, plan = match signIn.plan {
-    None -> desk.plan,
-    else plan -> plan
-  }))
+  State.update((desk) -> Desk(
+    ...desk,
+    signIn,
+    plan = match signIn.plan {
+      None -> desk.plan,
+      else plan -> plan
+    }
+  ))
   verdict = match signIn.verdict {
     Admitted -> "admitted",
     Refused(why) -> "refused (${why})"

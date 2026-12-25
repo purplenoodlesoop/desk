@@ -80,10 +80,15 @@ Option<String> _first[Go](Array<String> paths) {
 }
 
 aProgramGetsNoVariableOfDeskdsOwn[Test, Go, Async]() {
-  given = Map.fromArray([("GIVEN", "yes")])
-  ran = Command.run(() -> run(Run(...usual, program = "/usr/bin/env", environment = given)))
-  Test.assertNotEqual(None, Process.variable("PATH"))
-  Test.assertEqual(Ran(output = "GIVEN=yes\n", failure = None), ran)
+  own = "KELP_TEST_FILES"
+  Test.assertNotEqual(None, Process.variable(own))
+  ran = Command.run(() -> run(Run(
+    ...usual,
+    program = "/bin/sh",
+    arguments = ["-c", "echo \"$GIVEN $" ++ own ++ "\""],
+    environment = Map.fromArray([("GIVEN", "yes")])
+  )))
+  Test.assertEqual(Ran(output = "yes \n", failure = None), ran)
 }
 
 whyAProgramFailedIsOneLine[Test, Go, Async]() {

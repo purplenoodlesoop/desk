@@ -8,6 +8,9 @@
   parity,
   oldDeskd,
   emojiTool,
+  sides,
+  lived,
+  nodejs,
   ...
 }:
 let
@@ -80,6 +83,13 @@ in
           echo "the contract changed: nix run .#deskd-messages"
           exit 1
         }
+        touch "$out"
+      '';
+
+      # The same calls and the same words of Claude Code's give the same
+      # answers and events, but for ids and times.
+      deskd-sides = pkgs.runCommandLocal "deskd-sides-check" { } ''
+        ${nodejs}/bin/node ${sides}/compare.ts ${lived "old" oldDeskd ""} ${lived "kelp" package "sessions"}
         touch "$out"
       '';
     };
