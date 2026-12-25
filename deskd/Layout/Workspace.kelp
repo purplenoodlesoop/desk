@@ -309,15 +309,14 @@ Workspace splitInto[Fail<Refusal>](
   workspace._demandShowable(id, "tab")
   if id == beside { fail(Invalid("A tab cannot be split beside itself")) }
   workspace._demandShowable(beside, "tab to split beside")
-  alone = workspace._takeOff([id])
   BranchId(name) = branch
-  shown = if alone.shown().contains(beside) {
-    alone
+  shown = if workspace.shown().contains(beside) {
+    workspace
   } else {
-    alone._reveal(beside, BranchId(name ++ ":shown"))
+    workspace._takeOff([id])._reveal(beside, BranchId(name ++ ":shown"))
   }
-  root = shown.window.root.fold(Leaf(id), (_, rest) -> rest.insert(id, beside, edge, branch))
-  shown._show(root, id)
+  rest = shown.window.root.flatMap((root) -> root.without([id]))
+  shown._show(rest.fold(Leaf(id), (_, tree) -> tree.insert(id, beside, edge, branch)), id)
 }
 
 /// Moves a divider.

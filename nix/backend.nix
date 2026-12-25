@@ -166,8 +166,30 @@ let
         node --test 'test/**/*.test.ts'
         touch $out
       '';
+  # What this backend does, for the one in Kelp to be compared with
+  # (nix/deskd.nix): each script of backend/parity prints one file.
+  parity =
+    pkgs.runCommand "deskd-parity"
+      {
+        nativeBuildInputs = [ nodejs ];
+      }
+      ''
+        cp -r ${source} work
+        chmod -R u+w work
+        cp -r ${../backend/parity} work/parity
+        cd work
+        ln -s ${deps}/node_modules node_modules
+        cp -r ${proto-ts} src/gen
+        chmod -R u+w src/gen
+        mkdir $out
+        for script in parity/*.ts; do
+          node $script $out > $out/$(basename $script .ts).json
+        done
+      '';
 in
 {
+  _module.args = { inherit parity; };
+
   flake.packages = {
     inherit deskd proto-ts;
     deskd-node-modules = deps;

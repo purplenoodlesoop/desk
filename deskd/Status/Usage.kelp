@@ -90,19 +90,23 @@ Period _at(Period period, Instant now) {
   period._still(None, now).getOr(Period(...period, used = 0.0, resetsAt = None, level = Free))
 }
 
+Array<String> _reportedKinds =
+  ["five_hour", "seven_day", "seven_day_oauth_apps", "seven_day_opus", "seven_day_sonnet"]
+
 /// Claude Code's answer when it is asked for all limits. One may be reset ahead of its time, so
 /// a stop ends as soon as its limit is told to have some left. One that is not told of ends when all
 /// that are have.
 Usage report(Usage usage, Array<Limit> limits, Instant now) {
-  named = limits.map((limit) -> match limit.kind {
-    Named(kind) -> (kind, _labelOf(kind), limit),
-    OfModel(name) -> ("model:${name}", "Weekly ${name} limit", limit)
+  named = limits.filterMap((limit) -> match limit.kind {
+    Named(kind) if _reportedKinds.contains(kind) -> Some((kind, _labelOf(kind), limit)),
+    Named(_) -> None,
+    OfModel(name) -> Some(("model:${name}", "Weekly ${name} limit", limit))
   })
   periods = named.fold(usage.periods, (all, (kind, label, limit)) ->
     all.insert(kind, _reported(all.get(kind), label, limit, now))
   )
   free = Map.fromArray(named.map(((kind, _, limit)) -> (kind, _hasSomeLeft(limit))))
-  areAllFree = !limits.isEmpty() && limits.all(_hasSomeLeft)
+  areAllFree = !named.isEmpty() && named.all(((_, _, limit)) -> _hasSomeLeft(limit))
   Usage(periods, stops = usage.stops.filter((kind, _) -> !free.get(kind).getOr(areAllFree)))
 }
 

@@ -73,18 +73,21 @@ Workspace after(Array<Op> ops) {
 
 /// The workspace after this, or as it was when that is refused. `number` makes the new ids.
 Workspace step(Workspace workspace, Op op, Int number) {
-  try(() -> _done(workspace, op, number)).toOption().getOr(workspace)
+  try(() -> done(workspace, op, number)).toOption().getOr(workspace)
 }
 
-Workspace _done[Fail<Refusal>](Workspace workspace, Op op, Int number) {
+Workspace done[Fail<Refusal>](Workspace workspace, Op op, Int number) {
   branch = BranchId("branch${number}")
   projects = workspace.projects.map((project) -> project.id)
   project = (Int pick) -> _at(projects, pick).orFail(NotFound("project"))
   tabs = workspace.tabs().map((tab) -> tab.id) ++ remote
   tabOf = (Int pick) -> _at(tabs, pick).orFail(NotFound("tab"))
   match op {
-    AddProject ->
-      workspace.addProject(ProjectId("project${number}"), "/work/${number}", "${number}"),
+    AddProject -> workspace.addProject(
+      ProjectId("project${number}"),
+      "/work/project${number}",
+      "project${number}"
+    ),
     RemoveProject(pick) -> workspace.removeProject(project(pick)),
     ShowProject(pick) -> workspace.showProject(project(pick), branch),
     HideProject(pick) -> workspace.hideProject(project(pick)),

@@ -2,7 +2,7 @@
 /// starts.
 
 import Gate.Verdict (Verdict)
-import Std.Json (Json, JsonError)
+import Std.Json (FromJson, Json, JsonError)
 import Std.String
 import Std.Time (Instant)
 
@@ -32,14 +32,13 @@ type _Status(
   Option<String> planTier
 )
 
-/// Claude Code said this, or could not be asked. `hasOwnToken` when deskd gave it a subscription token
-/// from a file of its own.
-SignIn judge(Result<String, String> said, Bool hasOwnToken, Instant now) {
-  output = said.toOption().getOr("")
+/// Claude Code said this. It may say it and fail, with `failure` in a line. `hasOwnToken` when deskd
+/// gave it a subscription token from a file of its own.
+SignIn judge(String output, Option<String> failure, Bool hasOwnToken, Instant now) {
   match _statusIn(output) {
-    None -> _refusedFor(match said {
-      Err(why) -> "claude auth status failed (${why})",
-      Ok(_) -> _unread(output)
+    None -> _refusedFor(match failure {
+      Some(why) -> "claude auth status failed (${why})",
+      None -> _unread(output)
     }),
     Some(status) -> {
       expiresAt = status.loginExpiresAt.flatMap(Time.parse)
@@ -78,19 +77,19 @@ Option<String> _planOf(_Status status) {
 
 // News of an update may stand before or after the status.
 Option<_Status> _statusIn(String output) {
-  match _read(output) {
+  whole = match _read(output) {
     None -> {
       (_, inner) = output.splitOnce("{").getOr(("", ""))
       parts = inner.split("}")
-      body = String.join(parts.slice(0, parts.length() - 1), "}")
-      _read("{${body}}")
+      _read("{${String.join(parts.slice(0, parts.length() - 1), "}")}}")
     },
-    else whole -> whole
+    else json -> json
   }
+  whole.flatMap((Json json) -> _read(Json.encode(json)))
 }
 
-Option<_Status> _read(String text) {
-  Result<JsonError, _Status> read = try(() -> Json.decode(text))
+Option<a> _read[FromJson<a>](String text) {
+  Result<JsonError, a> read = try(() -> Json.decode(text))
   read.toOption()
 }
 

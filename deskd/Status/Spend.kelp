@@ -36,15 +36,6 @@ String weekOf(Instant end) {
   "${second.format().stripSuffix("Z").getOr("")}.${rest}Z"
 }
 
-// Two reports of one reset differ by seconds.
-Bool _isSame(String week, String other) {
-  week == other ||
-    match (Time.parse(week), Time.parse(other)) {
-      (Some(end), Some(late)) -> Time.toMilliseconds(end.elapsed(late)).abs() <= 60_000,
-      else -> False
-    }
-}
-
 /// A turn has ended, and the session has cost `total` so far. A total below the last one is that of
 /// a new conversation. What a resumed session had cost before desk saw it is of other weeks.
 Spends record(Spends spends, TabId tab, Float total, Bool isResumed, String week) {
@@ -59,7 +50,7 @@ Spends record(Spends spends, TabId tab, Float total, Bool isResumed, String week
 
 Float _in(Spends spends, String week, Owner owner) {
   match spends.get(owner) {
-    Some(spend) if _isSame(spend.week, week) -> spend.spent,
+    Some(spend) if spend.week == week -> spend.spent,
     else -> 0.0
   }
 }

@@ -96,12 +96,12 @@ aSignInIsAdmittedOnlyByClaudeAiAndWithoutAKey[Test]() {
       status.authMethod == Some("claude.ai") &&
       status.apiProvider == Some("firstParty") &&
       status.apiKeySource == None
-    judged = SignIn.judge(Ok(Json.encode(status)), False, _now)
+    judged = SignIn.judge(Json.encode(status), None, False, _now)
     Test.assertEqual(isRight, judged.verdict == Admitted)
     Test.assertEqual(days <= 3, judged.isEnding)
   }))
   Test.forAll((String output) ->
-    Test.assertNotEqual(Admitted, SignIn.judge(Ok(output), True, _now).verdict)
+    Test.assertNotEqual(Admitted, SignIn.judge(output, None, True, _now).verdict)
   )
 }
 
@@ -110,40 +110,47 @@ String _signedIn =
   "\"loginExpiresAt\": \"2027-01-10T10:26:25+02:00\"}"
 
 aStatusIsFoundAmongOtherWords[Test]() {
-  noisy = SignIn.judge(Ok("A new version is available.\n${_signedIn}\n"), False, _now)
+  noisy = SignIn.judge("A new version is available.\n${_signedIn}\n", None, False, _now)
   Test.assertEqual(Admitted, noisy.verdict)
   Test.assertEqual(Time.parse("2027-01-10T08:26:25Z"), noisy.expiresAt)
 }
 
 aStatusThatCannotBeReadSaysWhy[Test]() {
-  why = (Result<String, String> said) -> SignIn.judge(said, False, _now).verdict
+  why = (String output, Option<String> failure) ->
+    SignIn.judge(output, failure, False, _now).verdict
   Test.assertEqual(
     Refused("claude auth status failed (exit 1: error: unknown option '--json')"),
-    why(Err("exit 1: error: unknown option '--json'"))
+    why("", Some("exit 1: error: unknown option '--json'"))
   )
   Test.assertEqual(
     Refused("claude auth status printed no sign-in status: Not logged in. Run claude."),
-    why(Ok("Not logged in. Run claude.\nBye"))
+    why("Not logged in. Run claude.\nBye", None)
   )
-  Test.assertEqual(Refused("claude auth status printed nothing"), why(Ok("\n")))
+  Test.assertEqual(Refused("claude auth status printed nothing"), why("\n", None))
+}
+
+aStatusCountsAlsoWhenClaudeCodeFails[Test]() {
+  signedOut = SignIn.judge("{\"loggedIn\": false}", Some("exit 1"), False, _now)
+  Test.assertEqual(Refused("Claude Code is not signed in"), signedOut.verdict)
+  Test.assertNotEqual(Admitted, SignIn.judge("[${_signedIn}]", None, False, _now).verdict)
 }
 
 aTokenIsAdmittedOnlyWhenDeskdGaveIt[Test]() {
   status =
     "{\"loggedIn\": true, \"authMethod\": \"oauth_token\", \"apiProvider\": \"firstParty\", " ++
     "\"loginExpiresAt\": null, \"apiKeySource\": null}"
-  Test.assertNotEqual(Admitted, SignIn.judge(Ok(status), False, _now).verdict)
-  Test.assertEqual(Admitted, SignIn.judge(Ok(status), True, _now).verdict)
+  Test.assertNotEqual(Admitted, SignIn.judge(status, None, False, _now).verdict)
+  Test.assertEqual(Admitted, SignIn.judge(status, None, True, _now).verdict)
   keyed =
     "{\"loggedIn\": true, \"authMethod\": \"api_key\", \"apiProvider\": \"firstParty\", " ++
     "\"apiKeySource\": \"ANTHROPIC_API_KEY\"}"
-  Test.assertNotEqual(Admitted, SignIn.judge(Ok(keyed), True, _now).verdict)
+  Test.assertNotEqual(Admitted, SignIn.judge(keyed, None, True, _now).verdict)
 }
 
 thePlanHasTheNameItIsSoldBy[Test]() {
   plan = (String tier) -> {
     status = "{\"loggedIn\": true, \"subscriptionType\": \"max\"${tier}}"
-    SignIn.judge(Ok(status), False, _now).plan
+    SignIn.judge(status, None, False, _now).plan
   }
   Test.assertEqual(Some("ultra"), plan(", \"planTier\": \"max_20x\""))
   Test.assertEqual(Some("max"), plan(", \"planTier\": \"max_5x\""))

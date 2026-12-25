@@ -1,0 +1,169 @@
+import Std.UInt32
+import Border.Tab (TabId)
+import Conversation.Queue (Attachment, Draft, MessageId, PictureKey, Queue, Queued)
+import Desk.V1.Claude (Content, Item)
+import Layout.Samples
+import Lib.Sqlite (SqliteError)
+import Parity
+import Layout.Workspace (Workspace)
+import State.Store (Placed, Store, Stored)
+import Status.Spend (Owner, Spend)
+import Std.Array
+import Std.File (FileError)
+import Std.Map (Map)
+import Std.Set (Set)
+import Std.String
+import Std.Test
+
+/// What the backend in TypeScript wrote, and what it reads there (backend/parity/state.ts).
+type _Taken(String name, _Read read)
+
+type _Read(
+  Workspace workspace,
+  Array<_Of<TabId, Draft>> drafts,
+  Array<_Of<TabId, Queue>> queues,
+  Array<_Of<Owner, Spend>> spends
+)
+
+type _Of<owner, a>(owner of, a value)
+
+Stored _stored(_Read read) {
+  Stored(
+    workspace = read.workspace,
+    drafts = _byOwner(read.drafts),
+    queues = _byOwner(read.queues),
+    spends = _byOwner(read.spends)
+  )
+}
+
+Map<owner, a> _byOwner[Hash<owner>](Array<_Of<owner, a>> all) {
+  Map.fromArray(all.map((one) -> (one.of, one.value)))
+}
+
+aFileOfTheOldBackendIsTakenOverWhole[Test, Go, Async]() {
+  Array<_Taken> all = Parity.read("state")
+  Test.assertEqual(6, all.length())
+  all.forEach((taken) -> _inFolder((folder) -> {
+    path = "${folder}/desk.sqlite"
+    stored = _stored(taken.read)
+    _well(() -> File.writeBytes(path, File.readBytes("${Parity.folder()}/${taken.name}")))
+    // It is the same after this backend has written it too.
+    [1, 2].forEach((_) -> _opened(path, () -> {
+      Test.assertEqual(stored, Store.load())
+      _done(Store.save(stored))
+      Test.assertEqual(stored, Store.load())
+    }))
+    Test.assertEqual(stored, _opened(path, () -> Store.load()))
+  }))
+}
+
+aConversationOfTheOldBackendIsRead[Test, Go, Async]() {
+  with folder = _inFolder()
+  path = "${folder}/desk.sqlite"
+  _well(() -> File.writeBytes(path, File.readBytes("${Parity.folder()}/state-2.sqlite")))
+  with _opened(path)
+  Test.assertEqual(
+    [_said("1", "hello", ["shot"]), _said("2", "half, then whole", [])],
+    _done(Store.conversation(TabId("a")))
+  )
+}
+
+whateverIsSavedIsLoadedAgain[Test, Go, Async]() {
+  stories = Samples.story().flatMap((ops) -> Test.between(0, 7).map((shift) -> (ops, shift)))
+  states = stories.map(((ops, shift)) -> _decorated(ops, shift)).arrayOf()
+  Test.forAllOf(states, (all) -> _inFolder((folder) -> {
+    path = "${folder}/desk.sqlite"
+    // One after another in one file, so that each finds the rows of the one before.
+    all
+      .slice(0, 6)
+      .forEach((stored) -> {
+        _opened(path, () -> _done(Store.save(stored)))
+        Test.assertEqual(stored, _opened(path, () -> Store.load()))
+      })
+  }))
+}
+
+Stored _decorated(Array<Samples.Op> ops, Int shift) {
+  workspace = Samples.after(ops)
+  tabs = workspace.tabs().map((tab) -> tab.id).indexed()
+  images = [
+    Attachment(mediaType = "image/png", key = PictureKey("a")),
+    Attachment(mediaType = "image/jpeg", key = PictureKey("b"))
+  ]
+  chosen = (Int part) -> tabs.filter(((index, _)) -> (index + shift) % 3 == part)
+  Stored(
+    workspace,
+    drafts = Map.fromArray(chosen(0).map(((index, tab)) ->
+      (tab, Draft(text = "draft ${index}", images = images.slice(0, index % 3)))
+    )),
+    queues = Map.fromArray(chosen(1).map(((index, tab)) -> {
+      queued = (String name) ->
+        Queued(id = MessageId("${name} ${index}"), text = name, images = images.slice(0, index % 3))
+      (tab, [queued("z"), queued("a")])
+    })),
+    spends = Map.fromArray(chosen(2).map(((index, tab)) -> (
+      Of(tab),
+      Spend(week = "w", spent = 0.5, seen = if index % 2 == 0 { None } else { Some(1.25) })
+    )))
+  )
+}
+
+anAgentsConversationIsKeptItemByItemUntilItsTabGoes[Test, Go, Async]() {
+  with folder = _inFolder()
+  path = "${folder}/desk.sqlite"
+  (a, b) = (TabId("a"), TabId("b"))
+  _opened(path, () -> {
+    first = Placed(position = 0, item = _said("1", "hello", ["shot"]))
+    _done(Store.keep(a, [first, Placed(position = 1, item = _said("2", "half", []))]))
+    _done(Store.keep(b, [Placed(position = 0, item = _said("1", "other tab", []))]))
+    _done(Store.keep(a, [Placed(position = 1, item = _said("2", "half, then whole", []))]))
+    _done(Store.save(Store.load()))
+  })
+  with _opened(path)
+  Test.assertEqual(
+    [_said("1", "hello", ["shot"]), _said("2", "half, then whole", [])],
+    _done(Store.conversation(a))
+  )
+  Test.assertEqual(Set.fromArray([a, b]), _done(Store.conversations()))
+  Test.assertEqual(Set.fromArray([PictureKey("shot")]), _done(Store.pictures()))
+  _done(Store.keepOnly(Set.fromArray([b])))
+  Test.assertEqual(Set.fromArray([b]), _done(Store.conversations()))
+  _done(Store.keepOnly(Empty.empty()))
+  Test.assertEqual(Empty.empty(), _done(Store.conversations()))
+}
+
+Item _said(String id, String text, Array<String> pictures) {
+  Item(
+    id,
+    parentToolUseId = "",
+    at = None,
+    content = Some(UserText(userText = text)),
+    userImageCount = UInt32.fromInt(pictures.length()).getOr(0),
+    userImageKeys = pictures
+  )
+}
+
+a _opened[Go, Async, r](String path, a fn[Store, Fail<SqliteError>, r]() action) {
+  match try(() -> Store.run(path, action)) {
+    Ok(value) -> value,
+    Err(error) -> unreachable(Sqlite.errorMessage(error))
+  }
+}
+
+a _done(Result<SqliteError, a> result) {
+  match result {
+    Ok(value) -> value,
+    Err(error) -> unreachable(Sqlite.errorMessage(error))
+  }
+}
+
+a _well[r](a fn[Fail<FileError>, r]() action) {
+  match try(action) {
+    Ok(value) -> value,
+    Err(error) -> unreachable(File.errorMessage(error))
+  }
+}
+
+a _inFolder[Go, r](a fn[Go, r](String) action) {
+  _well(() -> File.temporary(action))
+}

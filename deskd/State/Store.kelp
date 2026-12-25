@@ -1,0 +1,441 @@
+/// All that deskd keeps in its database: the workspace, what waits to be sent, what the week has cost,
+/// and the conversations of agents, which nobody else keeps.
+
+import Border.Tab (TabId)
+import Conversation.Queue (Attachment, Draft, MessageId, PictureKey, Queue, Queued)
+import Desk.V1.Claude (Item)
+import Layout.Tree (Axis, BranchId, Split, Tree)
+import Layout.Workspace (Kind, Project, ProjectId, Session, Sidebar, Tab, Window, Workspace)
+import Lib.Protobuf (ProtobufError)
+import Lib.Sqlite (Column, Document, OneTable, Sqlite, SqliteError, Table)
+import State.Before (Before)
+import State.Rows (AttachmentRow, AxisName, DraftRow, ItemRow, KindName, MigrationRow, NodeKind, NodeRow, ProjectRow, QueuedRow, SpendRow, TabRow, WindowRow)
+import Status.Spend (Owner, Spend, Spends)
+import Std.Array
+import Std.Map (Map)
+import Std.Set (Set)
+
+type Stored(Workspace workspace, Map<TabId, Draft> drafts, Map<TabId, Queue> queues, Spends spends)
+
+/// An item of an agent's conversation, in its place there.
+type Placed(Int position, Item item)
+
+effect Store {
+  Stored load(),
+  /// Everything, in place of what was there. It happens whole or not at all.
+  Result<SqliteError, ()> save(Stored stored),
+  /// The tabs whose conversations are kept.
+  Result<SqliteError, Set<TabId>> conversations(),
+  Result<SqliteError, Array<Item>> conversation(TabId tab),
+  /// Writes new items, and those that changed.
+  Result<SqliteError, ()> keep(TabId tab, Array<Placed> items),
+  /// Lets go of the conversations of all other tabs.
+  Result<SqliteError, ()> keepOnly(Set<TabId> tabs),
+  /// The pictures that the conversations show.
+  Result<SqliteError, Set<PictureKey>> pictures()
+}
+
+/// Keeps it all in the file.
+a run[Go, Async, Fail<SqliteError>, r](String path, a fn[Store, Fail<SqliteError>, r]() action) {
+  with Sqlite.open(path, Rows.schema)
+  if Rows.migrations.count() == 0 { _migrated.forEach((row) -> Rows.migrations.insert(row)) }
+  (result, _) = runState(_read(), () -> match action() {
+    Store.load() -> State.get()._stored(),
+    Store.save(stored) -> try(() -> {
+      after = _tables(stored)
+      Sqlite.transaction(() -> State.get()._become(after))
+      State.update((_) -> after)
+    }),
+    Store.conversations() -> try(() ->
+      Set.fromArray(Rows.items.firstOfEach((row) -> row.tabId).pick((row) -> row.tabId).all())
+    ),
+    Store.conversation(tab) -> try(() -> _conversation(tab)),
+    Store.keep(tab, items) -> try(() ->
+      Sqlite.transaction(() -> items.forEach((item) -> Rows.items.put(_itemRow(tab, item))))
+    ),
+    Store.keepOnly(tabs) -> try(() -> {
+      gone = Rows.items
+        .firstOfEach((row) -> row.tabId)
+        .pick((row) -> row.tabId)
+        .all()
+        .filter((tab) -> !tabs.contains(tab))
+      _ = Rows.items.where((row) -> row.tabId.isIn(gone)).delete()
+    }),
+    Store.pictures() -> try(() -> {
+      shown = Rows.items.pick((row) -> row.images).all()
+      Set.fromArray(shown.flatMap((images) -> _content(images, [])))
+    })
+  })
+  result
+}
+
+// With these the deskd in TypeScript finds the tables of a new file as it would have made them.
+Array<MigrationRow> _migrated = [
+  ("edff7307889978418b509a42a07d8eb9ba3ca5f630d0ef7785d8b9678653eb79", 1_797_202_727_422),
+  ("a4380bd6fdf6c7e025eb9f6486f77b1caa15733ec9ba10db9367cbeefc7d25cf", 1_797_253_797_075),
+  ("2dc0f28bdf0703a91a91437985931cf1d7ca3507652772ff29a21328ea28c4ee", 1_797_297_199_020),
+  ("58b5ad2294224ca75033a8ff9e19a9ddce4324b946f02d3a68e8d722a8990e6a", 1_797_660_000_000),
+  ("489c2c0f5704533a9b24898f5f3e63d3983bd3d31449cd0ae8d75604040b3cfd", 1_797_800_000_000),
+  ("206e22f36bf95bd84b3a63913b5285b7e542df7c8a1af12c8adb35ae59fa4915", 1_797_810_000_000),
+  ("719d1d3f7f77554ef731e103ded644d0ab3dfafa7e35c69ba713969086f08d46", 1_797_820_000_000),
+  ("c7b39be63a5dfdf2ccac164f1b815176a9b1d9f013376b8ca7275039ec182149", 1_797_950_863_605)
+].map(((hash, createdAt)) -> MigrationRow(id = None, hash, createdAt))
+
+// Conversations
+
+Array<Item> _conversation[Sqlite, Fail<SqliteError>](TabId tab) {
+  rows =
+    Rows.items.where((row) -> row.tabId.is(tab)).sortedBy((row) -> [row.position.ascending()]).all()
+  rows.map((row) -> {
+    Result<ProtobufError, Item> read = try(() -> Protobuf.decode(row.item))
+    read.toOption().orFail(SqliteUnreadable(table = "conversation", column = "item"))
+  })
+}
+
+ItemRow _itemRow(TabId tab, Placed placed) {
+  Placed(position, item) = placed
+  keys = item.userImageKeys.map(PictureKey)
+  ItemRow(
+    tabId = tab,
+    itemId = item.id,
+    position,
+    item = Protobuf.encode(item),
+    images = if keys == [] { None } else { Some(Document(keys)) }
+  )
+}
+
+a _content(Option<Document<a>> document, a fallback) {
+  document.map((Document(content)) -> content).getOr(fallback)
+}
+
+// All other tables
+
+type _Tables(
+  Map<ProjectId, ProjectRow> projects,
+  Map<TabId, TabRow> tabs,
+  Map<String, NodeRow> nodes,
+  Map<Int, WindowRow> windows,
+  Map<TabId, DraftRow> drafts,
+  Map<MessageId, QueuedRow> queued,
+  Map<(String, Int), AttachmentRow> attachments,
+  Map<Owner, SpendRow> spends
+)
+
+_Tables _read[Sqlite, Fail<SqliteError>]() {
+  _Tables(
+    projects =
+      _by(Rows.projects.sortedBy((row) -> [row.position.ascending()]).all(), (row) -> row.id),
+    tabs = _by(Rows.tabs.sortedBy((row) -> [row.position.ascending()]).all(), (row) -> row.id),
+    nodes = _by(Rows.nodes.sortedBy((row) -> [row.slot.ascending()]).all(), (row) -> row.id),
+    windows = _by(Rows.windows.all(), (row) -> row.id),
+    drafts = _by(Rows.drafts.all(), (row) -> row.tabId),
+    queued = _by(Rows.queued.sortedBy((row) -> [row.position.ascending()]).all(), (row) -> row.id),
+    attachments = _by(Rows.attachments.sortedBy((row) -> [row.position.ascending()]).all(), (row) ->
+      (row.owner, row.position)
+    ),
+    spends = _by(Rows.spends.all(), (row) -> row.owner)
+  )
+}
+
+Map<key, row> _by[Hash<key>](Array<row> rows, key fn(row) key) {
+  Map.fromArray(rows.map((row) -> (key(row), row)))
+}
+
+// Only rows that are new or others are written, those first to which others refer. What is gone goes
+// last, since it takes along what refers to it still.
+_become[Sqlite, Fail<SqliteError>](_Tables before, _Tables after) {
+  _put(Rows.projects, before.projects, after.projects)
+  _put(Rows.tabs, before.tabs, after.tabs)
+  _put(Rows.nodes, before.nodes, after.nodes)
+  _put(Rows.windows, before.windows, after.windows)
+  _put(Rows.drafts, before.drafts, after.drafts)
+  _put(Rows.queued, before.queued, after.queued)
+  _put(Rows.attachments, before.attachments, after.attachments)
+  _put(Rows.spends, before.spends, after.spends)
+  _drop(Rows.projects, before.projects, after.projects)
+  _drop(Rows.tabs, before.tabs, after.tabs)
+  _drop(Rows.nodes, before.nodes, after.nodes)
+  _drop(Rows.windows, before.windows, after.windows)
+  _drop(Rows.drafts, before.drafts, after.drafts)
+  _drop(Rows.queued, before.queued, after.queued)
+  _drop(Rows.attachments, before.attachments, after.attachments)
+  _drop(Rows.spends, before.spends, after.spends)
+}
+
+_put[Sqlite, Fail<SqliteError>, Hash<key>, Eq<row>](
+  Table<key, row> table,
+  Map<key, row> before,
+  Map<key, row> after
+) {
+  after.toArray().forEach(((key, row)) -> if before.get(key) != Some(row) { table.put(row) })
+}
+
+_drop[Sqlite, Fail<SqliteError>, Hash<key>, OneTable<Each<Column, row>>](
+  Table<key, row> table,
+  Map<key, row> before,
+  Map<key, row> after
+) {
+  gone = before.keys().filter((key) -> !after.contains(key))
+  gone.forEach((key) -> { _ = table.at(key).delete() })
+}
+
+// To rows
+
+_Tables _tables(Stored stored) {
+  Stored(workspace, ...) = stored
+  drafts =
+    stored.drafts.toArray().filter(((_, draft)) -> draft.text != "" || !draft.images.isEmpty())
+  queued = stored.queues
+    .toArray()
+    .flatMap(((tab, queue)) ->
+      queue.indexed().map(((position, message)) -> (tab, position, message))
+    )
+  attachments =
+    drafts.flatMap(((TabId(tab), draft)) -> _attached(tab, draft.images)) ++
+    queued.flatMap(((_, _, message)) -> {
+      MessageId(id) = message.id
+      _attached(id, message.images)
+    })
+  _Tables(
+    projects = _by(
+      workspace.projects.indexed().map(((position, project)) -> _projectRow(project, position)),
+      (row) -> row.id
+    ),
+    tabs = _by(
+      workspace.projects.flatMap((project) ->
+        project.tabs.indexed().map(((position, tab)) -> _tabRow(tab, project.id, position))
+      ),
+      (row) -> row.id
+    ),
+    nodes =
+      _by(workspace.window.root.fold([], (_, root) -> _nodeRows(root, None, 0)), (row) -> row.id),
+    windows = Map.fromArray([(1, _windowRow(workspace))]),
+    drafts =
+      _by(drafts.map(((tabId, draft)) -> DraftRow(tabId, text = draft.text)), (row) -> row.tabId),
+    queued = _by(
+      queued.map(((tabId, position, message)) ->
+        QueuedRow(id = message.id, tabId, position, text = message.text)
+      ),
+      (row) -> row.id
+    ),
+    attachments = _by(attachments, (row) -> (row.owner, row.position)),
+    spends = _by(
+      stored.spends
+        .toArray()
+        .map(((owner, Spend(week, spent, seen))) -> SpendRow(owner, week, spent, seen)),
+      (row) -> row.owner
+    )
+  )
+}
+
+Array<AttachmentRow> _attached(String owner, Array<Attachment> images) {
+  images
+    .indexed()
+    .map(((position, Attachment(mediaType, key))) ->
+      AttachmentRow(owner, position, mediaType, file = key)
+    )
+}
+
+ProjectRow _projectRow(Project project, Int position) {
+  ProjectRow(
+    id = project.id,
+    folder = project.folder,
+    name = project.name,
+    position,
+    focusedTab = project.focused,
+    zoomedTab = None,
+    folding = project.folding
+  )
+}
+
+TabRow _tabRow(Tab tab, ProjectId projectId, Int position) {
+  Session(id, model, effort, permissionMode, isRunning) = tab.session().getOr(Workspace.fresh)
+  TabRow(
+    id = tab.id,
+    projectId,
+    position,
+    kind = match tab.kind {
+      Claude(_) -> ClaudeTab,
+      Agent(...) -> AgentTab,
+      Shell(...) -> ShellTab
+    },
+    name = tab.name,
+    customName = tab.ownName,
+    sessionId = id,
+    model,
+    effort,
+    permissionMode,
+    command = match tab.kind {
+      Shell(command) -> command,
+      else -> None
+    },
+    running = isRunning,
+    agent = match tab.kind {
+      Agent(agent, ...) -> Some(agent),
+      else -> None
+    },
+    labels = if tab.labels.isEmpty() { None } else { Some(Document(tab.labels)) },
+    instructions = tab.instructions,
+    cwd = tab.folder
+  )
+}
+
+String _window = "window"
+
+Array<NodeRow> _nodeRows(Tree tree, Option<String> parent, Int slot) {
+  node = NodeRow(
+    id = "",
+    owner = _window,
+    parent,
+    slot,
+    kind = LeafNode,
+    axis = None,
+    ratio = None,
+    leaf = None
+  )
+  match tree {
+    Leaf(TabId(leaf)) -> [NodeRow(...node, id = "${_window}/${leaf}", leaf = Some(leaf))],
+    Branch(Split(id = BranchId(id), axis, ratio, first, second)) -> {
+      name = if axis == Row { InRow } else { InColumn }
+      branch = NodeRow(...node, id, kind = BranchNode, axis = Some(name), ratio = Some(ratio))
+      [branch] ++ _nodeRows(first, Some(id), 0) ++ _nodeRows(second, Some(id), 1)
+    }
+  }
+}
+
+WindowRow _windowRow(Workspace workspace) {
+  Sidebar(width, isUnpinned, foldedMachines) = workspace.sidebar
+  WindowRow(
+    id = 1,
+    focusedProject = None,
+    zoomedProject = None,
+    focusedTab = workspace.window.focused,
+    zoomedTab = workspace.window.zoomed,
+    sidebarWidth = width,
+    sidebarCollapsed = isUnpinned,
+    foldedMachines = if foldedMachines == [] { None } else { Some(Document(foldedMachines)) }
+  )
+}
+
+// From rows
+
+Stored _stored(_Tables tables) {
+  images = Map.groupBy(tables.attachments.values(), (row) -> row.owner)
+  imagesOf = (String owner) ->
+    images.get(owner).getOr([]).map((row) -> Attachment(mediaType = row.mediaType, key = row.file))
+  Stored(
+    workspace = tables._workspace(),
+    drafts = tables.drafts.map((row) -> {
+      TabId(owner) = row.tabId
+      Draft(text = row.text, images = imagesOf(owner))
+    }),
+    queues = Map.groupBy(tables.queued.values(), (row) -> row.tabId).map((rows) -> rows.map(
+      (row) -> {
+        MessageId(owner) = row.id
+        Queued(id = row.id, text = row.text, images = imagesOf(owner))
+      }
+    )),
+    spends = tables.spends.map((row) -> Spend(week = row.week, spent = row.spent, seen = row.seen))
+  )
+}
+
+Workspace _workspace(_Tables tables) {
+  tabs = Map.groupBy(tables.tabs.values(), (row) -> row.projectId)
+  projects = tables.projects
+    .values()
+    .map((row) -> Project(
+      id = row.id,
+      folder = row.folder,
+      name = row.name,
+      tabs = tabs.get(row.id).getOr([]).map(_tab),
+      focused = row.focusedTab,
+      folding = row.folding
+    ))
+  window = tables.windows.values().get(0)
+  root = tables._roots(_window).get(0)
+  workspace = Workspace(
+    projects,
+    window = Window(
+      root,
+      focused = window.flatMap((row) -> row.focusedTab),
+      zoomed = window.flatMap((row) -> row.zoomedTab)
+    ),
+    sidebar = Sidebar(
+      width = window.flatMap((row) -> row.sidebarWidth),
+      isUnpinned = window.any((row) -> row.sidebarCollapsed),
+      foldedMachines = _content(window.flatMap((row) -> row.foldedMachines), [])
+    )
+  )
+  isProject = (TabId(leaf)) -> tables.projects.contains(ProjectId(leaf))
+  isFromBefore =
+    tables.nodes.values().any((row) -> row.owner != _window) ||
+    root.any((tree) -> tree.tabs().any(isProject)) ||
+    window.any((row) -> row.focusedTab == None && row.focusedProject != None)
+  if isFromBefore {
+    Before.brought(Before(
+      workspace,
+      splits = Map.fromArray(projects.map((project) -> {
+        ProjectId(owner) = project.id
+        (project.id, tables._roots(owner))
+      })),
+      zoomedTabs = Map.fromArray(
+        tables.projects.values().filterMap((row) -> row.zoomedTab.map((tab) -> (row.id, tab)))
+      ),
+      focusedProject = window.flatMap((row) -> row.focusedProject),
+      zoomedProject = window.flatMap((row) -> row.zoomedProject)
+    ))
+  } else {
+    workspace
+  }
+}
+
+Tab _tab(TabRow row) {
+  session = Session(
+    id = row.sessionId,
+    model = row.model,
+    effort = row.effort,
+    permissionMode = row.permissionMode,
+    isRunning = row.running
+  )
+  Tab(
+    id = row.id,
+    name = row.name,
+    ownName = row.customName,
+    kind = match row.kind {
+      ClaudeTab -> Claude(session),
+      AgentTab -> Agent(agent = row.agent.getOr(""), session),
+      ShellTab -> Shell(command = row.command)
+    },
+    labels = _content(row.labels, Empty.empty()),
+    instructions = row.instructions,
+    folder = row.cwd
+  )
+}
+
+// The whole trees of the owner. One that lacks a part is none.
+Array<Tree> _roots(_Tables tables, String owner) {
+  children = Map.groupBy(tables.nodes.values(), (row) -> row.parent)
+  children
+    .get(None)
+    .getOr([])
+    .filter((row) -> row.owner == owner)
+    .filterMap((row) -> _tree(row, children))
+}
+
+Option<Tree> _tree(NodeRow row, Map<Option<String>, Array<NodeRow>> children) {
+  match row.kind {
+    LeafNode -> row.leaf.map((leaf) -> Leaf(TabId(leaf))),
+    BranchNode -> {
+      below = children.get(Some(row.id)).getOr([])
+      side = (Int slot) ->
+        below.find((child) -> child.slot == slot).flatMap((child) -> _tree(child, children))
+      match (row.axis, row.ratio, side(0), side(1)) {
+        (Some(name), Some(ratio), Some(first), Some(second)) -> {
+          axis = if name == InRow { Row } else { Tree.Column }
+          Some(Branch(Split(id = BranchId(row.id), axis, ratio, first, second)))
+        },
+        else -> None
+      }
+    }
+  }
+}

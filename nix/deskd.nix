@@ -5,6 +5,7 @@
   inputs,
   protoSrc,
   protoFiles,
+  parity,
   ...
 }:
 let
@@ -17,6 +18,8 @@ let
     src = ../deskd;
     main = "Main";
     systems = [ system ];
+    # What the backend in TypeScript does in the same case.
+    testFiles = { inherit parity; };
   };
 
   # Desk/V1, as protoc-gen-kelp writes them from the contract.

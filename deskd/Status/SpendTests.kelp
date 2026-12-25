@@ -75,14 +75,8 @@ aTabsShareIsItsPartOfWhatDeskSpent[Test]() {
   Test.assertEqual(share(spends, Some("w")), share(kept, Some("w")))
 }
 
-aWeekIsNamedByItsEndWhateverTheSeconds[Test]() {
+aWeekIsNamedByItsEnd[Test]() {
   end = Time.fromUnix(1_797_717_600)
   Test.assertEqual("2026-12-19T22:00:00.000Z", Spend.weekOf(end))
   Test.assertEqual("2026-12-19T22:00:00.250Z", Spend.weekOf(end.add(Time.milliseconds(250))))
-  first = Spend.record(_none, _a, 1.0, False, Spend.weekOf(end))
-  late = Spend.weekOf(end.add(Time.seconds(2)))
-  second = Spend.record(first, _a, 3.0, False, late)
-  Test.assertEqual(3.0, _spent(second, Of(_a), late))
-  next = Spend.weekOf(end.add(Time.hours(7 * 24)))
-  Test.assertEqual(1.0, _spent(Spend.record(second, _a, 4.0, False, next), Of(_a), next))
 }
