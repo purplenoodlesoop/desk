@@ -7,6 +7,7 @@ import "package:desk/app/tone.dart";
 import "package:desk/claude/store/transcripts.dart";
 import "package:desk/claude/widget/claude_card.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
+import "package:desk/link/widget/call_note.dart";
 import "package:desk/machine/widget/machine_set.dart";
 import "package:desk/shell/widget/shell_card.dart";
 import "package:desk/workspace/model/shown.dart";
@@ -48,7 +49,13 @@ class PhoneTabScreen extends StatelessWidget {
                 ? const _Gone()
                 : OnMachine(
                     machine: found,
-                    child: _Tab(tab: tab),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        const CallNote(),
+                        Expanded(child: _Tab(tab: tab)),
+                      ],
+                    ),
                   ),
           ),
         ],
