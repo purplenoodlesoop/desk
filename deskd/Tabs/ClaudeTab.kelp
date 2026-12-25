@@ -32,6 +32,8 @@ import Std.Set (Set)
 import Std.String
 import Std.Time (Clock, Duration, Instant)
 import Tabs.Asked (CallId, Decision, News, Paging, Request)
+import Tabs.HeardAgain
+import Tabs.LettingGo (LettingGo, Place)
 import Tabs.Questions
 import Tabs.Snapshot (Snapshot)
 import Tabs.Talk (Talk, Talking)
@@ -115,9 +117,6 @@ type _Phase =
   | _Open(Bool isResumed)
   | _Failed(String why)
 
-// Up to where nothing is needed again once the file has it, and how it stood there.
-type _Place(Mark mark, Instant at, Option<Standing> standing)
-
 type _History = _Unread | _Reading | _IsRead
 
 // Who waits for the conversation.
@@ -186,12 +185,8 @@ opaque type ClaudeTab(
   Option<Remembered> remembered,
   /// The last message of the conversation.
   Option<String> last,
-  /// The next place that is let go.
-  Option<_Place> place,
-  /// How it stood at the last one that was.
-  Option<Standing> standing,
-  /// Up to where nothing is needed again, as soon as that is remembered.
-  Option<Mark> over
+  /// Up to where the next deskd need not hear it again.
+  LettingGo letting
 )
 
 /// As the database has it. `isRunning` when its session was held while deskd was away.
@@ -229,9 +224,10 @@ ClaudeTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Boo
     ties = Ties.unknown,
     remembered = setup.ties,
     last = None,
-    place = None,
-    standing = if isRunning { _stoodIn(setup.ties, session.id) } else { None },
-    over = None
+    letting = LettingGo(
+      ...LettingGo.nothing,
+      standing = if isRunning { _stoodIn(setup.ties, session.id) } else { None }
+    )
   )
 }
 
@@ -300,7 +296,7 @@ _remember[Working]() {
   tab = _tab()
   tab.talk.session.id.forEach((conversation) -> {
     last = if tab.talk.isWorking { tab.remembered.flatMap((one) -> one.last) } else { tab.last }
-    now = Remembered(conversation, last, ties = tab.ties, standing = tab.standing)
+    now = Remembered(conversation, last, ties = tab.ties, standing = tab.letting.standing)
     if tab.history == _IsRead && Some(now) != tab.remembered {
       State.update((one) -> ClaudeTab(...one, remembered = Some(now)))
       Talking.tell(TiesAre(now))
@@ -311,10 +307,12 @@ _remember[Working]() {
 // What the session has said may go when the next deskd finds how it stood there.
 _forget[Working]() {
   tab = _tab()
-  isRemembered = tab.standing == None || tab.remembered.any((one) -> one.standing == tab.standing)
+  isRemembered =
+    tab.letting.standing == None ||
+    tab.remembered.any((one) -> one.standing == tab.letting.standing)
   if isRemembered && _isOpen() {
-    tab.over.forEach((mark) -> _do(Forget(mark)))
-    State.update((one) -> ClaudeTab(...one, over = None))
+    tab.letting.over.forEach((mark) -> _do(Forget(mark)))
+    State.update((one) -> ClaudeTab(...one, letting = LettingGo(...one.letting, over = None)))
   }
 }
 
@@ -534,12 +532,6 @@ _tellChanges[Working](ClaudeTab before, Bool isDue) {
   }
 }
 
-_live[Working](Liveness fn(Liveness) change) {
-  Talking.now().liveness.forEach((live) ->
-    Talking.change((talk) -> Talk(...talk, liveness = Some(change(live))))
-  )
-}
-
 _stands[State<ClaudeTab>](Standing fn(Standing) change) {
   State.update((tab) -> ClaudeTab(...tab, now = change(tab.now)))
 }
@@ -625,17 +617,9 @@ _opens[Working](Result<ClaudeError, Opened> result) {
       None -> _admitted(one),
       Some(last) -> {
         State.update((tab) -> ClaudeTab(...tab, found = opened))
-        if _tab().early.any((heard) -> _isLast(heard, last)) { _takeUp(one) }
+        if _tab().early.any((heard) -> HeardAgain.isLast(heard, last)) { _takeUp(one) }
       }
     })
-  }
-}
-
-// Whether nothing of before comes behind it.
-Bool _isLast(Heard heard, Mark last) {
-  match heard.said {
-    CaughtUp(...) | Claude.Ended(...) -> True,
-    else -> heard.mark > last
   }
 }
 
@@ -664,9 +648,7 @@ _isThere[Working](Opened opened) {
     isFound = opened.found != None,
     heard = Mark(0),
     isLoggedIn = False,
-    place = None,
-    standing = None,
-    over = None
+    letting = LettingGo.nothing
   ))
   if opened.found == None {
     // What ran behind another process has ended with it.
@@ -700,13 +682,13 @@ _takeUp[Working](Opened opened) {
   Talking.change((talk) -> Talk(
     ...talk,
     transcript = before.saved.fold(talk.transcript, (_, saved) ->
-      _upTo(saved, before.below, again, before.talk.session.isRunning, now)
+      HeardAgain.conversation(saved, before.below, again, before.talk.session.isRunning, now)
     )
   ))
   if before.talk.session.isRunning { _setWorking(True) }
-  before.standing.forEach(_standsAgain)
+  before.letting.standing.forEach(_standsAgain)
   again.forEach(_hears)
-  open = _stillOpen(again)
+  open = HeardAgain.open(again)
   _tab().questions
     .keys()
     .forEach(
@@ -730,60 +712,13 @@ _standsAgain[Talking, State<ClaudeTab>](Standing standing) {
   State.update((tab) -> ClaudeTab(
     ...tab,
     now = standing,
-    hasBegun = tab.talk.isWorking && standing.liveness != None,
-    standing = Some(standing)
+    letting = LettingGo(...tab.letting, standing = Some(standing)),
+    hasBegun = tab.talk.isWorking && standing.liveness != None
   ))
   Talking.change((talk) -> Talk(
     ...talk,
     liveness = if talk.isWorking { _or(standing.liveness, talk.liveness) } else { None }
   ))
-}
-
-// The conversation of the file, without what is heard again. The last turn has its end in what is
-// heard, if it has one at all.
-Transcript _upTo(
-  Array<Kept> saved,
-  Array<Kept> below,
-  Array<Heard> again,
-  Bool isRunning,
-  Instant now
-) {
-  uuids = Set.fromArray(again.filterMap((heard) -> match heard.said {
-    Replied(reply) -> Some(reply.uuid),
-    Prompted(prompt) -> prompt.uuid,
-    else -> None
-  }))
-  // The file begins anew with a compaction.
-  isCompacted = again.any((heard) -> match heard.said {
-    Compacted(...) -> True,
-    else -> False
-  })
-  end = if isCompacted {
-    0
-  } else {
-    saved.findIndex((kept) -> uuids.contains(kept.uuid)).getOr(saved.length())
-  }
-  goesOn = again.filterMap((heard) -> match heard.said {
-    TurnEnded(_) -> Some(True),
-    Prompted(prompt) if Transcript.opensTurn(prompt) -> Some(False),
-    else -> None
-  })
-  messages = saved.slice(0, end) ++ below.filter((kept) -> !uuids.contains(kept.uuid))
-  Transcript.withHistory(Empty.empty(), messages, goesOn.get(0).getOr(isRunning), now)
-}
-
-// The questions that wait for an answer still. When the session does not come to tell, those that were
-// asked.
-Set<QuestionId> _stillOpen(Array<Heard> again) {
-  told = again.filterMap((heard) -> match heard.said {
-    CaughtUp(open) -> open,
-    else -> None
-  })
-  asked = again.filterMap((heard) -> match heard.said {
-    Claude.Asked(question) -> Some(question.id),
-    else -> None
-  })
-  Set.fromArray(told.last().getOr(asked))
 }
 
 // Of all that was heard at once, what still counts: the last cost, the last of each limit, how far
@@ -928,7 +863,7 @@ Result<Unreadable, Array<Kept>> fn[Conversations]() _messages(ClaudeTab tab, Con
 
 // What the subagents have said whose lines were let go.
 Array<Kept> fn[Conversations]() _below(ClaudeTab tab, ConversationId id) {
-  agents = tab.standing.fold([], (_, standing) -> standing.agents())
+  agents = tab.letting.standing.fold([], (_, standing) -> standing.agents())
   () -> if agents == [] {
     []
   } else {
@@ -1338,9 +1273,7 @@ _wentBack[Working](CallId call, String id, Option<String> until) {
         written = Empty.empty(),
         history = _Unread,
         // It stood in what does not count any more.
-        place = None,
-        standing = None,
-        over = None
+        letting = LettingGo.nothing
       ))
       Talking.change((talk) -> Talk(...talk, transcript = Empty.empty()))
       _read(_WentBack(call))
@@ -1369,7 +1302,8 @@ _outcome[Working](Int number, Outcome outcome) {
     } else if number == tab.number && tab._isStarting() {
       State.update((one) -> ClaudeTab(...one, early = one.early ++ [heard]))
       match tab.found {
-        Some(opened) if opened.found.any((last) -> _isLast(heard, last)) -> _takeUp(opened),
+        Some(opened) if opened.found.any((last) -> HeardAgain.isLast(heard, last)) ->
+          _takeUp(opened),
         else -> ()
       }
     },
@@ -1423,32 +1357,17 @@ _hears[Working](Heard heard) {
   State.update((one) -> ClaudeTab(...one, heard = Mark(0)))
 }
 
-// What the file has need not be heard again by the next deskd. A turn that has ended is there, also when
-// the next one has begun with its end. In a long turn, or while something runs behind, it is what was
-// said before a message of some seconds ago. A question that waits is heard again, so that nothing from
-// there on is let go; a message that waits in Claude Code itself may not be in the file either.
+// A question that waits is heard again, so that nothing from there on is let go; a message that waits in
+// Claude Code itself may not be in the file either.
 _letGo[Working](Heard heard) {
-  now = Clock.now()
   tab = _tab()
-  here = _Place(mark = heard.mark, at = now, standing = tab._standing())
+  here = Place(mark = heard.mark, at = Clock.now(), standing = tab._standing())
   isOver = match heard.said {
     TurnEnded(end) -> end.queued == 0,
     else -> !tab.talk.isWorking && here.standing == None
   }
-  if isOver && tab.questions.isEmpty() {
-    _isOver(here)
-  } else {
-    tab.place.forEach((place) -> if place.at.add(Time.seconds(20)) <= now { _isOver(place) })
-    if _tab().place == None && tab.questions.isEmpty() && tab._isBetween(heard.said) {
-      State.update((one) -> ClaudeTab(...one, place = Some(here)))
-    }
-  }
-}
-
-_isOver[State<ClaudeTab>](_Place place) {
-  State.update((tab) ->
-    ClaudeTab(...tab, place = None, standing = place.standing, over = Some(place.mark))
-  )
+  letting = tab.letting.comesTo(here, isOver, tab.questions.isEmpty(), tab._isBetween(heard.said))
+  State.update((one) -> ClaudeTab(...one, letting))
 }
 
 // Whether Claude itself has nothing half said: it was given something to read, or does nothing.
@@ -1496,7 +1415,7 @@ _hear[Working](Said said) {
     Claude.Asked(question) -> _isAskedBy(question),
     Withdrawn(id) -> _settled(id, False, Empty.empty()),
     Working(work, mode) -> {
-      _live((live) -> match work {
+      Talk.live((live) -> match work {
         Compacting -> live.compacting(now),
         Requesting -> live.requesting(now),
         OtherWork -> live.compacted(now)
@@ -1513,9 +1432,9 @@ _hear[Working](Said said) {
         error = retry.error,
         httpStatus = Counts.small(retry.status.getOr(0))
       )
-      _live((live) -> live.retrying(shown, now))
+      Talk.live((live) -> live.retrying(shown, now))
     },
-    ThoughtTokens(tokens) -> _live((live) -> live.thoughtTokensTold(tokens)),
+    ThoughtTokens(tokens) -> Talk.live((live) -> live.thoughtTokensTold(tokens)),
     Compacted(uuid, trigger, tokensBefore) -> {
       compaction = "Compacted (${trigger}, ${tokensBefore} tokens before)"
       _put((transcript, at) -> transcript.put(uuid, None, Compaction(compaction), [], at))
@@ -1671,7 +1590,7 @@ _replied[Working](Reply reply) {
       })
       if reply.parent == None {
         named = calls.map(((ToolUseId(id), name, _, summary)) -> (id, name, summary))
-        _live((live) -> live.toolsCalled(named, now))
+        Talk.live((live) -> live.toolsCalled(named, now))
       }
       runs = calls.fold(_tab().now.runs, (runs, (id, name, input, summary)) -> {
         called = if Outcome.startsAgent(name) {
@@ -1708,7 +1627,7 @@ _prompted[Working](Prompt prompt) {
   })
   if isTop {
     ids = results.map(((ToolUseId(id), _, _)) -> id)
-    _live((live) -> live.toolsReturned(ids, now))
+    Talk.live((live) -> live.toolsReturned(ids, now))
     // What a tool tells as data is of its one result.
     outcome = if results.length() == 1 { prompt.outcome } else { None }
     transcript = Talking.now().transcript
@@ -1770,13 +1689,13 @@ _writing[Working](Option<ToolUseId> parent, Written written) {
     match written {
       MessageBegan(...) -> {
         _setWorking(True)
-        _live((live) -> live.messageBegan(now))
+        Talk.live((live) -> live.messageBegan(now))
       },
-      BlockBegan(block, ...) -> _live((live) -> live.blockBegan(block, now)),
-      Claude.TextCame(text, ...) -> _live((live) -> live.wrote(text)),
-      ThinkingCame(text) -> _live((live) -> live.thought(text)),
-      InputCame(json) -> _live((live) -> live.wrote(json)),
-      TokensCounted(tokens) -> _live((live) -> live.tokensCounted(tokens))
+      BlockBegan(block, ...) -> Talk.live((live) -> live.blockBegan(block, now)),
+      Claude.TextCame(text, ...) -> Talk.live((live) -> live.wrote(text)),
+      ThinkingCame(text) -> Talk.live((live) -> live.thought(text)),
+      InputCame(json) -> Talk.live((live) -> live.wrote(json)),
+      TokensCounted(tokens) -> Talk.live((live) -> live.tokensCounted(tokens))
     }
   }
   message = _tab().written.get(parent)

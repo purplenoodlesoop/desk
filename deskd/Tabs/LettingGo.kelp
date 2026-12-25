@@ -1,0 +1,45 @@
+/// How far what a session said is not needed again: the next deskd finds it in the file of the
+/// conversation.
+///
+/// A turn that has ended is there, also when the next one has begun with its end. In a long turn, or
+/// while something runs behind, it is what was said before a message of some seconds ago.
+
+import Border.Claude (Mark)
+import Std.Time (Instant)
+import Tabs.Standing (Standing)
+
+/// Somewhere in what was said, and how it stood there.
+type Place(Mark mark, Instant at, Option<Standing> standing)
+
+type LettingGo(
+  /// The next that is let go, once the file has it.
+  Option<Place> next,
+  /// How it stood at the last one that was.
+  Option<Standing> standing,
+  /// Up to where nothing is needed again, as soon as that is remembered.
+  Option<Mark> over
+)
+
+LettingGo nothing = LettingGo(next = None, standing = None, over = None)
+
+/// So much has been said now. `isOver` when all of it is in the file, `isClear` when no question waits,
+/// and `isBetween` when Claude has nothing half said.
+LettingGo comesTo(LettingGo before, Place here, Bool isOver, Bool isClear, Bool isBetween) {
+  if isOver && isClear {
+    _until(here)
+  } else {
+    after = match before.next {
+      Some(place) if place.at.add(Time.seconds(20)) <= here.at -> _until(place),
+      else -> before
+    }
+    if after.next == None && isClear && isBetween {
+      LettingGo(...after, next = Some(here))
+    } else {
+      after
+    }
+  }
+}
+
+LettingGo _until(Place place) {
+  LettingGo(next = None, standing = place.standing, over = Some(place.mark))
+}

@@ -5,11 +5,11 @@
 import Agents.Commands (Process)
 import Agents.Consent (Consent)
 import Agents.Judge (Action, Verdict)
-import Agents.Registry (Known, Spec)
-import Agents.Reported (Model, Reasoning, Reported)
+import Agents.Registry (Known)
+import Agents.Reported (Reasoning, Reported)
 import Agents.Starting (Before, Begun, Plan)
-import Border.Agents (AgentError, AgentId, AgentSaid, AgentSessionId, Choice, Chunk, Launch, Part, PermissionAnswer, PermissionId, PermissionOption, PermissionQuestion, PlanStatus, StopReason, ToolNews, Update)
-import Border.Claude (Effort, WrittenBlock)
+import Border.Agents (AgentError, AgentId, AgentSaid, AgentSessionId, Choice, Chunk, Launch, Part, PermissionAnswer, PermissionId, PermissionQuestion, PlanStatus, StopReason, ToolNews, Update)
+import Border.Claude (WrittenBlock)
 import Border.Message
 import Border.Tab (TabId)
 import Conversation.Fields
@@ -32,9 +32,11 @@ import Std.String
 import Std.Time (Clock, Duration, Instant)
 import Tabs.AgentTools
 import Tabs.Asked (CallId, Decision, News, Paging, Request)
-import Tabs.Memory (Context, Memory, Refused, Running, Turn)
+import Tabs.Judged
+import Tabs.Memory (Context, Memory, Running, Turn)
 import Tabs.Snapshot (Snapshot)
 import Tabs.Talk (Talk, Talking)
+import Tabs.Wanted (Wanted)
 
 /// What it wants done.
 type Wish =
@@ -145,8 +147,6 @@ type _Text(WrittenBlock kind, String id, Option<String> message, String text)
 opaque type AgentTab(
   Setup setup,
   Talk talk,
-  /// Whether its tools run unasked, as whoever opened it said.
-  Bool isTrusting,
   _Phase phase,
   /// What the next deskd has to know of its agent.
   Memory memory,
@@ -161,8 +161,7 @@ opaque type AgentTab(
   Bool isCut,
   /// The agent's own model is waited for, which it lists late.
   Bool awaitsModels,
-  Option<String> model,
-  Option<String> effort,
+  Wanted wanted,
   String mode,
   Option<_Text> text,
   /// The conversation of before has been read, if it was kept.
@@ -186,7 +185,6 @@ AgentTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Opti
   AgentTab(
     setup,
     talk = Talk.new(setup.id, session, queue, draft, memory.any((one) -> one.isHeld)),
-    isTrusting = Registry.isTrusting(session.permissionMode),
     phase = if memory == None { _Closed } else { _Returning },
     memory = memory.getOr(Empty.empty()),
     line = 0,
@@ -196,8 +194,11 @@ AgentTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Opti
     skipsReplay = False,
     isCut = session.isRunning && memory == None,
     awaitsModels = False,
-    model = session.model,
-    effort = session.effort,
+    wanted = Wanted(
+      isTrusting = Registry.isTrusting(session.permissionMode),
+      model = session.model,
+      effort = session.effort
+    ),
     mode = session.permissionMode.getOr("default"),
     text = None,
     isRecalled = False,
@@ -434,13 +435,13 @@ TurnState _turn(AgentTab tab) {
 
 Wire.ClaudeTabState state[Around](AgentTab tab) {
   agent = Around.agent()
-  hasModes = tab.isTrusting || agent.any((one) -> one.spec.judge != None)
+  hasModes = tab.wanted.isTrusting || agent.any((one) -> one.spec.judge != None)
   Snapshot.state(Snapshot(
     tab = tab.setup.id,
     session = tab.talk.session.id,
     turn = tab._turn(),
-    model = _or(tab.memory.reported.map((told) -> told.model.value), tab.model),
-    effort = tab._effortShown(agent),
+    model = _or(tab.memory.reported.map((told) -> told.model.value), tab.wanted.model),
+    effort = tab.wanted.effortShown(agent, tab.memory, tab.isOpen()),
     mode = if hasModes { Some(tab.mode) } else { None },
     context = tab.memory.context.map((Context(used, most)) -> (used, most)),
     servers = [],
@@ -482,65 +483,8 @@ _tellChanges[_Working](AgentTab before, Bool isDue) {
   if isDue || state != before.state() { Talking.tell(StateIs(state)) }
 }
 
-_live[_Working](Liveness fn(Liveness) change) {
-  Talking.now().liveness.forEach((live) ->
-    Talking.change((talk) -> Talk(...talk, liveness = Some(change(live))))
-  )
-}
-
 _setWorking[_Working](Bool isWorking) {
   if Talk.works(isWorking) && !isWorking { _learn((memory) -> Memory(...memory, turn = None)) }
-}
-
-// The model and the effort
-
-// The agent, when the tab's model and effort are on its command line.
-Option<Spec> _flagged(AgentTab tab, Option<Known> agent) {
-  agent.flatMap((known) -> {
-    mode = if tab.isTrusting { Some("bypassPermissions") } else { None }
-    if Registry.isByFlags(known.spec, mode) { Some(known.spec) } else { None }
-  })
-}
-
-// What a start would give it on its command line now.
-(Option<String>, Option<String>) _startsWith(AgentTab tab, Option<Known> agent) {
-  spec = tab._flagged(agent)
-  model = spec.flatMap((one) -> one.modelFlag).flatMap((_) -> tab.model)
-  effort = spec.flatMap((one) -> one.effortFlag.flatMap((_) -> _or(tab.effort, one.effort)))
-  (model, effort)
-}
-
-// Whether it runs with another model or effort than the tab is to have, which only a start gives it.
-Bool _isDue(AgentTab tab, Option<Known> agent) {
-  (model, effort) = tab._startsWith(agent)
-  changesModel = tab.memory.reported.any((told) -> told.choice != None)
-  tab.isOpen() &&
-    tab.memory.running.any((running) ->
-      running.effort != effort || (!changesModel && running.model != model)
-    )
-}
-
-// The efforts that a tab with flags may take: those that its agent told of.
-Array<String> _flagEfforts(AgentTab tab, Option<Known> agent) {
-  if tab._flagged(agent).any((spec) -> spec.effortFlag != None) {
-    tab.memory.reasoning.map((told) -> told.efforts).getOr([])
-  } else {
-    []
-  }
-}
-
-Option<String> _effortShown(AgentTab tab, Option<Known> agent) {
-  (_, started) = tab._startsWith(agent)
-  told = tab.memory.reported.flatMap((one) -> one.effort).map((one) -> one.current)
-  if !tab.isOpen() {
-    _or(tab.effort, agent.flatMap((known) -> known.spec.effort))
-  } else if told != None {
-    told
-  } else if tab._isDue(agent) {
-    started
-  } else {
-    _or(tab.memory.reasoning.map((one) -> one.effort), started)
-  }
 }
 
 // How an agent starts and ends
@@ -563,7 +507,11 @@ _admitWaiting[_Working]() {
     else -> False
   })
   if tab.choosing.isEmpty() {
-    if needsNew && tab._isDue(Around.agent()) && !tab.talk.isWorking && tab.runs.isEmpty() {
+    if needsNew &&
+      tab.isOpen() &&
+      tab.wanted.needsStart(Around.agent(), tab.memory) &&
+      !tab.talk.isWorking &&
+      tab.runs.isEmpty() {
       State.update((one) -> AgentTab(...one, phase = _Closed))
       _do(Stop)
       _start()
@@ -590,8 +538,10 @@ _admit[_Working](_Entry entry) {
     },
     _SetsModel(call, model) -> _setsModel(call, model),
     _SetsEffort(call, effort) -> _setsEffort(call, effort),
-    _ListsModels(call) ->
-      Talk.answer(call, Ok(Asked.Models(Some(_tab()._offered(Around.agent()))))),
+    _ListsModels(call) -> Talk.answer(
+      call,
+      Ok(Asked.Models(Some(_tab().wanted.offered(Around.agent(), _tab().memory))))
+    ),
     _Reads(call, paging) -> _page(call, paging),
     _Answers(call) -> Talk.done(call)
   }
@@ -628,7 +578,7 @@ _begin[_Working](Map<String, String> environment) {
       _fail("${spec.name} (${spec.command}) was not found on deskd's PATH", False),
     Some(agent) -> {
       tab = _tab()
-      (model, effort) = tab._startsWith(Some(agent))
+      (model, effort) = tab.wanted.atStart(Some(agent))
       number = tab.memory.number + 1
       key = Ids.uuid()
       State.update((one) -> AgentTab(
@@ -652,12 +602,7 @@ _begin[_Working](Map<String, String> environment) {
       ))
       launch = Launch(
         program = agent.path.getOr(""),
-        arguments = Registry.arguments(
-          agent.spec,
-          model,
-          effort,
-          if tab.isTrusting { Some("bypassPermissions") } else { None }
-        ),
+        arguments = Registry.arguments(agent.spec, model, effort, tab.wanted.mode()),
         folder = tab.setup.folder,
         environment,
         isHeld = True
@@ -701,7 +646,7 @@ _begun[_Working](Begun begun) {
     },
     WasNone | IsLoaded -> ()
   }
-  (model, effort) = tab._startsWith(agent)
+  (model, effort) = tab.wanted.atStart(agent)
   running = Running(
     agent = begun.agent,
     session = session.id,
@@ -725,8 +670,8 @@ _begun[_Working](Begun begun) {
   if _tab().phase == _Starting(isBegun = True) {
     Talk.store((stored) -> Layout.Session(...stored, id = Some(id)))
     usual = if begun.before == IsLoaded { None } else { agent.flatMap((one) -> one.spec.model) }
-    wanted = _or(tab.model, usual)
-    isLive = agent.any((one) -> one.spec.liveArgs != None) && tab._flagged(agent) == None
+    wanted = _or(tab.wanted.model, usual)
+    isLive = agent.any((one) -> one.spec.liveArgs != None) && tab.wanted.flagged(agent) == None
     isThere =
       _tab().memory.reported.any((one) -> one.models.any((each) -> Some(each.value) == wanted))
     choosing = _Choosing(model = wanted, next = _TheModel, call = None)
@@ -879,10 +824,10 @@ _choose[_Working]() {
   match (tab.choosing, tab.memory.running) {
     ([choosing, ...rest], Some(running)) -> {
       (choice, next) = match choosing.next {
-        _TheModel -> (tab._modelChoice(choosing.model), _TheEffort),
+        _TheModel -> (Wanted.modelChoice(tab.memory, choosing.model), _TheEffort),
         _TheEffort -> {
-          level = _or(tab.effort, Around.agent().flatMap((agent) -> agent.spec.effort))
-          (tab._effortChoice(level), _Nothing)
+          level = _or(tab.wanted.effort, Around.agent().flatMap((agent) -> agent.spec.effort))
+          (Wanted.effortChoice(tab.memory, level), _Nothing)
         },
         _Nothing -> (None, _Nothing)
       }
@@ -898,26 +843,6 @@ _choose[_Working]() {
       }
     },
     else -> ()
-  }
-}
-
-Option<(String, String)> _modelChoice(AgentTab tab, Option<String> model) {
-  tab.memory.reported.flatMap((reported) -> {
-    wanted = reported.models.find((one) -> Some(one.value) == model)
-    match (reported.choice, wanted) {
-      (Some(choice), Some(one))
-          if one.value != reported.model.value && !Reported.isAnthropics(one) ->
-        Some((choice, one.value)),
-      else -> None
-    }
-  })
-}
-
-Option<(String, String)> _effortChoice(AgentTab tab, Option<String> level) {
-  match (tab.memory.reported.flatMap((reported) -> reported.effort), level) {
-    (Some(effort), Some(wanted)) if effort.current != wanted && effort.levels.contains(wanted) ->
-      Some((effort.choice, wanted)),
-    else -> None
   }
 }
 
@@ -955,14 +880,14 @@ _setsModel[_Working](CallId call, String value) {
   agent = Around.agent()
   choice =
     tab.memory.reported.flatMap((reported) -> reported.models.find((one) -> one.value == value))
-  takesFlag = tab._flagged(agent).any((spec) -> spec.modelFlag != None)
+  takesFlag = tab.wanted.flagged(agent).any((spec) -> spec.modelFlag != None)
   canChange = tab.memory.reported.any((reported) -> reported.choice != None)
   match choice {
     Some(model) if canChange || takesFlag -> if Reported.isAnthropics(model) {
       why = Reported.refusal(_name(), model).split("\n").get(0).getOr("")
       Talk.answer(call, Err(NotNow(why)))
     } else {
-      State.update((one) -> AgentTab(...one, model = Some(value)))
+      State.update((one) -> AgentTab(...one, wanted = Wanted(...one.wanted, model = Some(value))))
       Talk.store((session) -> Layout.Session(...session, model = Some(value)))
       _change(call, Some(value), canChange)
     },
@@ -973,9 +898,9 @@ _setsModel[_Working](CallId call, String value) {
 _setsEffort[_Working](CallId call, String value) {
   tab = _tab()
   own = tab.memory.reported.flatMap((reported) -> reported.effort).map((effort) -> effort.levels)
-  levels = own.getOr(tab._flagEfforts(Around.agent()))
+  levels = own.getOr(tab.wanted.flagEfforts(Around.agent(), tab.memory))
   if levels.contains(value) {
-    State.update((one) -> AgentTab(...one, effort = Some(value)))
+    State.update((one) -> AgentTab(...one, wanted = Wanted(...one.wanted, effort = Some(value))))
     Talk.store((session) -> Layout.Session(...session, effort = Some(value)))
     _change(call, None, own != None)
   } else if levels.isEmpty() {
@@ -998,24 +923,6 @@ _change[_Working](CallId call, Option<String> model, Bool isLive) {
 
 Refusal _notHere[_Working](String what) {
   Invalid("${_name()} tabs have no ${what}")
-}
-
-Array<Claude.Model> _offered(AgentTab tab, Option<Known> agent) {
-  usual = tab._flagEfforts(agent)
-  match tab.memory.reported {
-    None -> [],
-    Some(reported) -> reported.models
-      .filter((model) -> !Reported.isAnthropics(model))
-      .map((model) -> {
-        efforts = if reported.choice == None { usual } else { model.efforts }
-        Claude.Model(
-          value = model.value,
-          name = model.name,
-          description = "",
-          efforts = efforts.filterMap(Textual.parse)
-        )
-      })
-  }
 }
 
 // What is asked of it
@@ -1074,7 +981,7 @@ _stopRun[_Working](CallId call, String run) {
 }
 
 _setMode[_Working](CallId call, String mode) {
-  if _tab().isTrusting {
+  if _tab().wanted.isTrusting {
     why = "The program that opened this tab lets its tools run unasked"
     Talk.answer(call, Err(NotNow(why)))
   } else if !Around.agent().any((agent) -> agent.spec.judge != None) {
@@ -1352,12 +1259,12 @@ _chunk[_Working](WrittenBlock kind, Chunk chunk) {
           AgentTab(...tab, text = Some(_Text(kind, id, message = chunk.message, text = chunk.text)))
         )
         _show(id, content(chunk.text))
-        if kind != WritesOther { _live((live) -> live.blockBegan(kind, now)) }
+        if kind != WritesOther { Talk.live((live) -> live.blockBegan(kind, now)) }
       }
     }
     match kind {
-      WritesText -> _live((live) -> live.wrote(chunk.text)),
-      WritesThinking -> _live((live) -> live.thought(chunk.text)),
+      WritesText -> Talk.live((live) -> live.wrote(chunk.text)),
+      WritesThinking -> Talk.live((live) -> live.thought(chunk.text)),
       else -> ()
     }
   }
@@ -1370,9 +1277,9 @@ _tool[_Working](ToolNews news) {
   call = AgentTools.told(before, news)
   _show(news.id, ContentToolCall(toolCall = call))
   if call.done {
-    _live((live) -> live.toolsReturned([call.toolUseId], now))
+    Talk.live((live) -> live.toolsReturned([call.toolUseId], now))
   } else if before == None || !AgentTools.isSettled(news.status) {
-    _live((live) -> live.toolsCalled([(call.toolUseId, call.name, call.summary)], now))
+    Talk.live((live) -> live.toolsCalled([(call.toolUseId, call.name, call.summary)], now))
   }
 }
 
@@ -1414,7 +1321,7 @@ _isAskedBy[_Working](_Question question) {
     ()
   } else if isShown {
     _waitsFor(id, question)
-  } else if tab.isTrusting {
+  } else if tab.wanted.isTrusting {
     // Nobody is there, so what needs a person is refused and never waited for.
     _reply(question, !Consent.isForAPerson(asked), None)
   } else {
@@ -1438,49 +1345,21 @@ Option<Known> _judge[_Working]() {
   }
 }
 
-String _inputOf(PermissionQuestion question) {
-  match question.tool.input {
-    None | Some(JsonNull) -> "",
-    Some(input) -> Fields.pretty(input)
-  }
-}
-
 _judgeIt[_Working](Known agent, _Question wanted) {
   question = wanted.asked
-  consent = Consent.parse(question.meta)
   tab = _tab()
   notes = agent.spec.judge.fold([], (_, judge) -> judge.notes)
   folders = notes.map((folder) -> "${Around.home()}/${folder}")
-  needsNoWord = consent.any((asked) -> {
-    isItsFolder =
-      asked.isOrdinary &&
-      asked.capability == "fs_read" &&
-      asked.resource == "." &&
-      question.tool.id == tab.memory.cleared
-    asked.isInProject() || asked.isInNotes(folders) || isItsFolder
-  })
-  if needsNoWord {
+  if Judged.needsNoWord(question, folders, tab.memory.cleared) {
     _reply(wanted, True, None)
   } else {
-    prompts = tab.talk.transcript.prompts()
-    prompted = prompts.length()
+    transcript = tab.talk.transcript
+    prompted = transcript.prompts().length()
     // A new message of the owner's begins the count again.
     if prompted != tab.memory.prompted {
       _learn((memory) -> Memory(...memory, prompted, refusals = 0))
     }
-    given = _inputOf(question)
-    call = tab.talk.transcript.call(Message.ToolUseId(question.tool.id))
-    input = if given == "" { call.map((one) -> one.inputJson).getOr("") } else { given }
-    command = consent.flatMap((asked) -> asked.command).getOr("")
-    whole = String.join([command, input].filter((part) -> part != ""), "\n\nCalled with: ")
-    action = Action(
-      tool = consent.map((asked) -> asked.tool).getOr(question.tool.title.getOr("a tool")),
-      input = whole,
-      folder = tab.setup.folder,
-      wanted = prompts.slice(0, 3).reverse(),
-      refused = tab.memory.refused.filter((one) -> one.at == prompted - 1).map((one) -> one.input),
-      namesSecret = Consent.mayHoldSecret(consent, whole)
-    )
+    action = Judged.action(question, transcript, tab.setup.folder, tab.memory.refused)
     State.update((one) ->
       AgentTab(...one, judged = one.judged.insert(question.id, (wanted, action, prompted)))
     )
@@ -1494,8 +1373,8 @@ _isJudged[_Working](PermissionId id, Verdict verdict) {
   tab.judged
     .get(id)
     .forEach(((question, action, prompted)) -> {
-      model = Around.agent().flatMap((agent) -> agent.spec.judge)
-      name = model.map((judge) -> judge.name).getOr("")
+      judge = Around.agent().flatMap((agent) -> agent.spec.judge)
+      name = judge.map((one) -> one.name).getOr("")
       remark = "${name}: ${verdict.reason}"
       if _judge() == None {
         _askOwner(question, remark)
@@ -1504,50 +1383,16 @@ _isJudged[_Working](PermissionId id, Verdict verdict) {
         _remark(question, remark, True)
         _reply(question, True, None)
       } else {
-        refusals = _tab().memory.refusals + 1
-        refused = _tab().memory.refused ++ [Refused(input = action.input, at = prompted)]
-        count = refused.length()
-        // The agent is stuck, or the judge is wrong. One is enough where the owner answered to one.
-        isEnough = refusals >= 3 || !action.refused.isEmpty()
-        _learn((memory) -> Memory(
-          ...memory,
-          refusals = if isEnough { 0 } else { refusals },
-          refused = refused.slice(count - 3, count)
-        ))
+        (isEnough, memory) = Judged.refuse(_tab().memory, action, prompted)
+        _learn((_) -> memory)
         if isEnough {
           _askOwner(question, remark)
         } else {
           _remark(question, remark, False)
-          _reply(question, False, Some(_refusal(name, verdict.reason)))
+          _reply(question, False, Some(Judged.refusal(name, verdict.reason)))
         }
       }
     })
-}
-
-String _refusal(String judge, String reason) {
-  why = _withoutEnd(reason)
-  "It was not the user who refused this but ${judge}, the automatic safety check: ${why}. " ++
-    "Do not try to get round the check. Take a safer way if there is one, or go on without this. " ++
-    "If you need it, end your answer with what you want to do and why; once the user agrees in the " ++
-    "chat, do it again."
-}
-
-String _withoutEnd(String text) {
-  match text.trim().stripSuffix(".") {
-    Some(shorter) -> _withoutEnd(shorter),
-    None -> text.trim()
-  }
-}
-
-// What is asked, with the file that it is about: Kiro's own title is only "Read File".
-String _titleOf(AgentTab tab, PermissionQuestion question) {
-  call = tab.talk.transcript.call(Message.ToolUseId(question.tool.id))
-  title = question.tool.title.getOr(call.map((one) -> one.summary).getOr(""))
-  match Consent.parse(question.meta) {
-    Some(consent) if consent.isOfFile() && !title.contains(consent.resource) ->
-      "${title}: ${consent.resource}",
-    else -> title
-  }
 }
 
 // A line of what the judge said, and why.
@@ -1559,7 +1404,7 @@ _remark[_Working](_Question question, String remark, Bool isAllowed) {
       requestId,
       toolName = remark,
       inputJson = "",
-      summary = _tab()._titleOf(question.asked),
+      summary = Judged.title(question.asked, Talking.now().transcript),
       answered = True,
       allowed = isAllowed
     ))
@@ -1569,17 +1414,16 @@ _remark[_Working](_Question question, String remark, Bool isAllowed) {
 _askOwner[_Working](_Question wanted, String remark) {
   question = wanted.asked
   tab = _tab()
+  transcript = tab.talk.transcript
   requestId = tab._idOf(wanted.line)
-  call = tab.talk.transcript.call(Message.ToolUseId(question.tool.id))
-  input = _inputOf(question)
-  name = _or(question.tool.name, call.map((one) -> one.name)).getOr("Tool")
-  parts = [tab._titleOf(question), remark].filter((part) -> part != "")
+  known = Judged.call(question, transcript).map((one) -> one.name)
+  parts = [Judged.title(question, transcript), remark].filter((part) -> part != "")
   _show(
     requestId,
     Permission(permission = Wire.PermissionRequest(
       requestId,
-      toolName = name,
-      inputJson = if input == "" { call.map((one) -> one.inputJson).getOr("") } else { input },
+      toolName = question.tool.name.getOr(known.getOr("Tool")),
+      inputJson = Judged.input(question, transcript),
       summary = String.join(parts, "\n\n"),
       answered = False,
       allowed = False

@@ -86,6 +86,11 @@ Bool works[Talking, Clock](Bool isWorking) {
   }
 }
 
+/// Something has happened in the turn, if one runs.
+live[Talking](Liveness fn(Liveness) change) {
+  Talking.change((talk) -> Talk(...talk, liveness = talk.liveness.map(change)))
+}
+
 /// `isAsking` when something waits for the owner.
 TurnState turn(Talk talk, Bool isAsking) {
   if isAsking {

@@ -1,0 +1,101 @@
+/// What an agent asks to do, as its judge and the owner read it, and what follows from a no.
+
+import Agents.Consent
+import Agents.Judge (Action)
+import Border.Agents (PermissionQuestion)
+import Border.Message (ToolUseId)
+import Conversation.Fields
+import Conversation.Transcript (Transcript)
+import Desk.V1.Claude as Wire (ToolCall)
+import Std.Json (Json)
+import Std.String
+import Tabs.Memory (Memory, Refused)
+
+/// Whether it is so ordinary that nobody has to look at it. `folders` hold notes written for the agent, and
+/// `cleared` is the use of a tool that was allowed last.
+Bool needsNoWord(PermissionQuestion question, Array<String> folders, String cleared) {
+  Consent.parse(question.meta).any((asked) -> {
+    isItsFolder =
+      asked.isOrdinary &&
+      asked.capability == "fs_read" &&
+      asked.resource == "." &&
+      question.tool.id == cleared
+    asked.isInProject() || asked.isInNotes(folders) || isItsFolder
+  })
+}
+
+/// What the judge reads of it.
+Action action(
+  PermissionQuestion question,
+  Transcript transcript,
+  String folder,
+  Array<Refused> refused
+) {
+  consent = Consent.parse(question.meta)
+  prompts = transcript.prompts()
+  command = consent.flatMap((asked) -> asked.command).getOr("")
+  parts = [command, input(question, transcript)].filter((part) -> part != "")
+  input = String.join(parts, "\n\nCalled with: ")
+  Action(
+    tool = consent.map((asked) -> asked.tool).getOr(question.tool.title.getOr("a tool")),
+    input,
+    folder,
+    wanted = prompts.slice(0, 3).reverse(),
+    refused = refused.filter((one) -> one.at == prompts.length() - 1).map((one) -> one.input),
+    namesSecret = Consent.mayHoldSecret(consent, input)
+  )
+}
+
+/// The judge said no when the owner had sent so many messages. Whether that is enough and the owner is
+/// asked, since the agent is stuck, or the judge is wrong. One is enough where the owner answered to one.
+(Bool, Memory) refuse(Memory memory, Action action, Int prompted) {
+  refusals = memory.refusals + 1
+  refused = memory.refused ++ [Refused(input = action.input, at = prompted)]
+  isEnough = refusals >= 3 || !action.refused.isEmpty()
+  after = Memory(
+    ...memory,
+    refusals = if isEnough { 0 } else { refusals },
+    refused = refused.slice(refused.length() - 3, refused.length())
+  )
+  (isEnough, after)
+}
+
+/// What the agent is told then.
+String refusal(String judge, String reason) {
+  "It was not the user who refused this but ${judge}, the automatic safety check: " ++
+    "${_withoutEnd(reason)}. " ++
+    "Do not try to get round the check. Take a safer way if there is one, or go on without this. " ++
+    "If you need it, end your answer with what you want to do and why; once the user agrees in the " ++
+    "chat, do it again."
+}
+
+String _withoutEnd(String text) {
+  match text.trim().stripSuffix(".") {
+    Some(shorter) -> _withoutEnd(shorter),
+    None -> text.trim()
+  }
+}
+
+/// The use of a tool that it is about, as the conversation has it.
+Option<ToolCall> call(PermissionQuestion question, Transcript transcript) {
+  transcript.call(ToolUseId(question.tool.id))
+}
+
+/// What the tool is given.
+String input(PermissionQuestion question, Transcript transcript) {
+  match question.tool.input {
+    None | Some(JsonNull) -> call(question, transcript).map((one) -> one.inputJson).getOr(""),
+    Some(input) -> Fields.pretty(input)
+  }
+}
+
+/// What is asked, with the file that it is about: Kiro's own title is only "Read File".
+String title(PermissionQuestion question, Transcript transcript) {
+  known = call(question, transcript).map((one) -> one.summary).getOr("")
+  title = question.tool.title.getOr(known)
+  match Consent.parse(question.meta) {
+    Some(consent) if consent.isOfFile() && !title.contains(consent.resource) ->
+      "${title}: ${consent.resource}",
+    else -> title
+  }
+}
