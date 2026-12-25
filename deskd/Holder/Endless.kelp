@@ -16,7 +16,7 @@ Chan<a> before[Async](Chan<a> listener) {
   entrance
 }
 
-type _Step<a> = _Came(a) | _NoMore | _Taken | _Left
+type _Step<a> = _Came(a) | _NoMore | _Taken(Int number) | _Left
 
 _pass[Async](Chan<a> entrance, Chan<a> listener, SortedMap<Int, a> waiting, Int last) {
   coming = entrance.onReceive((next) -> match next {
@@ -25,24 +25,17 @@ _pass[Async](Chan<a> entrance, Chan<a> listener, SortedMap<Int, a> waiting, Int 
   })
   going = waiting
     .first()
-    .fold([], (_, (_, value)) ->
-      [listener.onSend(value, (isThere) -> if isThere { _Taken } else { _Left })]
+    .fold([], (_, (number, value)) ->
+      [listener.onSend(value, (isThere) -> if isThere { _Taken(number) } else { _Left })]
     )
   match Chan.select([coming] ++ going) {
     _Came(value) -> _pass(entrance, listener, waiting.insert(last + 1, value), last + 1),
-    _Taken -> _pass(entrance, listener, _rest(waiting), last),
+    _Taken(number) -> _pass(entrance, listener, waiting.remove(number), last),
     _Left -> (),
     _NoMore -> {
       _ = waiting.values().all((value) -> listener.offer(value))
       listener.close()
     }
-  }
-}
-
-SortedMap<Int, a> _rest(SortedMap<Int, a> waiting) {
-  match waiting.first() {
-    Some((number, _)) -> waiting.remove(number),
-    None -> waiting
   }
 }
 

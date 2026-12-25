@@ -58,28 +58,15 @@ Talk far[Go, Async, Clock, Starter](
 ) {
   talk = _talk()
   Task.start(() -> {
-    Result<RpcError, ()> ended = try(() -> {
-      connection = reach.found()
-      isLeft = Chan.make(0)
-      // It ends by the end of what is asked, and not with its task, so that what was asked last
-      // arrives.
-      Task.uncancelled(() -> Task.race(
-        () -> connection.exchange(
-          Wire.holderAttachProgram,
-          Reach.options,
-          (send) -> {
-            send(AttachProgramRequest(ask = Some(Start(start = _start(name, program, expendable)))))
-            talk.asks.forEach((asked) -> send(AttachProgramRequest(ask = Some(_ask(asked)))))
-            isLeft.close()
-          },
-          (answer) -> answer.news.flatMap(_news).forEach((news) -> talk.news.send(Ok(news)))
-        ),
-        () -> {
-          _ = isLeft.receive()
-          Task.sleep(Time.seconds(1))
-        }
-      ))
-    })
+    Result<RpcError, ()> ended = try(() -> reach.exchange(
+      Wire.holderAttachProgram,
+      (send) -> {
+        say = (Ask ask) -> send(AttachProgramRequest(ask = Some(ask)))
+        say(Start(start = _start(name, program, expendable)))
+        talk.asks.forEach((asked) -> say(_ask(asked)))
+      },
+      (answer) -> answer.news.flatMap(_news).forEach((news) -> talk.news.send(Ok(news)))
+    ))
     match ended {
       Ok(_) -> (),
       Err(error) -> talk.news.send(Err(error.message))
