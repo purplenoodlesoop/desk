@@ -61,9 +61,11 @@ Desk _desk[Async]() {
     shell = "/bin/sh",
     environment = Empty.empty(),
     defaults = Defaults(model = None, effort = None),
-    patience = Rest.owners
+    patience = Rest.owners,
+    package = "/deskd",
+    checkAfter = Time.minutes(3)
   )
-  Desk.new(given, stored, Empty.empty(), [], Empty.empty())
+  Desk.new(given, stored, Empty.empty(), [], Empty.empty(), Empty.empty())
 }
 
 a _deciding[Async, r](a fn[Deciding, r]() action) {
@@ -97,8 +99,9 @@ Array<Work> _works[State<Desk>, Async]() {
 }
 
 _opens[Deciding](TabId id) {
-  outcome =
-    ClaudeTab.Opens(Ok(Opened(account = Some(Worlds.subscription), models = [], found = None)))
+  outcome = ClaudeTab.Opens(
+    Ok(Opened(account = Some(Worlds.subscription), models = [], tellsOpen = True, found = None))
+  )
   [
     ClaudeTab.Shown,
     ClaudeTab.ReadyTo(host = Ok(Worlds.host)),

@@ -4,7 +4,7 @@
 
 import Agents.Registry (Known)
 import Border.Agents (AgentId, PermissionId)
-import Border.Claude (Model)
+import Border.Claude as Border (Heard, Model)
 import Border.Tab (TabId)
 import Desk.V1.Claude as WireClaude (ClaudeTabState)
 import Desk.V1.Events as Events (Kind)
@@ -19,6 +19,7 @@ import Layout.Workspace (Project, Session, Tab, Workspace)
 import Lib.Sqlite
 import Refusal (Refusal)
 import State.Store (Store, Stored)
+import Status.Checks (Checks)
 import Status.Usage (Usage)
 import Std.Array
 import Std.Chan (Chan)
@@ -46,7 +47,11 @@ type Given(
   /// The model and the effort of Claude tabs without a choice.
   Defaults defaults,
   /// How long a session of the owner's keeps its process that does nothing.
-  Duration patience
+  Duration patience,
+  /// The package of this deskd.
+  String package,
+  /// How long after the start it is looked whether Claude Code is to be checked.
+  Duration checkAfter
 )
 
 type Desk(
@@ -79,6 +84,9 @@ type Desk(
   Option<Instant> reset,
   /// The first account has been seen, and with it the limits are asked for.
   Bool areLimitsAsked,
+  Checks checks,
+  /// What the sessions say by which Claude Code is checked.
+  Chan<(Border.Session, Heard)> trials,
   Bool isStopping,
   /// The number of the session that each tab has outside now.
   Map<TabId, Int> sessions,
@@ -105,6 +113,8 @@ type Work =
   | ForAgent(TabId tab, AgentTab.Wish wish)
   /// Keeps what may call the sessions, as it is now.
   | KeepTies
+  /// Keeps what is known of the checks, as it is now.
+  | KeepChecks
   /// A judge only reads what it is given, and may do nothing itself.
   | RefuseJudge(AgentId judge, PermissionId question)
   /// Asks for the limits, after a while.
@@ -121,7 +131,8 @@ Desk new[Async](
   Stored stored,
   Set<TabId> kept,
   Array<String> typed,
-  Map<TabId, Remembered> ties
+  Map<TabId, Remembered> ties,
+  Checks checks
 ) {
   (turn, listing) = (Chan.make(1), Chan.make(1))
   turn.send(())
@@ -147,6 +158,8 @@ Desk new[Async](
     listed = None,
     reset = None,
     areLimitsAsked = False,
+    checks,
+    trials = Chan.make(4096),
     isStopping = False,
     sessions = Empty.empty(),
     callers = Empty.empty(),

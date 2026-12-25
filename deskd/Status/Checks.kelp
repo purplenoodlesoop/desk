@@ -1,0 +1,206 @@
+/// When Claude Code is checked against what desk needs of it, and what of that the owner is told: once
+/// for each version on a machine, since a check says something to Claude.
+///
+/// A check that could not run found nothing out. It is made again later, and after a day the owner is
+/// told that too. What the owner has dismissed on one device is dismissed on all.
+
+import Desk.V1.Status as Wire (ClaudeCheck, ClaudeNews)
+import Std.Array
+import Std.String
+import Std.Time (Duration, Instant)
+
+type Checks(
+  /// The last check that came to its end.
+  Option<Checked> last,
+  Option<Waiting> waiting,
+  /// Called up by the owner, to see once what a finding looks like.
+  Option<Example> example,
+  /// Of the news that still stand.
+  Array<String> dismissed
+)
+
+type Checked(
+  String id,
+  String version,
+  Instant at,
+  /// The package of deskd that made it. Another one may know better.
+  String deskd,
+  /// What is otherwise than desk needs it, each in a line for people. Empty when all is as expected.
+  Array<String> differences
+)
+
+/// A version that has no check yet that came to its end.
+type Waiting(
+  String id,
+  String version,
+  /// Since when no new version could be checked.
+  Instant since,
+  /// How many checks have said something to Claude.
+  Int asked,
+  Instant next,
+  /// Why the last one could not run. None while the first runs.
+  Option<String> why,
+  /// The owner is told of it.
+  Bool isLong
+)
+
+type Example(String id, Instant at)
+
+instance Empty<Checks> {
+  empty() { Checks(last = None, waiting = None, example = None, dismissed = []) }
+}
+
+/// How a check ended.
+type Outcome =
+  /// It came to its end, and this is otherwise.
+  | Compared(Array<String> differences)
+  /// Nothing can be said of this version: no network, a limit. `hasAsked` when Claude was asked.
+  | CouldNot(String why, Bool hasAsked)
+
+/// Whether this version is to be checked now by this deskd. One that was found wanting is checked again by
+/// another deskd, which may have learned it.
+Bool isDue(Checks checks, String version, String deskd, Instant now) {
+  match (checks.waiting, checks.last) {
+    (Some(waiting), _) if waiting.version == version -> waiting.next <= now,
+    (_, Some(last)) if last.version == version -> last.differences != [] && last.deskd != deskd,
+    else -> True
+  }
+}
+
+/// A check begins. It is noted before anything is said, so that a deskd that is stopped in the middle does
+/// not begin again at once.
+Checks begin(Checks checks, String id, String version, Instant now) {
+  waiting = match checks.waiting {
+    Some(before) if before.version == version -> before,
+    // The owner waits since the first of them.
+    Some(before) -> Waiting(...before, version, asked = 0),
+    None -> Waiting(id, version, since = now, asked = 0, next = now, why = None, isLong = False)
+  }
+  Checks(...checks, waiting = Some(Waiting(...waiting, next = now.add(_shortest))))
+}
+
+Duration _shortest = Time.hours(1)
+
+Checks end(Checks checks, Outcome outcome, String id, String deskd, Instant now) {
+  match outcome {
+    Compared(differences) -> checks.waiting.fold(checks, (_, waiting) -> {
+      version = waiting.version
+      // The same once more is no news.
+      known = match checks.last {
+        Some(before) if before.version == version && before.differences == differences -> before.id,
+        else -> id
+      }
+      last = Checked(id = known, version, at = now, deskd, differences)
+      example = if differences == [] { None } else { checks.example }
+      Checks(...checks, last = Some(last), waiting = None, example)._tidy()
+    }),
+    CouldNot(why, hasAsked) -> {
+      waiting = checks.waiting.map((before) -> {
+        asked = if hasAsked { before.asked + 1 } else { before.asked }
+        Waiting(
+          ...before,
+          asked,
+          next = now.add(_rest(asked)),
+          why = Some(why),
+          isLong = before.since.add(Time.hours(24)) <= now
+        )
+      })
+      Checks(...checks, waiting)
+    }
+  }
+}
+
+// Longer with each that has asked Claude, since that counts towards the plan.
+Duration _rest(Int asked) {
+  Time.hours([1, 1, 2, 4, 8].get(asked).getOr(12))
+}
+
+/// The machine has the version again that was checked last, so none waits any more.
+Checks settle(Checks checks, String version) {
+  if checks.last.any((last) -> last.version == version) {
+    Checks(...checks, waiting = None)._tidy()
+  } else {
+    checks
+  }
+}
+
+/// The owner wants to see what a finding looks like.
+Checks exemplify(Checks checks, String id, Instant now) {
+  Checks(...checks, example = Some(Example(id, at = now)))
+}
+
+/// On all devices.
+Checks dismiss(Checks checks, String id) {
+  Checks(...checks, dismissed = checks.dismissed ++ [id])._tidy()
+}
+
+// A trial that is dismissed is over, and only news that still stands stays dismissed.
+Checks _tidy(Checks checks) {
+  example = checks.example.find((one) -> !checks.dismissed.contains(one.id))
+  left = Checks(...checks, example)
+  standing = left._standing().map((news) -> news.id)
+  Checks(...left, dismissed = left.dismissed.filter((id) -> standing.contains(id)))
+}
+
+/// As the app shows it. None before the first check.
+Option<ClaudeCheck> shown(Checks checks) {
+  if checks == Empty.empty() {
+    None
+  } else {
+    Some(ClaudeCheck(
+      version = checks.last.fold("", (_, last) -> last.version),
+      checkedAt = checks.last.map((last) -> last.at),
+      isAsExpected = checks.last.any((last) -> last.differences == []),
+      waitingVersion = checks.waiting.fold("", (_, waiting) -> waiting.version),
+      waitingFor = checks.waiting.flatMap((waiting) -> waiting.why).getOr(""),
+      news = checks._standing().filter((news) -> !checks.dismissed.contains(news.id))
+    ))
+  }
+}
+
+// The trial first, since the owner has just asked for it.
+Array<ClaudeNews> _standing(Checks checks) {
+  _ofExample(checks) ++ _ofLast(checks) ++ _ofWaiting(checks)
+}
+
+Array<ClaudeNews> _ofExample(Checks checks) {
+  checks.example.fold([], (_, example) -> [
+    ClaudeNews(
+      id = example.id,
+      kind = Wire.ClaudeNewsKindTrial,
+      version = checks.last.fold("", (_, last) -> last.version),
+      since = Some(example.at),
+      findings = ["The end of a turn is not told."]
+    )
+  ])
+}
+
+Array<ClaudeNews> _ofLast(Checks checks) {
+  match checks.last {
+    Some(last) if last.differences != [] -> [
+      ClaudeNews(
+        id = last.id,
+        kind = Wire.ClaudeNewsKindDifferent,
+        version = last.version,
+        since = Some(last.at),
+        findings = last.differences
+      )
+    ],
+    else -> []
+  }
+}
+
+Array<ClaudeNews> _ofWaiting(Checks checks) {
+  match checks.waiting {
+    Some(waiting) if waiting.isLong -> [
+      ClaudeNews(
+        id = waiting.id,
+        kind = Wire.ClaudeNewsKindUnchecked,
+        version = waiting.version,
+        since = Some(waiting.since),
+        findings = waiting.why.fold([], (_, why) -> [why])
+      )
+    ],
+    else -> []
+  }
+}

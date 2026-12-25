@@ -8,6 +8,7 @@ import Border.Terminals (Terminals)
 import Conversation.Queue (PictureKey)
 import Engine.AgentTabs
 import Engine.Asks
+import Engine.Checking
 import Engine.Claudes
 import Engine.Desk (Deciding, Desk)
 import Engine.Doing
@@ -53,6 +54,11 @@ a run[Living, r](a fn[Living, r]() action) {
       Task.start(() ->
         _every(Time.minutes(1), () -> if Claudes.isStopped() { ForClaude.askLimits() })
       )
+      Task.start(() -> {
+        Clock.sleep(Desk.now().given.checkAfter)
+        _safely(Checking.look)
+        _every(Time.minutes(10), Checking.look)
+      })
       Task.start(() ->
         _every(Time.seconds(30).min(Desk.now().given.patience), () -> Desk.alone(restIdle))
       )

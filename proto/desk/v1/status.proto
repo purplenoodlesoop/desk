@@ -6,6 +6,10 @@ import "google/protobuf/timestamp.proto";
 
 service Status {
   rpc GetStatus(GetStatusRequest) returns (GetStatusResponse);
+  // Takes a line about Claude Code away, on every device.
+  rpc DismissClaudeNews(DismissClaudeNewsRequest) returns (DismissClaudeNewsResponse);
+  // Shows what a finding looks like, marked as a trial. Nothing is asked of Claude Code.
+  rpc TryClaudeNews(TryClaudeNewsRequest) returns (TryClaudeNewsResponse);
 }
 
 enum LimitStatus {
@@ -37,10 +41,57 @@ message SignIn {
   bool expiring_soon = 4;
 }
 
+enum ClaudeNewsKind {
+  CLAUDE_NEWS_KIND_UNSPECIFIED = 0;
+  // Something is otherwise than desk needs it.
+  CLAUDE_NEWS_KIND_DIFFERENT = 1;
+  // A new version could not be checked for a day.
+  CLAUDE_NEWS_KIND_UNCHECKED = 2;
+  // Called up by the owner. Nothing has changed.
+  CLAUDE_NEWS_KIND_TRIAL = 3;
+}
+
+// Something that the owner is told of Claude Code until it is dismissed.
+message ClaudeNews {
+  // Stays the same as long as it is the same news, also when deskd starts again.
+  string id = 1;
+  ClaudeNewsKind kind = 2;
+  string version = 3;
+  google.protobuf.Timestamp since = 4;
+  // What is different, or why it could not be checked, each a line for people.
+  repeated string findings = 5;
+}
+
+// Whether the installed Claude Code still does what desk needs of it. Each
+// version is checked once on each machine.
+message ClaudeCheck {
+  // Of the last check that came to its end. Empty before the first.
+  string version = 1;
+  google.protobuf.Timestamp checked_at = 2;
+  bool is_as_expected = 3;
+  // A version that is still to be checked, and why it could not be so far.
+  string waiting_version = 4;
+  string waiting_for = 5;
+  // What is not dismissed.
+  repeated ClaudeNews news = 6;
+}
+
 message StatusSnapshot {
   Usage usage = 1;
   SignIn sign_in = 2;
+  // Not set before the first check.
+  ClaudeCheck claude_check = 3;
 }
+
+message DismissClaudeNewsRequest {
+  string id = 1;
+}
+
+message DismissClaudeNewsResponse {}
+
+message TryClaudeNewsRequest {}
+
+message TryClaudeNewsResponse {}
 
 message GetStatusRequest {}
 

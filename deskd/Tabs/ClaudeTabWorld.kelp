@@ -78,7 +78,7 @@ World world(Setup setup, Session session, Queue queue, Bool isHeld) {
   World(
     tab = ClaudeTab.new(setup, session, queue, Queue.noDraft, isHeld),
     host = Ok(host),
-    opened = Ok(Opened(account = Some(subscription), models = [], found = None)),
+    opened = Ok(Opened(account = Some(subscription), models = [], tellsOpen = True, found = None)),
     stop = None,
     saved = Empty.empty(),
     below = [],

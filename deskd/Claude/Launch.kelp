@@ -19,7 +19,7 @@ Program program(Session session, Opening opening) {
 
 Array<String> arguments(Session session, Opening opening) {
   keeping = match session {
-    OfTab(_) -> [],
+    OfTab(_) | Trial(_) -> [],
     Probe(_) -> ["--no-session-persistence"]
   }
   [

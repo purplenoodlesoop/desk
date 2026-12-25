@@ -52,6 +52,10 @@ aProbeLeavesNoConversation[Test]() {
   )
 }
 
+aTrialIsStartedAsATabIs[Test]() {
+  Test.assertEqual(_arguments(OfTab(TabId("a")), _plain), _arguments(Trial("a"), _plain))
+}
+
 theFirstRequestIsThatOfTheSdk[Test]() {
   Test.assertEqual(
     "{\"subtype\":\"initialize\",\"hooks\":{\"Stop\":[{\"hookCallbackIds\":[\"hook_0\"]}]}," ++

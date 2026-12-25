@@ -15,6 +15,9 @@ type Session =
   | OfTab(TabId)
   /// Asks Claude Code something about itself. It ends with deskd and leaves no conversation on disk.
   | Probe(String)
+  /// As a tab's, with a conversation on disk, but it ends with deskd. By it deskd sees whether Claude
+  /// Code still does what desk needs.
+  | Trial(String)
 
 /// Names a conversation in Claude Code's own files.
 type ConversationId(String)
@@ -50,6 +53,8 @@ type Opened(
   /// None when Claude Code did not tell it.
   Option<Account> account,
   Array<Model> models,
+  /// Whether it says which of its questions wait for an answer.
+  Bool tellsOpen,
   /// None for a session that starts now, and the opening is what it runs with. One that was held since
   /// an earlier deskd goes on as it is, and what it said since the last `done` is heard again: up to
   /// this mark, the last before deskd asked for it, it is news of before.

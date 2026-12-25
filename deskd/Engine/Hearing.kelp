@@ -22,6 +22,7 @@ claude[Deciding](Session session, Border.Heard heard) {
       number = Desk.now().sessions.get(id).getOr(0)
       Claudes.step(id, ClaudeTab.Of(number, outcome = ClaudeTab.Hears(heard)))
     }),
+    Trial(_) -> Desk.now().trials.send((session, heard)),
     Probe(_) -> ()
   }
 }

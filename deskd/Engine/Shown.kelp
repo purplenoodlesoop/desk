@@ -12,6 +12,7 @@ import Gate.SignIn (SignIn)
 import Gate.Verdict (Verdict)
 import Layout.Tree (Axis, BranchId, Tree)
 import Layout.Workspace (Folding, Kind, Project, ProjectId, Tab, Workspace)
+import Status.Checks (Checks)
 import Status.Usage (Level, Usage)
 import Std.Array
 import Std.Map (Map)
@@ -147,7 +148,7 @@ WireLayout.Split _split(Tree tree) {
   }))
 }
 
-StatusSnapshot status(Usage usage, SignIn signIn, Option<String> plan, Instant now) {
+StatusSnapshot status(Usage usage, SignIn signIn, Option<String> plan, Checks checks, Instant now) {
   StatusSnapshot(
     usage = Some(WireStatus.Usage(
       windows = usage.periods
@@ -175,7 +176,8 @@ StatusSnapshot status(Usage usage, SignIn signIn, Option<String> plan, Instant n
       },
       expiresAt = signIn.expiresAt,
       expiringSoon = signIn.isEnding
-    ))
+    )),
+    claudeCheck = checks.shown()
   )
 }
 
