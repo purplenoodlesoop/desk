@@ -3,7 +3,7 @@
 
 import Gate.Environment (Environment)
 import Host.Programs (Ran, Run)
-import Lib.Command (Commands)
+import Lib.Command (Command, Commands)
 import Lib.Unix (UserId)
 import Std.Array
 import Std.File (FileError)
@@ -50,6 +50,8 @@ Option<String> _ofAccount[Go]() {
 Option<Environment> read[Go, Async, Commands]() {
   ran = Programs.run(Run(
     ...Programs.usual,
+    // The shell begins with what deskd has, as a terminal's does.
+    environment = own(),
     program = shell(None),
     arguments = ["-l", "-i", "-c", "printf '%s\\0' ${_marker}; exec /usr/bin/env -0"],
     patience = Time.seconds(15),
@@ -59,9 +61,11 @@ Option<Environment> read[Go, Async, Commands]() {
 }
 
 /// deskd's own variables.
-Environment own[Go, Async, Commands]() {
-  ran = Programs.run(Run(...Programs.usual, program = "/usr/bin/env", arguments = ["-0"]))
-  _variables(ran.output)
+Environment own[Commands]() {
+  match Commands.run(Command.of("/usr/bin/env", ["-0"])) {
+    Ok(ran) -> _variables(String.fromBytes(ran.output).getOr("")),
+    Err(_) -> Empty.empty()
+  }
 }
 
 theVariablesStandBehindWhateverTheShellPrints[Test]() {

@@ -1,10 +1,10 @@
-/// Other programs that deskd runs and waits for, and what it asks the system by way of them.
+/// Other programs that deskd runs and waits for.
 
 import Gate.Environment (Environment)
-import Lib.Command (Command, Commands, NoOutput, Output, Unfinished)
+import Lib.Command (Command, Commands, NoOutput, Output, Unfinished, Variables)
+import Lib.Unix
 import Std.Array
 import Std.Bytes
-import Std.Int
 import Std.Map
 import Std.Process
 import Std.String
@@ -36,7 +36,7 @@ Run usual = Run(
 Ran run[Go, Async, Commands](Run run) {
   command = Command(
     ...Command.of(run.program, run.arguments),
-    environment = _whole(run.environment),
+    variables = Only(run.environment),
     folder = run.folder,
     limit = run.limit
   )
@@ -69,49 +69,38 @@ Ran _ended(Output output) {
   )
 }
 
-// Lib.Command lays the variables over deskd's own. Those that no session may have are emptied, so that
-// none of deskd's own comes through.
-Environment _whole[Go](Environment environment) {
-  own = Environment.scrubbed.filter((name) ->
-    !environment.contains(name) && Process.variable(name) != None
-  )
-  Map.fromArray(own.map((name) -> (name, ""))) ++ environment
-}
-
-/// Where the path leads through all its links, None when nothing is there.
-Option<String> resolved[Commands](String path) {
-  _told("readlink", ["-f", path]).flatMap((found) -> if found == "" { None } else { Some(found) })
-}
-
-Bool mayExecute[Commands](String path) {
-  _told("test", ["-f", path, "-a", "-x", path]) != None
-}
-
-Bool mayWrite[Commands](String path) {
-  _told("test", ["-w", path]) != None
-}
-
-terminate[Commands](Int process) {
-  _ = _told("kill", ["${process}"])
-}
-
-// What it printed, when it succeeded.
-Option<String> _told[Commands](String program, Array<String> arguments) {
-  match Commands.run(Command.of(program, arguments)) {
-    Ok(Output(status = 0, output, ...)) -> String.fromBytes(output).map(String.trim),
-    else -> None
-  }
-}
-
 /// The program of this name in the first folder of PATH that has it.
-Option<String> find[Commands](String name, Environment environment) {
+Option<String> find[Go](String name, Environment environment) {
   folders = environment.get("PATH").getOr("").split(":").filter((one) -> one.startsWith("/"))
   _first(folders.map((folder) -> "${folder}/${name}"))
 }
 
-Option<String> _first[Commands](Array<String> paths) {
+Option<String> _first[Go](Array<String> paths) {
   match paths {
     [] -> None,
-    [path, ...rest] -> if mayExecute(path) { Some(path) } else { _first(rest) }
+    [path, ...rest] -> if Unix.mayExecute(path) { Some(path) } else { _first(rest) }
   }
+}
+
+aProgramGetsNoVariableOfDeskdsOwn[Test, Go, Async]() {
+  given = Map.fromArray([("GIVEN", "yes")])
+  ran = Command.run(() -> run(Run(...usual, program = "/usr/bin/env", environment = given)))
+  Test.assertNotEqual(None, Process.variable("PATH"))
+  Test.assertEqual(Ran(output = "GIVEN=yes\n", failure = None), ran)
+}
+
+whyAProgramFailedIsOneLine[Test, Go, Async]() {
+  failure = (String script) -> Command.run(() ->
+    run(Run(...usual, program = "/bin/sh", arguments = ["-c", script]))
+  ).failure
+  Test.assertEqual(Some("exit 3: no such option"), failure("echo 'no such option\nmore' >&2; exit 3"))
+  Test.assertEqual(Some("exit 1"), failure("exit 1"))
+  Test.assertEqual(Some("terminated"), failure("kill -TERM $$"))
+  slow = Command.run(() -> run(Run(
+    ...usual,
+    program = "/bin/sh",
+    arguments = ["-c", "sleep 60"],
+    patience = Time.milliseconds(50)
+  )))
+  Test.assertEqual(Some("timed out"), slow.failure)
 }
