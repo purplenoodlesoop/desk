@@ -4,6 +4,7 @@
 import Border.Claude (ConversationId)
 import Border.Conversations (Conversations, Kept, Listed, Unreadable)
 import Claude.Fork (Copy, NoFork)
+import Claude.Latest
 import Claude.Listing (Ends)
 import Claude.Rows
 import Claude.Spoken
@@ -39,7 +40,7 @@ a run[Go, Async, Commands, Clock, Random, r](
       _place(projects, folder, id).flatMap((path) -> _listed(path, id).map((one) -> one.listed))
     ),
     Conversations.messages(folder, id) -> try(() -> match _place(projects, folder, id) {
-      Some(path) -> Spoken.messages(Rows.read(_read(path))),
+      Some(path) -> Spoken.messages(_troubled(() -> _latest(path))),
       None -> []
     }),
     Conversations.fork(folder, id, upTo, title) ->
@@ -161,6 +162,11 @@ a _troubled[Fail<Unreadable>, r](a fn[Fail<FileError>, r]() action) {
   mapError((error) -> FileTrouble(why = error.errorMessage()), action)
 }
 
+Array<Json> _latest[Go, Fail<FileError>](String path) {
+  size = File.info(path).fold(0, (_, found) -> found.size)
+  Latest.rows(size, Latest.usual, (start, length) -> File.readPart(path, start, length))
+}
+
 Bytes _read[Go, Fail<Unreadable>](String path) {
   _troubled(() -> File.readBytes(path))
 }
@@ -215,7 +221,7 @@ Option<_Found> _listed[Go](String path, ConversationId id) {
         Some((
           _text(File.readPart(path, 0, Listing.part)),
           _text(File.readPart(path, tailAt, Listing.part)),
-          found.modified
+          _inMilliseconds(found.modified)
         ))
       }
     )
@@ -228,6 +234,13 @@ Option<_Found> _listed[Go](String path, ConversationId id) {
       own = _titleBeside(path)
       Listing.title(ends, own).map((title) -> _Found(listed = Listed(id, title, changedAt), ends))
     })
+}
+
+// The Agent SDK knows no more of the time, and by that two files that were written at once are listed by
+// their names.
+Instant _inMilliseconds(Instant time) {
+  start = Time.fromUnix(0)
+  start.add(Time.milliseconds((start.elapsed(time).toNanoseconds() + 500_000) / 1_000_000))
 }
 
 // A part of a file may begin or end in the middle of a character. The lines there are not whole either.

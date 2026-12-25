@@ -1,0 +1,176 @@
+/// The rows of a large file that are still needed. Most of it is what compactions have closed, and it is
+/// not read, as the Agent SDK 0.3.346 does.
+
+import Claude.Rows (Row)
+import Claude.Thread
+import Conversation.Fields
+import Std.Array
+import Std.Bytes (Bytes)
+import Std.Json (Json)
+import Std.Set
+import Std.String
+
+type Limits(
+  /// Of a smaller file all is read.
+  Int large,
+  /// How much of its end is read first, and at most.
+  Int first,
+  Int most
+)
+
+Limits usual = Limits(large = 5 * 1024 * 1024, first = 2 * 1024 * 1024, most = 64 * 1024 * 1024)
+
+/// `part` gives the bytes of the file from a place on, and so many of them.
+Array<Json> rows[r](Int size, Limits limits, Bytes fn[r](Int, Int) part) {
+  if size <= limits.large {
+    Rows.read(part(0, size))
+  } else {
+    match _end(size, limits, limits.first, 0, part) {
+      Some(rows) -> rows,
+      None -> {
+        start = _begin(size, limits.first, part)
+        Rows.read(part(start, size - start))
+      }
+    }
+  }
+}
+
+// How often an end with a compaction in it is looked at.
+Int _tries = 2
+
+// The end of the file, when it stands by itself.
+Option<Array<Json>> _end[r](
+  Int size,
+  Limits limits,
+  Int length,
+  Int tried,
+  Bytes fn[r](Int, Int) part
+) {
+  if length > limits.most.min(size / 2) || tried == _tries {
+    None
+  } else {
+    bytes = _afterLine(part(size - length, length))
+    if bytes.any((rest) -> _mayCompact(Rows.text(rest))) {
+      rows = _sinceClosed(Rows.read(bytes.getOr(Bytes.fromArray([]))))
+      if _isEnough(rows) { Some(rows) } else { _end(size, limits, length * 2, tried + 1, part) }
+    } else {
+      _end(size, limits, length * 2, tried, part)
+    }
+  }
+}
+
+Byte _newline = 10
+
+// Without the first line, which may have begun before. None when there is no other.
+Option<Bytes> _afterLine(Bytes bytes) {
+  bytes
+    .toArray()
+    .findIndex((byte) -> byte == _newline)
+    .flatMap((end) ->
+      if end + 1 == bytes.length() { None } else { Some(bytes.slice(end + 1, bytes.length())) }
+    )
+}
+
+Bool _mayCompact(String text) {
+  text.contains("\"compact_boundary\"")
+}
+
+// A compaction that keeps nothing: what is before it is closed.
+Bool _isClosing(Json row) {
+  kept = Fields.field(row, "compactMetadata").getOr(JsonNull)
+  isOne =
+    Fields.text(row, "type") == Some("system") &&
+    Fields.text(row, "subtype") == Some("compact_boundary")
+  isOne && !_isThere(kept, "preservedSegment") && !_isThere(kept, "preservedMessages")
+}
+
+Bool _isThere(Json json, String name) {
+  match Fields.field(json, name) {
+    None | Some(JsonNull | JsonBool(False) | JsonString("")) -> False,
+    else -> True
+  }
+}
+
+Array<Json> _sinceClosed(Array<Json> rows) {
+  match rows.reverse().findIndex(_isClosing) {
+    Some(after) -> rows.slice(rows.length() - 1 - after, rows.length()),
+    None -> rows
+  }
+}
+
+// Whether the thread is whole in these rows: it begins with the last compaction, and all that this one
+// kept and that came after it is there.
+Bool _isEnough(Array<Json> all) {
+  rows = Rows.placed(all)
+  names = Set.fromArray(rows.map((row) -> row.uuid))
+  match (rows.get(0), rows.reverse().findIndex(Rows.isCompaction)) {
+    (Some(first), _) if _isClosing(first.json) -> True,
+    (_, Some(after)) -> {
+      since = rows.slice(rows.length() - 1 - after, rows.length())
+      since
+        .get(0)
+        .any((last) -> _keptBy(last).any((kept) ->
+          kept.all((name) -> names.contains(name)) &&
+          since.all((row) -> row.before.all((name) -> names.contains(name))) &&
+          _isWhole(rows, last, since)
+        ))
+    },
+    else -> False
+  }
+}
+
+Option<Array<String>> _keptBy(Row compaction) {
+  messages = Fields.field(compaction.json, "compactMetadata").flatMap((how) ->
+    Fields.field(how, "preservedMessages")
+  )
+  match messages.flatMap((one) -> Fields.field(one, "uuids")) {
+    Some(JsonArray(names)) -> Some(names.filterMap(Fields.asText)),
+    else -> None
+  }
+}
+
+// The first answer in sight may have begun before, so it must not be of the thread.
+Bool _isWhole(Array<Row> rows, Row compaction, Array<Row> since) {
+  thread = Thread.of(rows).fold([], (_, one) -> one.rows)
+  answer = rows
+    .find((row) ->
+      row.kind == "assistant" &&
+      !Fields.isTrue(row.json, "isSidechain") &&
+      !Fields.isTrue(row.json, "isVirtual")
+    )
+    .flatMap(Rows.answer)
+  thread.get(0).any((row) -> row.uuid == compaction.uuid) &&
+    thread.last().any((end) -> since.any((row) -> row.uuid == end.uuid)) &&
+    answer != None &&
+    thread.all((row) -> Rows.answer(row) != answer)
+}
+
+// The place of the last closing compaction before `end`, or the beginning of the file.
+Int _begin[r](Int end, Int length, Bytes fn[r](Int, Int) part) {
+  start = (end - length).max(0)
+  bytes = part(start, end - start)
+  whole = if start == 0 { Some(bytes) } else { _afterLine(bytes) }
+  match whole {
+    None -> _begin(end, length * 2, part),
+    Some(lines) -> {
+      from = end - lines.length()
+      found = if _mayCompact(Rows.text(lines)) { _lastClosing(lines, 0, None) } else { None }
+      match found {
+        Some(place) -> from + place,
+        None -> if start == 0 { 0 } else { _begin(from, length, part) }
+      }
+    }
+  }
+}
+
+Option<Int> _lastClosing(Bytes lines, Int place, Option<Int> found) {
+  if place >= lines.length() {
+    found
+  } else {
+    rest = lines.slice(place, lines.length())
+    length = rest.toArray().findIndex((byte) -> byte == _newline).getOr(rest.length())
+    line = Rows.text(rest.slice(0, length))
+    isIt = _mayCompact(line) && Rows.object(line).any(_isClosing)
+    _lastClosing(lines, place + length + 1, if isIt { Some(place) } else { found })
+  }
+}

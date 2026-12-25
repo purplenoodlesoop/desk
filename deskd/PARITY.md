@@ -446,6 +446,7 @@ backend.
 | answers requests that desk has no part in | `Claude.Lines` `AsksInVain` | `whatDeskHasNoPartInIsAnsweredAsTheSdkDoes` |
 | frees who waits when the process ends | `Claude.Sessions._take` | `theEndIsHeardAndFreesWhoWaits` |
 | `getSessionMessages`: branches, tools at once, compaction, messages sent into a turn | `Claude.Thread`, `Queued`, `Spoken` | `Claude.ParityTests.theMessagesOfAConversationAreThoseOfTheSdk` (old): 1500 random conversations |
+| of a file of more than 5 MB only what is still needed: its end, from 2 MB up to 64 MB of it, or all behind the last compaction that kept nothing | `Claude.Latest` | `Claude.ParityTests.ofALargeFileWhatIsStillNeededIsReadAsTheSdkDoes` (old): the same 1500, by an SDK that takes 2500 bytes for much |
 | `forkSession` | `Claude.Fork`, `Provenance` | `aCopyIsThatOfTheSdk` (old): the same 1500 |
 | `listSessions`, `getSessionInfo` | `Claude.Listing`, `Files` | `theListIsThatOfTheSdk`, `aConversationIsCalledAsTheSdkCallsIt` (old) |
 | the other worktrees of a repository | `Claude.Files` | `Claude.FilesTests.aConversationOfAnotherWorktreeIsFoundToo` |
