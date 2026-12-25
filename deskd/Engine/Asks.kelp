@@ -1,0 +1,415 @@
+/// What the owner, their app and programs ask of deskd.
+
+import Agents.Registry (Known)
+import Border.Claude (ConversationId, Model)
+import Border.Conversations (Conversations, Listed)
+import Border.Tab (TabId)
+import Border.Terminals (Size, Terminals)
+import Conversation.Queue
+import Conversation.Search
+import Desk.V1.Claude as WireClaude (SearchHit)
+import Engine.AgentTabs
+import Engine.Attention (View)
+import Engine.Claudes
+import Engine.Desk (Caller, Deciding, Desk)
+import Engine.ForClaude
+import Engine.Order (Outside)
+import Engine.Shells
+import Events.Bus (Bus)
+import Host.Machine (Machine)
+import Ids
+import Layout.Tree (BranchId)
+import Layout.Workspace (Kind, Placement, Project, ProjectId, Session, Tab, Workspace)
+import Refusal (Refusal)
+import State.Store (Store, Stored)
+import Status.Spend
+import Std.Array
+import Std.Bytes (Bytes)
+import Std.Chan
+import Std.Json
+import Std.Map (Map)
+import Std.Set
+import Std.String
+import Std.Task
+import Tabs.AgentTab
+import Tabs.Asked as Asking (Answer, Request)
+import Tabs.ClaudeTab
+import Tabs.ShellTab (ShellTab)
+
+type Asking = [Deciding, Outside, Terminals, Fail<Refusal>]
+
+/// Asks a tab with a session, and waits for its answer. It comes with the number of the last event.
+(Answer, Int) ask[Deciding, Fail<Refusal>](TabId id, Request request) {
+  (call, Caller(answers, ...)) = Desk.alone(() -> {
+    demandSession(id)
+    entered = Desk.enter(id)
+    (call, _) = entered
+    Claudes.step(id, ClaudeTab.Asked(call, request))
+    AgentTabs.step(id, AgentTab.Asked(call, request))
+    entered
+  })
+  with finally(() -> Desk.leave(call))
+  (answer, number) = answers.receive().getOr((Err(Broken("nobody answered")), 0))
+  (answer.orRaise(), number)
+}
+
+/// Refuses unless the tab is one of Claude's or of another agent's.
+demandSession[State<Desk>, Fail<Refusal>](TabId id) {
+  desk = Desk.now()
+  if !desk.claudes.contains(id) && !desk.agentTabs.contains(id) {
+    why = "Not a Claude tab"
+    fail(if desk.stored.workspace.tab(id) == None { Missing(why) } else { Invalid(why) })
+  }
+}
+
+BranchId _branch[Deciding]() {
+  BranchId(Ids.uuid())
+}
+
+/// Changes the workspace. The function gets a name for a split that it may make.
+arrange[Deciding, Fail<Refusal>](Workspace fn[Fail<Refusal>](Workspace, BranchId) change) {
+  Desk.alone(() -> {
+    branch = _branch()
+    Desk.change((workspace) -> change(workspace, branch))
+  })
+}
+
+Project _project[State<Desk>, Fail<Refusal>](ProjectId id) {
+  Desk.workspace().project(id).orFail(NotFound("project"))
+}
+
+// Projects
+
+/// The project of the folder, which is shown when it is there already.
+ProjectId addProject[Asking](String folder) {
+  if !folder.startsWith("/") { fail(Invalid("The folder must be an absolute path")) }
+  if !Machine.isFolder(folder) { fail(Invalid("The folder does not exist")) }
+  Desk.alone(() -> {
+    known = Desk.workspace().projects.find((project) -> project.folder == folder)
+    match known {
+      Some(project) -> {
+        branch = _branch()
+        Desk.change((workspace) -> workspace.showProject(project.id, branch))
+        project.id
+      },
+      None -> {
+        id = ProjectId(Ids.uuid())
+        name = _lastOf(folder)
+        Desk.change((workspace) ->
+          workspace.addProject(id, folder, if name == "" { folder } else { name })
+        )
+        id
+      }
+    }
+  })
+}
+
+// The last part of a path that is not empty.
+String _lastOf(String path) {
+  path.split("/").filter((part) -> part != "").last().getOr("")
+}
+
+removeProject[Asking](ProjectId id) {
+  Desk.alone(() -> {
+    tabs = _project(id).tabs.map((tab) -> tab.id)
+    tabs.forEach(_end)
+    _without(tabs, (workspace) -> workspace.removeProject(id))
+  })
+}
+
+// Tabs
+
+/// What a new tab opens.
+type What =
+  | NewClaude
+  | AttachClaude(ConversationId)
+  /// None for a shell that asks for commands.
+  | NewShell(Option<String> command)
+  | NewAgent(String id)
+
+/// What a program that opens a tab may say of it.
+type Options(
+  Map<String, String> labels,
+  Option<String> instructions,
+  Option<String> model,
+  Option<String> mode,
+  Option<String> effort,
+  /// Another folder than the project's.
+  Option<String> folder,
+  /// The first message.
+  Option<String> prompt
+)
+
+TabId openTab[Asking](ProjectId id, What what, Placement placement, Options options) {
+  project = _project(id)
+  chosen = Session(
+    ...Workspace.fresh,
+    model = options.model,
+    effort = options.effort,
+    permissionMode = options.mode
+  )
+  (name, kind) = match what {
+    NewClaude -> ("Claude", Claude(chosen)),
+    AttachClaude(conversation) -> {
+      ConversationId(session) = conversation
+      (_titleOf(project, conversation), Claude(Session(...chosen, id = Some(session))))
+    },
+    NewShell(command) -> (command.getOr(_lastOf(Desk.now().given.shell)), Shell(command)),
+    NewAgent(id = agent) -> {
+      findAgents()
+      known = _agentHere(agent)
+      (known.spec.name, Agent(agent = known.spec.id, session = chosen))
+    }
+  }
+  tab = Tab(
+    id = TabId(Ids.uuid()),
+    name,
+    ownName = None,
+    kind,
+    labels = Workspace.withoutEmpty(_plain(options.labels)),
+    instructions = options.instructions,
+    folder = options.folder
+  )
+  Desk.alone(() -> {
+    branch = _branch()
+    Desk.change((workspace) -> workspace.openTab(id, tab, placement, branch))
+    Claudes.add(tab, project, False)
+    AgentTabs.add(tab, project)
+    Shells.add(tab, project, match kind {
+      Shell(command) -> command,
+      else -> None
+    })
+  })
+  options.prompt.forEach((text) -> { _ = ask(tab.id, Send(text, images = [], isIntoTurn = False)) })
+  tab.id
+}
+
+String _titleOf[Conversations, Fail<Refusal>](Project project, ConversationId id) {
+  found = _read(Conversations.find(project.folder, id))
+  found.orFail(Missing("No such session in this folder")).title
+}
+
+a _read[Fail<Refusal>](Result<Conversations.Unreadable, a> result) {
+  match result {
+    Ok(value) -> value,
+    Err(why) -> fail(Broken(Conversations.errorMessage(why)))
+  }
+}
+
+Known _agentHere[State<Desk>, Fail<Refusal>](String id) {
+  agent = AgentTabs.known(id).orFail(NotFound("agent"))
+  if agent.path == None {
+    fail(NotNow("${agent.spec.name} (${agent.spec.command}) was not found on deskd's PATH"))
+  }
+  agent
+}
+
+/// Looks for the agents on this machine.
+findAgents[Deciding, Outside]() {
+  agents = Machine.agents()
+  Desk.alone(() -> AgentTabs.agentsAre(agents))
+}
+
+// Another key could be read as something else on its way through JSON.
+Map<String, String> _plain[Fail<Refusal>](Map<String, String> labels) {
+  isLetter = (Char one) ->
+    one >= 'A' && one <= 'Z' || one >= 'a' && one <= 'z' || one >= '0' && one <= '9'
+  isPlain = (String key) -> {
+    letters = key.toArray()
+    letters.get(0).any(isLetter) &&
+      letters.length() <= 64 &&
+      letters.all((one) -> isLetter(one) || ['_', '.', '-'].contains(one))
+  }
+  labels
+    .keys()
+    .find((key) -> !isPlain(key))
+    .forEach((key) -> fail(Invalid(
+      "A label's key is a plain name of letters, digits, \".\", \"_\" or \"-\", not ${Json.encode(key)}"
+    )))
+  labels
+}
+
+setLabels[Deciding, Fail<Refusal>](TabId id, Map<String, String> labels) {
+  known = _plain(labels)
+  arrange((workspace, _) -> workspace.setLabels(id, known))
+}
+
+/// Whether the owner has to confirm it first, since a turn runs. Then nothing is closed.
+Bool closeTab[Asking](TabId id, Bool isConfirmed) {
+  Desk.alone(() -> {
+    _ = Desk.tab(id)
+    desk = Desk.now()
+    isWorking =
+      desk.claudes.get(id).any((tab) -> tab.isWorking()) ||
+      desk.agentTabs.get(id).any((tab) -> tab.isWorking())
+    if isWorking && !isConfirmed {
+      True
+    } else {
+      _end(id)
+      _without([id], (workspace) -> workspace.closeTab(id))
+      False
+    }
+  })
+}
+
+// Ends all that runs in the tab.
+_end[Deciding, Terminals](TabId id) {
+  Claudes.step(id, ClaudeTab.Rest)
+  AgentTabs.step(id, AgentTab.Rest)
+  if Desk.now().shells.contains(id) { Terminals.close(id) }
+  Desk.refuseAll(id)
+  State.update((desk) -> Desk(
+    ...desk,
+    claudes = desk.claudes.remove(id),
+    agentTabs = desk.agentTabs.remove(id),
+    shells = desk.shells.remove(id),
+    signals = desk.signals.remove(id),
+    activities = desk.activities.remove(id)
+  ))
+}
+
+// With the tabs goes all that was kept for them.
+_without[Deciding, Fail<Refusal>](
+  Array<TabId> tabs,
+  Workspace fn[Fail<Refusal>](Workspace) change
+) {
+  workspace = change(Desk.workspace())
+  left = Set.fromArray(workspace.tabs().map((tab) -> tab.id))
+  Desk.save((stored) -> Stored(
+    workspace,
+    drafts = stored.drafts.filter((tab, _) -> !tabs.contains(tab)),
+    queues = stored.queues.filter((tab, _) -> !tabs.contains(tab)),
+    spends = Spend.keep(stored.spends, left)
+  ))
+  Desk.tellWorkspace()
+  Desk.orBroken(Store.keepOnly(left))
+  State.update((desk) -> Desk(...desk, kept = desk.kept.intersection(left)))
+}
+
+/// Focuses the tab that needs the owner most, if there is one.
+Option<TabId> showNext[Deciding, Fail<Refusal>]() {
+  Desk.alone(() -> {
+    signals = Desk.now().signals
+    marks = Desk.workspace()
+      .tabs()
+      .map((tab) -> (tab.id, signals.get(tab.id).fold(Attention.NoMark, (_, one) -> one.mark())))
+    next = Attention.longestWaiting(marks)
+    next.forEach((id) -> {
+      branch = _branch()
+      Desk.change((workspace) -> workspace.focusTab(id, branch))
+    })
+    next
+  })
+}
+
+/// The owner has this in front of them. A tab of another machine is for that one to know.
+reportView[Deciding](Bool isFocused, Array<TabId> shown) {
+  Desk.alone(() -> {
+    own = shown.filter((id) -> !Tree.isRemote(id))
+    view = View(isFocused, shown = Set.fromArray(own))
+    State.update((desk) -> Desk(...desk, view))
+    own.forEach((id) -> {
+      Desk.signal(id, (signals) -> signals.viewed(view, id))
+      Claudes.step(id, ClaudeTab.Shown)
+      AgentTabs.step(id, AgentTab.Shown)
+    })
+  })
+}
+
+/// The owner has read these, wherever that was.
+markSeen[Deciding](Array<TabId> tabs) {
+  Desk.alone(() -> tabs.forEach((id) -> Desk.signal(id, Attention.seen)))
+}
+
+// Models, conversations, shells
+
+/// The models that the tab may run on.
+Array<Model> models[Asking](TabId id) {
+  running = match ask(id, ListModels) {
+    (Models(known), _) -> known,
+    else -> None
+  }
+  if Desk.now().claudes.contains(id) {
+    listed = match running {
+      Some(models) -> {
+        Claudes.listed(models)
+        models
+      },
+      None -> ForClaude.askModels()
+    }
+    Claudes.offered(listed)
+  } else {
+    running.getOr([])
+  }
+}
+
+/// Empty leaves the choice to Claude Code or the agent. Another one is offered in every tab from then
+/// on.
+setModel[Asking](TabId id, String model) {
+  _ = ask(id, SetModel(model))
+  if Desk.now().claudes.contains(id) && model != "" {
+    match Machine.keepModels(Claudes.remember(model)) {
+      Ok(_) -> (),
+      Err(why) -> fail(Broken(why))
+    }
+  }
+}
+
+/// Finds words in what was said in all tabs.
+Array<SearchHit> search[Asking](String query) {
+  if query.trim() == "" {
+    []
+  } else {
+    tabs = Desk.workspace().tabs().map((tab) -> tab.id)
+    Search.find(query, Task.all(tabs, 8, (id) -> (id, _itemsOf(id))))
+  }
+}
+
+// What an agent has said is read without starting it.
+Array<WireClaude.Item> _itemsOf[Deciding](TabId id) {
+  match Desk.now().agentTabs.get(id) {
+    Some(_) ->
+      Desk.alone(() -> Desk.now().agentTabs.get(id).fold([], (_, tab) -> AgentTabs.read(id, tab))),
+    None -> if Desk.now().claudes.contains(id) {
+      // It may be closed meanwhile.
+      match try(() -> ask(id, Read(None))) {
+        Ok((Conversation(items, ...), _)) -> items,
+        else -> []
+      }
+    } else {
+      []
+    }
+  }
+}
+
+/// The conversations that Claude Code keeps for the project.
+Array<Listed> sessions[Asking](ProjectId id) {
+  _read(Conversations.list(_project(id).folder))
+}
+
+ShellTab _shell[State<Desk>, Fail<Refusal>](TabId id) {
+  why = "No shell is running in that tab"
+  desk = Desk.now()
+  desk.shells
+    .get(id)
+    .orFail(if desk.stored.workspace.tab(id) == None { Missing(why) } else { NotNow(why) })
+}
+
+write[State<Desk>, Terminals, Fail<Refusal>](TabId id, Bytes bytes) {
+  _ = _shell(id)
+  Terminals.write(id, bytes)
+}
+
+resize[State<Desk>, Terminals, Fail<Refusal>](TabId id, Size size) {
+  _ = _shell(id)
+  Terminals.resize(id, size)
+}
+
+/// What the shell has shown, what it ended with, and the number of the last event.
+(Bytes, Option<Int>, Int) readShell[Deciding, Fail<Refusal>](TabId id) {
+  _ = _shell(id).known().receive()
+  Desk.alone(() -> {
+    shell = _shell(id)
+    (shell.shown(), shell.status(), Bus.last())
+  })
+}

@@ -23,6 +23,7 @@ import Ids
 import Layout.Workspace as Layout
 import Refusal (Refusal)
 import Status.Spend
+import Stamp
 import Std.Array
 import Std.Json (Json)
 import Std.Map (Map)
@@ -293,6 +294,16 @@ _note[State<ClaudeTab>, State<Array<Wish>>](String what) {
   _news(Noted("claude tab ${Asked.tabName(_tab().setup.id)}: ${what}"))
 }
 
+// `tab … refused: …`
+_noteThat[State<ClaudeTab>, State<Array<Wish>>](String verb, String what) {
+  _news(Noted("claude tab ${Asked.tabName(_tab().setup.id)} ${verb}: ${what}"))
+}
+
+// What became of a turn that a stop of deskd cut.
+_noteCut[State<ClaudeTab>, State<Array<Wish>>](String what) {
+  _news(Noted("tab ${Asked.tabName(_tab().setup.id)}: ${what}"))
+}
+
 _answer[State<Array<Wish>>](CallId call, Result<Refusal, Asked.Answer> answer) {
   _news(Answered(call, answer))
 }
@@ -354,6 +365,11 @@ Bool _isStarting(ClaudeTab tab) {
 /// Whether its turn runs.
 Bool isWorking(ClaudeTab tab) {
   tab.isWorking
+}
+
+/// Whether it is still to be told to carry on.
+Bool isToGoOn(ClaudeTab tab) {
+  tab.waiting.contains(_GoesOn)
 }
 
 /// Whether commands of it run on behind its turns.
@@ -508,7 +524,7 @@ _opens[_Working](Result<ClaudeError, Opened> result) {
   opened = match result {
     Ok(one) -> Some(one),
     Err(error) -> {
-      _note("account info failed: ${_why(error)}")
+      _note("account info failed: ${why(error)}")
       None
     }
   }
@@ -533,7 +549,17 @@ _admitted[_Working](Opened opened) {
     isLoggedIn = False
   ))
   _do(AccountSeen)
-  if opened.found != None && tab.session.isRunning { _setWorking(True) }
+  match opened.found {
+    Some(_) -> {
+      // It has gone on by itself.
+      State.update((one) ->
+        ClaudeTab(...one, waiting = one.waiting.filter((entry) -> entry != _GoesOn))
+      )
+      if tab.session.isRunning { _setWorking(True) }
+    },
+    // The one that was held has ended meanwhile, and its turn with it.
+    None -> if tab.session.isRunning { _wasCut() }
+  }
   _tell()
   _do(AskServers(call = None))
   _do(AskContext)
@@ -558,14 +584,14 @@ _admitWaiting[_Working]() {
   })
 }
 
-// A session that was held has gone on by itself.
 _goesOn[_Working]() {
   if !_tab().isWorking {
     match Around.stopped() {
-      Some(stop) -> _note("could not be told to carry on: ${Refusal.errorMessage(_limited(stop))}"),
+      Some(stop) ->
+        _noteCut("could not be told to carry on: ${Refusal.errorMessage(_limited(stop))}"),
       None -> {
         _ = _send(Asked.carryOn, [], False)
-        _note("its turn was cut by the restart; told to carry on")
+        _noteCut("its turn was cut by the restart; told to carry on")
       }
     }
   }
@@ -576,7 +602,7 @@ _refuseWaiting[_Working](String why) {
   State.update((tab) -> ClaudeTab(...tab, waiting = []))
   waiting.forEach((entry) -> match entry {
     _Sends(call, ...) | _Asks(call, ...) -> _answer(call, Err(NotNow(why))),
-    _GoesOn -> _note("could not be told to carry on: ${why}")
+    _GoesOn -> _noteCut("could not be told to carry on: ${why}")
   })
 }
 
@@ -584,7 +610,7 @@ _refuseWaiting[_Working](String why) {
 _refuse[_Working](String why) {
   _store(Layout.Session(..._tab().session, isRunning = False))
   State.update((tab) -> ClaudeTab(...tab, phase = _Failed(why)))
-  _note("refused: ${why}")
+  _noteThat("refused", "${why}")
   _tell()
   _refuseWaiting(why)
 }
@@ -594,7 +620,7 @@ _fail[_Working](String why) {
   State.update((tab) -> ClaudeTab(...tab, phase = _Failed(why)))
   _isGone("The session stopped during this turn.")
   _store(Layout.Session(..._tab().session, isRunning = False))
-  _note("failed: ${why}")
+  _noteThat("failed", "${why}")
   if isOpen { _do(Close) }
   _tell()
   _refuseWaiting(why)
@@ -651,13 +677,15 @@ _historyIs[_Working](Result<Unreadable, Array<Kept>> messages) {
       )
     }
     State.update((one) -> ClaudeTab(...one, history = _IsRead, isCut = False, readers = []))
-    if tab.isCut {
-      _line(Interrupted(interrupted = "deskd stopped during this turn."))
-      _store(Layout.Session(..._tab().session, isRunning = False))
-    }
+    if tab.isCut { _wasCut() }
     tab.readers.forEach(_serve)
     if _tab().phase == _Starting(isOpening = False) { _do(Prepare) }
   }
+}
+
+_wasCut[_Working]() {
+  _line(Interrupted(interrupted = "deskd stopped during this turn."))
+  _store(Layout.Session(..._tab().session, isRunning = False))
 }
 
 _read[_Working](_Reader reader) {
@@ -688,7 +716,7 @@ _serve[_Working](_Reader reader) {
 
 Refusal _limited(Stop stop) {
   NotNow(match stop.until {
-    Some(until) -> "Limit reached, resets ${Spend.weekOf(until)}",
+    Some(until) -> "Limit reached, resets ${Stamp.of(until)}",
     None -> "Limit reached, the reset time is not known yet"
   })
 }
@@ -728,7 +756,7 @@ _isSaid[_Working](Result<ClaudeError, ()> result) {
   match result {
     Ok(_) -> (),
     Err(Gone(...)) -> _ended(),
-    Err(error) -> _fail("The message did not reach Claude Code: ${_why(error)}")
+    Err(error) -> _fail("The message did not reach Claude Code: ${why(error)}")
   }
 }
 
@@ -1005,7 +1033,8 @@ _wentBack[_Working](
 
 // What becomes of what it wanted
 
-String _why(ClaudeError error) {
+/// One line for people.
+String why(ClaudeError error) {
   match error {
     Gone(why) | Claude.Refused(why) | Unheld(why) -> why
   }
@@ -1016,11 +1045,11 @@ Bool _succeeded[_Working](Option<CallId> call, String what, Result<ClaudeError, 
   match (result, call) {
     (Ok(_), _) -> True,
     (Err(error), Some(one)) -> {
-      _answer(one, Err(Broken(_why(error))))
+      _answer(one, Err(Broken(why(error))))
       False
     },
     (Err(error), None) -> {
-      _note("${what}: ${_why(error)}")
+      _note("${what}: ${why(error)}")
       False
     }
   }

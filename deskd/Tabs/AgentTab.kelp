@@ -284,6 +284,16 @@ _note[State<AgentTab>, State<Array<Wish>>](String what) {
   _news(Noted("agent tab ${Asked.tabName(_tab().setup.id)}: ${what}"))
 }
 
+// `tab … refused: …`
+_noteThat[State<AgentTab>, State<Array<Wish>>](String verb, String what) {
+  _news(Noted("agent tab ${Asked.tabName(_tab().setup.id)} ${verb}: ${what}"))
+}
+
+// What became of a turn that a stop of deskd cut.
+_noteCut[State<AgentTab>, State<Array<Wish>>](String what) {
+  _news(Noted("tab ${Asked.tabName(_tab().setup.id)}: ${what}"))
+}
+
 _answer[State<Array<Wish>>](CallId call, Result<Refusal, Asked.Answer> answer) {
   _news(Answered(call, answer))
 }
@@ -375,6 +385,11 @@ Bool isOpen(AgentTab tab) {
 /// Whether its turn runs.
 Bool isWorking(AgentTab tab) {
   tab.isWorking
+}
+
+/// Whether it is still to be told to carry on.
+Bool isToGoOn(AgentTab tab) {
+  tab.waiting.contains(_GoesOn)
 }
 
 /// Whether it does nothing, and nothing waits in it.
@@ -556,7 +571,7 @@ _admit[_Working](_Entry entry) {
     _SendsNext -> _sendNext(),
     _GoesOn -> {
       _ = _send(Asked.carryOn, [])
-      _note("its turn was cut by the restart; told to carry on")
+      _noteCut("its turn was cut by the restart; told to carry on")
     },
     _SetsModel(call, model) -> _setsModel(call, model),
     _SetsEffort(call, effort) -> _setsEffort(call, effort),
@@ -583,7 +598,7 @@ _refuseWaiting[_Working](String why) {
       | _ListsModels(call)
       | _Answers(call) -> _answer(call, Err(NotNow(why))),
     _SendsNext -> _note("not started again: ${why}"),
-    _GoesOn -> _note("could not be told to carry on: ${why}")
+    _GoesOn -> _noteCut("could not be told to carry on: ${why}")
   })
 }
 
@@ -728,7 +743,7 @@ _fail[_Working](String why, Bool needsSignIn) {
   _isGone("The agent stopped during this turn.")
   _store(Layout.Session(..._tab().session, isRunning = False))
   if isThere { _do(Stop) }
-  _note("refused: ${why.split("\n").get(0).getOr("")}")
+  _noteThat("refused", "${why.split("\n").get(0).getOr("")}")
   _tell()
   _refuseWaiting(why.split("\n").get(0).getOr(""))
 }

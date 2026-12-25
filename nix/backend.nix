@@ -186,10 +186,38 @@ let
           node $script $out > $out/$(basename $script .ts).json
         done
       '';
+  # One life of a deskd: the story of backend/sides, with a stand-in for
+  # Claude Code, and what was answered and told.
+  sides = pkgs.runCommandLocal "deskd-sides" { } ''
+    mkdir $out
+    cp ${../backend/sides}/*.ts $out/
+  '';
+  lived =
+    name: package: arguments:
+    pkgs.runCommand "deskd-lived-${name}"
+      {
+        nativeBuildInputs = [ nodejs ];
+        # Two servers on the sockets of a folder of its own.
+        __darwinAllowLocalNetworking = true;
+        DRIVE_PATH = lib.makeBinPath [
+          pkgs.coreutils
+          pkgs.procps
+        ];
+      }
+      ''
+        export TMPDIR=$(mktemp -d /tmp/sides.XXXXXX)
+        node ${sides}/drive.ts ${package} ${arguments} > $out
+      '';
 in
 {
   _module.args = {
-    inherit parity;
+    inherit
+      parity
+      emojiTool
+      sides
+      lived
+      nodejs
+      ;
     oldDeskd = deskd;
   };
 

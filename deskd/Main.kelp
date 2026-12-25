@@ -1,7 +1,255 @@
-/// deskd, desk's backend: Claude sessions, agents and shells behind one socket.
+/// deskd, desk's backend: Claude sessions, agents and shells behind one API.
 
+import Lib.Ip
+import Agents.Judge as Judging (Heard)
+import Border.Agents (AgentError, Agents)
+import Border.Conversations (Conversations)
+import Claude.Sessions
+import Engine.Asks
+import Engine.Desk (Desk, Given)
+import Engine.Hearing
+import Engine.Life (Living)
+import Engine.Rest
+import Events.Bus
+import Events.Ring
+import Gate.Environment (Environment)
+import Holder.Reach
+import Holder.Terminals
+import Host.Emoji
+import Host.Given (Island)
+import Host.Login
+import Host.Machine (Machine, Settings)
+import Host.Pictures
+import Host.Programs
+import Host.Updates
+import Journal (Journal)
+import Lib.Command (Commands)
+import Lib.Rpc (Calling, RpcError)
+import Lib.Rpc.Server (Caller, Limits, Listen, Route)
+import Lib.Sqlite (SqliteError)
+import Lib.Unix
+import Paths (Paths)
+import Services.Conversing
+import Services.Others
+import Services.TabsService
+import Services.Workspaces
+import State.Store (Store)
+import Std.Array
+import Std.File (FileError)
+import Std.Map (Map)
 import Std.Process
+import Std.Random (Random)
+import Std.Set
+import Std.String
+import Std.Task
+import Std.Time (Clock)
 
-main[Go]() {
-  Process.printError("deskd: not yet")
+main[Go, Async]() {
+  with Time.runClock()
+  with Random.run()
+  with Journal.toErrors()
+  with Command.run()
+  done = try(() -> mapError(File.errorMessage, () ->
+    mapError(Sqlite.errorMessage, () -> mapError(Rpc.errorMessage, _run))
+  ))
+  match done {
+    Ok(_) -> (),
+    Err(why) -> {
+      Journal.write("deskd failed to start: ${why}")
+      Process.exit(1)
+    }
+  }
+}
+
+_run[Calling, Clock, Random, Journal, Commands, Fail<FileError>, Fail<SqliteError>]() {
+  paths = Paths.ours()
+  File.createPrivateFolder(paths.home)
+  File.createPrivateFolder(paths.judge)
+  login = Login.read()
+  if login == None {
+    Journal.write("the login shell's environment could not be read; using deskd's own")
+  }
+  ownToken = Process.variable("DESK_CLAUDE_TOKEN_FILE").flatMap(_secret)
+  environment = _environment(login.getOr(Login.own()), ownToken)
+  given = Given(
+    home = paths.home,
+    owner = Process.variable("HOME").getOr(""),
+    shell = Login.shell(login),
+    environment,
+    defaults =
+      Given.defaults(Process.variable("DESK_CLAUDE_MODEL"), Process.variable("DESK_CLAUDE_EFFORT"))
+  )
+  with Store.run(paths.database)
+  with Pictures.run(paths.images)
+  with Machine.run(Settings(paths, environment, hasOwnToken = ownToken != None))
+  with Bus.run(Ring.new(Ring.start(Clock.now()), Ring.usual))
+  kept = match Store.conversations() {
+    Ok(tabs) -> tabs,
+    Err(error) -> fail(error)
+  }
+  desk = Desk.new(given, Store.load(), kept, Machine.typedModels(paths.models))
+  _ = runState(desk, () -> runState(Heard(texts = Empty.empty()), () -> {
+    with shells = Reach.to(paths.shellsSocket)
+    with sessions = Reach.to(paths.sessionsSocket)
+    with Reach.starting([])
+    with Terminals.run(shells, Hearing.shell)
+    with Reach.starting(["sessions"])
+    with Sessions.run(sessions, Hearing.claude)
+    with _noConversations()
+    with _noAgents()
+    with Judging.run(paths.judge, Machine.forAgents(), Journal.write)
+    with Life.run()
+    _serve(paths, environment)
+  }))
+}
+
+// Its value is that of the first line, when the file can be read.
+Option<String> _secret[Go, Journal](String file) {
+  Result<FileError, String> text = try(() -> File.read(file))
+  match text {
+    Ok(secret) -> if secret.trim() == "" { None } else { Some(secret.trim()) },
+    Err(_) -> {
+      Journal.write("deskd could not read ${file}")
+      None
+    }
+  }
+}
+
+// What sessions run with. The host may give deskd its own sign-in of Claude's, a folder of settings and
+// a token from a file. They come in after the gate has taken out every other way to sign in.
+Environment _environment[Go, Journal](Environment login, Option<String> ownToken) {
+  given = (String name, Option<String> value) ->
+    Map.fromArray(value.fold([], (_, text) -> [(name, text)]))
+  Environment.clean(login) ++
+    Given.ofSessions(
+      Process.variable("DESK_SESSION_ENV"),
+      Process.variable("DESK_SESSION_SECRETS"),
+      _secret,
+      Journal.write
+    ) ++
+    given("CLAUDE_CONFIG_DIR", Process.variable("DESK_CLAUDE_CONFIG_DIR")) ++
+    given("CLAUDE_CODE_OAUTH_TOKEN", ownToken)
+}
+
+// Serving
+
+type _Serving = [Living, Go, Commands]
+
+Array<Route<[_Serving]>> _routes[Go, Async](Paths paths) {
+  emoji = Emoji.new(Process.variable("DESK_EMOJI_TOOL"), paths.emoji)
+  Workspaces.routes ++
+    TabsService.routes ++
+    Conversing.routes(paths) ++
+    Others.routes ++
+    [Server.web(Emoji.route(emoji))]
+}
+
+Limits _limits = Limits(
+  ...Server.usual,
+  message = 64 * 1024 * 1024,
+  connections = 4096,
+  grace = Time.milliseconds(500)
+)
+
+_serve[_Serving, Calling](Paths paths, Environment environment) {
+  routes = _routes(paths)
+  local = (String path) -> UnixSocket(path, callers = Unix.OwnUser)
+  with _ = Server.serve(local(paths.socket), _limits, routes)
+  with _ = Server.serve(local(paths.programsSocket), _limits, routes)
+  Journal.write("deskd 0.1.0 listening on ${paths.socket}")
+  island = Given.island(Process.variable("DESK_LISTEN"), Process.variable("DESK_PEERS"))
+  finally(
+    () -> Journal.write("deskd stopping"),
+    () -> Task.race(_untilNewer, () -> Task.scope(() -> {
+      island.forEach((one) -> _open(one, routes))
+      Updates.run(environment, Life.mayUpdate, () ->
+        Updates.updatable(Machine.claude(), Desk.now().agents)
+      )
+    }))
+  )
+}
+
+_open[_Serving](Island island, Array<Route<[_Serving]>> routes) {
+  Ip.Endpoint(ip, port) = island.endpoint
+  Task.start(() -> _listen(island, port, "http2", routes))
+  Task.start(() -> _listen(island, port + 1, "http1", routes))
+}
+
+// The address may not be there yet when deskd starts, since the network comes up after it.
+_listen[_Serving](Island island, UInt16 port, String protocol, Array<Route<[_Serving]>> routes) {
+  peers = island.peers
+  endpoint = Ip.Endpoint(ip = island.endpoint.ip, port)
+  limits = Limits(
+    ..._limits,
+    admits = (caller) -> match caller {
+      Remote(from) -> peers.contains(from.ip),
+      Local -> False
+    }
+  )
+  Result<RpcError, ()> served = try(() -> {
+    with _ = Server.serve(Plain(endpoint), limits, routes)
+    names = String.join(peers.toArray().map(Ip.format), ", ")
+    Journal.write("deskd also listening on ${endpoint.show()} (${protocol}) for ${names}")
+    Task.forever()
+  })
+  match served {
+    Ok(_) -> (),
+    Err(error) -> {
+      Journal.write("deskd could not listen on ${endpoint.show()} yet: ${error.message}")
+      Clock.sleep(Time.seconds(15))
+      _listen(island, port, protocol, routes)
+    }
+  }
+}
+
+// A newer deskd
+
+// Until another one is installed and no work would be cut short. The host then starts that one.
+_untilNewer[Living, Go]() {
+  running = Paths.leadsTo("${Paths.package()}/lib/deskd")
+  match (Process.variable("DESK_INSTALLED"), running) {
+    (Some(link), Some(own)) -> _watch("${link}/lib/deskd", own, None),
+    else -> Task.forever()
+  }
+}
+
+_watch[Living, Go](String link, String running, Option<String> announced) {
+  Clock.sleep(Time.seconds(15))
+  installed = Paths.leadsTo(link)
+  step = Rest.update(running, installed, Life.mayUpdate())
+  name = installed.getOr("")
+  if step != Rest.NoUpdate && announced != installed {
+    Journal.write("deskd update waiting: ${name}; it starts once no tab is busy")
+  }
+  if step == Rest.Update {
+    Journal.write("deskd restarting into ${name}")
+  } else {
+    _watch(link, running, if step == Rest.NoUpdate { announced } else { installed })
+  }
+}
+
+// Until the code that reads Claude Code's files, and that speaks to agents, is here
+
+a _noConversations[r](a fn[Conversations, r]() action) {
+  match action() {
+    Conversations.list(_) -> Ok([]),
+    Conversations.find(_, _) -> Ok(None),
+    Conversations.messages(_, _) -> Ok([]),
+    Conversations.fork(_, id, _, _) -> Err(Conversations.NoConversation(id))
+  }
+}
+
+a _noAgents[r](a fn[Agents, r]() action) {
+  none = AgentGone(why = "agents are not there yet")
+  match action() {
+    Agents.start(_, _) -> Err(none),
+    Agents.open(_, _) -> Err(none),
+    Agents.load(_, _, _) -> Err(none),
+    Agents.prompt(_, _, _) -> Err(none),
+    Agents.cancel(_, _) -> Err(none),
+    Agents.choose(_, _, _, _) -> Err(none),
+    Agents.delete(_, _) -> Err(none),
+    Agents.answer(_, _, _) -> Err(none),
+    Agents.stop(_) -> ()
+  }
 }

@@ -1,0 +1,194 @@
+/// How deskd takes up what was there before it, looks after it while it runs, and leaves it.
+
+import Agents.Judge (Judges)
+import Border.Claude (Claude)
+import Border.Tab (TabId)
+import Border.Terminals (Terminals)
+import Conversation.Queue (PictureKey)
+import Engine.AgentTabs
+import Engine.Asks
+import Engine.Claudes
+import Engine.Desk (Deciding, Desk)
+import Engine.Doing
+import Engine.ForClaude
+import Engine.Order (Outside)
+import Engine.Rest (Busy, Doing)
+import Engine.Shells
+import Host.Machine (Machine)
+import Host.Pictures (Pictures)
+import Journal (Journal)
+import Layout.Workspace (Tab)
+import Refusal (Refusal)
+import State.Store (Store)
+import Std.Array
+import Std.Chan
+import Std.Map
+import Std.Set (Set)
+import Std.Task (Crash)
+import Std.Time (Clock, Duration)
+import Tabs.AgentTab
+import Tabs.Asked as Asking
+import Tabs.ClaudeTab
+
+/// All that deskd does while it runs.
+type Living = [Deciding, Outside, Terminals]
+
+/// Runs the desk while the action runs. The action begins when the turns that a stop has cut are told
+/// to carry on, so that whoever asks finds their tabs at work again.
+a run[Living, r](a fn[Living, r]() action) {
+  Task.race(
+    () -> {
+      _takeUp()
+      finally(_leave, action)
+    },
+    () -> Task.scope(() -> {
+      Task.start(Doing.all)
+      Task.start(_seeAgents)
+      Task.start(_seeSignIn)
+      Task.start(() -> _every(Time.minutes(10), ForClaude.askLimits))
+      Task.start(() -> _every(
+        Time.minutes(1),
+        () -> if Claudes.isStopped() { ForClaude.askLimits() }
+        // A limit may be reset ahead of its time.
+      ))
+      Task.start(() -> _every(Time.seconds(30), () -> Desk.alone(restIdle)))
+      Task.forever()
+    })
+  )
+}
+
+b _every[Living](Duration rest, fn[Living]() action) {
+  Clock.sleep(rest)
+  _safely(action)
+  _every(rest, action)
+}
+
+_safely[Living](fn[Living]() action) {
+  match Task.attempt(action) {
+    Ok(_) -> (),
+    Err(Crash(message, location)) ->
+      Journal.write("background task failed: ${message} (${location})")
+  }
+}
+
+_seeAgents[Living]() {
+  finally(() -> Desk.now().agentsKnown.close(), () -> _safely(Asks.findAgents))
+  _every(Time.minutes(1), Asks.findAgents)
+}
+
+_seeSignIn[Living]() {
+  finally(() -> Desk.now().signInKnown.close(), () -> _safely(_checkSignIn))
+  _safely(ForClaude.askLimits)
+  _every(Time.hours(1), _checkSignIn)
+}
+
+_checkSignIn[Living]() {
+  signIn = Machine.signIn()
+  Desk.alone(() -> Claudes.signInIs(signIn))
+}
+
+// What was there
+
+_takeUp[Living]() {
+  _dropPictures()
+  held = match Claude.held() {
+    Ok(tabs) -> Set.fromArray(tabs),
+    Err(error) -> {
+      Journal.write("background task failed: ${ClaudeTab.why(error)}")
+      Empty.empty()
+    }
+  }
+  workspace = Desk.workspace()
+  there = Set.fromArray(workspace.tabs().map((tab) -> tab.id))
+  held.difference(there).toArray().forEach((id) -> Claude.close(Claude.OfTab(id)))
+  cut = Rest.cut(workspace.tabs())
+  Desk.alone(() -> {
+    workspace.projects.forEach((project) -> project.tabs.forEach((tab) -> {
+      Claudes.add(tab, project, held.contains(tab.id))
+      AgentTabs.add(tab, project)
+      Shells.add(tab, project, None)
+    }))
+    held.toArray().forEach((id) -> Claudes.step(id, ClaudeTab.Shown))
+    cut.forEach((id) -> {
+      Claudes.step(id, ClaudeTab.GoOn)
+      AgentTabs.step(id, AgentTab.GoOn)
+    })
+  })
+  match Terminals.held() {
+    Ok(shells) -> shells.filter((id) -> !there.contains(id)).forEach((id) -> Terminals.close(id)),
+    Err(Terminals.Unheld(why)) -> Journal.write("background task failed: ${why}")
+  }
+  _ = Task.timeout(Time.seconds(30), () -> _haveGoneOn(cut))
+}
+
+_haveGoneOn[State<Desk>, Async](Array<TabId> tabs) {
+  desk = Desk.now()
+  isWaiting = tabs.any((id) ->
+    desk.claudes.get(id).any((tab) -> tab.isToGoOn()) ||
+    desk.agentTabs.get(id).any((tab) -> tab.isToGoOn())
+  )
+  if isWaiting {
+    Task.sleep(Time.milliseconds(20))
+    _haveGoneOn(tabs)
+  }
+}
+
+// Those that no draft, no message that waits and no conversation shows.
+_dropPictures[Living]() {
+  stored = Desk.now().stored
+  drafts = stored.drafts.values().flatMap((draft) -> draft.images)
+  waiting = stored.queues.values().flatMap((queue) -> queue.flatMap((message) -> message.images))
+  Desk.quietly(() -> {
+    shown = Desk.orBroken(Store.pictures()).toArray()
+    Pictures.keepOnly(Set.fromArray((drafts ++ waiting).map((image) -> image.key) ++ shown))
+  })
+}
+
+// While it runs
+
+/// Ends the processes of programs' sessions that have been idle for a while.
+restIdle[Deciding]() {
+  desk = Desk.now()
+  tabs = desk.stored.workspace
+    .tabs()
+    .map((tab) -> Doing(
+      id = tab.id,
+      isPrograms = Rest.isPrograms(tab),
+      isHidden = Rest.isHidden(tab),
+      isIdle =
+        desk.claudes.get(tab.id).any((one) -> one.isOpen() && one.isIdle()) ||
+        desk.agentTabs.get(tab.id).any((one) -> one.isOpen() && one.isIdle())
+    ))
+  (over, idleSince) = Rest.toRest(tabs, desk.idleSince, Clock.now())
+  State.update((one) -> Desk(...one, idleSince))
+  over.forEach((id) -> {
+    Claudes.step(id, ClaudeTab.Rest)
+    AgentTabs.step(id, AgentTab.Rest)
+    Journal.write("tab ${Asking.tabName(id)}: idle, its process stopped")
+  })
+}
+
+/// Whether deskd may stop for a newer one now.
+Bool mayUpdate[State<Desk>]() {
+  desk = Desk.now()
+  tabs = desk.claudes.keys() ++ desk.agentTabs.keys() ++ desk.signals.keys()
+  Rest.mayUpdate(tabs.map((id) -> Busy(
+    isFinished =
+      desk.stored.workspace.tab(id).any((tab) -> Rest.isPrograms(tab) && Rest.isHidden(tab)),
+    isWorking =
+      desk.claudes.get(id).any((tab) -> tab.isWorking()) ||
+      desk.agentTabs.get(id).any((tab) -> tab.isWorking()),
+    hasCommands = desk.claudes.get(id).any((tab) -> tab.hasCommands()),
+    isWaiting = desk.signals.get(id).any((signals) -> signals.waiting != None)
+  )))
+}
+
+// Sessions and shells go on without deskd. An agent ends with it, and what it has said is kept. Nobody
+// hears that a turn has ended, for it has not.
+_leave[Living]() {
+  Desk.alone(() -> {
+    State.update((desk) -> Desk(...desk, isStopping = True))
+    Desk.now().agentTabs.keys().forEach((id) -> AgentTabs.step(id, AgentTab.KeepIsDue))
+  })
+  Judges.rest()
+}

@@ -1,0 +1,273 @@
+/// The service `Claude`: talking with Claude and with other agents, and what they have said.
+
+import Border.Claude (ConversationId)
+import Border.Conversations (Listed)
+import Border.Tab (TabId)
+import Conversation.Counts
+import Conversation.Queue (Attachment, Draft, MessageId, PictureKey)
+import Desk.V1.Claude as Wire
+import Engine.Asks
+import Engine.Desk (Deciding)
+import Engine.Life (Living)
+import Host.Files
+import Host.Pictures (Pictures)
+import Layout.Workspace (ProjectId)
+import Lib.Rpc.Server (Route)
+import Paths (Paths)
+import Refusal (Refusal)
+import Services.Refusals
+import Std.Array
+import Std.Bytes (Bytes)
+import Std.Map
+import Tabs.Asked (Answer, Decision, Paging, Request)
+import Tabs.Snapshot
+
+/// Files and pasted texts go into folders of these.
+Array<Route<[Living, r]>> routes(Paths paths) {
+  _said ++ _chosen ++ _read ++ _kept(paths)
+}
+
+// Asks the tab, which only has to do it.
+_do[Deciding, Fail<Refusal>](String tab, Request request) {
+  _ = Asks.ask(TabId(tab), request)
+}
+
+// What is said, and what is queued
+
+Array<Route<[Living, r]>> _said = [
+  Server.unary(Wire.claudeSend, (_, request) -> {
+    with Refusals.answered("Send")
+    tab = TabId(request.tabId)
+    Asks.demandSession(tab)
+    images = request.images.map(_toSend)
+    said = Asks.ask(
+      tab,
+      Send(text = request.text, images, isIntoTurn = request.priority == Wire.PriorityNow)
+    )
+    Wire.SendResponse(queuedId = match said {
+      (Sent(Some(MessageId(id))), _) -> id,
+      else -> ""
+    })
+  }),
+  Server.unary(Wire.claudeEditQueued, (_, request) -> {
+    with Refusals.answered("EditQueued")
+    _do(request.tabId, EditQueued(id = MessageId(request.queuedId), text = request.text))
+    Wire.EditQueuedResponse
+  }),
+  Server.unary(Wire.claudeReorderQueued, (_, request) -> {
+    with Refusals.answered("ReorderQueued")
+    _do(request.tabId, ReorderQueued(request.queuedIds.map(MessageId)))
+    Wire.ReorderQueuedResponse
+  }),
+  Server.unary(Wire.claudeDropQueued, (_, request) -> {
+    with Refusals.answered("DropQueued")
+    _do(request.tabId, DropQueued(MessageId(request.queuedId)))
+    Wire.DropQueuedResponse
+  }),
+  Server.unary(Wire.claudeInterrupt, (_, request) -> {
+    with Refusals.answered("Interrupt")
+    _do(request.tabId, Interrupt)
+    Wire.InterruptResponse
+  }),
+  Server.unary(Wire.claudeAnswer, (_, request) -> {
+    with Refusals.answered("Answer")
+    tab = TabId(request.tabId)
+    Asks.demandSession(tab)
+    _do(request.tabId, Settle(request = request.requestId, decision = _decision(request.answer)))
+    Wire.AnswerResponse
+  }),
+  Server.unary(Wire.claudeSaveDraft, (_, request) -> {
+    with Refusals.answered("SaveDraft")
+    told = request.draft.getOr(Wire.Draft(text = "", images = []))
+    draft = Draft(text = told.text, images = told.images.map(_toKeep))
+    _do(request.tabId, SaveDraft(draft))
+    Wire.SaveDraftResponse(draft = Some(Snapshot.draft(draft)))
+  })
+]
+
+Decision _decision[Fail<Refusal>](Option<Wire.Answer> answer) {
+  match answer {
+    Some(Wire.AnswerAllow(...)) -> Allowed,
+    Some(Wire.AnswerDeny(deny = Wire.Deny(message))) -> Denied(message),
+    Some(Wire.AnswerAnswers(answers = Wire.Answers(answers))) -> Chosen(answers),
+    None -> fail(Invalid("Say what the answer is"))
+  }
+}
+
+Refusal _gone = Missing("That image is no longer kept")
+
+String _mediaType[Fail<Refusal>](Wire.Image image) {
+  if !Queue.isPicture(image.mediaType) {
+    fail(Invalid("Images must be JPEG, PNG, GIF or WebP, not ${image.mediaType}"))
+  }
+  image.mediaType
+}
+
+Attachment _new[Pictures, Fail<Refusal>](String mediaType, Bytes bytes) {
+  key = Pictures.keep(bytes).toOption()
+  Attachment(mediaType, key = key.orFail(Broken("The image could not be kept")))
+}
+
+// One comes with its bytes, or by the key of a picture that is kept.
+Attachment _toKeep[Pictures, Fail<Refusal>](Wire.Image image) {
+  mediaType = _mediaType(image)
+  key = PictureKey(image.key)
+  if image.data.length() > 0 {
+    _new(mediaType, image.data)
+  } else if Pictures.isKept(key) {
+    Attachment(mediaType, key)
+  } else {
+    fail(_gone)
+  }
+}
+
+// It has to have bytes to be sent.
+Attachment _toSend[Pictures, Fail<Refusal>](Wire.Image image) {
+  mediaType = _mediaType(image)
+  if image.data.length() > 0 {
+    _new(mediaType, image.data)
+  } else {
+    key = PictureKey(image.key)
+    if !Pictures.read(key).any((bytes) -> bytes.length() > 0) { fail(_gone) }
+    Attachment(mediaType, key)
+  }
+}
+
+// What a tab runs on
+
+Array<Route<[Living, r]>> _chosen = [
+  Server.unary(Wire.claudeSetPermissionMode, (_, request) -> {
+    with Refusals.answered("SetPermissionMode")
+    _do(request.tabId, SetMode(request.mode))
+    Wire.SetPermissionModeResponse
+  }),
+  Server.unary(Wire.claudeSetModel, (_, request) -> {
+    with Refusals.answered("SetModel")
+    Asks.setModel(TabId(request.tabId), request.model)
+    Wire.SetModelResponse
+  }),
+  Server.unary(Wire.claudeSetEffort, (_, request) -> {
+    with Refusals.answered("SetEffort")
+    _do(request.tabId, SetEffort(request.effort))
+    Wire.SetEffortResponse
+  }),
+  Server.unary(Wire.claudeListModels, (_, request) -> {
+    with Refusals.answered("ListModels")
+    Wire.ListModelsResponse(models = Asks.models(TabId(request.tabId)).map((model) -> Wire.Model(
+      value = model.value,
+      displayName = model.name,
+      efforts = model.efforts.map(Textual.toText)
+    )))
+  }),
+  Server.unary(Wire.claudeReconnectMcp, (_, request) -> {
+    with Refusals.answered("ReconnectMcp")
+    _do(request.tabId, ReconnectServer(request.name))
+    Wire.ReconnectMcpResponse
+  }),
+  Server.unary(Wire.claudeToggleMcp, (_, request) -> {
+    with Refusals.answered("ToggleMcp")
+    _do(request.tabId, ToggleServer(name = request.name, isEnabled = request.enabled))
+    Wire.ToggleMcpResponse
+  }),
+  Server.unary(Wire.claudeStopRun, (_, request) -> {
+    with Refusals.answered("StopRun")
+    _do(request.tabId, StopRun(request.runId))
+    Wire.StopRunResponse
+  })
+]
+
+// What was said
+
+Array<Route<[Living, r]>> _read = [
+  Server.unary(Wire.claudeHistory, (_, request) -> {
+    with Refusals.answered("History")
+    paging = if request.paged {
+      before = if request.before == "" { None } else { Some(request.before) }
+      Some(Paging(before, isBrief = request.brief))
+    } else {
+      None
+    }
+    match Asks.ask(TabId(request.tabId), Read(paging)) {
+      (Conversation(items, isMoreBefore, state), last) -> Wire.HistoryResponse(
+        items,
+        state = Some(state),
+        sequence = Counts.large(last),
+        earlier = isMoreBefore
+      ),
+      else -> fail(_other)
+    }
+  }),
+  Server.unary(Wire.claudeReadItem, (_, request) -> {
+    with Refusals.answered("ReadItem")
+    match Asks.ask(TabId(request.tabId), ReadItem(request.itemId)) {
+      (OneItem(item), _) -> Wire.ReadItemResponse(item = Some(item)),
+      else -> fail(_other)
+    }
+  }),
+  Server.unary(Wire.claudePrompts, (_, request) -> {
+    with Refusals.answered("Prompts")
+    match Asks.ask(TabId(request.tabId), ListPrompts) {
+      (Prompts(prompts), _) -> Wire.PromptsResponse(prompts),
+      else -> fail(_other)
+    }
+  }),
+  Server.unary(Wire.claudeReadRunOutput, (_, request) -> {
+    with Refusals.answered("ReadRunOutput")
+    match Asks.ask(TabId(request.tabId), ReadRunOutput(request.runId)) {
+      (RunOutput(text, isCut), _) -> Wire.ReadRunOutputResponse(text, truncated = isCut),
+      else -> fail(_other)
+    }
+  }),
+  Server.unary(Wire.claudeRewind, (_, request) -> {
+    with Refusals.answered("Rewind")
+    _do(request.tabId, GoBack(request.itemId))
+    Wire.RewindResponse
+  }),
+  Server.unary(Wire.claudeSearch, (_, request) -> {
+    with Refusals.answered("Search")
+    Wire.SearchResponse(hits = Asks.search(request.query))
+  }),
+  Server.unary(Wire.claudeListSessions, (_, request) -> {
+    with Refusals.answered("ListSessions")
+    Wire.ListSessionsResponse(sessions = Asks.sessions(ProjectId(request.projectId)).map(_summary))
+  })
+]
+
+// Cannot be: a tab answers what it was asked.
+Refusal _other = Broken("The tab answered something else")
+
+Wire.SessionSummary _summary(Listed listed) {
+  ConversationId(sessionId) = listed.id
+  Wire.SessionSummary(sessionId, title = listed.title, lastModified = Some(listed.changedAt))
+}
+
+// Files
+
+Array<Route<[Living, r]>> _kept(Paths paths) {
+  [
+    Server.unary(Wire.claudeReadImage, (_, request) -> {
+      with Refusals.answered("ReadImage")
+      data = Pictures.read(PictureKey(request.key)).orFail(_gone)
+      if data.length() == 0 { fail(_gone) }
+      Wire.ReadImageResponse(image = Some(Wire.Image(mediaType = "", data, key = request.key)))
+    }),
+    Server.unary(Wire.claudeSavePaste, (_, request) -> {
+      with Refusals.answered("SavePaste")
+      path = mapError(Refusals.ofFile, () -> Files.keepPaste(paths.pastes, request.text))
+      Wire.SavePasteResponse(path)
+    }),
+    // The name comes with the first part. One that is cut off on the way leaves nothing.
+    Server.clientStreaming(Wire.claudeSaveFile, (_, parts) -> {
+      (_, (name, data)) = runState(("", []), () -> parts.forEach((part) ->
+        State.update(((name, data)) ->
+          (if name == "" { part.name } else { name }, data ++ [part.data])
+        )
+      ))
+      with Refusals.answered("SaveFile")
+      if name == "" { fail(Invalid("A file starts with its name")) }
+      whole = Bytes.fromArray(data.flatMap(Bytes.toArray))
+      path = mapError(Refusals.ofFile, () -> Files.keep(paths.files, name, whole))
+      Wire.SaveFileResponse(path)
+    })
+  ]
+}

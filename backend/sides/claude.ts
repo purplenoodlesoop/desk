@@ -1,0 +1,176 @@
+/* A stand-in for the installed Claude Code, for both backends: it speaks its
+   stream-json, and plays for each message what the story has for it. Every
+   word in it is invented. */
+import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
+import { turns, type Line } from "./story.ts";
+
+const args = process.argv.slice(2);
+
+const status = { loggedIn: true, authMethod: "claude.ai", apiProvider: "firstParty", subscriptionType: "max", loginExpiresAt: "2099-01-10T10:26:25+02:00" };
+
+if (args[0] === "auth") {
+  process.stdout.write(`${JSON.stringify(status)}\n`);
+  process.exit(0);
+}
+if (args[0] === "--version") {
+  process.stdout.write("2.1.0 (Claude Code)\n");
+  process.exit(0);
+}
+
+const after = (flag: string): string | undefined => {
+  const at = args.indexOf(flag);
+  return at === -1 ? undefined : args[at + 1];
+};
+
+const session = after("--resume") ?? after("--session-id") ?? randomUUID();
+const self = { model: after("--model") ?? "claude-opus-5-6", mode: after("--permission-mode") ?? "default", interrupted: false, asked: 0 };
+const answers = new Map<string, (answer: unknown) => void>();
+
+const write = (line: object): void => {
+  process.stdout.write(`${JSON.stringify(line)}\n`);
+};
+
+/* Claude Code keeps each conversation in a file of its own. */
+const file = join(process.env["CLAUDE_CONFIG_DIR"] ?? join(process.env["HOME"] ?? "", ".claude"), "projects", process.cwd().replaceAll(/[^a-zA-Z0-9]/gu, "-"), `${session}.jsonl`);
+const kept = { last: null as string | null };
+const keep = (line: Record<string, unknown>): void => {
+  mkdirSync(dirname(file), { recursive: true });
+  const whole = { parentUuid: kept.last, isSidechain: false, userType: "external", cwd: process.cwd(), sessionId: session, version: "2.1.0", gitBranch: "", timestamp: new Date().toISOString(), ...line };
+  appendFileSync(file, `${JSON.stringify(whole)}\n`);
+  kept.last = String(line["uuid"]);
+};
+
+const said = (line: Line): void => {
+  const whole = { ...line, session_id: session, uuid: randomUUID() };
+  if (line["type"] === "assistant" || line["type"] === "user") {
+    keep({ type: line["type"], message: line["message"], uuid: whole.uuid });
+  }
+  write(whole);
+};
+
+const begin = (): void => {
+  said({
+    type: "system",
+    subtype: "init",
+    apiKeySource: "none",
+    model: self.model,
+    permissionMode: self.mode,
+    slash_commands: ["compact", "cost"],
+    mcp_servers: [],
+    tools: ["Bash", "Read"],
+    cwd: process.cwd(),
+    claude_code_version: "2.1.0",
+    output_style: "default",
+    skills: [],
+    plugins: [],
+    agents: [],
+  });
+};
+
+const ask = (question: Line): Promise<unknown> => {
+  self.asked += 1;
+  const id = `ask-${String(self.asked)}`;
+  const answered = new Promise((resolve) => {
+    answers.set(id, resolve);
+  });
+  write({ type: "control_request", request_id: id, request: { subtype: "can_use_tool", ...question } });
+  return answered;
+};
+
+const play = async (message: { readonly uuid?: string; readonly message: { readonly content: unknown } }): Promise<void> => {
+  const { content } = message.message;
+  const text = typeof content === "string" ? content : (content as readonly { readonly type: string; readonly text?: string }[]).map((block) => block.text ?? "").join("");
+  keep({ type: "user", message: { role: "user", content }, uuid: message.uuid ?? randomUUID() });
+  self.interrupted = false;
+  begin();
+  for (const step of turns[text] ?? turns["else"] ?? []) {
+    if (self.interrupted) {
+      break;
+    }
+    if ("ask" in step) {
+      await ask(step.ask);
+    } else if ("rest" in step) {
+      for (let waited = 0; waited < step.rest && !self.interrupted; waited += 10) {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 10);
+        });
+      }
+    } else {
+      said(step.say);
+    }
+  }
+  if (self.interrupted) {
+    said({ type: "user", message: { role: "user", content: [{ type: "text", text: "[Request interrupted by user]" }] }, parent_tool_use_id: null });
+    said({ type: "result", subtype: "error_during_execution", is_error: true, duration_ms: 1, duration_api_ms: 1, num_turns: 1, total_cost_usd: 0.5, usage: {}, modelUsage: {}, permission_denials: [], errors: [], queued_turn_count: 0 });
+    return;
+  }
+  said({ type: "result", subtype: "success", is_error: false, result: "", duration_ms: 1, duration_api_ms: 1, num_turns: 1, total_cost_usd: 0.5, usage: {}, modelUsage: {}, permission_denials: [], queued_turn_count: 0 });
+};
+
+const control = (request: { readonly subtype: string; readonly model?: string; readonly mode?: string }): unknown => {
+  switch (request.subtype) {
+    case "initialize": {
+      return {
+        commands: [{ name: "compact", description: "", argumentHint: "" }],
+        agents: [],
+        output_style: "default",
+        available_output_styles: ["default"],
+        models: [{ value: "opus", displayName: "Opus", description: "The large one", supportedEffortLevels: ["low", "high"] }],
+        account: { email: "someone@example.com", subscriptionType: "max", apiProvider: "firstParty", apiKeySource: "none" },
+        pid: process.pid,
+        settings_applied: true,
+      };
+    }
+    case "set_permission_mode": {
+      self.mode = request.mode ?? self.mode;
+      return { mode: self.mode };
+    }
+    case "set_model": {
+      self.model = request.model ?? "claude-opus-5-6";
+      return {};
+    }
+    case "get_context_usage": {
+      return { totalTokens: 1234, maxTokens: 200_000, rawMaxTokens: 200_000, percentage: 1, model: self.model, categories: [] };
+    }
+    case "mcp_status": {
+      return { mcpServers: [{ name: "board", status: "connected" }, { name: "mail", status: "needs-auth" }] };
+    }
+    case "get_usage": {
+      return { subscription_type: "max", rate_limits_available: true, rate_limits: { five_hour: { utilization: 20, resets_at: "2099-01-01T05:00:00Z" }, seven_day: { utilization: 40, resets_at: "2099-01-05T00:00:00Z" } } };
+    }
+    case "interrupt": {
+      self.interrupted = true;
+      return {};
+    }
+    default: {
+      return {};
+    }
+  }
+};
+
+const work = { last: Promise.resolve() };
+
+createInterface({ input: process.stdin })
+  .on("line", (text) => {
+    if (text.trim() === "") {
+      return;
+    }
+    const line = JSON.parse(text);
+    if (line.type === "control_request") {
+      write({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: control(line.request) } });
+    } else if (line.type === "control_response") {
+      answers.get(line.response.request_id)?.(line.response.response);
+      answers.delete(line.response.request_id);
+    } else if (line.type === "user") {
+      work.last = work.last.then(() => play(line));
+    }
+  })
+  .on("close", () => {
+    process.exit(0);
+  });
+
+export const here = fileURLToPath(import.meta.url);
