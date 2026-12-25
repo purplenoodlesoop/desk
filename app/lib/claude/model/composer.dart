@@ -30,6 +30,19 @@ abstract class Composer with _$Composer {
     ),
   );
 
+  /// With a message that was not sent before what is typed since.
+  Composer holding(pb.SendRequest message) {
+    final text = [
+      message.text,
+      field.text,
+    ].where((part) => part.isNotEmpty).join("\n\n");
+    field.value = TextEditingValue(
+      text: text,
+      selection: TextSelection.collapsed(offset: text.length),
+    );
+    return withImages(message.images);
+  }
+
   Composer get cleared {
     field.clear();
     return copyWith(
