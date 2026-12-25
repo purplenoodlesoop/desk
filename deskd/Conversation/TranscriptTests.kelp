@@ -138,10 +138,20 @@ thePicturesOfAMessageAreKnownByTheirBytes[Test]() {
   )
 }
 
-aBlockOfAnUnknownKindTakesNoPlace[Test]() {
-  blocks = [OtherBlock(kind = "redacted_thinking"), Text("Hello")]
-  (items, _) = Transcript.replied(Empty.empty(), Samples.reply("a", "m", blocks), _at("10:00:00"))
-  Test.assertEqual(["m#0"], items.map((item) -> item.id))
+aTextBehindABlockThatIsNotKnownStandsOnce[Test]() {
+  reply = (String uuid, Block block) -> Samples.reply(uuid, "m", [block])
+  ["redacted_thinking", "web_search_tool_result"].forEach((kind) -> {
+    // The text is written, and then comes whole, each block in a message of its own or all in one.
+    (_, written) = Transcript.writing(Empty.empty(), "m", 1, None, _at("10:00:00"))
+    (_, first) = written.replied(reply("a", OtherBlock(kind)), _at("10:00:01"))
+    (_, parted) = first.replied(reply("b", Text("Hello")), _at("10:00:02"))
+    (_, whole) =
+      written.replied(Samples.reply("a", "m", [OtherBlock(kind), Text("Hello")]), _at("10:00:01"))
+    [parted, whole].forEach((transcript) -> Test.assertEqual(
+      [("m#1", "Claude: Hello")],
+      transcript.all().map((item) -> (item.id, Samples.inShort(item)))
+    ))
+  })
 }
 
 anEditShowsWhatItChanged[Test]() {
