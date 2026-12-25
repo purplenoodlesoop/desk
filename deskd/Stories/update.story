@@ -90,7 +90,7 @@ Tabs/Open command=tabId {"projectId":"$project","newAgent":{"agentId":"command"}
   workspace.window.root.leaf = "$command"
 Claude/Send until=command:working {"tabId":"$command","text":"make it","priority":"PRIORITY_NEXT"}
   $command item id 9 = {"id":"id 9","at":"<time>","userText":"make it"}
-  $command item id 10:4 = {"id":"id 10:4","at":"<time>","assistantText":"I run it. "}
+  $command item id 10 line 1 = {"id":"id 10 line 1","at":"<time>","assistantText":"I run it. "}
   $command.liveness = {"turnStartedAt":"<time>","phase":"PHASE_RESPONDING","phaseStartedAt":"<time>","outputTokens":"3"}
   $command.model = "abliteration/abliterated-model"
   $command.provider = "abliteration"
@@ -110,7 +110,7 @@ Tabs/Open long=tabId {"projectId":"$project","newAgent":{"agentId":"cancel"},"pl
   workspace.window.root.leaf = "$long"
 Claude/Send until=long:working {"tabId":"$long","text":"go","priority":"PRIORITY_NEXT"}
   $long item id 12 = {"id":"id 12","at":"<time>","userText":"go"}
-  $long item id 13:4 = {"id":"id 13:4","at":"<time>","assistantText":"working"}
+  $long item id 13 line 1 = {"id":"id 13 line 1","at":"<time>","assistantText":"working"}
   $long.liveness = {"turnStartedAt":"<time>","phase":"PHASE_RESPONDING","phaseStartedAt":"<time>","outputTokens":"2"}
   $long.model = "abliteration/abliterated-model"
   $long.provider = "abliteration"
@@ -134,7 +134,7 @@ Tabs/Open asks=tabId {"projectId":"$project","newAgent":{"agentId":"permission"}
 Claude/Send until=asks:waiting {"tabId":"$asks","text":"clean up","priority":"PRIORITY_NEXT"}
   $asks item id 16 = {"id":"id 16","at":"<time>","userText":"clean up"}
   $asks item call-2 = {"id":"call-2","at":"<time>","toolCall":{"toolUseId":"call-2","name":"Run","summary":"rm -rf build"}}
-  $asks item id 17:5 = {"id":"id 17:5","at":"<time>","permission":{"requestId":"id 17:5","toolName":"Run","summary":"rm -rf build"}}
+  $asks item id 17 line 1 = {"id":"id 17 line 1","at":"<time>","permission":{"requestId":"id 17 line 1","toolName":"Run","summary":"rm -rf build"}}
   $asks notify {"tabId":"$asks","title":"Agent permission","body":"Agent permission needs you in work"}
   $asks.liveness = {"turnStartedAt":"<time>","phase":"PHASE_TOOL","phaseStartedAt":"<time>","tool":"Run","toolSummary":"rm -rf build","runningTools":1,"toolStartedAt":"<time>"}
   $asks.model = "abliteration/abliterated-model"
@@ -150,7 +150,7 @@ Claude/Send until=asks:waiting {"tabId":"$asks","text":"clean up","priority":"PR
   workspace.projects[$project].waiting = 1
 install until=command:idle
   resync {}
-  $command item id 10:4 goes on: "It has run."
+  $command item id 10 line 1 goes on: "It has run."
   $command notify {"tabId":"$command","title":"Agent command","body":"Agent command finished in work"}
   $a.slashCommands is gone
   $command.liveness is gone
@@ -162,15 +162,15 @@ install until=command:idle
   workspace.projects[$project].tabs[$command].attentionSince = "<time>"
   workspace.projects[$project].working = 1
 Claude/History {"tabId":"$command"}
-  = {"items":["id 9 as told","id 10:4 as told"],"state":"as told"}
+  = {"items":["id 9 as told","id 10 line 1 as told"],"state":"as told"}
 Claude/History {"tabId":"$long"}
-  = {"items":["id 12 as told","id 13:4 as told"],"state":"as told"}
+  = {"items":["id 12 as told","id 13 line 1 as told"],"state":"as told"}
 Claude/History {"tabId":"$asks"}
-  = {"items":["id 16 as told","call-2 as told","id 17:5 as told"],"state":"as told"}
+  = {"items":["id 16 as told","call-2 as told","id 17 line 1 as told"],"state":"as told"}
 Claude/Answer until=asks:idle {"tabId":"$asks","requestId":"$question","allow":{}}
-  $asks item id 17:5.permission.allowed = true
-  $asks item id 17:5.permission.answered = true
-  $asks item id 17:6 = {"id":"id 17:6","at":"<time>","assistantText":"chose yes"}
+  $asks item id 17 line 1.permission.allowed = true
+  $asks item id 17 line 1.permission.answered = true
+  $asks item id 17 line 2 = {"id":"id 17 line 2","at":"<time>","assistantText":"chose yes"}
   $asks notify {"tabId":"$asks","title":"Agent permission","body":"Agent permission finished in work"}
   $asks.liveness is gone
   $asks.turn = "TURN_STATE_IDLE"
@@ -193,7 +193,7 @@ Claude/DropQueued {"tabId":"$long","queuedId":"$next"}
 # One of before that does not know of agents that are held: they end, and a turn is told to carry on.
 Claude/Send until=long:working {"tabId":"$long","text":"go","priority":"PRIORITY_NEXT"}
   $long item id 19 = {"id":"id 19","at":"<time>","userText":"go"}
-  $long item id 13:6 = {"id":"id 13:6","at":"<time>","assistantText":"working"}
+  $long item id 13 line 2 = {"id":"id 13 line 2","at":"<time>","assistantText":"working"}
   $long.liveness = {"turnStartedAt":"<time>","phase":"PHASE_RESPONDING","phaseStartedAt":"<time>","outputTokens":"2"}
   $long.turn = "TURN_STATE_WORKING"
   workspace.projects[$project].tabs[$long].activity = "ACTIVITY_WORKING"
@@ -203,7 +203,7 @@ install
   $long item id 20 = {"id":"id 20","at":"<time>","notice":"Agent cancel cannot reload earlier sessions; this is a new one."}
   $long item id 21 = {"id":"id 21","at":"<time>","interrupted":"deskd stopped during this turn."}
   $long item id 22 = {"id":"id 22","at":"<time>","userText":"deskd was restarted while this turn was running, which cut it short. Carry on from where you stopped."}
-  $long item id 23:4 = {"id":"id 23:4","at":"<time>","assistantText":"working"}
+  $long item id 23 line 1 = {"id":"id 23 line 1","at":"<time>","assistantText":"working"}
   $asks.model is gone
   $asks.provider is gone
   $command.model is gone
@@ -216,12 +216,12 @@ install
   workspace.projects[$project].tabs[$long].attention = "ATTENTION_NONE"
   workspace.projects[$project].tabs[$long].attentionSince is gone
 Claude/History {"tabId":"$long"}
-  = {"items":["id 12 as told","id 13:4 as told","id 18 as told","id 19 as told","id 13:6 as told","id 20 as told","id 21 as told","id 22 as told","id 23:4 as told"],"state":"as told"}
+  = {"items":["id 12 as told","id 13 line 1 as told","id 18 as told","id 19 as told","id 13 line 2 as told","id 20 as told","id 21 as told","id 22 as told","id 23 line 1 as told"],"state":"as told"}
 Claude/Send until=command:idle {"tabId":"$command","text":"once more","priority":"PRIORITY_NEXT"}
   $command item id 24 = {"id":"id 24","at":"<time>","notice":"Agent command cannot reload earlier sessions; this is a new one."}
   $command item id 25 = {"id":"id 25","at":"<time>","userText":"once more"}
-  $command item id 26:4 = {"id":"id 26:4","at":"<time>","assistantText":"I run it. "}
-  $command item id 26:4 goes on: "It has run."
+  $command item id 26 line 1 = {"id":"id 26 line 1","at":"<time>","assistantText":"I run it. "}
+  $command item id 26 line 1 goes on: "It has run."
   $command notify {"tabId":"$command","title":"Agent command","body":"Agent command finished in work"}
   $command.model = "abliteration/abliterated-model"
   $command.provider = "abliteration"

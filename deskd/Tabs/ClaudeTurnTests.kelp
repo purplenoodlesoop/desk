@@ -3,11 +3,13 @@
 import Border.Claude (BackgroundTask, ConversationId, Retry, Said, TaskEnd, TaskId, TaskProgress, TaskStart, TaskUse, TurnEnd, TurnResult, Work, Written, WrittenBlock)
 import Border.Message (Block, Message, Prompt, ToolUseId)
 import Conversation.Samples
+import Conversation.Queue (Draft)
 import Desk.V1.Claude as Wire (Phase, RunKind, RunStatus, TurnState)
 import Layout.Workspace (Session)
 import Std.Array
+import Std.Test
 import Std.Time
-import Tabs.Asked (News)
+import Tabs.Asked (News, Request)
 import Tabs.ClaudeTab (Input, Outcome)
 import Tabs.ClaudeTabWorld as Worlds (World)
 
@@ -263,23 +265,65 @@ aSessionThatEndsLeavesTheTurnInterrupted[Test]() {
 }
 
 whatChangesOftenIsToldTogetherALittleLater[Test]() {
-  states = (World world) -> world.news.count((news) -> match news {
-    StateIs(_) -> True,
-    else -> False
-  })
   start = Worlds.working()
   writes = start.hears([
     _writes(MessageBegan(message = "m")),
     _writes(ThinkingCame(text = "a")),
     _writes(ThinkingCame(text = "b"))
   ])
-  Test.assertEqual(states(start), states(writes))
-  soon = (Time.milliseconds(150), StateIsDue)
-  Test.assertEqual(1, writes.later.count((one) -> one == soon))
-  told = writes.through([StateIsDue])
-  Test.assertEqual(states(start) + 1, states(told))
+  Test.assertEqual(_states(start), _states(writes))
+  due = writes.later.filterMap(((rest, input)) -> match input {
+    StateIsDue(...) if rest == Time.milliseconds(150) -> Some(input),
+    else -> None
+  })
+  Test.assertEqual(1, due.length())
+  told = writes.through(due)
+  Test.assertEqual(_states(start) + 1, _states(told))
   // It was told by then already.
-  Test.assertEqual(states(told), states(told.through([StateIsDue])))
+  Test.assertEqual(_states(told), _states(told.through(due)))
+}
+
+// A piece comes every 20 ms, and between some of them the owner types, which is told at once. What was to
+// be told a little later is told with it, and not once more for each.
+howMuchIsToldGoesByTheTimeAndNotByThePieces[Test]() {
+  Test.forAll((Array<Bool> isTyped) -> {
+    start = Worlds.working().hears([_writes(MessageBegan(message = "m"))])
+    end = isTyped
+      .indexed()
+      .fold(_Told(world = start, seen = start.later.length(), due = []), _pieceComes)
+    typed = isTyped.filter((one) -> one).length()
+    most = typed + isTyped.length() * 20 / 150 + 1
+    Test.assert(_states(end.world) - _states(start) <= most)
+  })
+}
+
+type _Told(World world, Int seen, Array<(Int at, Input input)> due)
+
+_Told _pieceComes(_Told before, (Int, Bool) piece) {
+  (place, isTyped) = piece
+  now = place * 20
+  ready = before.due.filter((one) -> one.at <= now).map((one) -> one.input)
+  after = before.world.through(ready)
+  next = if isTyped {
+    after.asks(SaveDraft(Draft(text = "${place}", images = [])))
+  } else {
+    after.hears([_writes(ThinkingCame(text = "word ${place}"))])
+  }
+  asked = next.later
+    .slice(before.seen, next.later.length())
+    .filterMap(((rest, input)) -> match input {
+      StateIsDue(...) -> Some((at = now + rest.toMilliseconds(), input = input)),
+      else -> None
+    })
+  left = before.due.filter((one) -> one.at > now)
+  _Told(world = next, seen = next.later.length(), due = left ++ asked)
+}
+
+Int _states(World world) {
+  world.news.count((news) -> match news {
+    StateIs(_) -> True,
+    else -> False
+  })
 }
 
 aSessionIsAskedForItsServersOnceMoreAfterItsStart[Test]() {

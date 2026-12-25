@@ -133,7 +133,7 @@ Claude/Answer {"tabId":"$t42","requestId":"$question","deny":{"message":"No"}}
 Claude/Send queued=queuedId {"tabId":"$t33","text":"fail this","priority":"PRIORITY_NEXT"}
   $t33 item id 9 = {"id":"id 9","at":"<time>","userText":"fail this"}
   $t33 item m25#0 = {"id":"m25#0","at":"<time>","assistantText":"API Error: 500"}
-  $t33 item id 9:6 = {"id":"id 9:6","at":"<time>","notice":"API Error: 500"}
+  $t33 item id 9 line 1 = {"id":"id 9 line 1","at":"<time>","notice":"API Error: 500"}
   $t33 item worked:id 9 = {"id":"worked:id 9","at":"<time>","workedMs":"<a while>"}
   $t33 notify {"tabId":"$t33","title":"Claude","body":"Claude finished in work"}
   $t33.context = {"usedTokens":"1234","maxTokens":"200000"}

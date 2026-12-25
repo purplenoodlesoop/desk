@@ -9,70 +9,84 @@ import Std.Bytes (Bytes)
 import Std.Json (Json)
 import Std.Set
 import Std.String
+import Std.Task
 
 type Limits(
   /// Of a smaller file all is read.
   Int large,
-  /// How much of its end is read first, and at most.
-  Int first,
-  Int most
+  /// How much is read at a time, from the end on.
+  Int part
 )
 
-Limits usual = Limits(large = 5 * 1024 * 1024, first = 2 * 1024 * 1024, most = 64 * 1024 * 1024)
+Limits usual = Limits(large = 5 * 1024 * 1024, part = 2 * 1024 * 1024)
 
 /// `part` gives the bytes of the file from a place on, and so many of them.
-Array<Json> rows[r](Int size, Limits limits, Bytes fn[r](Int, Int) part) {
+Array<Json> rows[Async, r](Int size, Limits limits, Bytes fn[Async, r](Int, Int) part) {
   if size <= limits.large {
-    Rows.read(part(0, size))
+    _read(part(0, size))
   } else {
-    match _end(size, limits, limits.first, 0, part) {
-      Some(rows) -> rows,
-      None -> {
-        start = _begin(size, limits.first, part)
-        Rows.read(part(start, size - start))
+    _before(size, limits.part, _tries, [], part)
+  }
+}
+
+// How often it is looked at whether the rows are enough, which goes through all of them.
+Int _tries = 2
+
+// The rows of the file up to `end` that are needed, and the ones after it.
+Array<Json> _before[Async, r](
+  Int end,
+  Int length,
+  Int tries,
+  Array<Json> after,
+  Bytes fn[Async, r](Int, Int) part
+) {
+  start = (end - length).max(0)
+  bytes = part(start, end - start)
+  match if start == 0 { Some(bytes) } else { _afterLine(bytes) } {
+    // A line that is longer.
+    None -> _before(end, length * 2, tries, after, part),
+    Some(lines) -> {
+      mayCompact = lines.contains(_mark)
+      closed = if mayCompact { _lastClosing(lines) } else { None }
+      here = _read(lines.slice(closed.getOr(0), lines.length()))
+      all = here ++ after
+      isLookedAt = mayCompact && tries > 0
+      if closed != None || start == 0 || isLookedAt && _isEnough(all) {
+        all
+      } else {
+        left = if isLookedAt { tries - 1 } else { tries }
+        _before(end - lines.length(), length, left, all, part)
       }
     }
   }
 }
 
-// How often an end with a compaction in it is looked at.
-Int _tries = 2
+// In several parts at once.
+Array<Json> _read[Async](Bytes lines) {
+  Task.all(_split(lines, lines.length() / _parts + 1), _parts, Rows.wanted).flatMap((rows) -> rows)
+}
 
-// The end of the file, when it stands by itself.
-Option<Array<Json>> _end[r](
-  Int size,
-  Limits limits,
-  Int length,
-  Int tried,
-  Bytes fn[r](Int, Int) part
-) {
-  if length > limits.most.min(size / 2) || tried == _tries {
-    None
-  } else {
-    bytes = _afterLine(part(size - length, length))
-    if bytes.any((rest) -> _mayCompact(Rows.text(rest))) {
-      rows = _sinceClosed(Rows.read(bytes.getOr(Bytes.fromArray([]))))
-      if _isEnough(rows) { Some(rows) } else { _end(size, limits, length * 2, tried + 1, part) }
-    } else {
-      _end(size, limits, length * 2, tried, part)
-    }
+Int _parts = 4
+
+// Each part ends with a line.
+Array<Bytes> _split(Bytes lines, Int length) {
+  match lines.findIndex(_newline, length) {
+    None -> [lines],
+    Some(end) -> [lines.slice(0, end + 1)] ++ _split(lines.slice(end + 1, lines.length()), length)
   }
 }
 
-Byte _newline = 10
+Bytes _newline = Bytes.fromString("\n")
+
+Bytes _mark = Bytes.fromString("\"compact_boundary\"")
 
 // Without the first line, which may have begun before. None when there is no other.
 Option<Bytes> _afterLine(Bytes bytes) {
   bytes
-    .toArray()
-    .findIndex((byte) -> byte == _newline)
+    .findIndex(_newline, 0)
     .flatMap((end) ->
       if end + 1 == bytes.length() { None } else { Some(bytes.slice(end + 1, bytes.length())) }
     )
-}
-
-Bool _mayCompact(String text) {
-  text.contains("\"compact_boundary\"")
 }
 
 // A compaction that keeps nothing: what is before it is closed.
@@ -88,13 +102,6 @@ Bool _isThere(Json json, String name) {
   match Fields.field(json, name) {
     None | Some(JsonNull | JsonBool(False) | JsonString("")) -> False,
     else -> True
-  }
-}
-
-Array<Json> _sinceClosed(Array<Json> rows) {
-  match rows.reverse().findIndex(_isClosing) {
-    Some(after) -> rows.slice(rows.length() - 1 - after, rows.length()),
-    None -> rows
   }
 }
 
@@ -145,32 +152,14 @@ Bool _isWhole(Array<Row> rows, Row compaction, Array<Row> since) {
     thread.all((row) -> Rows.answer(row) != answer)
 }
 
-// The place of the last closing compaction before `end`, or the beginning of the file.
-Int _begin[r](Int end, Int length, Bytes fn[r](Int, Int) part) {
-  start = (end - length).max(0)
-  bytes = part(start, end - start)
-  whole = if start == 0 { Some(bytes) } else { _afterLine(bytes) }
-  match whole {
-    None -> _begin(end, length * 2, part),
-    Some(lines) -> {
-      from = end - lines.length()
-      found = if _mayCompact(Rows.text(lines)) { _lastClosing(lines, 0, None) } else { None }
-      match found {
-        Some(place) -> from + place,
-        None -> if start == 0 { 0 } else { _begin(from, length, part) }
-      }
-    }
-  }
-}
-
-Option<Int> _lastClosing(Bytes lines, Int place, Option<Int> found) {
-  if place >= lines.length() {
-    found
-  } else {
-    rest = lines.slice(place, lines.length())
-    length = rest.toArray().findIndex((byte) -> byte == _newline).getOr(rest.length())
-    line = Rows.text(rest.slice(0, length))
-    isIt = _mayCompact(line) && Rows.object(line).any(_isClosing)
-    _lastClosing(lines, place + length + 1, if isIt { Some(place) } else { found })
-  }
+// The place of its line.
+Option<Int> _lastClosing(Bytes lines) {
+  lines
+    .findLastIndex(_mark)
+    .flatMap((place) -> {
+      start = lines.slice(0, place).findLastIndex(_newline).fold(0, (_, end) -> end + 1)
+      end = lines.findIndex(_newline, place).getOr(lines.length())
+      isIt = Rows.object(Rows.text(lines.slice(start, end))).any(_isClosing)
+      if isIt { Some(start) } else { _lastClosing(lines.slice(0, start)) }
+    })
 }

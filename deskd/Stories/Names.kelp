@@ -2,6 +2,7 @@
 
 import Ids
 import Std.Array
+import Std.Int
 import Std.Json (Json)
 import Std.Map (Map)
 import Std.String
@@ -48,13 +49,39 @@ Json plain[State<Names>](Json json) {
 String _inText[State<Names>](String text) {
   if _isNow(text) {
     "<time>"
+  } else if _ofLine(text) != None {
+    _line(text)
   } else {
     known = State.get().all.toArray().fold(text, (so, (each, name)) -> so.replace(each, name))
     _ids(known).fold(known, (so, id) -> {
-      called = "id ${State.get().all.length()}"
+      names = State.get().all.keys().filter((one) -> _ofLine(one) == None)
+      called = "id ${names.length()}"
       name(id, called)
       so.replace(id, called)
     })
+  }
+}
+
+// What comes of a line that a session wrote is called by the message that it follows and by the number of
+// the line. How many lines went before depends on the moment, so the first of them is the first here.
+Option<String> _ofLine(String text) {
+  text
+    .splitOnce(":")
+    .flatMap(((id, number)) ->
+      if Ids.isUuid(id) && Int.parse(number) != None { Some(id) } else { None }
+    )
+}
+
+String _line[State<Names>](String text) {
+  match State.get().all.get(text) {
+    Some(called) -> called,
+    None -> {
+      id = _ofLine(text).getOr("")
+      opener = _inText(id)
+      before = State.get().all.keys().filter((known) -> _ofLine(known) == Some(id)).length()
+      name(text, "${opener} line ${before + 1}")
+      State.get().all.get(text).getOr("")
+    }
   }
 }
 
@@ -81,7 +108,7 @@ whatIsAnotherEachTimeHasAName[Test]() {
   (shown, _) = runState(of([("/tmp/x", "$base")]), () -> plain(told))
   Test.assertEqual(
     Turns.json("""
-      {"id": "id 1:0", "workedMs": "<a while>", "at": "<time>", "in": "$base/work/a"}
+      {"id": "id 1 line 1", "workedMs": "<a while>", "at": "<time>", "in": "$base/work/a"}
       """),
     shown
   )

@@ -68,9 +68,9 @@ theMessagesOfAConversationAreThoseOfTheSdk[Test, Go]() {
   })
 }
 
-ofALargeFileWhatIsStillNeededIsReadAsTheSdkDoes[Test, Go]() {
+ofALargeFileWhatIsStillNeededIsReadAsTheSdkDoes[Test, Go, Async]() {
   cases = _compared().cases
-  limits = Limits(large = 2500, first = 1000, most = 9000)
+  limits = Limits(large = 2500, part = 1000)
   read = cases.map((one) -> {
     file = Bytes.fromString(one.file)
     (rows, parts) = runState(0, () -> Latest.rows(file.length(), limits, (start, length) -> {

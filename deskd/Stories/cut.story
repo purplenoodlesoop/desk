@@ -101,7 +101,7 @@ Claude/Send until=a:working {"tabId":"$a","text":"take a moment","priority":"PRI
   workspace.projects[$project].tabs[$a].activity = "ACTIVITY_WORKING"
   workspace.projects[$project].working = 2
 stop
-start
+start until=c:idle
   resync {}
   $a notify {"tabId":"$a","title":"hello","body":"Claude finished in work"}
   $a item m31#0 = {"id":"m31#0","at":"<time>","assistantText":"There it is."}

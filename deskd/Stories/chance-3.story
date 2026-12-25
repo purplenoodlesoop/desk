@@ -24,8 +24,8 @@ Tabs/Open t3=tabId {"projectId":"$project","newClaude":{},"placement":{"beside":
   ! not_found: No such tab to split beside
 Claude/Send queued=queuedId {"tabId":"$t2","text":"say more","priority":"PRIORITY_NEXT"}
   $t2 item id 6 = {"id":"id 6","at":"<time>","userText":"say more"}
-  $t2 item id 6:17 = {"id":"id 6:17","at":"<time>","notice":"Total cost: $0.50"}
-  $t2 item id 6:18 = {"id":"id 6:18","at":"<time>","notice":"Something to know"}
+  $t2 item id 6 line 1 = {"id":"id 6 line 1","at":"<time>","notice":"Total cost: $0.50"}
+  $t2 item id 6 line 2 = {"id":"id 6 line 2","at":"<time>","notice":"Something to know"}
   $t2 item m24#0 = {"id":"m24#0","at":"<time>","assistantText":"Said."}
   $t2 item worked:id 6 = {"id":"worked:id 6","at":"<time>","workedMs":"<a while>"}
   $t2.slashCommands = ["deploy"]
@@ -60,7 +60,7 @@ Tabs/SplitInto {"tabId":"$t6","targetTabId":"$t2","edge":"EDGE_RIGHT"}
   workspace.window.focusedTab = "$t6"
   workspace.window.root = {"branch":{"id":"id 9","axis":"AXIS_ROW","ratio":0.5,"first":{"leaf":"$t2"},"second":{"leaf":"$t6"}}}
 Claude/History {"tabId":"$t2"}
-  = {"items":["id 4 as told","m1#0 as told","worked:id 4 as told","id 6 as told","id 6:17 as told","id 6:18 as told","m24#0 as told","worked:id 6 as told","id 8 as told","t14 as told","m40#0 as told","worked:id 8 as told"],"state":"as told"}
+  = {"items":["id 4 as told","m1#0 as told","worked:id 4 as told","id 6 as told","id 6 line 1 as told","id 6 line 2 as told","m24#0 as told","worked:id 6 as told","id 8 as told","t14 as told","m40#0 as told","worked:id 8 as told"],"state":"as told"}
 Claude/Answer {"tabId":"$t6","requestId":"$question","allow":{}}
   ! not_found: That request is no longer waiting
 Claude/Send queued=queuedId {"tabId":"$t2","text":"look around","priority":"PRIORITY_NEXT"}
@@ -88,7 +88,7 @@ Tabs/Close {"tabId":"$t6","duringTurnConfirmed":true}
 Claude/Send queued=queuedId {"tabId":"$t2","text":"fail this","priority":"PRIORITY_NOW"}
   $t2 item id 11 = {"id":"id 11","at":"<time>","userText":"fail this"}
   $t2 item m25#0 = {"id":"m25#0","at":"<time>","assistantText":"API Error: 500"}
-  $t2 item id 11:49 = {"id":"id 11:49","at":"<time>","notice":"API Error: 500"}
+  $t2 item id 11 line 1 = {"id":"id 11 line 1","at":"<time>","notice":"API Error: 500"}
   $t2 item worked:id 11 = {"id":"worked:id 11","at":"<time>","workedMs":"<a while>"}
   $t2.weekShare = 0.39999999999999997
 Claude/SaveDraft {"tabId":"none","draft":{"text":""}}
@@ -97,7 +97,7 @@ mark
 Claude/Send queued=queuedId {"tabId":"$t2","text":"break now","priority":"PRIORITY_NEXT"}
   $t2 item id 12 = {"id":"id 12","at":"<time>","userText":"break now"}
   $t2 item m21#0 = {"id":"m21#0","at":"<time>","assistantText":"I break."}
-  $t2 item id 12:55 = {"id":"id 12:55","at":"<time>","interrupted":"The session stopped during this turn."}
+  $t2 item id 12 line 1 = {"id":"id 12 line 1","at":"<time>","interrupted":"The session stopped during this turn."}
 Tabs/Open t25=tabId {"projectId":"$project","newClaude":{},"placement":{"alone":{}},"prompt":"hello"}
   = {"tabId":"$t25"}
   $t25 item id 14 = {"id":"id 14","at":"<time>","userText":"hello"}

@@ -35,7 +35,7 @@ Status/GetStatus
 Claude/Send until=a:idle {"tabId":"$a","text":"past the limit","priority":"PRIORITY_NEXT"}
   $a item id 6 = {"id":"id 6","at":"<time>","userText":"past the limit"}
   $a item id 7 = {"id":"id 7","at":"<time>","interrupted":"Interrupted by the owner."}
-  $a item id 6:15 = {"id":"id 6:15","at":"<time>","notice":"The turn ended with error during execution."}
+  $a item id 6 line 1 = {"id":"id 6 line 1","at":"<time>","notice":"The turn ended with error during execution."}
   $a item worked:id 6 = {"id":"worked:id 6","at":"<time>","workedMs":"<a while>"}
   status.usage.sendsStoppedUntil = "2099-01-01T05:00:00Z"
   status.usage.windows = [{"kind":"five_hour","label":"5-hour limit","utilization":1,"resetsAt":"2099-01-01T05:00:00Z","status":"LIMIT_STATUS_REACHED"},{"kind":"seven_day","label":"Weekly limit","utilization":0.9,"resetsAt":"2099-01-03T00:00:00Z","status":"LIMIT_STATUS_WARNING"}]
@@ -44,4 +44,4 @@ Claude/Send {"tabId":"$a","text":"more","priority":"PRIORITY_NEXT"}
 Status/GetStatus
   = {"status":"as told"}
 Claude/History {"tabId":"$a"}
-  = {"items":["id 4 as told","m10#0 as told","worked:id 4 as told","id 6 as told","id 7 as told","id 6:15 as told","worked:id 6 as told"],"state":"as told"}
+  = {"items":["id 4 as told","m10#0 as told","worked:id 4 as told","id 6 as told","id 7 as told","id 6 line 1 as told","worked:id 6 as told"],"state":"as told"}

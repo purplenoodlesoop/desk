@@ -5,10 +5,18 @@ import "package:desk/app/symbol_glyph.dart";
 import "package:material_ui/material_ui.dart";
 
 class Spinner extends StatefulWidget {
-  const Spinner({required this.color, this.size = 13, super.key});
+  const Spinner({
+    required this.color,
+    this.size = 13,
+    this.clock = DateTime.now,
+    super.key,
+  });
 
   final Color color;
   final double size;
+
+  /// The time that the glyph goes by.
+  final DateTime Function() clock;
 
   static const frames = ["·", "✢", "✳", "✶", "✻", "✽"];
 
@@ -18,9 +26,6 @@ class Spinner extends StatefulWidget {
     final at = step % cycle;
     return frames[at < frames.length ? at : cycle - at];
   }
-
-  static Duration get _clock =>
-      Duration(microseconds: DateTime.now().microsecondsSinceEpoch);
 
   static Duration nextStep(Duration elapsed) {
     final step = Motion.frame.duration.inMicroseconds;
@@ -35,13 +40,16 @@ class _SpinnerState extends State<Spinner> {
   late String _frame;
   Timer? _next;
 
+  Duration get _now =>
+      Duration(microseconds: widget.clock().microsecondsSinceEpoch);
+
   // The glyph shown and the time of its next turn come from one reading of
   // the clock: read twice, a step could pass between, and the next glyph
   // could be the one already shown.
   @override
   void initState() {
     super.initState();
-    final now = Spinner._clock;
+    final now = _now;
     _frame = Spinner.frameAt(now);
     _schedule(now);
   }
@@ -50,7 +58,7 @@ class _SpinnerState extends State<Spinner> {
     final step = Spinner.nextStep(now);
     _next = Timer(step - now, () {
       setState(() => _frame = Spinner.frameAt(step));
-      _schedule(Spinner._clock);
+      _schedule(_now);
     });
   }
 

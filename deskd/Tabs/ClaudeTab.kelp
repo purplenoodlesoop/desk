@@ -88,7 +88,8 @@ type Input =
   | HistoryIs(Result<Unreadable, Array<Kept>> messages)
   | NameFound(Option<Listed>)
   | WentBack(CallId call, ConversationId from, Result<Refusal, Option<ConversationId>> copy)
-  | StateIsDue
+  /// Only the one of this number, which was asked for last.
+  | StateIsDue(Int number)
   /// The rest is of the session of this number.
   | Of(Int number, Outcome outcome)
 
@@ -197,7 +198,9 @@ opaque type ClaudeTab(
   /// The messages that are being written: Claude's own, and those of subagents.
   Map<Option<ToolUseId>, String> written,
   Mark heard,
-  Bool isStateDue,
+  /// The number of what is to tell its state a little later, when anything is.
+  Option<Int> stateDue,
+  Int askedToTell,
   Bool isLoggedIn,
   /// What may call the session while it does nothing.
   Ties ties,
@@ -248,7 +251,8 @@ ClaudeTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Boo
     questions = Empty.empty(),
     written = Empty.empty(),
     heard = Mark(0),
-    isStateDue = False,
+    stateDue = None,
+    askedToTell = 0,
     isLoggedIn = False,
     ties = Ties.unknown,
     remembered = setup.ties,
@@ -316,7 +320,7 @@ _follow[_Working](Input input) {
     NameFound(found) ->
       found.forEach((listed) -> if listed.title != "" { _news(NameIs(listed.title)) }),
     WentBack(call, from, copy) -> _wentBack(call, from, copy),
-    StateIsDue -> if _tab().isStateDue { _tell() },
+    StateIsDue(number) -> if _tab().stateDue == Some(number) { _tell() },
     Of(number, outcome) -> _outcome(number, outcome)
   }
 }
@@ -498,15 +502,16 @@ Wire.ClaudeTabState state[Around](ClaudeTab tab) {
 }
 
 _tell[_Working]() {
-  State.update((tab) -> ClaudeTab(...tab, isStateDue = False))
+  State.update((tab) -> ClaudeTab(...tab, stateDue = None))
   _news(StateIs(_tab().state()))
 }
 
 // Together with what else changes in this moment.
 _tellSoon[_Working]() {
-  if !_tab().isStateDue {
-    State.update((tab) -> ClaudeTab(...tab, isStateDue = True))
-    _do(After(rest = Time.milliseconds(150), input = StateIsDue))
+  if _tab().stateDue == None {
+    number = _tab().askedToTell + 1
+    State.update((tab) -> ClaudeTab(...tab, stateDue = Some(number), askedToTell = number))
+    _do(After(rest = Time.milliseconds(150), input = StateIsDue(number)))
   }
 }
 

@@ -147,7 +147,7 @@ Claude/Send until=cut:working {"tabId":"$cut","text":"take long","priority":"PRI
   workspace.projects[$project].working = 2
 Claude/Interrupt until=cut:idle {"tabId":"$cut"}
   $cut item id 18 = {"id":"id 18","at":"<time>","interrupted":"Interrupted by the owner."}
-  $cut item id 16:8 = {"id":"id 16:8","at":"<time>","notice":"The turn ended with error during execution."}
+  $cut item id 16 line 1 = {"id":"id 16 line 1","at":"<time>","notice":"The turn ended with error during execution."}
   $cut item worked:id 16 = {"id":"worked:id 16","at":"<time>","workedMs":"<a while>"}
   $cut notify {"tabId":"$cut","title":"Claude","body":"Claude finished in work"}
   $behind.weekShare = 0.08

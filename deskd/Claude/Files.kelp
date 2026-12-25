@@ -162,7 +162,7 @@ a _troubled[Fail<Unreadable>, r](a fn[Fail<FileError>, r]() action) {
   mapError((error) -> FileTrouble(why = error.errorMessage()), action)
 }
 
-Array<Json> _latest[Go, Fail<FileError>](String path) {
+Array<Json> _latest[Go, Async, Fail<FileError>](String path) {
   size = File.info(path).fold(0, (_, found) -> found.size)
   Latest.rows(size, Latest.usual, (start, length) -> File.readPart(path, start, length))
 }
