@@ -71,7 +71,7 @@ let
         .dart_tool/package_config.json > "$TMPDIR/package_config.json"
       cp "$TMPDIR/package_config.json" .dart_tool/package_config.json
 
-      flutter test --no-pub
+      flutter test --no-pub --reporter expanded
 
       runHook postBuild
     '';

@@ -81,6 +81,14 @@ Scope _forge(
   },
 );
 
+/// Waits for what is written to a file on the way, however slow the machine.
+Future<void> _until(bool Function() isSo) async {
+  final watch = Stopwatch()..start();
+  while (!isSo() && watch.elapsed < const Duration(seconds: 20)) {
+    await Future<void>.delayed(const Duration(milliseconds: 10));
+  }
+}
+
 void main() {
   late Directory folder;
   setUp(() => folder = Directory.systemTemp.createTempSync("told"));
@@ -97,7 +105,7 @@ void main() {
     expect(bell.heard, isEmpty);
     await app.fire(_next, _status([_news("a")]));
     await app.fire(_next, _status([_news("a")]));
-    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await _until(() => bell.heard.isNotEmpty);
     expect(bell.heard, ["a: Claude Code has changed on forge"]);
     app.dispose();
 
@@ -108,7 +116,7 @@ void main() {
       _next,
       _status([_news("b", ClaudeNewsKind.CLAUDE_NEWS_KIND_TRIAL)]),
     );
-    await Future<void>.delayed(const Duration(milliseconds: 100));
+    await _until(() => bell.heard.length > 2);
     expect(bell.heard.skip(1), [
       "a is gone",
       "b: Trial: Claude Code has changed on forge",
