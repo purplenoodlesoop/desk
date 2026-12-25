@@ -233,7 +233,7 @@ Result<AgentError, Agent> _start[_Speaking, r](
     begun = Chan.make(1)
     open = _joins(agent, name, _program(launch))
     Task.start(() -> {
-      _listen(_Hearing(agent, number = open.number, begun, after = 0, old = None), open.talk, tell)
+      _listen(_Hearing(agent, number = open.number, begun = Some(begun), after = 0, old = None), open.talk, tell)
       begun.close()
     })
     match begun.receive() {
@@ -277,7 +277,7 @@ _takeUp[_Speaking, r](AgentId agent, Int after, fn[_Speaking, r](AgentId, Int, A
     folder = Some("/")
   )
   open = _joins(agent, Ways.Held(_held ++ id), nothing)
-  hearing = _Hearing(agent, number = open.number, begun = Chan.make(1), after, old = Some((0, [])))
+  hearing = _Hearing(agent, number = open.number, begun = None, after, old = Some((0, [])))
   Task.start(() -> _listen(hearing, open.talk, tell))
 }
 
@@ -321,8 +321,8 @@ _leaveAll[_Speaking]() {
 type _Hearing(
   AgentId agent,
   Int number,
-  // Gets its process, or why there is none.
-  Chan<Result<String, ProcessId>> begun,
+  // Gets its process, or why there is none. Nobody waits for that of one that was held.
+  Option<Chan<Result<String, ProcessId>>> begun,
   // Nothing up to and with this line is told.
   Int after,
   // While what was said before is heard again: the number of the last of it, and what it was.
@@ -394,7 +394,7 @@ _over[_Speaking, r](
   String why,
   fn[_Speaking, r](AgentId, Int, AgentSaid) tell
 ) {
-  hearing.begun.send(Err(why))
+  hearing.begun.forEach((begun) -> begun.send(Err(why)))
   _take(hearing.agent, Some(hearing.number)).forEach((open) -> {
     Ways.release(open.name)
     _ = hearing._say(number, AgentEnded(why), tell)._caughtUp(Bounded.maximum(), tell)
@@ -419,7 +419,7 @@ _Hearing _hear[_Speaking, r](
           .map(ProcessId)
           .forEach((process) -> {
             _change(agent, (open) -> _Open(...open, process = Some(process)))
-            hearing.begun.send(Ok(process))
+            hearing.begun.forEach((begun) -> begun.send(Ok(process)))
           })
         hearing
       },

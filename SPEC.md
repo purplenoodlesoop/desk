@@ -723,8 +723,9 @@ restart they allowed (a switch, a stop) does, and nothing of it
 is left for them to take up by hand. A session asked for while deskd is still
 reading the sign-in and the agents waits for them; it is never refused for that.
 
-There is no way back to a deskd from before 26 December 2026 while agents are held: that one ends
-them, and tells their tabs to carry on where a turn was cut.
+A deskd from before 26 December 2026 does not know that agents are held, and would start others beside
+them. So before the way back to one deskd ends them itself and says so in its log, and the older one tells
+those whose turns this cut to carry on.
 
 A session of Claude Code's or of another agent belongs to a process of its own, `desk-shells
 sessions` on `sessions.sock`, as the shells do to theirs. deskd starts it when it needs

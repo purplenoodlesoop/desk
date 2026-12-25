@@ -212,8 +212,10 @@ _untilNewer[Living, Go]() {
 _watch[Living, Go](String link, Option<String> running) {
   Clock.sleep(Time.seconds(15))
   match Paths.leadsTo(link) {
-    Some(installed) if Some(installed) != running ->
-      Journal.write("deskd restarting into ${installed}"),
+    Some(installed) if Some(installed) != running -> {
+      if Paths.leadsTo("${installed}/agents") == None { Life.endAgents() }
+      Journal.write("deskd restarting into ${installed}")
+    },
     else -> _watch(link, running)
   }
 }

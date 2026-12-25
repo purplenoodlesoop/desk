@@ -68,10 +68,10 @@ let
       '';
 
   # A deskd that runs sees by where lib/deskd leads that another one is
-  # installed. It starts the desk-shells beside it. One from before 26 December
-  # 2026 looks for lib/deskd/sessions too, and ends what is held where it is
-  # missing.
-  package =
+  # installed, and by what is in there which of the held programs that one takes
+  # up. It starts the desk-shells beside it.
+  packageWith =
+    marks:
     pkgs.runCommandLocal "deskd"
       {
         nativeBuildInputs = [ pkgs.makeWrapper ];
@@ -83,17 +83,24 @@ let
       }
       ''
         mkdir -p $out/bin $out/lib/deskd
-        touch $out/lib/deskd/sessions
+        touch ${lib.concatMapStringsSep " " (mark: "$out/lib/deskd/${mark}") marks}
         cp ${programs.deskd}/bin/deskd ${programs.desk-shells}/bin/desk-shells $out/bin/
         chmod u+w $out/bin/*
         ${lib.optionalString isDarwin "wrapProgram $out/bin/deskd --set DESK_EMOJI_TOOL ${emojiTool}"}
       '';
 
-  # For the story of an update: the same twice more, elsewhere.
+  package = packageWith [
+    "sessions"
+    "agents"
+  ];
+
+  # For the story of an update: the same twice more, elsewhere, and one from
+  # before agents were held.
   updates = [
     package
     (package.overrideAttrs { name = "deskd-second"; })
     (package.overrideAttrs { name = "deskd-third"; })
+    (packageWith [ "sessions" ])
   ];
 
   stories = map (lib.removeSuffix ".story") (

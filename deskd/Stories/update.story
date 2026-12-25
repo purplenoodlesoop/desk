@@ -168,9 +168,40 @@ Claude/Interrupt until=long:idle {"tabId":"$long"}
   workspace.projects[$project].working is gone
 Claude/DropQueued {"tabId":"$long","queuedId":"$next"}
   $long.queue is gone
+
+# One of before that does not know of agents that are held: they end, and a turn is told to carry on.
+Claude/Send until=long:working {"tabId":"$long","text":"go","priority":"PRIORITY_NEXT"}
+  $long item id 19 = {"id":"id 19","at":"<time>","userText":"go"}
+  $long item id 13:6 = {"id":"id 13:6","at":"<time>","assistantText":"working"}
+  $long.liveness = {"turnStartedAt":"<time>","phase":"PHASE_RESPONDING","phaseStartedAt":"<time>","outputTokens":"2"}
+  $long.turn = "TURN_STATE_WORKING"
+  workspace.projects[$project].tabs[$long].activity = "ACTIVITY_WORKING"
+  workspace.projects[$project].working = 1
+install
+  resync {}
+  $asks.model is gone
+  $asks.provider is gone
+  $command.model is gone
+  $command.provider is gone
+  workspace.projects[$project].attention = "ATTENTION_NONE"
+  workspace.projects[$project].tabs[$asks].attention = "ATTENTION_NONE"
+  workspace.projects[$project].tabs[$asks].attentionSince is gone
+  workspace.projects[$project].tabs[$command].attention = "ATTENTION_NONE"
+  workspace.projects[$project].tabs[$command].attentionSince is gone
+  workspace.projects[$project].tabs[$long].attention = "ATTENTION_NONE"
+  workspace.projects[$project].tabs[$long].attentionSince is gone
+Claude/History {"tabId":"$long"}
+  = {"items":["id 12 as told","id 13:4 as told","id 18 as told","id 19 as told","id 13:6 as told",{"id":"id 20","at":"<time>","notice":"Agent cancel cannot reload earlier sessions; this is a new one."},{"id":"id 21","at":"<time>","interrupted":"deskd stopped during this turn."},{"id":"id 22","at":"<time>","userText":"deskd was restarted while this turn was running, which cut it short. Carry on from where you stopped."},{"id":"id 23:4","at":"<time>","assistantText":"working"}],"state":"as told"}
 Claude/Send until=command:idle {"tabId":"$command","text":"once more","priority":"PRIORITY_NEXT"}
-  $command item id 19 = {"id":"id 19","at":"<time>","userText":"once more"}
-  $command item id 10:7 = {"id":"id 10:7","at":"<time>","assistantText":"I run it. "}
-  $command item id 10:7 goes on: "It has run."
+  $command item id 24 = {"id":"id 24","at":"<time>","notice":"Agent command cannot reload earlier sessions; this is a new one."}
+  $command item id 25 = {"id":"id 25","at":"<time>","userText":"once more"}
+  $command item id 26:4 = {"id":"id 26:4","at":"<time>","assistantText":"I run it. "}
+  $command item id 26:4 goes on: "It has run."
+  $command notify {"tabId":"$command","title":"Agent command","body":"Agent command finished in work"}
+  $command.model = "abliteration/abliterated-model"
+  $command.provider = "abliteration"
+  workspace.projects[$project].attention = "ATTENTION_UNSEEN"
+  workspace.projects[$project].tabs[$command].attention = "ATTENTION_UNSEEN"
+  workspace.projects[$project].tabs[$command].attentionSince = "<time>"
 Tabs/Close {"tabId":"$s"}
   workspace.projects[$project].tabs = ["$a","$command","$long","$asks"]

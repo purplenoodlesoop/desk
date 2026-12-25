@@ -209,6 +209,22 @@ Bool isAtRest[State<Desk>]() {
   )))
 }
 
+/// Ends the agents for a deskd that does not know that they are held: it would start others beside them.
+/// It tells those whose turns this cuts to carry on.
+endAgents[Living]() {
+  Journal.write("the other deskd cannot take up agents that are held, so they end")
+  Desk.alone(() -> {
+    State.update((desk) -> Desk(...desk, isStopping = True))
+    Desk.now().agentTabs
+      .keys()
+      .forEach((id) -> {
+        AgentTabs.step(id, AgentTab.KeepIsDue)
+        Desk.quietly(() -> Desk.orBroken(Store.remember(id, None)))
+      })
+  })
+  Agents.held().forEach((agent) -> Agents.stop(agent))
+}
+
 // Sessions, agents and shells go on without deskd. What an agent has said is kept, and what is on its way
 // to one still arrives. Nobody hears that a turn has ended, for it has not.
 _leave[Living]() {
