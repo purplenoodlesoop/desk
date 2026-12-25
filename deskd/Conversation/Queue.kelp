@@ -1,0 +1,38 @@
+/// What waits to be said in a tab: the messages for the next turns, and what is not sent yet.
+
+import Std.Array
+import Std.Set
+
+/// A picture that deskd keeps, by the SHA-256 of its bytes.
+type PictureKey(String)
+
+type Attachment(String mediaType, PictureKey key)
+
+type MessageId(String)
+
+type Queued(MessageId id, String text, Array<Attachment> images)
+
+/// The first is sent first.
+type Queue = Array<Queued>
+
+type Draft(String text, Array<Attachment> images)
+
+Draft noDraft = Draft(text = "", images = [])
+
+Bool contains(Queue queue, MessageId id) {
+  queue.any((message) -> message.id == id)
+}
+
+Queue edit(Queue queue, MessageId id, String text) {
+  queue.map((message) -> if message.id == id { Queued(...message, text) } else { message })
+}
+
+Queue drop(Queue queue, MessageId id) {
+  queue.filter((message) -> message.id != id)
+}
+
+/// None unless the ids name every message once.
+Option<Queue> reorder(Queue queue, Array<MessageId> ids) {
+  isWhole = ids.length() == queue.length() && Set.fromArray(ids).length() == ids.length()
+  if isWhole { ids.traverse((id) -> queue.find((message) -> message.id == id)) } else { None }
+}

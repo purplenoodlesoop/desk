@@ -1,0 +1,104 @@
+/// The sign-in of the machine, as `claude auth status --json` tells it. Without a good one no session
+/// starts.
+
+import Gate.Verdict (Verdict)
+import Std.Json (Json, JsonError)
+import Std.String
+import Std.Time (Instant)
+
+type SignIn(
+  Verdict verdict,
+  Option<Instant> expiresAt,
+  /// Within three days.
+  Bool isEnding,
+  /// The name that claude.ai sells it by: `max`.
+  Option<String> plan
+)
+
+SignIn unknown = _refusedFor("The sign-in has not been checked yet")
+
+SignIn _refusedFor(String why) {
+  SignIn(verdict = Refused(why), expiresAt = None, isEnding = False, plan = None)
+}
+
+/// A sign-in by a token reports null for what it has no value for.
+type _Status(
+  Bool isLoggedIn as "loggedIn",
+  Option<String> authMethod,
+  Option<String> apiProvider,
+  Option<Json> apiKeySource,
+  Option<String> loginExpiresAt,
+  Option<String> subscriptionType,
+  Option<String> planTier
+)
+
+/// Claude Code said this, or could not be asked. `hasOwnToken` when deskd gave it a subscription token
+/// from a file of its own.
+SignIn judge(Result<String, String> said, Bool hasOwnToken, Instant now) {
+  output = said.toOption().getOr("")
+  match _statusIn(output) {
+    None -> _refusedFor(match said {
+      Err(why) -> "claude auth status failed (${why})",
+      Ok(_) -> _unread(output)
+    }),
+    Some(status) -> {
+      expiresAt = status.loginExpiresAt.flatMap(Time.parse)
+      SignIn(
+        verdict = _judged(status, hasOwnToken),
+        expiresAt,
+        isEnding = expiresAt.any((end) -> end <= now.add(Time.hours(3 * 24))),
+        plan = _planOf(status)
+      )
+    }
+  }
+}
+
+Verdict _judged(_Status status, Bool hasOwnToken) {
+  method = status.authMethod
+  provider = status.apiProvider
+  if !status.isLoggedIn {
+    Refused("Claude Code is not signed in")
+  } else if method != Some("claude.ai") && !(hasOwnToken && method == Some("oauth_token")) {
+    Refused("Claude Code is signed in with ${method.getOr("an unknown method")}, not claude.ai")
+  } else if provider != Some("firstParty") {
+    Refused(
+      "Claude Code would run on ${provider.getOr("an unknown provider")}, not the subscription"
+    )
+  } else if status.apiKeySource != None {
+    Refused("Claude Code reports an API key")
+  } else {
+    Admitted
+  }
+}
+
+// The Max plan of 20 times is sold as Ultra, and Claude Code still calls it `max`.
+Option<String> _planOf(_Status status) {
+  if status.planTier == Some("max_20x") { Some("ultra") } else { status.subscriptionType }
+}
+
+// News of an update may stand before or after the status.
+Option<_Status> _statusIn(String output) {
+  match _read(output) {
+    None -> {
+      (_, inner) = output.splitOnce("{").getOr(("", ""))
+      parts = inner.split("}")
+      body = String.join(parts.slice(0, parts.length() - 1), "}")
+      _read("{${body}}")
+    },
+    else whole -> whole
+  }
+}
+
+Option<_Status> _read(String text) {
+  Result<JsonError, _Status> read = try(() -> Json.decode(text))
+  read.toOption()
+}
+
+String _unread(String output) {
+  first = output.trim().lines().get(0).getOr("").slice(0, 120)
+  if first == "" {
+    "claude auth status printed nothing"
+  } else {
+    "claude auth status printed no sign-in status: ${first}"
+  }
+}

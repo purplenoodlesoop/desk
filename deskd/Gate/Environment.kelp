@@ -1,0 +1,69 @@
+/// The variables that sessions run with, without any that could take Claude Code off the subscription.
+
+import Std.Array
+import Std.Map (Map)
+import Std.Set
+import Std.String
+
+type Environment = Map<String, String>
+
+/// Keys, tokens, addresses and providers. CLAUDE_CODE_OAUTH_TOKEN is here because desk uses the
+/// owner's own sign-in, and `claude auth status` cannot tell its token from another.
+Array<String> scrubbed = [
+  "ANTHROPIC_API_KEY",
+  "ANTHROPIC_AUTH_TOKEN",
+  "ANTHROPIC_BASE_URL",
+  "ANTHROPIC_UNIX_SOCKET",
+  "ANTHROPIC_PROFILE",
+  "ANTHROPIC_IDENTITY_TOKEN_FILE",
+  "ANTHROPIC_ORGANIZATION_ID",
+  "ANTHROPIC_WORKSPACE_ID",
+  "ANTHROPIC_AWS_BASE_URL",
+  "ANTHROPIC_BEDROCK_BASE_URL",
+  "ANTHROPIC_BEDROCK_MANTLE_BASE_URL",
+  "ANTHROPIC_VERTEX_BASE_URL",
+  "ANTHROPIC_VERTEX_PROJECT_ID",
+  "ANTHROPIC_FOUNDRY_API_KEY",
+  "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
+  "ANTHROPIC_FOUNDRY_BASE_URL",
+  "ANTHROPIC_FOUNDRY_RESOURCE",
+  "AWS_BEARER_TOKEN_BEDROCK",
+  "CLAUDE_CODE_API_BASE_URL",
+  "CLAUDE_CODE_HOST_AUTH_ENV_VAR",
+  "CLAUDE_CODE_HOST_CREDS_FILE",
+  "CLAUDE_CODE_USE_ANTHROPIC_AWS",
+  "CLAUDE_CODE_USE_ANTHROPIC_GOOGLE_CLOUD",
+  "CLAUDE_CODE_USE_BEDROCK",
+  "CLAUDE_CODE_USE_FOUNDRY",
+  "CLAUDE_CODE_USE_GATEWAY",
+  "CLAUDE_CODE_USE_MANTLE",
+  "CLAUDE_CODE_USE_VERTEX",
+  "CLAUDE_CODE_OAUTH_TOKEN"
+]
+
+/// Whether no session gets the variable. Every switch to another provider goes, also one that is new.
+Bool isScrubbed(String name) {
+  scrubbed.contains(name) || name.startsWith("CLAUDE_CODE_USE_")
+}
+
+/// Terminals set a UTF-8 locale for what they run, and launchd sets none: without one, tools such as
+/// pbcopy take the text for Mac Roman.
+Environment clean(Environment environment) {
+  kept = environment.filter((name, _) -> !isScrubbed(name))
+  hasLocale = ["LC_ALL", "LC_CTYPE", "LANG"].any((name) -> kept.get(name).getOr("") != "")
+  if hasLocale { kept } else { kept.insert("LANG", "en_US.UTF-8") }
+}
+
+/// For an agent of another maker: nothing of Anthropic's at all, and its commands are found in these
+/// folders too.
+Environment forAgents(Environment environment, Array<String> folders) {
+  path = environment.get("PATH").getOr("").split(":") ++ folders
+  isAnthropics = (String name) ->
+    name.startsWith("ANTHROPIC_") || name.startsWith("CLAUDE_CODE_") || isScrubbed(name)
+  environment
+    .filter((name, _) -> !isAnthropics(name))
+    .insert(
+      "PATH",
+      String.join(Set.fromArray(path.filter((folder) -> folder != "")).toArray(), ":")
+    )
+}
