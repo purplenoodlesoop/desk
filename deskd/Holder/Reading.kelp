@@ -14,7 +14,7 @@ lines[Go, Async, r](Running<Pipes> running, fn[Go, Async, r](Bytes) action) {
 complaints[Go, Async, r](Running<Pipes> running, fn[Go, Async, r](Bytes) action) {
   match running.errors() {
     Some(bytes) -> {
-      action(bytes)
+      action(_alone(bytes))
       complaints(running, action)
     },
     None -> ()
@@ -44,6 +44,15 @@ _Begun _split[Go, Async, r](Bytes bytes, _Begun begun, fn[Go, Async, r](Bytes) a
 }
 
 _say[Go, Async, r](_Begun parts, fn[Go, Async, r](Bytes) action) {
-  line = parts.fold(Bytes.fromArray([]), (all, part) -> all ++ part)
+  line = match parts {
+    [one] -> _alone(one),
+    else -> parts.fold(Empty.empty(), (all, part) -> all ++ part)
+  }
   if !line.isEmpty() { action(line) }
+}
+
+// A part of what was read keeps all of that in memory, 64 KB for a line of a few words. Joined of two
+// it has a place of its own.
+Bytes _alone(Bytes part) {
+  part.slice(0, 1) ++ part.slice(1, part.length())
 }
