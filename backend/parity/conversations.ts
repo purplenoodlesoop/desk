@@ -1,8 +1,8 @@
 /* Files of conversations with every kind of row that Claude Code writes, put
    together at random and with invented content, and what the Agent SDK makes of
    them, for deskd/Claude/ParityTests.kelp. Printed as JSON. */
-import { forkSession, getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { forkSession, getSessionInfo, getSessionMessages, listSessions } from "@anthropic-ai/claude-agent-sdk";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -29,7 +29,17 @@ const uuid = (): string => `${hex(8)}-${hex(4)}-4${hex(3)}-8${hex(3)}-${hex(12)}
 
 type Row = Record<string, unknown>;
 
+const titled = (name: string, value: string): Row => ({ type: name, [{ "custom-title": "customTitle", "ai-title": "aiTitle", "last-prompt": "lastPrompt", summary: "summary" }[name] ?? name]: value });
+
 const texts = [
+  "  Two\nlines and <b>more</b>  ",
+  "<bash-input> ls -l </bash-input>",
+  "<task-notification>news</task-notification>",
+  "<command-name></command-name>",
+  "[Request interrupted by user for tool use]",
+  "Before\n\n<pasted_content id=\"1a2b\">\nwhat was\npasted\n</pasted_content id=\"1a2b\">\n\nand after",
+  "<pasted_content id=\"1a2b\">\nnever ends",
+  "Long ".repeat(70),
   "Hello",
   "Build it",
   "[Request interrupted by user]",
@@ -149,7 +159,7 @@ const conversation = (sessionId: string): readonly Row[] => {
   };
   /* A command of Claude Code's own, and what it printed. */
   const command = (): void => {
-    const said = [texts[6], texts[4], texts[5], ...(chance(0.3) ? [texts[5]] : [])];
+    const said = [texts.at(-1), texts.at(-3), texts.at(-2), ...(chance(0.3) ? [texts.at(-2)] : [])];
     said.forEach((text, index) => {
       rows.push({ type: "user", ...place(), message: { role: "user", content: text }, ...(index === 0 ? { isMeta: true } : some(0.05, "isMeta", true)) });
       if (chance(0.1)) {
@@ -171,7 +181,8 @@ const conversation = (sessionId: string): readonly Row[] => {
     rows.push(pick<() => Row>([
       () => ({ type: "progress", ...place(), data: {} }),
       () => ({ type: "system", subtype: "local_command", ...place(), content: "x" }),
-      () => ({ type: "custom-title", customTitle: "A title", sessionId }),
+      () => ({ ...titled(pick(["custom-title", "ai-title", "last-prompt", "summary"]), pick(["A title", "Another", ""])), sessionId }),
+      () => ({ type: "relocated", relocatedCwd: "/", sessionId }),
       () => ({ type: "file-history-snapshot", messageId: uuid(), snapshot: {} }),
     ])());
   };
@@ -237,7 +248,7 @@ process.env["CLAUDE_CONFIG_DIR"] = home;
 const kept = join(home, "projects", folder.replaceAll(/[^a-zA-Z0-9]/gu, "-"));
 mkdirSync(kept, { recursive: true });
 
-const cases = [];
+const cases: { readonly id: string; readonly file: string }[] = [];
 for (let index = 0; index < count; index += 1) {
   const id = uuid();
   const lines = conversation(id).map((row) => JSON.stringify(row));
@@ -250,6 +261,29 @@ for (let index = 0; index < count; index += 1) {
     (made) => readFileSync(join(kept, `${made.sessionId}.jsonl`), "utf8").trim().split("\n").map((line) => JSON.parse(line) as unknown),
     (error: unknown) => (error instanceof Error ? error.message.replaceAll(id, "it").replaceAll(upTo, "the message") : ""),
   );
-  cases.push({ id, file, messages, upTo, ...(typeof copy === "string" ? { refused: copy } : { copy }) });
+  const title = (await getSessionInfo(id, { dir: folder }))?.summary;
+  cases.push({ id, file, messages, title: title ?? null, upTo, ...(typeof copy === "string" ? { refused: copy } : { copy }) });
 }
-process.stdout.write(JSON.stringify(cases));
+
+/* Some of them once more, as the conversations of the folder "/", for a list
+   and with a title beside the file. All files of a Nix build are of one time. */
+const left = join(process.argv[2] ?? home, "claude");
+const there = join(left, "projects", "-");
+mkdirSync(there, { recursive: true });
+process.env["CLAUDE_CONFIG_DIR"] = left;
+const listed = cases.slice(0, 40);
+for (const [index, one] of listed.entries()) {
+  const next = listed[index + 1];
+  const goesOn = index % 9 === 0 && next !== undefined ? `${JSON.stringify({ type: "continued-in", continuedInSessionId: next.id })}\n` : "";
+  const elsewhere = index % 7 === 0 ? `${JSON.stringify({ type: "relocated", relocatedCwd: pick(["/", "-", "/no/such"]) })}\n` : "";
+  const long = index % 5 === 0 ? `${JSON.stringify({ type: "other", text: "é".repeat(50_000) })}\n` : "";
+  writeFileSync(join(there, `${one.id}.jsonl`), one.file + long + elsewhere + goesOn);
+  utimesSync(join(there, `${one.id}.jsonl`), 1, 1);
+  if (index % 6 === 0) {
+    mkdirSync(join(there, one.id));
+    writeFileSync(join(there, one.id, "custom-title.json"), JSON.stringify({ customTitle: " Beside\u0007it " }));
+  }
+}
+writeFileSync(join(there, "not-one.jsonl"), "{}\n");
+const list = (await listSessions({ dir: "/" })).map((one) => ({ id: one.sessionId, title: one.customTitle ?? one.summary }));
+process.stdout.write(JSON.stringify({ cases, list }));

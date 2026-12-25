@@ -1,0 +1,331 @@
+/// How a conversation is called, by the beginning and the end of its file: the first and the last 64 KiB,
+/// so that a long one costs no more than a short one. The Agent SDK 0.3.346 does it so in
+/// `listSessions`.
+
+import Claude.Rows
+import Conversation.Fields
+import Ids
+import Std.Array
+import Std.Char
+import Std.Json (Json)
+import Std.String
+
+/// The first and the last part of a file, which are the same when it is short.
+type Ends(String head, String tail)
+
+/// How much of the file each of them is.
+Int part = 64 * 1024
+
+/// None when it is not to be shown: nothing was said in it, or a subagent said it. `own` is the title that
+/// is kept beside the file.
+Option<String> title(Ends ends, Option<String> own) {
+  Ends(head, tail) = ends
+  first = head.split("\n").get(0).getOr("")
+  if first.contains("\"isSidechain\":true") || first.contains("\"isSidechain\": true") {
+    None
+  } else {
+    [
+      () -> _last(tail, "customTitle", Some("custom-title")),
+      // An empty title here says that there is none beside the file either.
+      () -> if _last(tail, "customTitle", Some("custom-title")) == None { own } else { None },
+      () -> _last(head, "customTitle", Some("custom-title")),
+      () -> _last(tail, "aiTitle", Some("ai-title")),
+      () -> _last(head, "aiTitle", Some("ai-title")),
+      () -> _last(tail, "lastPrompt", None),
+      () -> _last(tail, "summary", None),
+      () -> _firstPrompt(head),
+      () -> _attached(head),
+      () -> _fromAnother(head)
+    ].fold(None, (found, next) -> match found {
+      Some(_) -> found,
+      None -> next().flatMap((text) -> if text == "" { None } else { Some(text) })
+    })
+  }
+}
+
+/// The folder that the conversation is of: where it went to last, or where it began.
+Option<String> folder(Ends ends) {
+  match _last(ends.tail, "relocatedCwd", Some("relocated")) {
+    Some(moved) -> Some(moved),
+    None -> _lines(ends.head, "\"cwd\":")
+      .filterMap(Rows.object)
+      .filterMap((json) -> Fields.text(json, "cwd"))
+      .get(0)
+  }
+}
+
+/// The conversation that this one goes on in, unless something was said here since.
+Option<String> goesOnIn(Ends ends) {
+  ends.tail
+    .split("\n")
+    .reverse()
+    .filterMap((line) -> {
+      isMark = line.contains("\"type\":\"continued-in\"")
+      isSpoken = line.contains("\"type\":\"user\"") || line.contains("\"type\":\"assistant\"")
+      json = if isMark || isSpoken { Rows.object(line) } else { None }
+      json.flatMap((row) ->
+        if Fields.text(row, "type") == Some("continued-in") {
+          Fields.text(row, "continuedInSessionId").map((id) ->
+            if Ids.isUuid(id.toLower()) { Some(id) } else { None }
+          )
+        } else if _isSaid(row) {
+          Some(None)
+        } else {
+          None
+        }
+      )
+    })
+    .get(0)
+    .flatMap((id) -> id)
+}
+
+// A whole answer, or what the owner said.
+Bool _isSaid(Json row) {
+  if Fields.text(row, "type") == Some("assistant") {
+    message = Fields.field(row, "message").getOr(JsonNull)
+    !Fields.isTrue(row, "isApiErrorMessage") && Fields.text(message, "stop_reason") != None
+  } else {
+    _prompt(row) != _Nothing
+  }
+}
+
+/// A title of 200 characters at most, with a space for each run of characters that nobody sees.
+String clean(String title) {
+  letters = title.trim().slice(0, 200).toArray()
+  Array<Char> none = []
+  (_, shown) = letters.fold((False, none), ((wasUnseen, before), one) -> {
+    isUnseen = _isUnseen(one)
+    next = if !isUnseen { [one] } else if wasUnseen { [] } else { [' '] }
+    (isUnseen, before ++ next)
+  })
+  String.fromArray(shown).trim()
+}
+
+// But for those that join letters or pictures.
+Bool _isUnseen(Char one) {
+  isControl = one < ' ' || one >= '\u{7f}' && one <= '\u{9f}' || one == '\u{ad}'
+  isMark = one >= '\u{200b}' && one <= '\u{200f}' && one != '\u{200c}' && one != '\u{200d}'
+  isTurn = one >= '\u{2028}' && one <= '\u{202e}' || one >= '\u{2060}' && one <= '\u{206f}'
+  isControl || isMark || isTurn || one == '\u{feff}'
+}
+
+// What a line says
+
+Array<String> _lines(String text, String part) {
+  text.split("\n").filter((line) -> line.contains(part))
+}
+
+// The text of the field in the last line that has one, of a kind if it is named.
+Option<String> _last(String text, String field, Option<String> kind) {
+  _lines(text, "\"${field}\":")
+    .reverse()
+    .filterMap((line) -> {
+      isKind = kind.all((name) ->
+        line.contains("\"type\":\"${name}\"") || line.contains("\"type\": \"${name}\"")
+      )
+      json = if isKind { _object(line, kind) } else { None }
+      json.flatMap((row) ->
+        if kind.all((name) -> Fields.text(row, "type") == Some(name)) {
+          Fields.text(row, field)
+        } else {
+          None
+        }
+      )
+    })
+    .get(0)
+}
+
+// The first line of the end of a file may lack its beginning. What it holds of the kind is whole then.
+Option<Json> _object(String line, Option<String> kind) {
+  match (Rows.object(line), kind) {
+    (None, Some(name)) -> {
+      parts = line.split("{\"type\":\"${name}\"")
+      if parts.length() > 1 {
+        Rows.object("{\"type\":\"${name}\"" ++ parts.last().getOr(""))
+      } else {
+        None
+      }
+    },
+    (json, _) -> json
+  }
+}
+
+type _Prompt =
+  | _Said(String)
+  // The name of a command, which counts when nothing else was said.
+  | _Ran(String)
+  | _Nothing
+
+Bool _isUser(String line) {
+  line.contains("\"type\":\"user\"") || line.contains("\"type\": \"user\"")
+}
+
+Bool _isMarked(String line, String mark) {
+  line.contains("\"${mark}\":true") || line.contains("\"${mark}\": true")
+}
+
+Option<String> _firstPrompt(String head) {
+  said = head
+    .split("\n")
+    .filter((line) ->
+      _isUser(line) &&
+      !line.contains("\"tool_result\"") &&
+      !_isMarked(line, "isMeta") &&
+      !_isMarked(line, "isCompactSummary")
+    )
+    .filterMap(Rows.object)
+    .map(_prompt)
+  words = said.filterMap((one) -> match one {
+    _Said(text) -> Some(text),
+    else -> None
+  })
+  commands = said.filterMap((one) -> match one {
+    _Ran(name) if name != "" -> Some(name),
+    else -> None
+  })
+  match words.get(0) {
+    None -> commands.get(0),
+    else first -> first
+  }
+}
+
+_Prompt _prompt(Json row) {
+  isOwn =
+    Fields.text(row, "type") == Some("user") &&
+    !Fields.isTrue(row, "isMeta") &&
+    !Fields.isTrue(row, "isCompactSummary")
+  texts = match Fields.field(row, "message").flatMap((said) -> Fields.field(said, "content")) {
+    Some(JsonString(text)) -> [text],
+    Some(JsonArray(blocks))
+        if !blocks.any((block) -> Fields.text(block, "type") == Some("tool_result")) -> blocks
+      .filter((block) -> Fields.text(block, "type") == Some("text"))
+      .filterMap((block) -> Fields.text(block, "text")),
+    else -> []
+  }
+  if isOwn { texts.fold(_Nothing, _orText) } else { _Nothing }
+}
+
+_Prompt _orText(_Prompt before, String text) {
+  line = _withoutMarks(text).replace("\n", " ").trim()
+  match before {
+    _Said(_) -> before,
+    else -> if line == "" {
+      before
+    } else {
+      match (_named(line), _shell(line)) {
+        (Some(name), _) ->
+          if before == _Nothing || before == _Ran("") { _Ran(name) } else { before },
+        (None, Some(command)) -> _Said("! ${command.trim()}"),
+        (None, None) -> if _isMachine(line) { before } else { _Said(_cut(line)) }
+      }
+    }
+  }
+}
+
+Option<String> _named(String line) {
+  _between(line, "<command-name>", "</command-name>")
+}
+
+Option<String> _shell(String line) {
+  _between(line, "<bash-input>", "</bash-input>")
+}
+
+Option<String> _between(String text, String start, String end) {
+  text.splitOnce(start).flatMap(((_, after)) -> after.splitOnce(end)).map(((inside, _)) -> inside)
+}
+
+String _cut(String text) {
+  if text.length() > 200 { text.slice(0, 200).trim() ++ "…" } else { text }
+}
+
+// Not the owner's words: something in tags, or that a turn was cut.
+Bool _isMachine(String line) {
+  text = line.trim().toArray()
+  name = text
+    .slice(1, text.length())
+    .findIndex((one) -> !(one.isLetter() || one.isDigit() || one == '_' || one == '-'))
+  isTagged =
+    text.get(0) == Some('<') &&
+    text.get(1).any((one) -> one >= 'a' && one <= 'z') &&
+    name.flatMap((end) -> text.get(end + 1)).any((one) -> one == '>' || one.isSpace())
+  isTagged || (line.startsWith("[Request interrupted by user") && line.contains("]"))
+}
+
+// What was pasted stands between two marks.
+String _withoutMarks(String text) {
+  match text.splitOnce("<pasted_content id=\"") {
+    None -> text,
+    Some((before, rest)) -> {
+      id = rest.slice(0, 4)
+      isId =
+        id.length() == 4 && id.toArray().all((one) -> one.isDigit() || one >= 'a' && one <= 'f')
+      opened = rest.slice(4, rest.length()).stripPrefix("\">\n")
+      match opened.flatMap((inside) -> inside.splitOnce("\n</pasted_content id=\"${id}\">")) {
+        Some((pasted, after)) if isId ->
+          _less(before, 2) ++ pasted ++ _withoutMarks(_lessAtStart(after, 2)),
+        else -> "${before}<pasted_content id=\"${_withoutMarks(rest)}"
+      }
+    }
+  }
+}
+
+// Without so many ends of lines at its end.
+String _less(String text, Int count) {
+  match text.stripSuffix("\n") {
+    Some(shorter) if count > 0 -> _less(shorter, count - 1),
+    else -> text
+  }
+}
+
+String _lessAtStart(String text, Int count) {
+  match text.stripPrefix("\n") {
+    Some(shorter) if count > 0 -> _lessAtStart(shorter, count - 1),
+    else -> text
+  }
+}
+
+// What the first message holds when it has no words.
+Option<String> _attached(String head) {
+  lines = head
+    .split("\n")
+    .filter((line) ->
+      _isUser(line) && !line.contains("\"tool_result\"") && !_isMarked(line, "isMeta")
+    )
+  has = (String line, String kind) ->
+    line.contains("\"type\":\"${kind}\"") || line.contains("\"type\": \"${kind}\"")
+  lines
+    .filterMap((line) ->
+      if has(line, "image") {
+        Some("Image")
+      } else if has(line, "document") {
+        Some("Document")
+      } else {
+        None
+      }
+    )
+    .get(0)
+}
+
+// What another session said that began this one.
+Option<String> _fromAnother(String head) {
+  head
+    .split("\n")
+    .filter((line) -> _isUser(line) && !line.contains("\"tool_result\""))
+    .filterMap(Rows.object)
+    .filterMap((row) -> Fields.field(row, "message"))
+    .filterMap((said) -> match Fields.field(said, "content") {
+      Some(JsonString(text)) -> Some(text),
+      Some(JsonArray(blocks)) -> blocks.filterMap((block) -> Fields.text(block, "text")).get(0),
+      else -> None
+    })
+    .filterMap((text) ->
+      text
+        .splitOnce("<cross-session-message")
+        .flatMap(((_, rest)) ->
+          rest.splitOnce(">\n").map(((_, after)) -> after.trim().split("\n").get(0).getOr(""))
+        )
+    )
+    .filter((text) -> text != "" && !text.startsWith("</"))
+    .get(0)
+    .map(clean)
+}
