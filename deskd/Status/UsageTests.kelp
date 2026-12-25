@@ -102,3 +102,36 @@ aTurnThatIsAllowedEndsTheStop[Test]() {
   allowed = _reached().tell(_told("allowed", None, Some(_reset)), _before)
   Test.assertEqual(None, allowed.stopped(_before))
 }
+
+everyLimitHasAName[Test]() {
+  label = (LimitKind kind) -> {
+    usage = Usage.report(Empty.empty(), [_limit(kind, Some(1.0), _reset)], _before)
+    usage.periods.values().map((period) -> period.label)
+  }
+  Test.assertEqual(
+    [
+      ["5-hour limit"],
+      ["Weekly limit"],
+      ["Weekly Opus limit"],
+      ["Weekly Sonnet limit"],
+      ["Weekly apps limit"],
+      ["Weekly Fable limit"],
+      []
+    ],
+    [
+      Named("five_hour"),
+      Named("seven_day"),
+      Named("seven_day_opus"),
+      Named("seven_day_sonnet"),
+      Named("seven_day_oauth_apps"),
+      OfModel("Fable"),
+      Named("next_year")
+    ].map(label)
+  )
+  told = Usage.tell(
+    Empty.empty(),
+    RateLimit(..._told("allowed", None, None), kind = Some("some_new_one")),
+    _before
+  )
+  Test.assertEqual(["some new one"], told.periods.values().map((period) -> period.label))
+}

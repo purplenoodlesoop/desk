@@ -111,29 +111,45 @@ effect Judges {
 
 type _Judging = [Agents, State<Heard>, State<_Bench>, Async, Clock, Random]
 
-// The process of each agent's judge, and when it was last asked.
-type _Bench(Map<String, AgentId> running, Int asked)
+// The process of each agent's judge.
+type _Bench(Map<String, AgentId> running)
 
 /// `folder` is an empty one of deskd's own, so that no rules of a project reach the model.
 a run[Agents, State<Heard>, Async, Clock, Random, r](
   String folder,
   Map<String, String> environment,
   fn[r](String) note,
-  a fn[Judges, r]() action
+  a fn[Judges, Agents, State<Heard>, Async, Clock, Random, r]() action
 ) {
   // Only one starts a process at a time, and the others find it.
   turn = Chan.make(1)
   turn.send(())
-  (result, _) = Task.scope(() -> runState(_Bench(running = Empty.empty(), asked = 0), () ->
-    match action() {
-      Judges.rest() -> _bench().running.keys().forEach(_stop),
+  used = Chan.make(16)
+  (result, _) = runState(_Bench(running = Empty.empty()), () -> Task.race(
+    () -> match action() {
+      Judges.rest() -> _stopAll(),
       Judges.decide(agent, wanted) -> match agent.spec.judge {
         None -> _no("nobody judges here"),
-        Some(model) -> _decided(_Court(agent, model, folder, environment, turn, note), wanted)
+        Some(model) -> {
+          verdict = _decided(_Court(agent, model, folder, environment, turn, note), wanted)
+          used.send(())
+          verdict
+        }
       }
-    }
+    },
+    () -> _restAfter(used)
   ))
   result
+}
+
+// Ends the processes when nobody has asked for a while.
+b _restAfter[Agents, State<_Bench>, Async](Chan<()> used) {
+  isUsed = Chan.select([
+    used.onReceive((_) -> True),
+    Chan.onTimeout(Time.minutes(5), () -> False)
+  ])
+  if !isUsed { _stopAll() }
+  _restAfter(used)
 }
 
 _Bench _bench[State<_Bench>]() {
@@ -155,13 +171,7 @@ Verdict _decided[_Judging, r](_Court<r> court, Action action) {
   } else if action.input.length() > _longestInput {
     _no("too long to be read: do it in smaller parts")
   } else {
-    number = State.modify((bench) -> (bench.asked + 1, _Bench(...bench, asked = bench.asked + 1)))
-    verdict = Task.timeout(Time.seconds(20), () -> _twice(court, action))
-    Task.start(() -> {
-      Clock.sleep(Time.minutes(5))
-      if _bench().asked == number { _stop(court.agent.spec.id) }
-    })
-    verdict.getOr(_no("no answer in time"))
+    Task.timeout(Time.seconds(20), () -> _twice(court, action)).getOr(_no("no answer in time"))
   }
 }
 
@@ -258,15 +268,19 @@ AgentId _running[_Judging, Fail<AgentError>, r](_Court<r> court) {
         environment = court.environment
       )
       _ = Agents.start(agent, launch).orRaise()
-      State.update((bench) -> _Bench(...bench, running = bench.running.insert(spec.id, agent)))
+      State.update((bench) -> _Bench(running = bench.running.insert(spec.id, agent)))
       agent
     }
   }
 }
 
+_stopAll[Agents, State<_Bench>]() {
+  _bench().running.keys().forEach(_stop)
+}
+
 _stop[Agents, State<_Bench>](String id) {
   running = State.modify((bench) ->
-    (bench.running.get(id), _Bench(...bench, running = bench.running.remove(id)))
+    (bench.running.get(id), _Bench(running = bench.running.remove(id)))
   )
   running.forEach((agent) -> Agents.stop(agent))
 }

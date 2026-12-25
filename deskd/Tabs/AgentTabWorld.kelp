@@ -1,5 +1,6 @@
 /// An agent in memory that does what its script says, for tests of an agent's tab.
 
+import Agents.Commands (Process)
 import Agents.Judge (Action, Verdict)
 import Agents.Registry (JudgeModel, Known, Spec)
 import Agents.Starting (Before, Begun, Plan)
@@ -58,6 +59,9 @@ type World(
   Bool isAllowing,
   Array<Action> judged,
   Array<Item> kept,
+  /// The machine's processes, and those that were ended.
+  Array<Process> processes,
+  Array<Int> ended,
   Array<Asked.Answer> answers,
   Array<Refusal> refusals,
   Array<News> news,
@@ -105,6 +109,8 @@ World world(Spec spec, Models models, Session session, Array<Deed> fn(World, Str
     isAllowing = True,
     judged = [],
     kept = [],
+    processes = [],
+    ended = [],
     answers = [],
     refusals = [],
     news = [],
@@ -193,7 +199,8 @@ Input _of(World world, Outcome outcome) {
       },
       else -> (world, [])
     },
-    After(...) | Look | End(...) -> (world, [])
+    End(processes) -> (World(...world, ended = world.ended ++ processes), []),
+    After(...) | Look -> (world, [])
   }
 }
 
@@ -363,6 +370,11 @@ ToolNews news(String id) {
     input = None,
     output = None
   )
+}
+
+/// The machine's processes are looked at.
+World looks(World world, Array<Process> processes) {
+  world.through([world._of(ProcessesAre(processes))])
 }
 
 World asks(World world, Request request) {

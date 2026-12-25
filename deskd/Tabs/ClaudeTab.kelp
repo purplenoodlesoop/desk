@@ -741,7 +741,8 @@ _sendNext[_Working]() {
     [head, ...rest] if isFree -> {
       _queueIs(rest)
       MessageId(id) = head.id
-      _push(id, head.text, head.images, Next)
+      uuid = if Ids.isUuid(id) { id } else { Ids.uuid() }
+      _push(uuid, head.text, Queue.sendable(head.images), Next)
     },
     else -> ()
   }

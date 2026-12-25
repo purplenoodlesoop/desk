@@ -1,5 +1,6 @@
+import Agents.Commands (Process)
 import Agents.Registry (Known, Spec)
-import Border.Agents (AgentError, Chunk, PlanEntry, PlanStatus, ToolContent, ToolNews, ToolStatus, Update)
+import Border.Agents (AgentError, Chunk, PlanEntry, PlanStatus, StopReason, ToolContent, ToolNews, ToolStatus, Update)
 import Border.Claude (Effort)
 import Conversation.Samples
 import Desk.V1.Claude as Wire (Content, TurnState)
@@ -7,6 +8,8 @@ import Layout.Workspace (Session)
 import Refusal (Refusal)
 import Std.Array
 import Std.String
+import Std.Time
+import Tabs.AgentTools
 import Tabs.AgentTab (Input, Setup)
 import Tabs.AgentTabWorld as Worlds (Deed, Models, World)
 import Tabs.Asked (Answer, Decision, News, Request)
@@ -467,4 +470,94 @@ whatOnlyClaudeHasIsRefused[Test]() {
     ],
     world.refusals
   )
+}
+
+// What the agent tells
+
+whatTheAgentTellsBesideItsWordsIsShown[Test]() {
+  world = _world(Worlds.spec, _plain, [
+    Tells(ContextUsed(used = 10, most = 100)),
+    Tells(AgentCommands(names = ["plan", "test"])),
+    Tells(Titled("The fold")),
+    Tells(Titled("")),
+    Tells(Noticed(title = "Low on credits", description = Some("Ten are left"))),
+    Tells(OtherUpdate(kind = "mode"))
+  ]).sends("go")
+  state = world.state()
+  Test.assertEqual(
+    (Some((10, 100)), ["plan", "test"]),
+    (state.context.map((context) -> (context.usedTokens, context.maxTokens)), state.slashCommands)
+  )
+  Test.assertEqual(["The fold"], world.news.filterMap((news) -> match news {
+    NameIs(name) -> Some(name),
+    else -> None
+  }))
+  Test.assertEqual(Some("notice: Low on credits\nTen are left"), world.inShort().last())
+}
+
+theEndOfATurnIsToldInWords[Test]() {
+  notices = (Agents.StopReason reason) -> {
+    start = _world(Worlds.spec, _plain, [Worlds.Waits]).sends("go")
+    ended = AgentTab.Of(number = 1, outcome = AgentTab.TurnIsOver(Ok(reason)))
+    start.through([ended]).inShort().slice(1, 9)
+  }
+  Test.assertEqual(
+    [
+      [],
+      [],
+      ["notice: The turn ended at the model's output limit."],
+      ["notice: The turn ended at the agent's limit of requests per turn."],
+      ["notice: The model refused to go on."]
+    ],
+    [Agents.EndTurn, Cancelled, MaxTokens, MaxTurnRequests, Refusal].map(notices)
+  )
+}
+
+aToolShowsItsKindItsResultAndWhatItChanged[Test]() {
+  shown = (ToolNews news) -> {
+    call = AgentTools.told(None, news)
+    (call.name, call.result, call.diff, call.isError)
+  }
+  plain = Worlds.news("t")
+  Test.assertEqual(("Tool", "", "", False), shown(plain))
+  Test.assertEqual(
+    ("Edit", "", "--- /a\n+++ /a\n@@\n-x\n+y", False),
+    shown(ToolNews(
+      ...plain,
+      kind = Some("edit"),
+      content = Some([ContentDiff(path = "/a", before = Some("x\n"), after = "y\n")])
+    ))
+  )
+  Test.assertEqual(
+    ("grep", "{\n  \"found\": 1\n}", "", True),
+    shown(ToolNews(
+      ...plain,
+      name = Some("grep"),
+      kind = Some("search"),
+      status = Some(ToolFailed),
+      output = Some(Samples.json("{\"found\": 1}"))
+    ))
+  )
+}
+
+// Commands that it leaves running
+
+Array<Process> _processes = [
+  Process(id = 20, parent = 7, age = Time.seconds(3), command = "bash -c npm run dev"),
+  Process(id = 21, parent = 20, age = Time.seconds(2), command = "node server.js")
+]
+
+aCommandThatRunsOnIsListedAndCanBeEnded[Test]() {
+  world = _kiro().sends("one").looks(_processes)
+  Test.assertEqual(
+    [("proc:20", "npm run dev")],
+    world.state().runs.map((run) -> (run.id, run.command))
+  )
+  Test.assertEqual([21, 20], world.asks(StopRun("proc:20")).ended)
+  Test.assertEqual([Invalid("Fake tabs have no runs")], world.asks(StopRun("proc:9")).refusals)
+  // One that is started again would end it, so it waits.
+  waits = _reasoned(world).asks(SetEffort("max"))
+  Test.assertEqual((1, "max"), (waits.starts.length(), waits.state().effort))
+  next = waits.looks([]).sends("two")
+  Test.assertEqual(Some(["--effort", "max"]), next.starts.last())
 }

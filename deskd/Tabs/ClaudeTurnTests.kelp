@@ -8,6 +8,7 @@ import Layout.Workspace (Session)
 import Std.Array
 import Std.Time
 import Tabs.Asked (News)
+import Tabs.ClaudeTab (Input, Outcome)
 import Tabs.ClaudeTabWorld as Worlds (World)
 
 Said _writes(Written written) {
@@ -258,4 +259,34 @@ aSessionThatEndsLeavesTheTurnInterrupted[Test]() {
     world.inShort()
   )
   Test.assertEqual(TurnStateIdle, world.state().turn)
+}
+
+whatChangesOftenIsToldTogetherALittleLater[Test]() {
+  states = (World world) -> world.news.count((news) -> match news {
+    StateIs(_) -> True,
+    else -> False
+  })
+  start = Worlds.working()
+  writes = start.hears([_writes(MessageBegan(message = "m")), _writes(ThinkingCame(text = "a")), _writes(ThinkingCame(text = "b"))])
+  Test.assertEqual(states(start), states(writes))
+  soon = (Time.milliseconds(150), StateIsDue)
+  Test.assertEqual(1, writes.later.count((one) -> one == soon))
+  told = writes.through([StateIsDue])
+  Test.assertEqual(states(start) + 1, states(told))
+  // It was told by then already.
+  Test.assertEqual(states(told), states(told.through([StateIsDue])))
+}
+
+aSessionIsAskedForItsServersOnceMoreAfterItsStart[Test]() {
+  isDue = (Input input) -> match input {
+    Of(outcome = ServersAreDue, ...) -> True,
+    else -> False
+  }
+  waits = Worlds.fresh().through([Shown]).later.filter(((_, input)) -> isDue(input))
+  Test.assertEqual([Time.seconds(15)], waits.map(((rest, _)) -> rest))
+}
+
+aTabHasTheNameOfItsSession[Test]() {
+  world = Worlds.working().hears([Worlds.ended(Claude.Done)])
+  Test.assert(world.news.contains(NameIs("about s")))
 }

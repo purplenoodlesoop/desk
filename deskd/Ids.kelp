@@ -25,9 +25,18 @@ Int _shaped(Int place, Int drawn) {
   }
 }
 
+/// Whether the text is a UUID in small letters. Claude Code takes no other name for a message.
+Bool isUuid(String text) {
+  isHex = (String part) ->
+    part.toArray().all((one) -> one >= '0' && one <= '9' || one >= 'a' && one <= 'f')
+  parts = text.split("-")
+  parts.map((part) -> part.length()) == [8, 4, 4, 4, 12] && parts.all(isHex)
+}
+
 aUuidHasItsShape[Test]() {
   id = Random.runSeeded(7, uuid)
-  Test.assertEqual(36, id.length())
+  Test.assert(isUuid(id))
+  Test.assert(!isUuid(id.toUpper()) && !isUuid("${id}0") && !isUuid("tab-1"))
   Test.assertEqual("4", id.slice(14, 15))
   Test.assert(["8", "9", "a", "b"].contains(id.slice(19, 20)))
   Test.assertNotEqual(id, Random.runSeeded(8, uuid))

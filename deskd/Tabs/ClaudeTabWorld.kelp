@@ -2,7 +2,7 @@
 /// keeps what that was.
 
 import Border.Claude (Account, Answer, Beginning, ClaudeError, ContextUse, ConversationId, Heard, Mark, Opened, Opening, Question, QuestionId, RateLimit, Said, Turn, TurnEnd, TurnResult)
-import Border.Conversations (Kept)
+import Border.Conversations (Kept, Listed)
 import Border.Message (Block, Message, ToolUseId)
 import Border.Tab (TabId)
 import Conversation.Queue (Attachment, Queue)
@@ -14,7 +14,7 @@ import Refusal (Refusal)
 import Std.Array
 import Std.Map (Map)
 import Std.Random (Random)
-import Std.Time (Clock, Instant)
+import Std.Time (Clock, Duration, Instant)
 import Tabs.Asked (CallId, News, Request)
 import Tabs.ClaudeTab (Around, ClaudeTab, Defaults, Host, Input, Outcome, Setup, Wish)
 
@@ -36,6 +36,8 @@ type World(
   Array<(Float, Bool)> spent,
   Array<RateLimit> limits,
   Array<Mark> forgotten,
+  /// What the tab wants to be told later, and when.
+  Array<(Duration, Input)> later,
   Int mark,
   Instant now
 )
@@ -81,6 +83,7 @@ World world(Setup setup, Session session, Queue queue, Bool isHeld) {
     spent = [],
     limits = [],
     forgotten = [],
+    later = [],
     mark = 0,
     now = Time.fromUnix(0)
   )
@@ -126,7 +129,11 @@ a _around[r](World world, a fn[Around, Clock, Random, r]() action) {
     Tell(news) -> (world._heard(news), []),
     LimitIs(limit) -> (World(...world, limits = world.limits ++ [limit]), []),
     Spent(total, isResumed) -> (World(...world, spent = world.spent ++ [(total, isResumed)]), []),
-    AccountSeen | FindName(_) | ReadEnd(...) -> (world, []),
+    AccountSeen | ReadEnd(...) -> (world, []),
+    FindName(id) -> {
+      name = "about ${_nameOf(id)}"
+      (world, [NameFound(Some(Listed(id, title = name, changedAt = world.now)))])
+    },
     Prepare -> (world, [ReadyTo(host = world.host)]),
     ReadHistory(id) -> (world, [HistoryIs(messages = Ok(world.saved.get(id).getOr([])))]),
     CutBefore(call, id, message) -> world._cut(call, id, message),
@@ -150,7 +157,7 @@ a _around[r](World world, a fn[Around, Clock, Random, r]() action) {
     EndRun(call, ...) -> (world, of(RunIsEnding(call, result = Ok(())))),
     Forget(mark) -> (World(...world, forgotten = world.forgotten ++ [mark]), []),
     Close -> (World(...world, closed = world.closed + 1), []),
-    After(...) -> (world, [])
+    After(rest, input) -> (World(...world, later = world.later ++ [(rest, input)]), [])
   }
 }
 

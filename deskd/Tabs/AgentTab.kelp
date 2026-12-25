@@ -1053,7 +1053,7 @@ _sendNext[_Working]() {
   match tab.queue {
     [head, ...rest] if isFree -> {
       _queueIs(rest)
-      _push(head.text, head.images)
+      _push(head.text, Queue.sendable(head.images))
     },
     else -> ()
   }

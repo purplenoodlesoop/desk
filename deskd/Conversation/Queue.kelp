@@ -18,6 +18,16 @@ type Queue = Array<Queued>
 
 type Draft(String text, Array<Attachment> images)
 
+/// Whether Claude and the agents take pictures of this type.
+Bool isPicture(String mediaType) {
+  ["image/jpeg", "image/png", "image/gif", "image/webp"].contains(mediaType)
+}
+
+/// What can be sent of the pictures.
+Array<Attachment> sendable(Array<Attachment> images) {
+  images.filter((image) -> isPicture(image.mediaType))
+}
+
 Draft noDraft = Draft(text = "", images = [])
 
 Bool contains(Queue queue, MessageId id) {
