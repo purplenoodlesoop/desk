@@ -67,8 +67,7 @@ Array<String> _ids(String text) {
   if text.length() < 36 || !text.contains("-") {
     []
   } else {
-    Array
-      .range(0, text.length() - 35)
+    Array.range(0, text.length() - 35)
       .map((start) -> text.slice(start, start + 36))
       .filter(Ids.isUuid)
   }
@@ -76,18 +75,14 @@ Array<String> _ids(String text) {
 
 whatIsAnotherEachTimeHasAName[Test]() {
   id = "7b0a3f6e-1c2d-4e5f-8a9b-0c1d2e3f4a5b"
-  told = Turns.json(
-    """
+  told = Turns.json("""
     {"id": "${id}:0", "sequence": "5", "workedMs": 7, "at": "2026-12-25T10:00:00.5Z", "in": "/tmp/x/work/a"}
-    """
-  )
+    """)
   (shown, _) = runState(of([("/tmp/x", "$base")]), () -> plain(told))
   Test.assertEqual(
-    Turns.json(
-      """
+    Turns.json("""
       {"id": "id 1:0", "workedMs": "<a while>", "at": "<time>", "in": "$base/work/a"}
-      """
-    ),
+      """),
     shown
   )
 }

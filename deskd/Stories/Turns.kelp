@@ -14,10 +14,7 @@ Turns parse(String text) {
     .filter((line) -> !line.isEmpty())
     .fold((Empty.empty(), ""), ((turns, words), line) -> match line.stripPrefix("  ") {
       None -> (turns.insert(line, []), line),
-      Some(step) -> (
-        turns.update(words, (steps) -> Some(steps.getOr([]) ++ [json(step)])),
-        words
-      )
+      Some(step) -> (turns.update(words, (steps) -> Some(steps.getOr([]) ++ [json(step)])), words)
     })
   turns
 }

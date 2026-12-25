@@ -25,9 +25,8 @@ main[Go, Async]() {
 
 _live[Go, Async](String story, Array<String> rest) {
   turns = rest.get(0).getOr("")
-  Result<FileError, String> told = try(() ->
-    Live.lived(Unix.ownPath(), turns, rest.slice(1, rest.length()), File.read(story))
-  )
+  Result<FileError, String> told =
+    try(() -> Live.lived(Unix.ownPath(), turns, rest.slice(1, rest.length()), File.read(story)))
   match told {
     Ok(text) -> Process.print(text.trim()),
     Err(why) -> unreachable(why.errorMessage())

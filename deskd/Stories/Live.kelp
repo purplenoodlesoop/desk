@@ -124,10 +124,17 @@ _begins[_Living](Stage stage) {
   Clock.sleep(Time.seconds(2))
   _quiet()
   // What the app reads when it has connected. Whether it was told too depends on the moment.
-  [("Workspace/Get", "workspace"), ("Status/GetStatus", "status")].forEach(((method, kind)) ->
-    Fields.field(_asks(stage, method, _nothing), kind).forEach((value) ->
-      State.update((_Now now) -> _Now(...now, news = now.news ++ [News(kind, value)]))
-    )
+  _reads(stage, "Workspace/Get", _nothing, "workspace", "workspace")
+  _reads(stage, "Status/GetStatus", _nothing, "status", "status")
+  Map.keys(before.sessions).forEach((tab) -> {
+    of = Fields.object([("tabId", JsonString(tab))])
+    _reads(stage, "Claude/History", of, "state", "claudeState")
+  })
+}
+
+_reads[_Living](Stage stage, String method, Json input, String field, String kind) {
+  Fields.field(_asks(stage, method, input), field).forEach((value) ->
+    State.update((_Now now) -> _Now(...now, news = now.news ++ [News(kind, value)]))
   )
 }
 
@@ -137,21 +144,21 @@ Bool _isThere[Go](String path) {
   try(() -> File.info(path)).toOption().any((found) -> found != None)
 }
 
-// To install the same once more is only a new start.
-_installsNext[_Living](Stage stage) {
-  before = _installed()
-  State.update((_Now now) ->
-    _Now(...now, packages = now.packages.slice(1, now.packages.length()))
-  )
-  if _installed() != before {
-    stage.installs(_installed())
-    _Now now = State.get()
-    if !now.deskd.any((deskd) -> deskd.hasEnded(Time.seconds(45))) {
-      unreachable("it did not hand over")
-    }
-  }
+_offers[_Living](Stage stage) {
+  State.update((_Now now) -> _Now(...now, packages = now.packages.slice(1, now.packages.length())))
+  stage.installs(_installed())
+}
+
+_handsOver[_Living](Stage stage) {
+  if !_ends(Time.seconds(45)) { unreachable("it did not hand over") }
   _stops()
   _begins(stage)
+}
+
+// Whether deskd does so by itself in this time.
+Bool _ends[_Living](Duration patience) {
+  _Now now = State.get()
+  now.deskd.any((deskd) -> deskd.hasEnded(patience))
 }
 
 // Talking with it
@@ -174,8 +181,7 @@ Option<News> _news(Event event) {
     .toOption()
     .map(Turns.json)
     .flatMap((json) -> match json {
-      JsonObject(fields) ->
-        fields.toArray().get(0).map(((kind, value)) -> News(kind, value)),
+      JsonObject(fields) -> fields.toArray().get(0).map(((kind, value)) -> News(kind, value)),
       else -> None
     })
 }
@@ -192,11 +198,8 @@ _hears[State<_Now>, Clock](Event event) {
       heard = at,
       sequence = event.sequence,
       turns = if isState { now.turns.insert(text("tabId"), text("turn")) } else { now.turns },
-      sessions = if isState {
-        now.sessions.insert(text("tabId"), text("sessionId"))
-      } else {
-        now.sessions
-      }
+      sessions =
+        if isState { now.sessions.insert(text("tabId"), text("sessionId")) } else { now.sessions }
     )
   }))
 }
@@ -205,9 +208,7 @@ _hears[State<_Now>, Clock](Event event) {
 Json _asks[Go, Async](Stage stage, String method, Json input) {
   with Http.run(ClientOptions(...Http.usual, socket = Some(_socket(stage))))
   url = Url.http("localhost", ("desk.v1." ++ method).split("/"))
-  answer = try(() ->
-    Http.post(url, Http.json(input)).fetch(Within(Time.seconds(60)))
-  )
+  answer = try(() -> Http.post(url, Http.json(input)).fetch(Within(Time.seconds(60))))
   match answer {
     Ok(response) -> Turns.json(Http.toText(response.content).getOr("{}")),
     Err(why) -> unreachable("${method}: ${Http.noAnswerMessage(why)}")
@@ -221,11 +222,7 @@ _awaits[Go, Async, Clock, r](Duration patience, String what, Bool fn[Go, Async, 
   _awaitsUntil(until, what, isSo)
 }
 
-_awaitsUntil[Go, Async, Clock, r](
-  Instant until,
-  String what,
-  Bool fn[Go, Async, Clock, r]() isSo
-) {
+_awaitsUntil[Go, Async, Clock, r](Instant until, String what, Bool fn[Go, Async, Clock, r]() isSo) {
   if !isSo() {
     if Clock.now() > until {
       unreachable("waited in vain for ${what}")
@@ -254,14 +251,14 @@ Bool _hasCome[State<_Now>](String tab, String state, Bool begins) {
   has = (String kind) -> own.any((news) -> news.kind == kind)
   match state {
     "exited" -> has("shellExited"),
+    "shown" -> has("shellOutput"),
     "reset" -> has("historyReset"),
     else -> {
       turns = own
         .filter((news) -> news.kind == "claudeState")
         .map((news) -> Fields.text(news.value, "turn").getOr(""))
-      hasBegun = turns.any((turn) ->
-        turn == "TURN_STATE_WORKING" || turn == "TURN_STATE_WAITING_FOR_YOU"
-      )
+      hasBegun =
+        turns.any((turn) -> turn == "TURN_STATE_WORKING" || turn == "TURN_STATE_WAITING_FOR_YOU")
       wanted = match state {
         "waiting" -> "TURN_STATE_WAITING_FOR_YOU",
         else -> "TURN_STATE_${state.toUpper()}"
@@ -290,7 +287,7 @@ Array<String> _does[_Living](Stage stage, Step step) {
     _Now now = State.get()
     tab = now.kept.get(until.tab).getOr("")
     begins = ["Claude/Send", "Tabs/Open"].contains(step.call)
-    _awaits(Time.seconds(20), step.written, () -> _hasCome(tab, until.state, begins))
+    _awaits(Time.seconds(30), step.written, () -> _hasCome(tab, until.state, begins))
   })
   done = Clock.now()
   State.update((_Now now) -> _Now(...now, heard = done))
@@ -302,10 +299,12 @@ Array<String> _does[_Living](Stage stage, Step step) {
 }
 
 String _at(Json json, String path) {
-  found = path.split(".").fold(Some(json), (at, part) -> match (at, Int.parse(part)) {
-    (Some(JsonArray(items)), Some(place)) -> items.get(place),
-    else -> at.flatMap((whole) -> Fields.field(whole, part))
-  })
+  found = path
+    .split(".")
+    .fold(Some(json), (at, part) -> match (at, Int.parse(part)) {
+      (Some(JsonArray(items)), Some(place)) -> items.get(place),
+      else -> at.flatMap((whole) -> Fields.field(whole, part))
+    })
   found.flatMap(Fields.asText).getOr("")
 }
 
@@ -342,21 +341,28 @@ _keepsQuestion[State<_Now>]() {
       isAll = now.mark != 0 && heard == now.sinceMark
       (_nothing, [if isAll { "all since the mark, as it was told" } else { _kinds(heard) }])
     },
+    "offer" -> {
+      _offers(stage)
+      hasEnded = _ends(Time.milliseconds(milliseconds))
+      (_nothing, [if hasEnded { "= deskd has ended" } else { "= deskd runs on" }])
+    },
     "forget" -> (_nothing, [_kinds(_heardAfter(stage, 17))]),
     else -> {
       match step.call {
         "start" -> _begins(stage),
         "stop" -> _stops(),
-        "install" -> _installsNext(stage),
+        "install" -> {
+          _offers(stage)
+          _handsOver(stage)
+        },
+        "hand-over" -> _handsOver(stage),
         "rest" -> Clock.sleep(Time.milliseconds(milliseconds)),
-        "mark" ->
-          State.update((_Now now) -> _Now(...now, mark = now.sequence, sinceMark = [])),
+        "mark" -> State.update((_Now now) -> _Now(...now, mark = now.sequence, sinceMark = [])),
         "silence" ->
           State.update((_Now now) -> _Now(...now, silence = Time.milliseconds(milliseconds))),
-        "set" -> State.update((_Now now) -> _Now(
-          ...now,
-          variables = Map.fromArray(step.choices.map((one) -> (one.name, one.value)))
-        )),
+        "set" -> State.update((_Now now) ->
+          _Now(...now, variables = Map.fromArray(step.choices.map((one) -> (one.name, one.value))))
+        ),
         else -> unreachable("no call: ${step.written}")
       }
       (_nothing, [])
@@ -382,9 +388,9 @@ String _running[Go, State<_Now>](Stage stage) {
   signs = try(() -> File.list("${stage.base}/running")).toOption().getOr([])
   sessions = signs.map((sign) -> sign.splitOnce(".").fold("", (_, (session, _)) -> session))
   _Now now = State.get()
-  tabs = now.kept.toArray().filter(((_, tab)) ->
-    now.sessions.get(tab).any((session) -> sessions.contains(session))
-  )
+  tabs = now.kept
+    .toArray()
+    .filter(((_, tab)) -> now.sessions.get(tab).any((session) -> sessions.contains(session)))
   tabs.map(((name, _)) -> name).show()
 }
 

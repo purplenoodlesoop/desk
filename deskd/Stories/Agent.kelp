@@ -94,21 +94,17 @@ _answers[Go](Json id, (String, Json) answer) {
       ("result", Fields.object([("sessionId", JsonString(_id))] ++ who._choices())),
     ("session/load", "lost") -> (
       "error",
-      Turns.json(
-        """
+      Turns.json("""
         {"code": -32603, "message": "Internal error", "data": {"details": "Session not found"}}
-        """
-      )
+        """)
     ),
     ("session/load", _) -> ("result", Fields.object(who._choices())),
     ("session/set_config_option", _) -> {
       value = Fields.text(params, "value").getOr("")
       isModel = Fields.text(params, "configId") == Some("model")
-      State.update((now) -> if isModel {
-        _Now(model = value, effort = "medium")
-      } else {
-        _Now(...now, effort = value)
-      })
+      State.update((now) ->
+        if isModel { _Now(model = value, effort = "medium") } else { _Now(...now, effort = value) }
+      )
       ("result", Fields.object(who._choices()))
     },
     else -> ("result", JsonObject(Empty.empty()))
@@ -123,14 +119,18 @@ Array<(String, Json)> _choices[_Living](_Who who) {
     // It tells its models the older way.
     "kiro" | "lost" -> [
       ("configOptions", JsonNull),
-      ("models", Fields.object([
-        ("currentModelId", JsonString(who._given("--model").getOr("claude-opus-5.5"))),
-        ("availableModels", Turns.json(
-          """
-          [{"modelId": "auto", "name": "auto"}, {"modelId": "claude-opus-5.5", "name": "claude-opus-5.5"}]
-          """
-        ))
-      ]))
+      (
+        "models",
+        Fields.object([
+          ("currentModelId", JsonString(who._given("--model").getOr("claude-opus-5.5"))),
+          (
+            "availableModels",
+            Turns.json("""
+              [{"modelId": "auto", "name": "auto"}, {"modelId": "claude-opus-5.5", "name": "claude-opus-5.5"}]
+              """)
+          )
+        ])
+      )
     ],
     "live" | "judge" -> {
       // Without a model of its own choice there is no effort to choose.
@@ -163,9 +163,12 @@ String _ofClaude[Go, Async]() {
   Result<CommandError, Bytes> all = try(() -> exported.outputOf())
   match all {
     Err(why) -> unreachable(why.errorMessage()),
-    Ok(text) -> Json.encode(String.fromBytes(text).getOr("").lines().filter((line) ->
-      line.contains("ANTHROPIC") || line.contains("CLAUDE")
-    ))
+    Ok(text) -> Json.encode(
+      String.fromBytes(text)
+        .getOr("")
+        .lines()
+        .filter((line) -> line.contains("ANTHROPIC") || line.contains("CLAUDE"))
+    )
   }
 }
 
@@ -173,10 +176,8 @@ String _ofClaude[Go, Async]() {
 
 // Why it ended.
 String _plays[_Living](_Who who, Json params) {
-  asked = String.join(
-    Fields.items(params, "prompt").filterMap((block) -> Fields.text(block, "text")),
-    ""
-  )
+  asked =
+    String.join(Fields.items(params, "prompt").filterMap((block) -> Fields.text(block, "text")), "")
   steps = Turns.of(who.turns, who._sceneFor(asked)).map((step) -> who._filled(step))
   steps.forEach((step) -> who._does(step))
   if who.kind == "cancel" { "cancelled" } else { "end_turn" }
@@ -196,14 +197,9 @@ _does[_Living](_Who who, Json step) {
   text = (String name) -> Fields.text(step, name)
   text("say").forEach(_says)
   Fields.field(step, "tell").forEach(_tells)
-  text("notify").forEach((method) ->
-    _writes(
-      [
-        ("method", JsonString(method)),
-        ("params", Fields.field(step, "params").getOr(JsonNull))
-      ]
-    )
-  )
+  text("notify").forEach((method) -> _writes(
+    [("method", JsonString(method)), ("params", Fields.field(step, "params").getOr(JsonNull))]
+  ))
   text("ask").forEach((call) -> who._asks(call, text("command").getOr(""), text("file")))
   Fields.number(step, "rest").forEach((rest) -> Task.sleep(Time.milliseconds(rest)))
   if text("wait") != None { _ = who.cancelled.receive() }
@@ -217,10 +213,9 @@ _tells[Go](Json update) {
 
 _says[Go](String words) {
   content = Fields.object([("type", JsonString("text")), ("text", JsonString(words))])
-  _tells(Fields.object([
-    ("sessionUpdate", JsonString("agent_message_chunk")),
-    ("content", content)
-  ]))
+  _tells(
+    Fields.object([("sessionUpdate", JsonString("agent_message_chunk")), ("content", content)])
+  )
 }
 
 _asks[_Living](_Who who, String call, String command, Option<String> file) {
@@ -232,8 +227,7 @@ _asks[_Living](_Who who, String call, String command, Option<String> file) {
     ("status", JsonString("pending"))
   ]))
   capability = if file == None { "shell" } else { "fs_read" }
-  question = Turns.json(
-    """
+  question = Turns.json("""
     {
       "sessionId": "${_id}",
       "toolCall": {"toolCallId": "${call}", "title": "${command}"},
@@ -244,16 +238,14 @@ _asks[_Living](_Who who, String call, String command, Option<String> file) {
         {"optionId": "always", "name": "Always", "kind": "allow_always"}
       ]
     }
-    """
-  )
+    """)
   _writes([
     ("id", JsonString(call)),
     ("method", JsonString("session/request_permission")),
     ("params", question)
   ])
   answer = who.answers.receive().getOr(JsonNull)
-  chosen =
-    Fields.field(answer, "outcome").flatMap((outcome) -> Fields.text(outcome, "optionId"))
+  chosen = Fields.field(answer, "outcome").flatMap((outcome) -> Fields.text(outcome, "optionId"))
   beside = Fields.field(answer, "_meta").fold("", (_, meta) -> " ${Json.encode(meta)}")
   _says(chosen.fold("cancelled", (_, option) -> "chose ${option}${beside}"))
 }

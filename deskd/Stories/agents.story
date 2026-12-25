@@ -235,6 +235,20 @@ Claude/Send until=env:idle {"tabId":"$env","text":"which","priority":"PRIORITY_N
 stop
 start
   resync {}
+  $auth.failure is gone
+  $auth.signIn is gone
+  $auth.turn = "TURN_STATE_IDLE"
+  $cancel.model is gone
+  $cancel.provider is gone
+  $env.model is gone
+  $env.provider is gone
+  $folder.model is gone
+  $folder.provider is gone
+  $permission.model is gone
+  $permission.provider is gone
+  $turn.model = "other/model"
+  $turn.provider is gone
+  $turn.tasks is gone
   workspace.projects[$project].attention = "ATTENTION_NONE"
   workspace.projects[$project].tabs[$cancel].attention = "ATTENTION_NONE"
   workspace.projects[$project].tabs[$cancel].attentionSince is gone
@@ -253,9 +267,9 @@ start
 Workspace/Get
   = {"workspace":"as told"}
 Claude/History {"tabId":"$turn"}
-  = {"items":["id 4 as told","id 5 as told","call-1 as told","id 6 as told"],"state":{"tabId":"$turn","sessionId":"fake-session","turn":"TURN_STATE_IDLE","model":"other/model","permissionMode":"default","draft":{}}}
+  = {"items":["id 4 as told","id 5 as told","call-1 as told","id 6 as told"],"state":"as told"}
 Claude/History {"tabId":"$permission"}
-  = {"items":["id 8 as told","call-2 as told","id 9 as told","id 10 as told","id 11 as told","id 12 as told","id 13 as told","id 14 as told","id 15 as told","id 16 as told"],"state":{"tabId":"$permission","sessionId":"fake-session","turn":"TURN_STATE_IDLE","permissionMode":"auto","draft":{}}}
+  = {"items":["id 8 as told","call-2 as told","id 9 as told","id 10 as told","id 11 as told","id 12 as told","id 13 as told","id 14 as told","id 15 as told","id 16 as told"],"state":"as told"}
 Claude/History {"tabId":"$live"}
   = {"items":["id 25 as told","id 26 as told","id 27 as told","id 28 as told"],"state":"as told"}
 Claude/Search {"query":"clean"}
@@ -269,6 +283,9 @@ Claude/Send until=turn:idle {"tabId":"$turn","text":"look again","priority":"PRI
   $turn item id 46 = {"id":"id 46","at":"<time>","assistantText":"There is "}
   $turn item id 46 goes on: "one file."
   $turn notify {"tabId":"$turn","title":"Agent turn","body":"Agent turn finished in work"}
+  $turn.model = "abliteration/abliterated-model"
+  $turn.provider = "abliteration"
+  $turn.tasks = [{"content":"Read main.ts","status":"TASK_STATUS_COMPLETED"},{"content":"Answer","status":"TASK_STATUS_IN_PROGRESS"}]
   workspace.projects[$project].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$turn].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$turn].attentionSince = "<time>"

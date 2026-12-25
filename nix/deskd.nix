@@ -90,11 +90,12 @@ let
       '';
   package = packageWith true;
 
-  # For the story of an update: the same once more, elsewhere, and one from
+  # For the story of an update: the same twice more, elsewhere, and one from
   # before sessions were held.
   updates = [
     package
-    (package.overrideAttrs { name = "deskd-next"; })
+    (package.overrideAttrs { name = "deskd-second"; })
+    (package.overrideAttrs { name = "deskd-third"; })
     (packageWith false)
   ];
 

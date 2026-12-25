@@ -179,7 +179,7 @@ _serve[_Serving, Calling](Paths paths, Environment environment) {
     () -> Journal.write("deskd stopping"),
     () -> Task.race(_untilNewer, () -> Task.scope(() -> {
       island.forEach((one) -> _open(one, routes))
-      Updates.run(environment, Life.mayUpdate, () ->
+      Updates.run(environment, Life.isAtRest, () ->
         Updates.updatable(Machine.claude(), Desk.now().agents)
       )
     }))
@@ -200,7 +200,8 @@ _open[_Serving](Island island, Array<Route<[_Serving]>> routes) {
 
 // A newer deskd
 
-// Until another one is installed and no work would be cut short. The host then starts that one.
+// Until another one is installed and no work would be cut short. The host then starts that one. What
+// Claude does goes on meanwhile, unless the other one cannot take up a session that is held.
 _untilNewer[Living, Go]() {
   running = Paths.leadsTo("${Paths.package()}/lib/deskd")
   match (Process.variable("DESK_INSTALLED"), running) {
@@ -212,14 +213,16 @@ _untilNewer[Living, Go]() {
 _watch[Living, Go](String link, String running, Option<String> announced) {
   Clock.sleep(Time.seconds(15))
   installed = Paths.leadsTo(link)
-  step = Rest.update(running, installed, Life.mayUpdate())
   name = installed.getOr("")
+  takesUp = Paths.leadsTo("${name}/sessions") != None
+  isReady = if takesUp { Life.mayUpdate() } else { Life.isAtRest() }
+  step = Rest.update(running, installed, isReady)
   if step != Rest.NoUpdate && announced != installed {
-    Journal.write("deskd update waiting: ${name}; it starts once no tab is busy")
+    Journal.write("deskd update waiting: ${name}; it starts once nothing would be cut")
   }
   if step == Rest.Update {
-    // One from before sessions were held would open a second one beside each that is.
-    if Paths.leadsTo("${name}/sessions") == None { Life.endSessions() }
+    // One that cannot take them up would open a second one beside each that is held.
+    if !takesUp { Life.endSessions() }
     Journal.write("deskd restarting into ${name}")
   } else {
     _watch(link, running, if step == Rest.NoUpdate { announced } else { installed })

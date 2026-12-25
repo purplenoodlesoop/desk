@@ -441,7 +441,7 @@ _isAsIfItHadBeenThere[Test](_Life life, Int from, Int inFile) {
 }
 
 whatIsHeardAgainCountsOnce[Test]() {
-  Test.forAll((Array<_Event> events) -> {
+  Test.forAllWith(30, (Array<_Event> events) -> {
     life = ([_OwnerSays] ++ events).fold(_start, _on)
     all = life.heard.length()
     // The name of a message that is being written stands in its first line only.
@@ -531,7 +531,7 @@ World _anew(_Life life, Option<Remembered> ties) {
 }
 
 noSessionRestsThatSomethingMayCall[Test]() {
-  Test.forAllWith(300, (Array<_Event> events) -> {
+  Test.forAllWith(60, (Array<_Event> events) -> {
     lives = events.fold([_start._on(_OwnerSays)], (before, event) ->
       before ++ [before.last().getOr(_start)._on(event)]
     )

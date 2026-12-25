@@ -14,6 +14,8 @@
 /// | `silence ms=1300` | from now on, how long nothing is told before the next call |
 /// | `start`, `stop` | deskd |
 /// | `install` | the next package, to which deskd hands over |
+/// | `offer ms=20000` | installs it too, and tells whether deskd runs on after that time |
+/// | `hand-over` | waits until deskd does so |
 /// | `rest ms=1000` | |
 /// | `running` | tells which tabs have a process of Claude Code |
 /// | `mark`, `catch-up` | what is told to an app that had heard all until the mark |
@@ -69,7 +71,8 @@ Line _step(String line) {
 }
 
 aLineSaysWhatIsAskedAndKept[Test]() {
-  story = parse("# Two\nTabs/Open a=tabId until=a:idle {\"text\":\"x y\"}\n  {\"tabId\":\"$a\"}\nstop\n")
+  story =
+    parse("# Two\nTabs/Open a=tabId until=a:idle {\"text\":\"x y\"}\n  {\"tabId\":\"$a\"}\nstop\n")
   Test.assertEqual(
     [
       Remark("# Two"),
@@ -80,13 +83,9 @@ aLineSaysWhatIsAskedAndKept[Test]() {
         until = Some((tab = "a", state = "idle")),
         input = Turns.json("{\"text\":\"x y\"}")
       )),
-      Asked(Step(
-        written = "stop",
-        call = "stop",
-        choices = [],
-        until = None,
-        input = Turns.json("{}")
-      ))
+      Asked(
+        Step(written = "stop", call = "stop", choices = [], until = None, input = Turns.json("{}"))
+      )
     ],
     story
   )

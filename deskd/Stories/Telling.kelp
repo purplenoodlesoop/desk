@@ -24,10 +24,7 @@ Array<String> lines[State<Told>, State<Names>](Array<News> all) {
   last = Map.fromArray(states.map((news) -> (_nameOf(news), news.value)))
   others = plain.filter((news) -> !_isState(news)).sort(_nameOf)
   others.flatMap(_line) ++
-    last
-      .toArray()
-      .sort(((name, _)) -> name)
-      .flatMap(((name, value)) -> _changed(name, value))
+    last.toArray().sort(((name, _)) -> name).flatMap(((name, value)) -> _changed(name, value))
 }
 
 /// An answer, with a word in place of what was told before.
@@ -56,15 +53,18 @@ String _nameOf(News news) {
 
 // Text and output come in pieces of any size.
 Array<News> _joined(Array<News> before, News news) {
-  whole = before.last().flatMap((last) -> match (last.kind, news.kind) {
-    ("textDelta", "textDelta") -> _together(last, news, "itemId", "text", (one, other) -> one ++ other),
-    ("shellOutput", "shellOutput") -> _together(last, news, "tabId", "data", (one, other) ->
-      Base64.encode(
-        Base64.decode(one).getOr(Empty.empty()) ++ Base64.decode(other).getOr(Empty.empty())
-      )
-    ),
-    else -> None
-  })
+  whole = before
+    .last()
+    .flatMap((last) -> match (last.kind, news.kind) {
+      ("textDelta", "textDelta") ->
+        _together(last, news, "itemId", "text", (one, other) -> one ++ other),
+      ("shellOutput", "shellOutput") -> _together(last, news, "tabId", "data", (one, other) ->
+        Base64.encode(
+          Base64.decode(one).getOr(Empty.empty()) ++ Base64.decode(other).getOr(Empty.empty())
+        )
+      ),
+      else -> None
+    })
   match whole {
     Some(one) -> before.slice(0, before.length() - 1) ++ [one],
     None -> before ++ [news]

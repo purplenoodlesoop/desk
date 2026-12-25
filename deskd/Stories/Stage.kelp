@@ -34,10 +34,7 @@ furnish[Go, Fail<FileError>](Stage stage) {
   own = "exec ${stage.program}"
   stage._script("claude", "${own} claude ${stage.turns}/claude.turns \"$@\"")
   agent = "${own} agent ${stage.turns}/agent.turns"
-  stage._script(
-    "agent",
-    "case \"$*\" in *--judge*) ${agent} judge;; *) ${agent} \"$@\";; esac"
-  )
+  stage._script("agent", "case \"$*\" in *--judge*) ${agent} judge;; *) ${agent} \"$@\";; esac")
   // A login shell without the machine's own profile, whatever that puts in PATH.
   stage._script(
     "shell",
@@ -72,11 +69,9 @@ Json _agent(Stage stage, String id) {
     ],
     else -> []
   }
-  judge = Turns.json(
-    """
+  judge = Turns.json("""
     {"name": "Haiku", "model": "small", "effort": "low", "args": ["--judge"]}
-    """
-  )
+    """)
   Fields.object(
     [
       ("id", JsonString(id)),
@@ -115,12 +110,15 @@ Life starts[Go, Async](
   unit = Program(program, arguments, variables = Only(variables ++ more), folder = None)
   life = Life(stop = Chan.make(1), ended = Chan.make(0))
   Task.start(() -> {
-    ran = try(() -> unit.overPipes((running) -> Task.race(() -> running.ended(), () -> {
-      Task.start(() -> _echoes(running))
-      _ = life.stop.receive()
-      running.process().terminate()
-      Task.forever()
-    })))
+    ran = try(() -> unit.overPipes((running) -> Task.race(
+      () -> running.ended(),
+      () -> {
+        Task.start(() -> _echoes(running))
+        _ = life.stop.receive()
+        running.process().terminate()
+        Task.forever()
+      }
+    )))
     match ran {
       Ok(_) | Err(CommandKilled(signal = Terminated, ...)) -> (),
       Err(why) -> Process.printError("${program}: ${Program.errorMessage(why)}")
@@ -132,18 +130,17 @@ Life starts[Go, Async](
 
 // What it writes for people goes where ours goes.
 _echoes[Go, Async](Program.Running<Program.Pipes> running) {
-  running.errors().forEach((bytes) -> {
-    Process.printError(String.fromBytes(bytes).getOr("").trim())
-    _echoes(running)
-  })
+  running
+    .errors()
+    .forEach((bytes) -> {
+      Process.printError(String.fromBytes(bytes).getOr("").trim())
+      _echoes(running)
+    })
 }
 
 /// Whether it ends by itself in this time.
 Bool hasEnded[Async](Life life, Duration patience) {
-  Chan.select([
-    life.ended.onReceive((Option<()> _) -> True),
-    Chan.onTimeout(patience, () -> False)
-  ])
+  Chan.select([life.ended.onReceive((Option<()> _) -> True), Chan.onTimeout(patience, () -> False)])
 }
 
 ends[Go, Async](Life life) {

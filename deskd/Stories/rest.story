@@ -186,7 +186,6 @@ start
   $plain.context is gone
   $plain.mcpServers is gone
   $plain.slashCommands is gone
-  $plain.tasks is gone
   $talker.slashCommands is gone
   $timer.context is gone
   $timer.mcpServers is gone
@@ -207,7 +206,6 @@ start
 Workspace/ReportView {"windowFocused":true,"shownTabIds":["$plain"]}
   $plain.context = {"usedTokens":"1234","maxTokens":"200000"}
   $plain.mcpServers = [{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}]
-  $plain.tasks = [{"content":"Read","status":"TASK_STATUS_COMPLETED","activeForm":"Reading"},{"content":"Write","status":"TASK_STATUS_IN_PROGRESS","activeForm":"Writing"}]
 rest ms=2000
 running
   = ["plain", "talker", "behind", "cut"]

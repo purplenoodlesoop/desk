@@ -147,6 +147,11 @@ tell the others
   {"result":"t14","content":"Sent"}
   {"reply":"m40","content":["Told."]}
 
+work through
+  {"reply":"m41","content":["It takes half a minute."]}
+  {"rest":25000}
+  {"reply":"m42","content":["And it is whole."]}
+
 take longer
   {"reply":"m32","content":["Slowly."]}
   {"rest":9000}

@@ -10,7 +10,7 @@ let
   # A stable place for the installed deskd and its agents' PATH. launchd runs
   # deskd through it, so a new generation leaves the agent's definition as it
   # was and launchd does not restart deskd; deskd sees the link lead to a
-  # newer deskd and restarts into it once no tab is busy.
+  # newer deskd and restarts into it while Claude works on.
   installed = "${config.xdg.dataHome}/desk/deskd";
   agentPathFile = "${config.xdg.dataHome}/desk/agent-path";
   agentPath = lib.concatStringsSep ":" (
