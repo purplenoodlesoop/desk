@@ -159,7 +159,7 @@ String _claudeFolder[Go](Environment environment) {
 type _Serving = [Living, Go, Commands]
 
 Array<Route<[_Serving]>> _routes[Go, Async](Paths paths) {
-  emoji = Emoji.new(Process.variable("DESK_EMOJI_TOOL"), paths.emoji)
+  emoji = Emoji.new(paths.emoji)
   Workspaces.routes ++
     TabsService.routes ++
     Conversing.routes(paths) ++
