@@ -226,7 +226,15 @@ in
           (lib.nameValuePair "${each.unit}-shells" (holderOf "shells" "" each))
         ]
         ++ lib.optional (each.instance.backend == "kelp") (
-          lib.nameValuePair "${each.unit}-sessions" (holderOf "Claude sessions" " sessions" each)
+          lib.nameValuePair "${each.unit}-sessions" (
+            # A switch to the backend in TypeScript takes this unit out. It stays
+            # until deskd hands over, which ends the sessions, and does not come
+            # back with a package that holds none.
+            lib.recursiveUpdate (holderOf "Claude sessions" " sessions" each) {
+              unitConfig.X-StopOnRemoval = false;
+              serviceConfig.ExecCondition = "${pkgs.coreutils}/bin/test -e /etc/${each.etc}/deskd/lib/deskd/sessions";
+            }
+          )
         )
       ) running
     );

@@ -227,6 +227,9 @@ _watch[Living, Go](String link, String running, Option<String> announced) {
     Journal.write("deskd update waiting: ${name}; it starts once no tab is busy")
   }
   if step == Rest.Update {
+    // The backend in TypeScript has its sessions itself, and would open a second one beside each that
+    // is held.
+    if Paths.leadsTo("${name}/sessions") == None { Life.endSessions() }
     Journal.write("deskd restarting into ${name}")
   } else {
     _watch(link, running, if step == Rest.NoUpdate { announced } else { installed })

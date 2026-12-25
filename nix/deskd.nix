@@ -41,6 +41,9 @@ let
   # it.
   package = pkgs.runCommandLocal "deskd-kelp" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
     mkdir -p $out/bin $out/lib/deskd
+    # deskd that hands over sees by this that the next one finds the sessions
+    # that are held.
+    touch $out/lib/deskd/sessions
     cp ${programs.deskd}/bin/deskd ${programs.desk-shells}/bin/desk-shells $out/bin/
     chmod u+w $out/bin/*
     ${lib.optionalString pkgs.stdenv.hostPlatform.isDarwin "wrapProgram $out/bin/deskd --set DESK_EMOJI_TOOL ${emojiTool}"}

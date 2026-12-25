@@ -36,7 +36,12 @@ let
     }).config.systemd.services;
 
   names = host: lib.filter (lib.hasPrefix "deskd") (lib.attrNames host);
-  confined = service: removeAttrs service.serviceConfig [ "ExecStart" ];
+  confined =
+    service:
+    removeAttrs service.serviceConfig [
+      "ExecStart"
+      "ExecCondition"
+    ];
   runs = service: service.serviceConfig.ExecStart;
 
   kelp = hostOf "kelp";
@@ -86,6 +91,12 @@ let
         runs kelp.deskd-friend-shells == "/etc/desk/friend/deskd/bin/desk-shells"
         && runs kelp.deskd-friend-sessions == "/etc/desk/friend/deskd/bin/desk-shells sessions"
         && kelp.deskd-friend-sessions.environment.DESK_HOME == kelp.deskd-friend.environment.DESK_HOME;
+    }
+    {
+      what = "a switch back leaves the sessions to deskd, which ends them when it hands over";
+      holds =
+        !kelp.deskd-sessions.unitConfig.X-StopOnRemoval
+        && lib.hasSuffix "/etc/desk/friend/deskd/lib/deskd/sessions" kelp.deskd-friend-sessions.serviceConfig.ExecCondition;
     }
     {
       what = "deskd starts no holder itself, and a switch restarts none of them";

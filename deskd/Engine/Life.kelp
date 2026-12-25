@@ -183,6 +183,14 @@ Bool mayUpdate[State<Desk>]() {
   )))
 }
 
+/// Ends every session that is held. Its conversation stays.
+endSessions[Claude]() {
+  match Claude.held() {
+    Ok(tabs) -> tabs.forEach((id) -> Claude.close(Claude.OfTab(id))),
+    Err(_) -> ()
+  }
+}
+
 // Sessions and shells go on without deskd. An agent ends with it, and what it has said is kept. Nobody
 // hears that a turn has ended, for it has not.
 _leave[Living]() {
