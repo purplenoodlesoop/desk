@@ -201,8 +201,9 @@ in
   };
 
   config = {
-    warnings = lib.optional (lib.any (each: each.instance.backend != null) running)
-      "services.desk.backend says nothing any more, since there is one backend: take it out.";
+    warnings = lib.optional (lib.any (
+      each: each.instance.backend != null
+    ) running) "services.desk.backend says nothing any more, since there is one backend: take it out.";
 
     environment.etc = lib.mkMerge (
       map (each: {
@@ -218,22 +219,19 @@ in
     ) running;
 
     systemd.services = lib.listToAttrs (
-      lib.concatMap (
-        each:
-        [
-          (lib.nameValuePair each.unit (serviceOf each))
-          (lib.nameValuePair "${each.unit}-shells" (holderOf "shells" "" each))
-          (lib.nameValuePair "${each.unit}-sessions" (
-            # A switch back to a deskd that holds no sessions takes this unit out.
-            # It stays until deskd hands over, which ends the sessions, and does
-            # not come back with a package that holds none.
-            lib.recursiveUpdate (holderOf "Claude sessions" " sessions" each) {
-              unitConfig.X-StopOnRemoval = false;
-              serviceConfig.ExecCondition = "${pkgs.coreutils}/bin/test -e /etc/${each.etc}/deskd/lib/deskd/sessions";
-            }
-          ))
-        ]
-      ) running
+      lib.concatMap (each: [
+        (lib.nameValuePair each.unit (serviceOf each))
+        (lib.nameValuePair "${each.unit}-shells" (holderOf "shells" "" each))
+        (lib.nameValuePair "${each.unit}-sessions" (
+          # A switch back to a deskd that holds no sessions takes this unit out.
+          # It stays until deskd hands over, which ends the sessions, and does
+          # not come back with a package that holds none.
+          lib.recursiveUpdate (holderOf "Claude sessions" " sessions" each) {
+            unitConfig.X-StopOnRemoval = false;
+            serviceConfig.ExecCondition = "${pkgs.coreutils}/bin/test -e /etc/${each.etc}/deskd/lib/deskd/sessions";
+          }
+        ))
+      ]) running
     );
   };
 }
