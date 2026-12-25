@@ -180,7 +180,7 @@ Tabs/Close {"tabId":"$a"}
   = {"needsConfirmation":true}
 Claude/Interrupt until=a:idle {"tabId":"$a"}
   $a item id 14 = {"id":"id 14","at":"<time>","interrupted":"Interrupted by the owner."}
-  $a item id 11:58 = {"id":"id 11:58","at":"<time>","notice":"The turn ended with error during execution."}
+  $a item id 11 line 1 = {"id":"id 11 line 1","at":"<time>","notice":"The turn ended with error during execution."}
   $a item worked:id 11 = {"id":"worked:id 11","at":"<time>","workedMs":"<a while>"}
   $a.liveness is gone
   $a.turn = "TURN_STATE_IDLE"
@@ -197,7 +197,7 @@ Claude/Send until=a:idle {"tabId":"$a","text":"and on","priority":"PRIORITY_NEXT
   $a item worked:id 15 = {"id":"worked:id 15","at":"<time>","workedMs":"<a while>"}
   $a.queue is gone
 Claude/History {"tabId":"$a"}
-  = {"items":["id 4 as told","m1#0 as told","worked:id 4 as told","id 6 as told","m2#0 as told","t1 as told","t2 as told","m4#0 as told","worked:id 6 as told","id 7 as told","t3 as told","id 8 as told","m6#0 as told","worked:id 7 as told","id 9 as told","t4 as told","id 10 as told","m8#0 as told","worked:id 9 as told","id 11 as told","m9#0 as told","id 14 as told","id 11:58 as told","worked:id 11 as told","$one as told","m0#0 as told","worked:$one as told","id 15 as told","m0#1 as told","worked:id 15 as told"],"state":"as told"}
+  = {"items":["id 4 as told","m1#0 as told","worked:id 4 as told","id 6 as told","m2#0 as told","t1 as told","t2 as told","m4#0 as told","worked:id 6 as told","id 7 as told","t3 as told","id 8 as told","m6#0 as told","worked:id 7 as told","id 9 as told","t4 as told","id 10 as told","m8#0 as told","worked:id 9 as told","id 11 as told","m9#0 as told","id 14 as told","id 11 line 1 as told","worked:id 11 as told","$one as told","m0#0 as told","worked:$one as told","id 15 as told","m0#1 as told","worked:id 15 as told"],"state":"as told"}
 
 # Drafts and pictures.
 Claude/SaveDraft picture=draft.images.0.key {"tabId":"$a","draft":{"text":"not yet","images":[{"mediaType":"image/png","data":"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="}]}}
@@ -331,7 +331,7 @@ Claude/StopRun {"tabId":"$a","runId":"none"}
 Claude/Send until=a:idle {"tabId":"$a","text":"past the limit","priority":"PRIORITY_NEXT"}
   $a item id 26 = {"id":"id 26","at":"<time>","userText":"past the limit"}
   $a item id 27 = {"id":"id 27","at":"<time>","interrupted":"Interrupted by the owner."}
-  $a item id 26:90 = {"id":"id 26:90","at":"<time>","notice":"The turn ended with error during execution."}
+  $a item id 26 line 1 = {"id":"id 26 line 1","at":"<time>","notice":"The turn ended with error during execution."}
   $a item worked:id 26 = {"id":"worked:id 26","at":"<time>","workedMs":"<a while>"}
   status.usage.sendsStoppedUntil = "2099-01-01T05:00:00Z"
   status.usage.windows = [{"kind":"five_hour","label":"5-hour limit","utilization":1,"resetsAt":"2099-01-01T05:00:00Z","status":"LIMIT_STATUS_REACHED"},{"kind":"seven_day","label":"Weekly limit","utilization":0.9,"resetsAt":"2099-01-03T00:00:00Z","status":"LIMIT_STATUS_WARNING"}]
@@ -340,7 +340,7 @@ Claude/Send {"tabId":"$a","text":"more","priority":"PRIORITY_NEXT"}
 Status/GetStatus
   = {"status":"as told"}
 Claude/History {"tabId":"$a"}
-  = {"items":["id 4 as told","m1#0 as told","worked:id 4 as told","id 6 as told","m2#0 as told","t1 as told","t2 as told","m4#0 as told","worked:id 6 as told","id 7 as told","t3 as told","id 8 as told","m6#0 as told","worked:id 7 as told","id 9 as told","t4 as told","id 10 as told","m8#0 as told","worked:id 9 as told","id 11 as told","m9#0 as told","id 14 as told","id 11:58 as told","worked:id 11 as told","$one as told","m0#0 as told","worked:$one as told","id 15 as told","m0#1 as told","worked:id 15 as told","id 17 as told","m0#2 as told","worked:id 17 as told","id 25 as told","m10#0 as told","worked:id 25 as told","id 26 as told","id 27 as told","id 26:90 as told","worked:id 26 as told"],"state":"as told"}
+  = {"items":["id 4 as told","m1#0 as told","worked:id 4 as told","id 6 as told","m2#0 as told","t1 as told","t2 as told","m4#0 as told","worked:id 6 as told","id 7 as told","t3 as told","id 8 as told","m6#0 as told","worked:id 7 as told","id 9 as told","t4 as told","id 10 as told","m8#0 as told","worked:id 9 as told","id 11 as told","m9#0 as told","id 14 as told","id 11 line 1 as told","worked:id 11 as told","$one as told","m0#0 as told","worked:$one as told","id 15 as told","m0#1 as told","worked:id 15 as told","id 17 as told","m0#2 as told","worked:id 17 as told","id 25 as told","m10#0 as told","worked:id 25 as told","id 26 as told","id 27 as told","id 26 line 1 as told","worked:id 26 as told"],"state":"as told"}
 Tabs/Close {"tabId":"$a","duringTurnConfirmed":true}
   workspace.projects[$project].focusedTab = "$b"
   workspace.projects[$project].tabs = ["$b"]
