@@ -975,7 +975,7 @@ _setsEffort[_Working](CallId call, String value) {
     _tell()
     _change(call, None, own != None)
   } else if levels.isEmpty() {
-    Talk.answer(call, Err(_notHere("effort setting for this model")))
+    Talk.answer(call, Err(_cannot("change the effort of this model")))
   } else {
     Talk.answer(call, Err(Invalid("${_name()} does not take the effort ${value}")))
   }
@@ -992,8 +992,8 @@ _change[_Working](CallId call, Option<String> model, Bool isLive) {
   }
 }
 
-Refusal _notHere[_Working](String what) {
-  Invalid("${_name()} tabs have no ${what}")
+Refusal _cannot[_Working](String what) {
+  Invalid("${_name()} tabs can't ${what}")
 }
 
 Array<Claude.Model> _offered(AgentTab tab, Option<Known> agent) {
@@ -1045,9 +1045,9 @@ _asked[_Working](CallId call, Request request) {
       _recall()
       Talk.answer(call, Ok(Asked.Prompts(Talking.now().transcript.prompts())))
     },
-    GoBack(_) -> Talk.answer(call, Err(_notHere("a way back"))),
-    ReconnectServer(_) | ToggleServer(...) -> Talk.answer(call, Err(_notHere("MCP servers"))),
-    ReadRunOutput(_) -> Talk.answer(call, Err(_notHere("runs"))),
+    GoBack(_) -> Talk.answer(call, Err(_cannot("go back to an earlier message"))),
+    ReconnectServer(_) | ToggleServer(...) -> Talk.answer(call, Err(_cannot("manage MCP servers"))),
+    ReadRunOutput(_) -> Talk.answer(call, Err(_cannot("show what a command has printed"))),
     StopRun(run) -> _stopRun(call, run)
   }
 }
@@ -1065,7 +1065,7 @@ _stopRun[_Working](CallId call, String run) {
       _do(End(processes = Commands.tree(tab.processes, process)))
       Talk.done(call)
     },
-    else -> Talk.answer(call, Err(_notHere("runs")))
+    else -> Talk.answer(call, Err(Invalid("That command is not running in this tab")))
   }
 }
 
@@ -1074,9 +1074,9 @@ _setMode[_Working](CallId call, String mode) {
     why = "The program that opened this tab lets its tools run unasked"
     Talk.answer(call, Err(NotNow(why)))
   } else if !Around.agent().any((agent) -> agent.spec.judge != None) {
-    Talk.answer(call, Err(_notHere("permission modes")))
+    Talk.answer(call, Err(_cannot("change their permission mode")))
   } else if mode != "default" && mode != "auto" {
-    Talk.answer(call, Err(Invalid("${_name()} tabs ask, or run on auto")))
+    Talk.answer(call, Err(Invalid("${_name()} tabs can only ask first, or run on auto")))
   } else {
     State.update((tab) -> AgentTab(...tab, mode))
     Talk.store(Layout.Session(...Talking.now().session, permissionMode = Some(mode)))
