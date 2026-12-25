@@ -10,6 +10,7 @@
   emojiTool,
   sides,
   lived,
+  fakeAgent,
   nodejs,
   ...
 }:
@@ -18,14 +19,6 @@ let
   inherit (pkgs.stdenv.hostPlatform) system;
   tools = kelp.packages.${system};
   inherit (kelp.inputs.nixpkgs.legacyPackages.${system}) protobuf;
-
-  # An agent that speaks its protocol by the official library, for tests.
-  fakeAgent = pkgs.runCommandLocal "fake-agent" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
-    mkdir "$out"
-    cp ${../backend/test/fake-agent.ts} "$out/fake-agent.ts"
-    ln -s ${oldDeskd}/lib/deskd/node_modules "$out/node_modules"
-    makeWrapper ${pkgs.nodejs_26}/bin/node "$out/fake-agent" --add-flags "$out/fake-agent.ts"
-  '';
 
   project = kelp.lib.project {
     src = ../deskd;
@@ -46,6 +39,18 @@ let
   };
 
   programs = project.packages.${system};
+
+  stories = [
+    "day"
+    "kinds"
+    "lives"
+    "cut"
+    "handing"
+    "agents"
+    "random 1"
+    "random 2"
+    "random 3"
+  ];
 
   # As the package of the old backend is laid out: a deskd that runs sees by
   # lib/deskd that another one is installed, and starts the desk-shells beside
@@ -101,9 +106,15 @@ in
       '';
 
       # The same calls and the same words of Claude Code's give the same
-      # answers and events, but for ids and times.
-      deskd-sides = pkgs.runCommandLocal "deskd-sides-check" { } ''
-        ${nodejs}/bin/node ${sides}/compare.ts ${lived "old" oldDeskd ""} ${lived "kelp" package "sessions"}
+      # answers and events, but for ids and times, and where backend/sides says
+      # that they are meant to differ.
+      deskd-sides = pkgs.runCommandLocal "deskd-sides-check" { nativeBuildInputs = [ nodejs ]; } ''
+        ${lib.concatMapStringsSep "\n" (
+          story:
+          "node ${sides}/compare.ts ${lib.escapeShellArg story} ${lived story [ oldDeskd ]} ${
+            lived story (if story == "handing" then [ oldDeskd package oldDeskd ] else [ package ])
+          }"
+        ) stories}
         touch "$out"
       '';
     };
@@ -134,6 +145,22 @@ in
         "$trial" ask "$claude" "$folder" "Run exactly this with the Bash tool, nothing else: touch made.txt"
         "$trial" answer "$claude" "$folder"
         [ -z "$(ls "$folder/project")" ] || echo "WRONG  a denied tool has run"
+      '';
+    };
+
+    deskd-stories = {
+      description = "Live random stories with both backends and compare them: deskd-stories <first seed> <last seed>";
+      body = ''
+        set -eu
+        folder=$(mktemp -d /tmp/stories.XXXXXX)
+        export DRIVE_AGENT=${fakeAgent}/fake-agent
+        for seed in $(seq "$1" "$2"); do
+          story="random $seed"
+          for side in "old ${oldDeskd}" "new ${package}"; do
+            ${nodejs}/bin/node ${sides}/drive.ts "$story" "''${side#* }" > "$folder/$seed.''${side%% *}.json"
+          done
+          ${nodejs}/bin/node ${sides}/compare.ts "$story" "$folder/$seed.old.json" "$folder/$seed.new.json" || true
+        done
       '';
     };
 

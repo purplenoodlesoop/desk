@@ -186,15 +186,15 @@ let
           node $script $out > $out/$(basename $script .ts).json
         done
       '';
-  # One life of a deskd: the story of backend/sides, with a stand-in for
-  # Claude Code, and what was answered and told.
+  # A story of backend/sides, lived by the deskd of these packages one after
+  # another, with a stand-in for Claude Code: what was answered and told.
   sides = pkgs.runCommandLocal "deskd-sides" { } ''
     mkdir $out
     cp ${../backend/sides}/*.ts $out/
   '';
   lived =
-    name: package: arguments:
-    pkgs.runCommand "deskd-lived-${name}"
+    story: packages:
+    pkgs.runCommand "deskd-lived-${lib.replaceStrings [ " " ] [ "-" ] story}"
       {
         nativeBuildInputs = [ nodejs ];
         # Two servers on the sockets of a folder of its own.
@@ -203,11 +203,20 @@ let
           pkgs.coreutils
           pkgs.procps
         ];
+        DRIVE_AGENT = "${fakeAgent}/fake-agent";
       }
       ''
         export TMPDIR=$(mktemp -d /tmp/sides.XXXXXX)
-        node ${sides}/drive.ts ${package} ${arguments} > $out
+        node ${sides}/drive.ts ${lib.escapeShellArg story} ${lib.concatStringsSep "," packages} > $out
       '';
+
+  # An agent that speaks its protocol by the official library, for tests.
+  fakeAgent = pkgs.runCommandLocal "fake-agent" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+    mkdir "$out"
+    cp ${../backend/test/fake-agent.ts} "$out/fake-agent.ts"
+    ln -s ${deskd}/lib/deskd/node_modules "$out/node_modules"
+    makeWrapper ${nodejs}/bin/node "$out/fake-agent" --add-flags "$out/fake-agent.ts"
+  '';
 in
 {
   _module.args = {
@@ -216,6 +225,7 @@ in
       emojiTool
       sides
       lived
+      fakeAgent
       nodejs
       ;
     oldDeskd = deskd;
