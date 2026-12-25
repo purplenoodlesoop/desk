@@ -31,6 +31,8 @@ Claude/Send until=a:idle {"tabId":"$a","text":"look around","priority":"PRIORITY
   workspace.projects[$project].tabs[$a].attentionSince = "<time>"
   workspace.projects[$project].tabs[$a].name = "look around"
   workspace.projects[$project].tabs[$a].sessionId = "id 5"
+# What runs in a shell is looked up now and then.
+silence ms=3000
 Tabs/Open s=tabId until=s:shown {"projectId":"$project","newShell":{"command":"printf held; exec cat"},"placement":{"alone":{}}}
   = {"tabId":"$s"}
   $s shows "held"
@@ -39,6 +41,7 @@ Tabs/Open s=tabId until=s:shown {"projectId":"$project","newShell":{"command":"p
   workspace.projects[$project].tabs[$s] = {"id":"$s","projectId":"$project","name":"cat","kind":"TAB_KIND_SHELL","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE"}
   workspace.window.focusedTab = "$s"
   workspace.window.root.leaf = "$s"
+silence ms=400
 
 # A turn of Claude's holds nothing up: deskd is another one meanwhile, and the turn ends whole.
 Claude/Send until=a:working {"tabId":"$a","text":"work through","priority":"PRIORITY_NEXT"}

@@ -29,7 +29,7 @@ type Stage(
 opaque type Life(Chan<()> stop, Chan<()> ended)
 
 furnish[Go, Fail<FileError>](Stage stage) {
-  ["work", "bin", "running"].forEach((name) -> File.createFolder("${stage.base}/${name}"))
+  ["work", "bin/login", "running"].forEach((name) -> File.createFolder("${stage.base}/${name}"))
   File.createPrivateFolder("${stage.base}/desk")
   own = "exec ${stage.program}"
   stage._script("claude", "${own} claude ${stage.turns}/claude.turns \"$@\"")
@@ -37,7 +37,7 @@ furnish[Go, Fail<FileError>](Stage stage) {
   stage._script("agent", "case \"$*\" in *--judge*) ${agent} judge;; *) ${agent} \"$@\";; esac")
   // A login shell without the machine's own profile, whatever that puts in PATH.
   stage._script(
-    "shell",
+    "login/sh",
     "while [ \"$1\" = -l ] || [ \"$1\" = -i ]; do shift; done\nexec /bin/sh \"$@\""
   )
   agents = ["turn", "permission", "live", "kiro", "cancel", "auth", "folder", "env"]
@@ -100,7 +100,7 @@ Life starts[Go, Async](
   hasProfile = try(() -> File.info("/etc/profile")).toOption().flatMap((found) -> found) != None
   variables = Map.fromArray([
     ("HOME", base),
-    ("SHELL", if hasProfile { "${base}/bin/shell" } else { "/bin/sh" }),
+    ("SHELL", if hasProfile { "${base}/bin/login/sh" } else { "/bin/sh" }),
     ("PATH", "${base}/bin:/usr/bin:/bin:${Process.variable("STORY_PATH").getOr("")}"),
     ("TMPDIR", base),
     ("DESK_HOME", "${base}/desk"),

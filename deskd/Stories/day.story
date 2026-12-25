@@ -296,7 +296,7 @@ Tabs/Open s=tabId until=s:exited {"projectId":"$project","newShell":{"command":"
   $s shellExited {"tabId":"$s","exitCode":3}
   workspace.projects[$project].focusedTab = "$s"
   workspace.projects[$project].tabs = ["$b","$a","$s"]
-  workspace.projects[$project].tabs[$s] = {"id":"$s","projectId":"$project","name":"shell","kind":"TAB_KIND_SHELL","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE"}
+  workspace.projects[$project].tabs[$s] = {"id":"$s","projectId":"$project","name":"sh","kind":"TAB_KIND_SHELL","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE"}
   workspace.window.focusedTab = "$s"
   workspace.window.root = {"leaf":"$s"}
 Shell/Read {"tabId":"$s"}
