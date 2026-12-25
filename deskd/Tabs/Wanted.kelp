@@ -1,0 +1,115 @@
+/// The model and the effort that the owner wants for a tab of an agent, and by which way it gets them: on
+/// the agent's command line when it starts, or while it runs. `Memory` has what the agent tells of both.
+
+import Agents.Registry (Known, Spec)
+import Agents.Reported (Reported)
+import Border.Claude (Model)
+import Tabs.Memory (Memory)
+
+type Wanted(
+  /// Whether its tools run unasked, as whoever opened the tab said.
+  Bool isTrusting,
+  Option<String> model,
+  Option<String> effort
+)
+
+/// The mode by which the registry knows a tab whose tools run unasked.
+Option<String> mode(Wanted wanted) {
+  if wanted.isTrusting { Some("bypassPermissions") } else { None }
+}
+
+/// The agent, when the model and the effort are on its command line.
+Option<Spec> flagged(Wanted wanted, Option<Known> agent) {
+  agent
+    .map((known) -> known.spec)
+    .flatMap((spec) -> if Registry.isByFlags(spec, wanted.mode()) { Some(spec) } else { None })
+}
+
+/// What a start would give it on its command line now.
+(Option<String>, Option<String>) atStart(Wanted wanted, Option<Known> agent) {
+  spec = wanted.flagged(agent)
+  model = spec.flatMap((one) -> one.modelFlag).flatMap((_) -> wanted.model)
+  effort = spec.flatMap((one) -> one.effortFlag.flatMap((_) -> _or(wanted.effort, one.effort)))
+  (model, effort)
+}
+
+/// Whether the agent that runs has another model or effort, which only a start gives it.
+Bool needsStart(Wanted wanted, Option<Known> agent, Memory memory) {
+  (model, effort) = wanted.atStart(agent)
+  changesModel = memory.reported.any((told) -> told.choice != None)
+  memory.running.any((running) ->
+    running.effort != effort || (!changesModel && running.model != model)
+  )
+}
+
+/// The efforts that it may take on its command line: those that the agent told of.
+Array<String> flagEfforts(Wanted wanted, Option<Known> agent, Memory memory) {
+  if wanted.flagged(agent).any((spec) -> spec.effortFlag != None) {
+    memory.reasoning.map((told) -> told.efforts).getOr([])
+  } else {
+    []
+  }
+}
+
+/// The effort that the agent runs at, as far as it is known, or would run at.
+Option<String> effortShown(Wanted wanted, Option<Known> agent, Memory memory, Bool isOpen) {
+  (_, started) = wanted.atStart(agent)
+  told = memory.reported.flatMap((one) -> one.effort).map((one) -> one.current)
+  if !isOpen {
+    _or(wanted.effort, agent.flatMap((known) -> known.spec.effort))
+  } else if told != None {
+    told
+  } else if wanted.needsStart(agent, memory) {
+    started
+  } else {
+    _or(memory.reasoning.map((one) -> one.effort), started)
+  }
+}
+
+/// The choice that gives a running agent this model, None when there is none or it has it.
+Option<(String, String)> modelChoice(Memory memory, Option<String> model) {
+  memory.reported.flatMap((reported) -> {
+    wanted = reported.models.find((one) -> Some(one.value) == model)
+    match (reported.choice, wanted) {
+      (Some(choice), Some(one))
+          if one.value != reported.model.value && !Reported.isAnthropics(one) ->
+        Some((choice, one.value)),
+      else -> None
+    }
+  })
+}
+
+/// The same for the effort.
+Option<(String, String)> effortChoice(Memory memory, Option<String> level) {
+  match (memory.reported.flatMap((reported) -> reported.effort), level) {
+    (Some(effort), Some(wanted)) if effort.current != wanted && effort.levels.contains(wanted) ->
+      Some((effort.choice, wanted)),
+    else -> None
+  }
+}
+
+/// The models that the owner may choose from.
+Array<Model> offered(Wanted wanted, Option<Known> agent, Memory memory) {
+  usual = wanted.flagEfforts(agent, memory)
+  match memory.reported {
+    None -> [],
+    Some(reported) -> reported.models
+      .filter((model) -> !Reported.isAnthropics(model))
+      .map((model) -> {
+        efforts = if reported.choice == None { usual } else { model.efforts }
+        Model(
+          value = model.value,
+          name = model.name,
+          description = "",
+          efforts = efforts.filterMap(Textual.parse)
+        )
+      })
+  }
+}
+
+Option<a> _or(Option<a> one, Option<a> other) {
+  match one {
+    None -> other,
+    else -> one
+  }
+}

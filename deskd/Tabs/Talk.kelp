@@ -61,24 +61,34 @@ noteCut[Talking](String what) {
   Talking.tell(Noted("tab ${Asked.tabName(Talking.now().id)}: ${what}"))
 }
 
-store[Talking](Layout.Session session) {
-  if Talking.now().session != session {
-    Talking.change((talk) -> Talk(...talk, session))
-    Talking.tell(SessionIs(session))
-  }
+store[Talking](Layout.Session fn(Layout.Session) change) {
+  Talking.change((talk) -> Talk(...talk, session = change(talk.session)))
+}
+
+/// What is to be told of it after a step, by what is otherwise.
+Array<News> changes(Talk before, Talk after) {
+  [
+    (before.session != after.session, SessionIs(after.session)),
+    (before.queue != after.queue, QueueIs(after.queue)),
+    (before.draft != after.draft, DraftIs(after.draft))
+  ].filterMap(((isOther, news)) -> if isOther { Some(news) } else { None })
 }
 
 /// A turn begins or is over. Whether that is news.
 Bool works[Talking, Clock](Bool isWorking) {
-  talk = Talking.now()
-  if talk.isWorking == isWorking {
+  if Talking.now().isWorking == isWorking {
     False
   } else {
     liveness = if isWorking { Some(Liveness.begun(Clock.now())) } else { None }
     Talking.change((one) -> Talk(...one, isWorking, liveness))
-    store(Layout.Session(...talk.session, isRunning = isWorking))
+    store((session) -> Layout.Session(...session, isRunning = isWorking))
     True
   }
+}
+
+/// Something has happened in the turn, if one runs.
+live[Talking](Liveness fn(Liveness) change) {
+  Talking.change((talk) -> Talk(...talk, liveness = talk.liveness.map(change)))
 }
 
 /// `isAsking` when something waits for the owner.
@@ -122,15 +132,10 @@ Option<Queued> next[Talking]() {
 
 _queueIs[Talking](Queue queue) {
   Talking.change((talk) -> Talk(...talk, queue))
-  Talking.tell(QueueIs(queue))
 }
 
-/// The app is told when it has changed something.
-atOnce[Talking, r](CallId call, Small request, fn[Talking, r]() tell) {
-  before = Talking.now()
-  result = try(() -> _does(request))
-  if Talking.now() != before { tell() }
-  answer(call, result)
+atOnce[Talking](CallId call, Small request) {
+  answer(call, try(() -> _does(request)))
 }
 
 Answer _does[Talking, Fail<Refusal>](Small request) {
@@ -143,7 +148,6 @@ Answer _does[Talking, Fail<Refusal>](Small request) {
     },
     SaveDraft(draft) -> {
       Talking.change((talk) -> Talk(...talk, draft))
-      Talking.tell(DraftIs(draft))
       Done
     },
     ReadItem(id) -> OneItem(Talking.now().transcript.item(id).orFail(NotFound("item")))
