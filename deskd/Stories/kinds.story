@@ -257,6 +257,8 @@ Claude/Rewind {"tabId":"$a","itemId":"none"}
   ! failed_precondition: Claude is working: stop it first, then go back
 Tabs/Close {"tabId":"$a","duringTurnConfirmed":true}
   $a item id 35 = {"id":"id 35","at":"<time>","interrupted":"The tab was closed during this turn."}
+  $a.liveness is gone
+  $a.turn = "TURN_STATE_IDLE"
   workspace.projects[$project].attention = "ATTENTION_NONE"
   workspace.projects[$project].focusedTab is gone
   workspace.projects[$project].tabs is gone

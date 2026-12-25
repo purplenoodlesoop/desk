@@ -588,6 +588,34 @@ aSessionAtRestIsStartedAgainByTheNextMessage[Test]() {
   )
 }
 
+// What is told of a tab when its session is put to rest, but for the log.
+Array<News> _toldAtRest(World world) {
+  news = world.through([Rest]).news
+  news
+    .slice(world.news.length(), news.length())
+    .filter((one) -> match one {
+      Noted(_) -> False,
+      else -> True
+    })
+}
+
+aTabThatIsPutToRestInItsTurnIsIdleAndHasNotFinished[Test]() {
+  asks = _questioned(False, "default", "Bash")
+  [Worlds.working(), asks].forEach((world) -> {
+    told = _toldAtRest(world)
+    turns = told.filterMap((news) -> match news {
+      StateIs(state) -> Some(state.turn),
+      else -> None
+    })
+    Test.assertEqual([TurnStateIdle], turns)
+    Test.assert(!told.contains(TurnFinished) && !told.contains(Waits(True)))
+  })
+}
+
+aTabThatIsPutToRestWhileItDoesNothingTellsNothing[Test]() {
+  Test.assertEqual([], _toldAtRest(Worlds.working().hears([Worlds.ended(Claude.Done)])))
+}
+
 aRefusedTurnIsNotLeftRunning[Test]() {
   account = Some(Account(...Worlds.subscription, provider = Some("bedrock")))
   world = World(...Worlds.fresh(), opened = Ok(Opened(account, models = [], found = None)))

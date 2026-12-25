@@ -160,18 +160,14 @@ opaque type ClaudeTab(
   Int interrupts,
   /// deskd stopped during its turn, and the session with it.
   Bool isCut,
-  /// The model that the tab is to run on, and the one that it runs on.
+  /// What the tab is to run on.
   Option<String> model,
-  Option<String> running,
   Option<String> effort,
-  Option<String> seenEffort,
-  String mode,
-  Array<Wire.BackgroundTask> background,
-  Array<Run> runs,
+  /// How it stands, with what it does run on. Its liveness is in the talk.
+  Standing now,
   Option<(Int, Int)> context,
   Array<Wire.McpServer> servers,
   Array<Claude.Model> models,
-  Array<String> commands,
   String suggestion,
   _History history,
   Array<_Reader> readers,
@@ -190,8 +186,6 @@ opaque type ClaudeTab(
   Option<Remembered> remembered,
   /// The last message of the conversation.
   Option<String> last,
-  /// All that runs behind, Claude Code's own too.
-  Array<TaskId> behind,
   /// The next place that is let go.
   Option<_Place> place,
   /// How it stood at the last one that was.
@@ -218,16 +212,11 @@ ClaudeTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Boo
     interrupts = 0,
     isCut = session.isRunning && !isRunning,
     model = _or(session.model, setup.defaults.model),
-    running = None,
     effort = _or(session.effort, setup.defaults.effort),
-    seenEffort = None,
-    mode = session.permissionMode.getOr("auto"),
-    background = [],
-    runs = [],
+    now = Standing.new(session.permissionMode.getOr("auto")),
     context = None,
     servers = [],
     models = [],
-    commands = [],
     suggestion = "",
     history = _Unread,
     readers = [],
@@ -240,7 +229,6 @@ ClaudeTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Boo
     ties = Ties.unknown,
     remembered = setup.ties,
     last = None,
-    behind = [],
     place = None,
     standing = if isRunning { _stoodIn(setup.ties, session.id) } else { None },
     over = None
@@ -276,7 +264,12 @@ type Working = [Talking, State<ClaudeTab>, State<Array<Wish>>, Around, Clock, Ra
 /// The tab after the input, and what it wants done, in this order.
 (Array<Wish>, ClaudeTab) step[Around, Clock, Random](ClaudeTab tab, Input input) {
   ((_, after), wishes) = runState([], () -> runState(tab, () -> _talking(() -> _handle(input))))
-  (wishes, after)
+  isAnswer = (Wish wish) -> match wish {
+    Tell(Answered(...)) -> True,
+    else -> False
+  }
+  // Whoever asked finds everything told that came of it.
+  (wishes.filter((wish) -> !isAnswer(wish)) ++ wishes.filter(isAnswer), after)
 }
 
 a _talking[State<ClaudeTab>, State<Array<Wish>>, r](
@@ -290,9 +283,16 @@ a _talking[State<ClaudeTab>, State<Array<Wish>>, r](
 }
 
 _handle[Working](Input input) {
+  before = _tab()
+  isDue = match input {
+    Restate -> True,
+    StateIsDue(number) -> before.stateDue == Some(number),
+    else -> False
+  }
   _follow(input)
   _remember()
   _forget()
+  _tellChanges(before, isDue)
 }
 
 // While a turn runs its last message says nothing yet.
@@ -326,14 +326,13 @@ _follow[Working](Input input) {
   match input {
     Asked(call, request) -> _asked(call, request),
     Shown -> if _tab().phase == _Closed { _start() },
-    Restate -> _tell(),
+    Restate | StateIsDue(...) -> (),
     Reopened -> if _isOpen() { _sendNext() },
     Halt -> _interrupt(None),
     GoOn -> _enter(_GoesOn),
     Rest -> _rest(),
     ReadyTo(host) -> _ready(host),
     Then(goesOn) -> goesOn(),
-    StateIsDue(number) -> if _tab().stateDue == Some(number) { _tell() },
     Of(number, outcome) -> _outcome(number, outcome)
   }
 }
@@ -365,12 +364,18 @@ _ask[Working](
   session = Claude.OfTab(_tab().setup.id)
   _later(
     () -> question(session),
-    (answer) -> match (answer, call) {
-      (Ok(value), _) -> next(value),
-      (Err(error), Some(one)) -> Talk.answer(one, Err(Broken(why(error)))),
-      (Err(error), None) -> _note("${what}: ${why(error)}")
+    (answer) -> match answer {
+      Ok(value) -> next(value),
+      Err(error) -> _isRefused(call, what, error)
     }
   )
+}
+
+_isRefused[Working](Option<CallId> call, String what, ClaudeError error) {
+  match call {
+    Some(one) -> Talk.answer(one, Err(Broken(why(error)))),
+    None -> _note("${what}: ${why(error)}")
+  }
 }
 
 _note[Talking, State<ClaudeTab>](String what) {
@@ -440,7 +445,7 @@ Bool isToGoOn(ClaudeTab tab) {
 
 /// Whether commands of it run on behind its turns.
 Bool hasCommands(ClaudeTab tab) {
-  !tab.background.isEmpty()
+  !tab.now.background.isEmpty()
 }
 
 /// Whether its process may end without anything being lost: it does nothing, and nobody and nothing
@@ -451,7 +456,7 @@ Bool mayRest(ClaudeTab tab) {
 
 /// The names of what runs in it, and has run.
 Array<String> runs(ClaudeTab tab) {
-  tab.runs.map((run) -> {
+  tab.now.runs.map((run) -> {
     TaskId(id) = run.id
     id
   })
@@ -466,8 +471,8 @@ Array<QuestionId> openQuestions(ClaudeTab tab) {
 Bool isIdle(ClaudeTab tab) {
   tab._turn() == TurnStateIdle &&
     tab.talk.queue.isEmpty() &&
-    tab.background.isEmpty() &&
-    Runs.running(tab.runs).isEmpty()
+    tab.now.background.isEmpty() &&
+    Runs.running(tab.now.runs).isEmpty()
 }
 
 TurnState _turn(ClaudeTab tab) {
@@ -479,13 +484,17 @@ TurnState _turn(ClaudeTab tab) {
 }
 
 Wire.ClaudeTabState state[Around](ClaudeTab tab) {
-  Snapshot.state(Snapshot(
+  Snapshot.state(tab._snapshot(Around.weekShare()))
+}
+
+Snapshot _snapshot(ClaudeTab tab, Float weekShare) {
+  Snapshot(
     tab = tab.setup.id,
     session = tab.talk.session.id,
     turn = tab._turn(),
-    model = _or(tab.running, tab.model),
-    effort = _or(tab.effort, tab.seenEffort),
-    mode = Some(tab.mode),
+    model = _or(tab.now.model, tab.model),
+    effort = _or(tab.effort, tab.now.effort),
+    mode = Some(tab.now.mode),
     context = tab.context,
     servers = tab.servers,
     tasks = tab.talk.transcript.tasks,
@@ -495,45 +504,48 @@ Wire.ClaudeTabState state[Around](ClaudeTab tab) {
       _Failed(why) -> Some(why),
       else -> None
     },
-    commands = tab.commands,
+    commands = tab.now.commands,
     suggestion = tab.suggestion,
     liveness = tab.talk.liveness,
-    background = tab.background,
-    runs = tab.runs,
-    weekShare = Around.weekShare(),
+    background = tab.now.background,
+    runs = tab.now.runs,
+    weekShare,
     provider = None,
     signIn = None
-  ))
+  )
 }
 
-_tell[Working]() {
-  State.update((tab) -> ClaudeTab(...tab, stateDue = None))
-  Talking.tell(StateIs(_tab().state()))
-}
-
-// Together with what else changes in this moment.
-_tellSoon[Working]() {
-  if _tab().stateDue == None {
-    number = _tab().askedToTell + 1
-    State.update((tab) -> ClaudeTab(...tab, stateDue = Some(number), askedToTell = number))
+// Tells what is otherwise now. Of what runs and is being written alone it tells a little later, together
+// with what else changes in this moment.
+_tellChanges[Working](ClaudeTab before, Bool isDue) {
+  tab = _tab()
+  Talk.changes(before.talk, tab.talk).forEach(Talking.tell)
+  waiting = tab.questions.keys()
+  if waiting != before.questions.keys() { Talking.tell(Waits(waiting != [])) }
+  (old, new) = (before._snapshot(0.0), tab._snapshot(0.0))
+  isStreamed = Snapshot(...old, liveness = new.liveness, runs = new.runs) == new
+  if isDue || !isStreamed {
+    State.update((one) -> ClaudeTab(...one, stateDue = None))
+    Talking.tell(StateIs(tab.state()))
+  } else if old != new && tab.stateDue == None {
+    number = tab.askedToTell + 1
+    State.update((one) -> ClaudeTab(...one, stateDue = Some(number), askedToTell = number))
     _do(After(rest = Time.milliseconds(150), input = StateIsDue(number)))
   }
 }
 
 _live[Working](Liveness fn(Liveness) change) {
-  Talking.now().liveness.forEach((live) -> {
+  Talking.now().liveness.forEach((live) ->
     Talking.change((talk) -> Talk(...talk, liveness = Some(change(live))))
-    _tellSoon()
-  })
+  )
 }
 
-_changeRuns[Working](Array<Run> fn(Array<Run>) change) {
-  before = _tab().runs
-  runs = change(before)
-  if runs != before {
-    State.update((tab) -> ClaudeTab(...tab, runs))
-    _tellSoon()
-  }
+_stands[State<ClaudeTab>](Standing fn(Standing) change) {
+  State.update((tab) -> ClaudeTab(...tab, now = change(tab.now)))
+}
+
+_changeRuns[State<ClaudeTab>](Array<Run> fn(Array<Run>) change) {
+  _stands((standing) -> Standing(...standing, runs = change(standing.runs)))
 }
 
 _setWorking[Working](Bool isWorking) {
@@ -557,7 +569,6 @@ _enter[Working](_Entry entry) {
 
 _start[Working]() {
   State.update((tab) -> ClaudeTab(...tab, phase = _Starting(isOpening = False)))
-  _tell()
   match _tab().history {
     _IsRead -> _do(Prepare),
     _Reading -> (),
@@ -586,7 +597,7 @@ _ready[Working](Result<String, Host> host) {
             environment,
             resume = tab.talk.session.id.map(ConversationId),
             until = tab.talk.session.until,
-            mode = Textual.parse(tab.mode),
+            mode = Textual.parse(tab.now.mode),
             model = tab.model,
             effort = tab.effort.flatMap(Textual.parse),
             instructions = tab.setup.instructions
@@ -634,7 +645,6 @@ _admitted[Working](Opened opened) {
   early = _tab().early
   _isThere(opened)
   State.update((tab) -> ClaudeTab(...tab, found = None))
-  _tell()
   _askAround()
   early.forEach(_hears)
   if _isOpen() {
@@ -660,7 +670,7 @@ _isThere[Working](Opened opened) {
   ))
   if opened.found == None {
     // What ran behind another process has ended with it.
-    State.update((tab) -> ClaudeTab(...tab, behind = []))
+    _stands((standing) -> Standing(...standing, behind = []))
     _tie((ties) -> Ties(...ties, tasks = []))
   }
   _do(AccountSeen)
@@ -706,8 +716,7 @@ _takeUp[Working](Opened opened) {
   State.update((tab) -> ClaudeTab(...tab, found = None))
   heard = State.modify((Array<Wish> all) -> (all, wishes))
   _onlyWhatCounts(heard, open).forEach(_do)
-  _tellChanges(before)
-  _tell()
+  _tellItems(before)
   if _isOpen() {
     _askAround()
     _holdModel()
@@ -720,14 +729,8 @@ _takeUp[Working](Opened opened) {
 _standsAgain[Talking, State<ClaudeTab>](Standing standing) {
   State.update((tab) -> ClaudeTab(
     ...tab,
-    background = standing.background,
-    behind = standing.behind,
-    runs = standing.runs,
+    now = standing,
     hasBegun = tab.talk.isWorking && standing.liveness != None,
-    running = standing.model,
-    seenEffort = standing.effort,
-    mode = standing.mode,
-    commands = standing.commands,
     standing = Some(standing)
   ))
   Talking.change((talk) -> Talk(
@@ -800,7 +803,7 @@ Array<Wish> _onlyWhatCounts(Array<Wish> wishes, Set<QuestionId> open) {
 }
 
 // What is otherwise than the app may have read by now.
-_tellChanges[Working](ClaudeTab before) {
+_tellItems[Working](ClaudeTab before) {
   tab = _tab()
   (old, new) = (before.talk.transcript.all(), tab.talk.transcript.all())
   ids = (Array<Item> items) -> items.map((item) -> item.id)
@@ -811,8 +814,6 @@ _tellChanges[Working](ClaudeTab before) {
   } else {
     Talking.tell(HistoryChanged)
   }
-  if tab.talk.session != before.talk.session { Talking.tell(SessionIs(tab.talk.session)) }
-  Talking.tell(Waits(!tab.questions.isEmpty()))
   if before.talk.session.isRunning && !tab.talk.isWorking {
     Talking.tell(TurnFinished)
     tab.talk.session.id.forEach((id) -> _findName(ConversationId(id)))
@@ -861,10 +862,9 @@ _refuseWaiting[Working](String why) {
 
 // A turn that cannot run is not running: nothing is to be carried on after a restart.
 _refuse[Working](String why) {
-  Talk.store(Layout.Session(...Talking.now().session, isRunning = False))
+  Talk.store((session) -> Layout.Session(...session, isRunning = False))
   State.update((tab) -> ClaudeTab(...tab, phase = _Failed(why)))
   _noteThat("refused", "${why}")
-  _tell()
   _refuseWaiting(why)
 }
 
@@ -872,10 +872,9 @@ _fail[Working](String why) {
   isOpen = _isOpen()
   State.update((tab) -> ClaudeTab(...tab, phase = _Failed(why)))
   _isGone("The session stopped during this turn.")
-  Talk.store(Layout.Session(...Talking.now().session, isRunning = False))
+  Talk.store((session) -> Layout.Session(...session, isRunning = False))
   _noteThat("failed", "${why}")
   if isOpen { _do(Close) }
-  _tell()
   _refuseWaiting(why)
 }
 
@@ -888,14 +887,13 @@ _isGone[Working](String why) {
   if Talking.now().isWorking { _line(Interrupted(interrupted = why)) }
   _setWorking(False)
   now = Clock.now()
-  State.update((tab) -> ClaudeTab(...tab, runs = Runs.stopped(tab.runs, now)))
+  _changeRuns((runs) -> Runs.stopped(runs, now))
   _tab().questions.keys().forEach((id) -> _settled(id, False, Empty.empty()))
 }
 
 _ended[Working]() {
   State.update((tab) -> ClaudeTab(...tab, phase = _Closed))
   _isGone("The session stopped during this turn.")
-  _tell()
 }
 
 _rest[Working]() {
@@ -916,7 +914,7 @@ _readHistory[Working]() {
       // The end that it had is not there any more, so all of the conversation counts again.
       Err(NoMessage(uuid)) -> {
         _note("${id} has no message ${uuid} any more, and is shown whole")
-        Talk.store(Layout.Session(...Talking.now().session, until = None))
+        Talk.store((session) -> Layout.Session(...session, until = None))
         _readHistory()
       },
       else -> _historyIs(messages, below)
@@ -1026,7 +1024,7 @@ Set<String> _ownAgents(ClaudeTab tab) {
 
 _wasCut[Working]() {
   _line(Interrupted(interrupted = "deskd stopped during this turn."))
-  Talk.store(Layout.Session(...Talking.now().session, isRunning = False))
+  Talk.store((session) -> Layout.Session(...session, isRunning = False))
 }
 
 _read[Working](_Reader reader) {
@@ -1047,7 +1045,6 @@ _serve[Working](_Reader reader) {
     _WantsPrompts(call) -> Talk.answer(call, Ok(Asked.Prompts(tab.talk.transcript.prompts()))),
     _WentBack(call) -> {
       Talking.tell(HistoryChanged)
-      _tell()
       Talk.done(call)
     }
   }
@@ -1075,7 +1072,6 @@ Option<MessageId> _send[Working](String text, Array<Attachment> images, Bool isI
       },
       Some(id) -> {
         _sendNext()
-        _tell()
         if Queue.contains(Talking.now().queue, id) { Some(id) } else { None }
       }
     }
@@ -1087,10 +1083,9 @@ _push[Working](String uuid, String text, Array<Attachment> images, Turn turn) {
   keys = images.map((image) -> image.key)
   _put((transcript, now) -> transcript.said(uuid, text, keys, now))
   if turn == Next {
-    State.update((tab) -> ClaudeTab(...tab, runs = Runs.running(tab.runs)))
+    _changeRuns(Runs.running)
     _setWorking(True)
   }
-  _tell()
 }
 
 _isSaid[Working](Result<ClaudeError, ()> result) {
@@ -1118,14 +1113,11 @@ _asked[Working](CallId call, Request request) {
     Send(text, images, isIntoTurn) -> match Around.stopped() {
       Some(stop) -> Talk.answer(call, Err(_limited(stop))),
       None -> {
-        if _tab().suggestion != "" {
-          State.update((tab) -> ClaudeTab(...tab, suggestion = ""))
-          _tell()
-        }
+        if _tab().suggestion != "" { State.update((tab) -> ClaudeTab(...tab, suggestion = "")) }
         _enter(_Sends(call, text, images, isIntoTurn))
       }
     },
-    AtOnce(request = small) -> Talk.atOnce(call, small, _tell),
+    AtOnce(request = small) -> Talk.atOnce(call, small),
     Interrupt -> _interrupt(Some(call)),
     Settle(request = id, decision) -> _settle(call, QuestionId(id), decision),
     SetMode(mode) -> _setMode(call, mode),
@@ -1157,7 +1149,7 @@ _asked[Working](CallId call, Request request) {
 }
 
 Option<Run> _run[State<ClaudeTab>](String id) {
-  _tab().runs.find((run) -> run.id == TaskId(id))
+  _tab().now.runs.find((run) -> run.id == TaskId(id))
 }
 
 _interrupt[Working](Option<CallId> call) {
@@ -1170,59 +1162,64 @@ _interrupt[Working](Option<CallId> call) {
   }
 }
 
+// Asks the session for it, when there is one, and keeps what it has then.
+_chooses[Working](
+  CallId call,
+  Result<ClaudeError, a> fn[Claude](Claude.Session) asks,
+  a without,
+  fn[Working](a) keeps
+) {
+  keep = (a value) -> {
+    keeps(value)
+    Talk.done(call)
+  }
+  if _isOpen() { _ask(Some(call), "", asks, keep) } else { keep(without) }
+}
+
 _setMode[Working](CallId call, String name) {
   Option<Mode> parsed = Textual.parse(name)
   match parsed {
     None -> Talk.answer(call, Err(Invalid("Unknown permission mode ${name}"))),
-    Some(mode) -> if _isOpen() {
-      chooses = (Claude.Session session) -> Claude.setMode(session, mode)
-      _ask(Some(call), "", chooses, (chosen) -> _modeIs(call, chosen))
-    } else {
-      _modeIs(call, name)
-    }
+    Some(one) -> _chooses(
+      call,
+      (session) -> Claude.setMode(session, one),
+      name,
+      (mode) -> {
+        _stands((standing) -> Standing(...standing, mode))
+        Talk.store((session) -> Layout.Session(...session, permissionMode = Some(mode)))
+      }
+    )
   }
-}
-
-_modeIs[Working](CallId call, String mode) {
-  State.update((tab) -> ClaudeTab(...tab, mode))
-  Talk.store(Layout.Session(...Talking.now().session, permissionMode = Some(mode)))
-  _tell()
-  Talk.done(call)
 }
 
 _setModel[Working](CallId call, Option<String> model) {
-  if _isOpen() {
-    _ask(Some(call), "", (session) -> Claude.setModel(session, model), (_) -> _modelIs(call, model))
-  } else {
-    _modelIs(call, model)
-  }
-}
-
-_modelIs[Working](CallId call, Option<String> model) {
-  State.update((tab) -> ClaudeTab(...tab, model, running = model))
-  Talk.store(Layout.Session(...Talking.now().session, model))
-  _tell()
-  Talk.done(call)
+  _chooses(
+    call,
+    (session) -> Claude.setModel(session, model),
+    (),
+    (_) -> {
+      State.update((tab) -> ClaudeTab(...tab, model, now = Standing(...tab.now, model)))
+      Talk.store((session) -> Layout.Session(...session, model))
+    }
+  )
 }
 
 _setEffort[Working](CallId call, String name) {
-  Option<Effort> effort = Textual.parse(name)
-  if effort == None && name != "" {
+  Option<Effort> parsed = Textual.parse(name)
+  if parsed == None && name != "" {
     Talk.answer(call, Err(Invalid("Unknown effort ${name}")))
-  } else if _isOpen() {
-    chooses = (Claude.Session session) -> Claude.setEffort(session, effort)
-    _ask(Some(call), "", chooses, (_) -> _effortIs(call, effort))
   } else {
-    _effortIs(call, effort)
+    _chooses(
+      call,
+      (session) -> Claude.setEffort(session, parsed),
+      (),
+      (_) -> {
+        effort = parsed.map(Textual.toText)
+        State.update((tab) -> ClaudeTab(...tab, effort))
+        Talk.store((session) -> Layout.Session(...session, effort))
+      }
+    )
   }
-}
-
-_effortIs[Working](CallId call, Option<Effort> chosen) {
-  effort = chosen.map(Textual.toText)
-  State.update((tab) -> ClaudeTab(...tab, effort))
-  Talk.store(Layout.Session(...Talking.now().session, effort))
-  _tell()
-  Talk.done(call)
 }
 
 // Questions
@@ -1252,8 +1249,6 @@ _settled[Working](QuestionId id, Bool isAllowed, Map<String, String> answers) {
   if _tab().questions.contains(id) {
     State.update((tab) -> ClaudeTab(...tab, questions = tab.questions.remove(id)))
     _showAnswered(id, isAllowed, answers)
-    Talking.tell(Waits(!_tab().questions.isEmpty()))
-    _tell()
   }
 }
 
@@ -1277,7 +1272,7 @@ Option<ToolUseId> _parentOf(Option<Item> item) {
 _isAskedBy[Working](Question question) {
   tab = _tab()
   (QuestionId(id), ToolUseId(use)) = (question.id, question.toolUse)
-  isAlone = tab.setup.isPrograms && tab.mode == Textual.toText(BypassPermissions)
+  isAlone = tab.setup.isPrograms && tab.now.mode == Textual.toText(BypassPermissions)
   parent = _parentOf(tab.talk.transcript.item(use))
   _put((transcript, now) -> transcript.put(id, parent, Questions.shown(question), [], now))
   if isAlone {
@@ -1287,8 +1282,6 @@ _isAskedBy[Working](Question question) {
     State.update((one) ->
       ClaudeTab(...one, questions = one.questions.insert(question.id, question))
     )
-    Talking.tell(Waits(True))
-    _tell()
   }
 }
 
@@ -1334,15 +1327,12 @@ _wentBack[Working](CallId call, String id, Option<String> until) {
       _isGone("The conversation went back.")
       if isOpen { _do(Close) }
       _note("back in ${id} to ${until.getOr("its start")}")
-      Talk.store(Layout.Session(
-        ...Talking.now().session,
-        id = until.map((_) -> id),
-        until,
-        isRunning = False
-      ))
+      Talk.store((session) ->
+        Layout.Session(...session, id = until.map((_) -> id), until, isRunning = False)
+      )
       State.update((tab) -> ClaudeTab(
         ...tab,
-        runs = [],
+        now = Standing(...tab.now, runs = []),
         suggestion = "",
         context = None,
         written = Empty.empty(),
@@ -1367,21 +1357,6 @@ String why(ClaudeError error) {
   }
 }
 
-// Whether it was done. If not, whoever asked is told, or the log.
-Bool _succeeded[Working](Option<CallId> call, String what, Result<ClaudeError, a> result) {
-  match (result, call) {
-    (Ok(_), _) -> True,
-    (Err(error), Some(one)) -> {
-      Talk.answer(one, Err(Broken(why(error))))
-      False
-    },
-    (Err(error), None) -> {
-      _note("${what}: ${why(error)}")
-      False
-    }
-  }
-}
-
 _outcome[Working](Int number, Outcome outcome) {
   tab = _tab()
   isNow = number == tab.number && _isOpen()
@@ -1399,11 +1374,15 @@ _outcome[Working](Int number, Outcome outcome) {
       }
     },
     IsSaid(result) -> if isNow { _isSaid(result) },
-    TurnIsEnding(call, result) -> if !_succeeded(call, "interrupt after the limit failed", result) {
-      State.update((one) -> ClaudeTab(...one, interrupts = (one.interrupts - 1).max(0)))
-    } else {
-      if _tab().interrupts > 0 { _isInterrupted() }
-      call.forEach((one) -> Talk.done(one))
+    TurnIsEnding(call, result) -> match result {
+      Ok(_) -> {
+        if _tab().interrupts > 0 { _isInterrupted() }
+        call.forEach(Talk.done)
+      },
+      Err(error) -> {
+        _isRefused(call, "interrupt after the limit failed", error)
+        State.update((one) -> ClaudeTab(...one, interrupts = (one.interrupts - 1).max(0)))
+      }
     },
     ServersAreDue -> if isNow { _askServers(None) }
   }
@@ -1417,9 +1396,8 @@ _askContext[Working]() {
         ...one,
         context = Some((use.used, use.most)),
         // A tab that has not had a turn yet knows its model only from this.
-        running = Some(one.running.getOr(use.model))
+        now = Standing(...one.now, model = Some(one.now.model.getOr(use.model)))
       ))
-      _tell()
     }
   )
 }
@@ -1427,7 +1405,6 @@ _askContext[Working]() {
 _askServers[Working](Option<CallId> call) {
   _ask(call, "MCP status unavailable", Claude.servers, (servers) -> {
     State.update((one) -> ClaudeTab(...one, servers = servers.map(Snapshot.server)))
-    _tell()
     call.forEach(Talk.done)
   })
 }
@@ -1485,24 +1462,18 @@ Bool _isBetween(ClaudeTab tab, Said said) {
 Option<Standing> _standing(ClaudeTab tab) {
   since = tab.talk.liveness.map((live) -> live.turnStartedAt)
   // Those of the turn are still looked at.
-  runs = tab.runs.filter((run) -> match (run.endedAt, since) {
+  runs = tab.now.runs.filter((run) -> match (run.endedAt, since) {
     (None, _) -> True,
     (Some(end), Some(start)) -> end >= start,
     else -> False
   })
-  if !tab.talk.isWorking && tab.behind.isEmpty() && tab.background.isEmpty() && runs.isEmpty() {
+  if !tab.talk.isWorking &&
+    tab.now.behind.isEmpty() &&
+    tab.now.background.isEmpty() &&
+    runs.isEmpty() {
     None
   } else {
-    Some(Standing(
-      background = tab.background,
-      behind = tab.behind,
-      runs,
-      liveness = tab.talk.liveness,
-      model = tab.running,
-      effort = tab.seenEffort,
-      mode = tab.mode,
-      commands = tab.commands
-    ))
+    Some(Standing(...tab.now, runs, liveness = tab.talk.liveness))
   }
 }
 
@@ -1510,8 +1481,7 @@ _bind[Working](ConversationId conversation) {
   ConversationId(id) = conversation
   tab = _tab()
   if id != "" && tab.talk.session.id != Some(id) {
-    Talk.store(Layout.Session(...tab.talk.session, id = Some(id), until = None))
-    _tell()
+    Talk.store((session) -> Layout.Session(...session, id = Some(id), until = None))
   }
 }
 
@@ -1531,10 +1501,7 @@ _hear[Working](Said said) {
         Requesting -> live.requesting(now),
         OtherWork -> live.compacted(now)
       })
-      mode.forEach((one) -> {
-        State.update((tab) -> ClaudeTab(...tab, mode = one))
-        _tell()
-      })
+      mode.forEach((one) -> _stands((standing) -> Standing(...standing, mode = one)))
     },
     Retrying(retry) -> if Account.isSignInError(retry.error) {
       _fail(_signInFailure(retry.error))
@@ -1553,10 +1520,7 @@ _hear[Working](Said said) {
       compaction = "Compacted (${trigger}, ${tokensBefore} tokens before)"
       _put((transcript, at) -> transcript.put(uuid, None, Compaction(compaction), [], at))
     },
-    CommandsChanged(names) -> {
-      State.update((tab) -> ClaudeTab(...tab, commands = names))
-      _tell()
-    },
+    CommandsChanged(names) -> _stands((standing) -> Standing(...standing, commands = names)),
     CommandPrinted(text) -> _line(Notice(notice = text)),
     Informed(level, text) -> if level != Claude.Info { _line(Notice(notice = text)) },
     BackgroundChanged(tasks) -> {
@@ -1566,12 +1530,14 @@ _hear[Working](Said said) {
           TaskId(id) = task.id
           Wire.BackgroundTask(id, kind = task.kind, description = task.description)
         })
-      (before, behind) = (_tab().behind, tasks.map((task) -> task.id))
+      (before, behind) = (_tab().now.behind, tasks.map((task) -> task.id))
       _tie((ties) -> ties.left(before, behind))
-      State.update((tab) ->
-        ClaudeTab(...tab, background, behind, runs = Runs.inBackground(tab.runs, tasks, now))
-      )
-      _tell()
+      _stands((standing) -> Standing(
+        ...standing,
+        background,
+        behind,
+        runs = Runs.inBackground(standing.runs, tasks, now)
+      ))
     },
     TaskStarted(start) -> {
       command = start.toolUse.fold("", (_, use) -> Talking.now().transcript.given(use, "command"))
@@ -1591,14 +1557,8 @@ _hear[Working](Said said) {
       _changeRuns((runs) -> Runs.ended(runs, end, now))
     },
     RateLimited(limit) -> _do(LimitIs(limit)),
-    Suggested(suggestion) -> {
-      State.update((tab) -> ClaudeTab(...tab, suggestion))
-      _tell()
-    },
-    EffortSeen(effort) -> if _tab().seenEffort != Some(effort) {
-      State.update((tab) -> ClaudeTab(...tab, seenEffort = Some(effort)))
-      _tell()
-    },
+    Suggested(suggestion) -> State.update((tab) -> ClaudeTab(...tab, suggestion)),
+    EffortSeen(effort) -> _stands((standing) -> Standing(...standing, effort = Some(effort))),
     GoalIs(isSet) -> _tie((ties) -> Ties(...ties, hasGoal = isSet)),
     Pausing(timers, tasks) -> _tie((ties) -> ties.paused(timers, tasks)),
     SignInFailed(why) -> _fail(_signInFailure(why)),
@@ -1608,13 +1568,10 @@ _hear[Working](Said said) {
       Talking.change((talk) -> Talk(...talk, transcript = Empty.empty()))
       // Its timers go on in the new conversation.
       _tie(Ties.begun)
-      Talk.store(Layout.Session(...Talking.now().session, id = Some(id)))
+      Talk.store((session) -> Layout.Session(...session, id = Some(id)))
       Talking.tell(HistoryChanged)
-      _tell()
     },
-    Complained(text) -> Talking.tell(
-      Noted("claude tab ${Asked.tabName(_tab().setup.id)} stderr: ${text.trim().slice(0, 500)}")
-    ),
+    Complained(text) -> _noteThat("stderr", text.trim().slice(0, 500)),
     Garbled(why) -> _missed("A line of Claude Code's could not be read: ${why}"),
     Lost(lines) -> _missed("${lines} lines of what Claude Code said were lost."),
     CaughtUp(open) -> if open == None {
@@ -1649,15 +1606,17 @@ _began[Working](Beginning beginning) {
         ...tab,
         isLoggedIn = True,
         hasBegun = True,
-        running = Some(beginning.model),
-        mode = beginning.mode,
-        seenEffort = _or(beginning.effort, tab.seenEffort),
-        commands = beginning.commands,
+        now = Standing(
+          ...tab.now,
+          model = Some(beginning.model),
+          mode = beginning.mode,
+          effort = _or(beginning.effort, tab.now.effort),
+          commands = beginning.commands
+        ),
         servers =
           if tab.servers.isEmpty() { beginning.servers.map(Snapshot.server) } else { tab.servers }
       ))
       _holdModel()
-      _tell()
     }
   }
 }
@@ -1682,14 +1641,13 @@ Bool isModel(String chosen, String running) {
 // taken up again. The tab's own is put back.
 _holdModel[Working]() {
   tab = _tab()
-  match (tab.model, tab.running) {
+  match (tab.model, tab.now.model) {
     (Some(chosen), Some(running)) if !isModel(chosen, running) -> {
       _note("running ${running}, not its chosen ${chosen}; putting ${chosen} back")
       puts = (Claude.Session session) -> Claude.setModel(session, Some(chosen))
-      _ask(None, "the tab's model unavailable", puts, (_) -> {
-        State.update((one) -> ClaudeTab(...one, running = Some(chosen)))
-        _tell()
-      })
+      _ask(None, "the tab's model unavailable", puts, (_) ->
+        _stands((standing) -> Standing(...standing, model = Some(chosen)))
+      )
     },
     else -> ()
   }
@@ -1700,9 +1658,8 @@ _replied[Working](Reply reply) {
   match reply.error {
     Some(error) if Account.isSignInError(error) -> _fail(_signInFailure(error)),
     else -> {
-      if reply.parent == None && reply.model != None && reply.model != _tab().running {
-        State.update((tab) -> ClaudeTab(...tab, running = reply.model))
-        _tellSoon()
+      if reply.parent == None && reply.model != None {
+        _stands((standing) -> Standing(...standing, model = reply.model))
       }
       _put((transcript, at) -> transcript.replied(reply, at))
       own = _ownAgents(_tab())
@@ -1716,7 +1673,7 @@ _replied[Working](Reply reply) {
         named = calls.map(((ToolUseId(id), name, _, summary)) -> (id, name, summary))
         _live((live) -> live.toolsCalled(named, now))
       }
-      runs = calls.fold(_tab().runs, (runs, (id, name, input, summary)) -> {
+      runs = calls.fold(_tab().now.runs, (runs, (id, name, input, summary)) -> {
         called = if Outcome.startsAgent(name) {
           Runs.agentCalled(
             runs,
@@ -1733,8 +1690,7 @@ _replied[Working](Reply reply) {
         }
         reply.parent.fold(called, (all, agent) -> Runs.agentUses(all, agent, name, summary))
       })
-      State.update((tab) -> ClaudeTab(...tab, runs))
-      _tell()
+      _changeRuns((_) -> runs)
     }
   }
 }
@@ -1756,15 +1712,17 @@ _prompted[Working](Prompt prompt) {
     // What a tool tells as data is of its one result.
     outcome = if results.length() == 1 { prompt.outcome } else { None }
     transcript = Talking.now().transcript
-    runs = results.fold(_tab().runs, (runs, (id, _, isError)) -> match Outcome.launched(outcome) {
-      Some(launched) -> Runs.launched(runs, id, launched, transcript.given(id, "command"), now),
-      None -> {
-        isAgent = transcript.call(id).any((call) -> Outcome.startsAgent(call.name))
-        use = if isAgent { Outcome.agentUse(outcome, "") } else { None }
-        Runs.returned(runs, id, isError, use, now)
+    runs = results.fold(_tab().now.runs, (runs, (id, _, isError)) ->
+      match Outcome.launched(outcome) {
+        Some(launched) -> Runs.launched(runs, id, launched, transcript.given(id, "command"), now),
+        None -> {
+          isAgent = transcript.call(id).any((call) -> Outcome.startsAgent(call.name))
+          use = if isAgent { Outcome.agentUse(outcome, "") } else { None }
+          Runs.returned(runs, id, isError, use, now)
+        }
       }
-    })
-    State.update((tab) -> ClaudeTab(...tab, runs))
+    )
+    _changeRuns((_) -> runs)
   }
   // A tool that has its result was allowed or refused, whatever is known of the answer.
   _tab().questions
@@ -1789,7 +1747,6 @@ _prompted[Working](Prompt prompt) {
   if isTop { State.update((tab) -> ClaudeTab(...tab, last = prompt.uuid)) }
   if isEcho && _tab().isFound { _saidBefore(uuid, prompt) }
   _put((transcript, at) -> transcript.prompted(uuid, Prompt(...prompt, blocks), at))
-  _tell()
 }
 
 // A session that was held repeats what the deskd before has told it, which opens a turn.
@@ -1801,7 +1758,7 @@ _saidBefore[Working](String uuid, Prompt prompt) {
     keys = Transcript.pictures(prompt.blocks).map(((key, _, _)) -> key)
     _put((transcript, now) -> transcript.said(uuid, text, keys, now))
     if !Talking.now().isWorking {
-      State.update((tab) -> ClaudeTab(...tab, runs = Runs.running(tab.runs)))
+      _changeRuns(Runs.running)
       _setWorking(True)
     }
   }
@@ -1863,7 +1820,6 @@ _turnEnded[Working](TurnEnd end) {
   if queued == 0 {
     _setWorking(False)
     Talking.tell(TurnFinished)
-    _tell()
     _askContext()
     _askServers(None)
     Talking.now().session.id.forEach((id) -> _findName(ConversationId(id)))
@@ -1905,6 +1861,5 @@ _settleDoubt[Working]() {
   if _tab().isInDoubt {
     _setWorking(False)
     Talking.tell(TurnFinished)
-    _tell()
   }
 }
