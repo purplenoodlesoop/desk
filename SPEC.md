@@ -903,6 +903,12 @@ unanswered for 5 seconds drops the whole connection and dials a new one. After
 a reconnect the open tab's conversation is loaded first. The Mac app checks its
 links to other machines the same way.
 
+- **What was asked is never lost in silence.** Messages, drafts and all other
+  calls wait only for their own kind, so a message goes while a draft has no
+  answer. A call that takes longer than 2 seconds has the link checked. A
+  message that did not go through is back in the input box. A tab on the phone
+  says above the conversation that something failed, takes long, or that its
+  machine cannot be reached.
 - **No machine of its own.** The phone runs no deskd: this Mac, forge and the
   work Mac are all remote, reached as the Mac reaches forge (HTTP/2 gRPC to
   `host:port` on island). Their list is the phone's own, kept in the app's

@@ -26,6 +26,7 @@ import "package:desk/workspace/store/workspace.dart";
 extension Waking on Scope {
   void wake({required bool here}) => <Store<Object?>>[
     fault,
+    lagging,
     workspace,
     status,
     transcripts,
