@@ -107,9 +107,30 @@ let
     lib.filter (lib.hasSuffix ".story") (lib.attrNames (builtins.readDir ../deskd/Stories))
   );
 
-  # A story of deskd/Stories, lived once more, has to be told as it is written.
-  lived =
+  # Versions that ran where work was done, for the story `older`: what they left
+  # there is taken up by this one. Built by their own flakes, and only for it.
+  older = lib.genAttrs [
+    "27c0b9aa51f0251c594895ddf02f7ccf60b4d98e"
+    "91731503afab7c8df5ea09327d88b8c93bed22f3"
+  ] (rev: (builtins.getFlake "github:purplenoodlesoop/desk/${rev}").packages.${system}.deskd);
+
+  packagesOf =
     story:
+    lib.concatStringsSep " " (
+      if story == "older" then
+        [
+          (lib.head (lib.attrValues older))
+          package
+        ]
+      else
+        updates
+    );
+
+  # A story of deskd/Stories, lived once more, has to be told as it is written.
+  lived = story: livedWith (packagesOf story) story;
+
+  livedWith =
+    packages: story:
     pkgs.runCommand "deskd-story-${story}"
       {
         # Servers on the sockets of a folder of its own.
@@ -122,7 +143,7 @@ let
       ''
         export TMPDIR=$(mktemp -d /tmp/story.XXXXXX) PATH=$PATH:$STORY_PATH
         trap 'rm -rf "$TMPDIR"' EXIT
-        ${programs.stories}/bin/stories live ${../deskd/Stories}/${story}.story ${../deskd/Stories} ${lib.concatStringsSep " " updates} > told
+        ${programs.stories}/bin/stories live ${../deskd/Stories}/${story}.story ${../deskd/Stories} ${packages} > told
         diff -u ${../deskd/Stories}/${story}.story told || {
           echo "deskd tells it otherwise. When that is right: nix run .#deskd-stories -- ${story}"
           exit 1
@@ -165,7 +186,12 @@ in
         touch "$out"
       '';
 
-      deskd-stories = pkgs.linkFarm "deskd-stories" (lib.genAttrs stories lived);
+      deskd-stories = pkgs.linkFarm "deskd-stories" (
+        lib.genAttrs stories lived
+        // lib.mapAttrs' (
+          rev: before: lib.nameValuePair "older-${rev}" (livedWith "${before} ${package}" "older")
+        ) older
+      );
     };
 
   tasks = {
@@ -198,7 +224,10 @@ in
         trap 'rm -rf "$folder"' EXIT
         lives() {
           mkdir "$folder/$1"
-          TMPDIR="$folder/$1" ${programs.stories}/bin/stories live "$1.story" . ${lib.concatStringsSep " " updates} > "$folder/$1.told" 2> "$folder/$1.log" || {
+          packages="${lib.concatStringsSep " " updates}"
+          if [ "$1" = older ]; then packages="${packagesOf "older"}"; fi
+          # shellcheck disable=SC2086
+          TMPDIR="$folder/$1" ${programs.stories}/bin/stories live "$1.story" . $packages > "$folder/$1.told" 2> "$folder/$1.log" || {
             cat "$folder/$1.log" >&2
             return 1
           }
