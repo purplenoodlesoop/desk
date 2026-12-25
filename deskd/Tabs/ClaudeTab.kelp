@@ -1416,7 +1416,11 @@ _wentBack[Working](CallId call, String id, Option<String> until) {
         context = None,
         written = Empty.empty(),
         transcript = Empty.empty(),
-        history = _Unread
+        history = _Unread,
+        // It stood in what does not count any more.
+        place = None,
+        standing = None,
+        over = None
       ))
       _read(_WentBack(call))
     }
