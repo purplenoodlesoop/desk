@@ -11,6 +11,9 @@ import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 
 final messageSent = Event<SendRequest>(debugLabel: "messageSent");
+
+/// A message that did not go through, for the owner to send again.
+final messageKept = Event<SendRequest>(debugLabel: "messageKept");
 final queuedEdited = Event<EditQueuedRequest>(debugLabel: "queuedEdited");
 final queuedReordered = Event<ReorderQueuedRequest>(
   debugLabel: "queuedReordered",
@@ -33,12 +36,22 @@ final draftTyped = Event<SaveDraftRequest>(debugLabel: "draftTyped");
 final modelsWanted = Event<String>(debugLabel: "modelsWanted");
 
 final claudeActions = Store<bool>.accum((ctx) {
-  void send(String what, Future<Object?> Function(Desk desk) run) =>
-      unawaited(call(ctx, Call(what, run)));
+  void send(
+    String what,
+    Future<Object?> Function(Desk desk) run, {
+    Lane lane = Lane.orders,
+    void Function()? failed,
+  }) => unawaited(call(ctx, Call(what, run, lane: lane, failed: failed)));
 
   ctx
     ..on(messageSent, (request) async* {
-      send("send the message", (d) => d.claude.send(request));
+      // It is answered once the session runs, which may take a while to start.
+      send(
+        "send the message",
+        (d) => d.claude.send(request, options: Desk.patient),
+        lane: Lane.messages,
+        failed: () => unawaited(messageKept(ctx, request)),
+      );
     })
     ..on(queuedEdited, (request) async* {
       send("edit the queued message", (d) => d.claude.editQueued(request));
@@ -105,7 +118,11 @@ final claudeActions = Store<bool>.accum((ctx) {
     })
     ..on(draftTyped, (request) async* {
       await Future<void>.delayed(const Duration(milliseconds: 600));
-      send("save the draft", (d) => d.claude.saveDraft(request));
+      send(
+        "save the draft",
+        (d) => d.claude.saveDraft(request),
+        lane: Lane.drafts,
+      );
     }, concurrency: Concurrency.restart);
   return true;
 }, debugLabel: "claudeActions");

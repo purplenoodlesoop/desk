@@ -80,6 +80,12 @@ final composers = Store<IMap<String, Composer>>.accum((ctx) {
         yield ctx.current.add(change.$1, change.$2(composer));
       }
     })
+    ..on(messageKept, (message) async* {
+      final composer = ctx.current[message.tabId];
+      if (composer != null) {
+        yield ctx.current.add(message.tabId, composer.holding(message));
+      }
+    })
     ..on(promptsWanted, (tab) async* {
       try {
         final answer = await desk(ctx).claude
