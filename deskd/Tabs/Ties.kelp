@@ -6,7 +6,7 @@ import Border.Message (Block, Prompt, Reply, ToolUseId)
 import Conversation.Fields
 import Tabs.Standing (Standing)
 import Std.Array
-import Std.Json (Json, JsonError)
+import Std.Json (Json)
 import Std.Set (Set)
 
 /// None is not known, which counts as much as if there were some.
@@ -30,6 +30,17 @@ type Remembered(
   /// None when nothing stood, and from a deskd that did not keep it.
   Option<Standing> standing
 )
+
+/// As a deskd has written it, this one or another. Ties that cannot be read are not known, and a
+/// standing that cannot is as none: half of one would let a session end that has work.
+Option<Remembered> read(Json kept) {
+  Fields.maybe(kept, "conversation").map((conversation) -> Remembered(
+    conversation,
+    last = Fields.maybe(kept, "last"),
+    ties = Fields.maybe(kept, "ties").getOr(unknown),
+    standing = Fields.maybe(kept, "standing")
+  ))
+}
 
 /// Of a session that is new.
 Ties none = Ties(timers = Some(0), tasks = [], hasGoal = False, hasPeers = Some(False))
@@ -89,16 +100,4 @@ Ties said(Ties ties, Reply reply, Set<String> own) {
   })
   after = if usesTool { begun(ties) } else { ties }
   if isToOthers { Ties(...after, hasPeers = Some(True)) } else { after }
-}
-
-whatAnOlderDeskdKeptIsRead[Test]() {
-  kept = """
-    {"conversation":"s","last":"m","ties":{"timers":1,"tasks":[],"hasGoal":false,"hasPeers":false}}
-    """
-  Result<JsonError, Remembered> read = try(() -> Json.decode(kept))
-  ties = Ties(...none, timers = Some(1))
-  Test.assertEqual(
-    Ok(Remembered(conversation = "s", last = Some("m"), ties, standing = None)),
-    read
-  )
 }

@@ -1,0 +1,230 @@
+// What one deskd keeps for the next, which may be of another version. `recorded` has these same values as
+// the versions wrote them that ran where work was done. When what is written changes, take the new form
+// into `recorded` beside the others, under the version that has it first; those of before stay readable.
+
+import Agents.Reported (EffortChoice, Model, Reasoning, Reported)
+import Border.Agents (AgentId, AgentSessionId)
+import Border.Claude (TaskId)
+import Border.Message (ToolUseId)
+import Conversation.Liveness (Liveness, RunningTool)
+import Conversation.Runs (Run)
+import Conversation.Tasks (Task)
+import Desk.V1.Claude as Wire
+import Conversation.Fields
+import Layout.Workspace as Layout
+import Recorded
+import Std.Array
+import Std.Json (FromJson, Json, JsonError, ToJson)
+import Std.Map (Map)
+import Std.Test
+import Std.Time (Instant)
+import Std.UInt32
+import Tabs.Memory (Context, Memory, Refused, Running, Turn)
+import Tabs.Standing (Standing)
+import Tabs.Ties (Remembered, Ties)
+import Status.Checks (Checked, Checks, Example, Waiting)
+
+Instant _at = Time.fromUnix(1_800_000_000)
+
+Memory _memory = Memory(
+  number = 2,
+  running = Some(Running(
+    agent = AgentId("tab 2"),
+    session = AgentSessionId("session"),
+    process = Some(77),
+    takesImages = True,
+    model = Some("big"),
+    effort = Some("high")
+  )),
+  key = "key",
+  mark = 12,
+  turn = Some(Turn(request = Some(3), isSent = True, since = _at)),
+  prompts = 4,
+  answered = [14, 15],
+  areInstructionsDue = True,
+  isHeld = True,
+  reported = Some(Reported(
+    model = Model(value = "big", name = "Big", efforts = ["low", "high"]),
+    provider = Some("maker"),
+    models = [Model(value = "big", name = "Big", efforts = ["low", "high"])],
+    choice = Some("model"),
+    effort = Some(EffortChoice(choice = "effort", current = "high", levels = ["low", "high"]))
+  )),
+  reasoning = Some(Reasoning(effort = "high", efforts = ["low", "high"])),
+  tasks = [
+    Task(
+      id = "1",
+      item =
+        Wire.TaskItem(content = "Read", status = Wire.TaskStatusInProgress, activeForm = "Reading")
+    )
+  ],
+  context = Some(Context(used = 1234, most = 200_000)),
+  commands = ["compact"],
+  cleared = "call",
+  refusals = 1,
+  refused = [Refused(input = "rm a", at = 3)],
+  prompted = 4
+)
+
+Standing _standing = Standing(
+  background = [Wire.BackgroundTask(id = "b1", kind = "local_bash", description = "Waits")],
+  behind = [TaskId("b1")],
+  runs = [
+    Run(
+      id = TaskId("a1"),
+      toolUse = Some(ToolUseId("use")),
+      kind = Wire.RunKindAgent,
+      description = "Looks",
+      agent = "Explore",
+      command = "",
+      isInBackground = True,
+      status = Wire.RunStatusRunning,
+      startedAt = _at,
+      endedAt = None,
+      tokens = 20,
+      toolUses = 2,
+      lastTool = "Read",
+      lastSummary = "a.txt",
+      summary = "",
+      error = "",
+      parent = Some(TaskId("a0")),
+      outputFile = "/work/out"
+    )
+  ],
+  liveness = Some(Liveness(
+    turnStartedAt = _at,
+    phase = Wire.PhaseTool,
+    phaseStartedAt = _at,
+    tools = [RunningTool(id = "use", name = "Agent", summary = "Looks", startedAt = Some(_at))],
+    writtenTool = "",
+    tokensBefore = 1,
+    tokensTold = 2,
+    charactersWritten = 3,
+    thoughtTokens = 4,
+    thoughtTokensBefore = 5,
+    thinking = "Hm",
+    thought = "Hm",
+    retry = Some(Wire.Retry(
+      attempt = 1,
+      maxAttempts = 10,
+      nextAt = Some(_at),
+      error = "overloaded",
+      httpStatus = 529
+    ))
+  )),
+  model = Some("claude-opus-5-6"),
+  effort = Some("high"),
+  mode = "default",
+  commands = ["compact"]
+)
+
+Remembered _remembered = Remembered(
+  conversation = "session",
+  last = Some("message"),
+  ties = Ties(timers = Some(1), tasks = ["b1"], hasGoal = True, hasPeers = Some(False)),
+  standing = Some(_standing)
+)
+
+Checks _checks = Checks(
+  last = Some(Checked(
+    id = "c1",
+    version = "3.0.1",
+    at = _at,
+    deskd = "/package",
+    differences = ["it doesn't say when a turn has ended"]
+  )),
+  waiting = Some(Waiting(
+    id = "c2",
+    version = "3.0.2",
+    since = _at,
+    asked = 1,
+    next = _at,
+    why = Some("no network"),
+    isLong = True
+  )),
+  example = Some(Example(id = "c3", at = _at)),
+  dismissed = ["c1"]
+)
+
+type _Written = Map<String, Json>
+
+Json _json[ToJson<a>](a value) {
+  Result<JsonError, Json> read = try(() -> Json.decode(Json.encode(value)))
+  read.toOption().getOr(JsonNull)
+}
+
+Layout.Session _session = Layout.Session(...Layout.fresh, id = Some("session"), isRunning = True)
+
+Option<Memory> _found(String kept) {
+  Memory.found(kept, "tab", _session, [AgentId("other 1"), AgentId("tab 2")], _at)
+}
+
+whatEachVersionRememberedOfAnAgentIsRead[Test, Go]() {
+  _Written written = Recorded.read("held_agents")
+  written.forEach((kept) -> Test.assertEqual(Some(_memory), _found(Json.encode(kept))))
+}
+
+whatEachVersionKeptOfSessionsIsRead[Test, Go]() {
+  _Written written = Recorded.read("ties")
+  written
+    .toArray()
+    .forEach(((version, kept)) -> {
+      // The first of them kept no standing.
+      standing = if version == "27c0b9a" { None } else { Some(_standing) }
+      Test.assertEqual(Some(Remembered(..._remembered, standing)), Ties.read(kept))
+    })
+}
+
+whatEachVersionKnewOfChecksIsRead[Test, Go]() {
+  _Written written = Recorded.read("checks")
+  written.forEach((kept) -> Test.assertEqual(_checks, Checks.read(kept)))
+}
+
+// The way back to a version of before is open as long as this holds.
+whatThisVersionWritesIsReadByThoseOfBefore[Test, Go]() {
+  form = (String name, String version) -> {
+    _Written written = Recorded.read(name)
+    written.get(version)
+  }
+  Test.assertEqual(form("held_agents", "27c0b9a"), Some(_json(_memory)))
+  Test.assertEqual(form("ties", "9173150"), Some(_json(_remembered)))
+  Test.assertEqual(form("checks", "9173150"), Some(_json(_checks)))
+}
+
+whatCannotBeReadOfAMemoryTakesNothingElseWithIt[Test]() {
+  match _json(_memory) {
+    JsonObject(fields) -> fields
+      .keys()
+      .forEach((name) -> {
+        left =
+          JsonObject(fields.insert(name, JsonObject(Empty.empty())).insert("later", JsonInt(1)))
+        memory = _found(Json.encode(left))
+        Test.assertEqual(
+          Some(AgentId("tab 2")),
+          memory.flatMap((one) -> one.running).map((one) -> one.agent)
+        )
+        Test.assert(memory.any((one) -> one.turn != None))
+        others = (Memory one) -> match _json(one) {
+          JsonObject(all) -> all.remove(name),
+          else -> Empty.empty()
+        }
+        Test.assertEqual(Some(others(_memory)), memory.map(others))
+      }),
+    else -> Test.assert(False)
+  }
+}
+
+anAgentWithoutAnyReadableRecordIsKnownByItsName[Test]() {
+  ["", "{", "[]", "{}"].forEach((kept) -> {
+    memory = _found(kept)
+    Test.assertEqual(
+      Some((2, "session")),
+      memory.flatMap((one) -> one.running.map((running) -> {
+        AgentSessionId(id) = running.session
+        (one.number, id)
+      }))
+    )
+    Test.assertEqual(Some(True), memory.map((one) -> one.turn != None))
+  })
+  Test.assertEqual(None, Memory.found("", "third", _session, [AgentId("tab 2")], _at))
+}

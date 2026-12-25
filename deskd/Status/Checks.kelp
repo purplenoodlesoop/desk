@@ -4,8 +4,10 @@
 /// A check that could not run found nothing out. It is made again later, and after a day the owner is
 /// told that too. What the owner has dismissed on one device is dismissed on all.
 
+import Conversation.Fields
 import Desk.V1.Status as Wire (ClaudeCheck, ClaudeNews)
 import Std.Array
+import Std.Json (Json)
 import Std.String
 import Std.Time (Duration, Instant)
 
@@ -48,6 +50,16 @@ type Example(String id, Instant at)
 
 instance Empty<Checks> {
   empty() { Checks(last = None, waiting = None, example = None, dismissed = []) }
+}
+
+/// As a deskd has written it, this one or another. A part that cannot be read is as if it had not been.
+Checks read(Json kept) {
+  Checks(
+    last = Fields.maybe(kept, "last"),
+    waiting = Fields.maybe(kept, "waiting"),
+    example = Fields.maybe(kept, "example"),
+    dismissed = Fields.maybe(kept, "dismissed").getOr([])
+  )
 }
 
 /// How a check ended.

@@ -1,6 +1,7 @@
 /// All that deskd keeps in its database: the workspace, what waits to be sent, what the week has cost,
 /// and the conversations of agents, which nobody else keeps.
 
+import Std.Json
 import Border.Tab (TabId)
 import Conversation.Queue (Attachment, Draft, MessageId, PictureKey, Queue, Queued)
 import Desk.V1.Claude as Wire (Item)
@@ -32,7 +33,7 @@ effect Store {
   /// Lets go of the conversations of all other tabs.
   Result<SqliteError, ()> keepOnly(Set<TabId> tabs),
   /// What deskd remembers of the agents that are held.
-  Result<SqliteError, Map<TabId, Memory>> memories(),
+  Result<SqliteError, Map<TabId, String>> memories(),
   /// None when the tab has no agent any more.
   Result<SqliteError, ()> remember(TabId tab, Option<Memory> memory),
   /// The pictures that the conversations show.
@@ -64,11 +65,10 @@ a run[Go, Async, Fail<SqliteError>, r](String path, a fn[Store, Fail<SqliteError
         .filter((tab) -> !tabs.contains(tab))
       _ = Rows.items.where((row) -> row.tabId.isIn(gone)).delete()
     }),
-    Store.memories() -> try(() -> Map.fromArray(
-      Rows.memories.all().map((MemoryRow(tabId, memory = Document(memory))) -> (tabId, memory))
-    )),
+    Store.memories() ->
+      try(() -> Map.fromArray(Rows.memories.all().map((row) -> (row.tabId, row.memory)))),
     Store.remember(tab, memory) -> try(() -> match memory {
-      Some(one) -> Rows.memories.put(MemoryRow(tabId = tab, memory = Document(one))),
+      Some(one) -> Rows.memories.put(MemoryRow(tabId = tab, memory = Json.encode(one))),
       None -> { _ = Rows.memories.where((row) -> row.tabId.is(tab)).delete() }
     }),
     Store.pictures() -> try(() -> {

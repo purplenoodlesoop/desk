@@ -650,7 +650,7 @@ _begun[_Working](Begun begun) {
   running = Running(
     agent = begun.agent,
     session = session.id,
-    process = begun.facts.process,
+    process = Some(begun.facts.process),
     takesImages = begun.facts.takesImages,
     model,
     effort
@@ -759,7 +759,7 @@ _wasSaid[_Working](Array<(Int, AgentSaid)> all) {
 _missed[_Working](Bool hasSpoken) {
   _tab().memory.turn.forEach((turn) ->
     if turn.isSent || hasSpoken {
-      _isSent(turn.request)
+      _learn((memory) -> Memory(...memory, turn = Some(Turn(...turn, isSent = True))))
     } else {
       _line(Notice(notice = "deskd stopped before this message was sent. Send it again."))
       _turnEnded("")
@@ -770,7 +770,9 @@ _missed[_Working](Bool hasSpoken) {
 _isSent[_Working](Int request) {
   _learn((memory) -> Memory(
     ...memory,
-    turn = memory.turn.map((turn) -> Turn(...turn, isSent = turn.isSent || turn.request == request))
+    turn = memory.turn.map((turn) ->
+      Turn(...turn, isSent = turn.isSent || turn.request == Some(request))
+    )
   ))
 }
 
@@ -1045,7 +1047,7 @@ _push[_Working](String text, Array<Attachment> images) {
   _learn((memory) -> Memory(
     ...memory,
     areInstructionsDue = False,
-    turn = Some(Turn(request, isSent = False, since)),
+    turn = Some(Turn(request = Some(request), isSent = False, since)),
     prompts = request + 1
   ))
   tab.memory.running.forEach((running) -> _do(Prompt(
@@ -1060,7 +1062,9 @@ _push[_Working](String text, Array<Attachment> images) {
 _isOver[_Working](Int request, Result<AgentError, StopReason> result) {
   // The end of an earlier turn may be heard again.
   _breakText()
-  if _tab().memory.turn.any((turn) -> turn.request == request) { _turnIsOver(result) }
+  if _tab().memory.turn.any((turn) -> turn.request.all((one) -> one == request)) {
+    _turnIsOver(result)
+  }
 }
 
 _turnIsOver[_Working](Result<AgentError, StopReason> result) {
@@ -1130,9 +1134,8 @@ _modelsAreThere[_Working]() {
 _processesAre[_Working](Array<Process> processes) {
   tab = _tab()
   if tab.isOpen() {
-    runs = tab.memory.running.fold([], (_, running) ->
-      Commands.under(processes, running.process, Clock.now())
-    )
+    process = tab.memory.running.flatMap((running) -> running.process)
+    runs = process.fold([], (_, root) -> Commands.under(processes, root, Clock.now()))
     ids = (Array<Run> all) -> all.map((run) -> run.id)
     if ids(runs) != ids(tab.runs) {
       State.update((one) -> AgentTab(...one, processes, runs))
