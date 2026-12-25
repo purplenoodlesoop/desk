@@ -242,7 +242,7 @@ const summary = (some: readonly Told[], isStart = false): unknown => {
   };
 };
 
-const untilTold = async (from: number, tab: string, state: string): Promise<void> => {
+const untilTold = async (from: number, tab: string, state: string, begins: boolean): Promise<void> => {
   const until = Date.now() + 15_000;
   const isTold = (): boolean => {
     const some = events.slice(from).filter((event) => event.value["tabId"] === tab);
@@ -250,8 +250,8 @@ const untilTold = async (from: number, tab: string, state: string): Promise<void
       return some.some((event) => event.kind === (state === "exited" ? "shellExited" : "historyReset"));
     }
     const states = some.filter((event) => event.kind === "claudeState").map((event) => event.value["turn"]);
-    /* A turn that ends has to have begun. */
-    return states.some((turn) => turn === "TURN_STATE_WORKING" || turn === "TURN_STATE_WAITING_FOR_YOU") && states.at(-1) === state;
+    /* The turn of a message has to begin before it ends. */
+    return (!begins || states.some((turn) => turn === "TURN_STATE_WORKING" || turn === "TURN_STATE_WAITING_FOR_YOU")) && states.at(-1) === state;
   };
   while (!isTold()) {
     if (Date.now() > until) {
@@ -359,7 +359,7 @@ try {
       known.set(name, String(at((answer as Answer).body, path) ?? ""));
     }
     if (step.until !== undefined) {
-      await untilTold(from, String(filled(step.until[0])), step.until[1]);
+      await untilTold(from, String(filled(step.until[0])), step.until[1], ["Claude/Send", "Tabs/Open"].includes(step.call));
     }
     now.told = Date.now();
     await quiet();

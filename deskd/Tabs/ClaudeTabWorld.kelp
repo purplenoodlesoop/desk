@@ -31,6 +31,8 @@ type World(
   Array<Told> told,
   /// The messages that sessions were given, by their names.
   Array<(String, String)> given,
+  /// It answers late when it is asked to end a turn.
+  Bool isSlow,
   Int closed,
   Array<Asked.Answer> answers,
   Array<Refusal> refusals,
@@ -79,6 +81,7 @@ World world(Setup setup, Session session, Queue queue, Bool isHeld) {
     openings = [],
     told = [],
     given = [],
+    isSlow = False,
     closed = 0,
     answers = [],
     refusals = [],
@@ -149,7 +152,10 @@ a _around[r](World world, a fn[Around, Clock, Random, r]() action) {
       (World(...after, given = after.given ++ [(uuid, text)]), of(IsSaid(Ok(()))))
     },
     Reply(question, answer) -> (told(WasAnswered(question, answer)), []),
-    EndTurn(call) -> (told(Stopped), of(TurnIsEnding(call, result = Ok(())))),
+    EndTurn(call) -> {
+      ending = of(TurnIsEnding(call, result = Ok(())))
+      (told(Stopped), if world.isSlow { [] } else { ending })
+    },
     ChooseModel(call, model) ->
       (told(Chose(model)), of(ModelIsChosen(call, model, result = Ok(())))),
     ChooseMode(call, mode) -> (world, of(ModeIsChosen(call, result = Ok(Textual.toText(mode))))),

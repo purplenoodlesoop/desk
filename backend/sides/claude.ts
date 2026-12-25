@@ -26,7 +26,7 @@ const after = (flag: string): string | undefined => {
 };
 
 const session = after("--resume") ?? after("--session-id") ?? randomUUID();
-const self = { model: after("--model") ?? "claude-opus-5-6", mode: after("--permission-mode") ?? "default", interrupted: false, asked: 0 };
+const self = { model: after("--model") ?? "claude-opus-5-6", mode: after("--permission-mode") ?? "default", interrupted: false, asked: "" };
 const answers = new Map<string, (answer: unknown) => void>();
 /* The questions that have no answer yet, as they were asked. */
 const open = new Map<string, object>();
@@ -54,11 +54,18 @@ const keep = (line: Record<string, unknown>): void => {
   kept.last = String(line["uuid"]);
 };
 
+/* The whole id, whatever the model was chosen by. */
+const running = (): string => ({ opus: "claude-opus-5-6", sonnet: "claude-sonnet-5-6" })[self.model] ?? self.model;
+
 const said = (line: Line): void => {
-  const whole = { ...line, session_id: session, uuid: randomUUID() };
+  const whole: Record<string, unknown> = { ...line, session_id: session, uuid: randomUUID() };
+  const message = line["message"] as { readonly model?: string } | undefined;
+  if (message?.model === "running") {
+    whole["message"] = { ...message, model: running() };
+  }
   /* A subagent's words are in a file of their own. */
   if ((line["type"] === "assistant" || line["type"] === "user") && line["parent_tool_use_id"] === null) {
-    keep({ type: line["type"], message: line["message"], uuid: whole.uuid, ...(line["tool_use_result"] === undefined ? {} : { toolUseResult: line["tool_use_result"] }) });
+    keep({ type: line["type"], message: whole["message"], uuid: whole["uuid"], ...(line["tool_use_result"] === undefined ? {} : { toolUseResult: line["tool_use_result"] }) });
   }
   write(whole);
 };
@@ -68,7 +75,7 @@ const begin = (): void => {
     type: "system",
     subtype: "init",
     apiKeySource: "none",
-    model: self.model,
+    model: running(),
     permissionMode: self.mode,
     slash_commands: ["compact", "cost"],
     mcp_servers: [],
@@ -83,8 +90,8 @@ const begin = (): void => {
 };
 
 const ask = (question: Line): Promise<unknown> => {
-  self.asked += 1;
-  const id = `ask-${String(self.asked)}`;
+  const id = randomUUID();
+  self.asked = id;
   const answered = new Promise((resolve) => {
     answers.set(id, resolve);
   });
@@ -114,9 +121,9 @@ const play = async (message: { readonly uuid?: string; readonly message: { reado
         await new Promise((resolve) => {
           setTimeout(resolve, 300);
         });
-        write({ type: "control_cancel_request", request_id: `ask-${String(self.asked)}` });
-        answers.delete(`ask-${String(self.asked)}`);
-        open.delete(`ask-${String(self.asked)}`);
+        write({ type: "control_cancel_request", request_id: self.asked });
+        answers.delete(self.asked);
+        open.delete(self.asked);
       } else {
         const given = (await answer) as { readonly behavior?: string; readonly message?: string } | undefined;
         if (given?.behavior === "deny") {
@@ -173,7 +180,7 @@ const control = (request: { readonly subtype: string; readonly model?: string; r
       return {};
     }
     case "get_context_usage": {
-      return { totalTokens: 1234, maxTokens: 200_000, rawMaxTokens: 200_000, percentage: 1, model: self.model, categories: [] };
+      return { totalTokens: 1234, maxTokens: 200_000, rawMaxTokens: 200_000, percentage: 1, model: running(), categories: [] };
     }
     case "mcp_status": {
       return { mcpServers: [{ name: "board", status: "connected" }, { name: "mail", status: "needs-auth" }] };

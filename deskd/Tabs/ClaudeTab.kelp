@@ -164,6 +164,8 @@ opaque type ClaudeTab(
   Bool hasBegun,
   /// Something that it said in this turn was lost.
   Bool isInDoubt,
+  /// How often the session was asked to end its turn and has not answered yet.
+  Int interrupts,
   /// The owner has ended a turn, and what is queued waits for their next message.
   Bool isHeld,
   /// deskd stopped during its turn, and the session with it.
@@ -211,6 +213,7 @@ ClaudeTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Boo
     isWorking = False,
     hasBegun = False,
     isInDoubt = False,
+    interrupts = 0,
     isHeld = False,
     isCut = session.isRunning && !isRunning,
     model = _or(session.model, setup.defaults.model),
@@ -1011,7 +1014,7 @@ _changeQueued[_Working](CallId call, MessageId id, Queue fn(Queue) change) {
 
 _interrupt[_Working](Option<CallId> call) {
   if _isOpen() && _tab().isWorking {
-    State.update((tab) -> ClaudeTab(...tab, isHeld = True))
+    State.update((tab) -> ClaudeTab(...tab, isHeld = True, interrupts = tab.interrupts + 1))
     _do(EndTurn(call))
   } else {
     call.forEach((one) -> _done(one))
@@ -1220,8 +1223,10 @@ _outcome[_Working](Int number, Outcome outcome) {
       }
     },
     IsSaid(result) -> if isNow { _isSaid(result) },
-    TurnIsEnding(call, result) -> if _succeeded(call, "interrupt after the limit failed", result) {
-      _line(Interrupted(interrupted = "Interrupted by the owner."))
+    TurnIsEnding(call, result) -> if !_succeeded(call, "interrupt after the limit failed", result) {
+      State.update((one) -> ClaudeTab(...one, interrupts = (one.interrupts - 1).max(0)))
+    } else {
+      if _tab().interrupts > 0 { _isInterrupted() }
       call.forEach((one) -> _done(one))
     },
     ModelIsChosen(call, model, result) ->
@@ -1288,6 +1293,8 @@ _hears[_Working](Heard heard) {
   if isOver && tab.questions.isEmpty() && tab.background.isEmpty() && _isOpen() {
     _do(Forget(heard.mark))
   }
+  // What comes now is not of what was heard, and has names of its own.
+  State.update((one) -> ClaudeTab(...one, heard = Mark(0)))
 }
 
 _bind[_Working](ConversationId conversation) {
@@ -1606,6 +1613,8 @@ _turnEnded[_Working](TurnEnd end) {
     CutOff(how, errors) -> {
       why = String.join(errors.filter((error) -> error != ""), "; ")
       rest = if why == "" { "" } else { ": ${why}" }
+      // Its end may be heard before the answer to who asked for it.
+      Array.range(0, tab.interrupts).forEach((_) -> _isInterrupted())
       notice = "The turn ended with ${how.replace("_", " ")}${if why == "" { "." } else { rest }}"
       _line(Notice(notice))
       _note("turn ended with ${how}${rest}")
@@ -1629,6 +1638,14 @@ _turnEnded[_Working](TurnEnd end) {
     _sendNext()
   }
   _holdModel()
+}
+
+_isInterrupted[_Working]() {
+  State.update((tab) -> ClaudeTab(...tab, interrupts = tab.interrupts - 1))
+  // This is deskd's own word, whatever is heard now.
+  id = Ids.uuid()
+  content = Interrupted(interrupted = "Interrupted by the owner.")
+  _put((transcript, now) -> transcript.put(id, None, content, [], now))
 }
 
 // That of the message that opened the turn, as in the history, unless it has one already.

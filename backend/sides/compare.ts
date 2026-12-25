@@ -10,7 +10,7 @@ const read = (path: string | undefined): readonly Step[] => JSON.parse(readFileS
 
 /* An id is another one on each side, and stands for the same thing wherever it
    is told: each of the one side has one of the other. */
-const id = /(?:id \d+(?::\d+)?|ask-\d+)/gu;
+const id = /(?:id \d+(?::\d+)?)/gu;
 const names = { there: new Map<string, string>(), back: new Map<string, string>() };
 
 const isSame = (one: unknown, other: unknown): boolean => {
@@ -74,6 +74,28 @@ if (story === "cut") {
   process.stdout.write(`${wrong.join("\n")}\ncut: ${wrong.length === 0 ? "each as it is meant" : "not as it is meant"}\n`);
   process.exit(wrong.length === 0 ? 0 : 1);
 }
+
+/* A state that changes by itself may fall into the next step on one side. It has
+   to be the same one. */
+type Last = Record<string, unknown>;
+const lastOf = (step: Step | undefined): Last => (step?.["events"] as { readonly last?: Last } | undefined)?.last ?? {};
+const settle = (some: readonly Step[], others: readonly Step[]): void => {
+  for (const [at, step] of some.entries()) {
+    for (const [key, value] of Object.entries(lastOf(step))) {
+      const there = Object.fromEntries(Object.entries(lastOf(others[at + 1])).map(([name, each]) => [name.replaceAll(id, "#"), [name, each]] as const));
+      const [name = "", moved] = (there[key.replaceAll(id, "#")] ?? []) as [string?, unknown?];
+      const isThere = Object.keys(lastOf(others[at])).some((one) => one.replaceAll(id, "#") === key.replaceAll(id, "#"));
+      const isHere = Object.keys(lastOf(some[at + 1])).some((one) => one.replaceAll(id, "#") === key.replaceAll(id, "#"));
+      const bare = (one: unknown): string => JSON.stringify(one).replaceAll(id, "#");
+      if (moved !== undefined && !isThere && !isHere && bare(moved) === bare(value)) {
+        delete lastOf(step)[key];
+        delete lastOf(others[at + 1])[name];
+      }
+    }
+  }
+};
+settle(old, now);
+settle(now, old);
 
 const told = old.flatMap((step, at) => {
   const found = differences(step, now[at], "").filter((difference) => !isMeant(difference));

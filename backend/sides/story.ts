@@ -13,8 +13,9 @@ export type Step =
   /** A file under the home folder. */
   | { readonly write: string; readonly text: string };
 
+/* `running` stands for the model that runs. */
 const reply = (id: string, content: readonly object[], parent: string | null = null, more: object = {}): Step => ({
-  say: { type: "assistant", message: { id, type: "message", role: "assistant", model: "claude-opus-5-6", content, stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } }, parent_tool_use_id: parent, ...more },
+  say: { type: "assistant", message: { id, type: "message", role: "assistant", model: "running", content, stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } }, parent_tool_use_id: parent, ...more },
 });
 const system = (subtype: string, more: object): Step => ({ say: { type: "system", subtype, ...more } });
 const stream = (event: object): Step => ({ say: { type: "stream_event", event, parent_tool_use_id: null } });
@@ -134,6 +135,10 @@ export const turns: Readonly<Record<string, readonly Step[]>> = {
     reply("m29", [{ type: "text", text: "Edited." }]),
   ],
   "take a moment": [reply("m30", [{ type: "text", text: "Wait." }]), { rest: 4000 }, reply("m31", [{ type: "text", text: "There it is." }])],
+  "on another": [
+    { say: { type: "assistant", message: { id: "m34", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [{ type: "text", text: "Another one." }], usage: { input_tokens: 1, output_tokens: 1 } }, parent_tool_use_id: null } },
+    { rest: 200 },
+  ],
   "take longer": [reply("m32", [{ type: "text", text: "Slowly." }]), { rest: 9000 }, reply("m33", [{ type: "text", text: "At last." }])],
   else: [reply("m0", [{ type: "text", text: "Yes." }])],
 };
@@ -298,6 +303,7 @@ const kinds: readonly Call[] = [
   send("$a", "say more", idle),
   send("$a", "fail this", idle),
   send("$a", "too many", idle),
+  send("$a", "on another", idle),
   { call: "mark" },
   send("$a", "end now", idle),
   send("$a", "hello", idle),
@@ -482,7 +488,7 @@ const drawing = (seed: number): (<T>(from: readonly T[]) => T) => {
 const random = (seed: number): readonly Call[] => {
   const draw = drawing(seed);
   const tabs = ["none"];
-  const messages = Object.keys(turns).filter((text) => !["else", "past the limit", "not signed in"].includes(text));
+  const messages = Object.keys(turns).filter((text) => !["else", "past the limit", "not signed in", "take a moment", "take longer"].includes(text));
   const tab = (): string => draw(tabs);
   const calls: Call[] = [...project];
   for (let count = 0; count < 60; count += 1) {

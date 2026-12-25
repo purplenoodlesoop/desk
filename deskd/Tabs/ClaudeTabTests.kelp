@@ -16,6 +16,25 @@ import Tabs.ClaudeTab (Input, Outcome, Setup)
 import Tabs.ClaudeTabWorld as Worlds (Told, World)
 import Tabs.Questions
 
+// Ending a turn
+
+whoeverEndsATurnIsNamedBeforeItsEnd[Test]() {
+  cut = Worlds.ended(CutOff(how = "error_during_execution", errors = []))
+  lines = [
+    "interrupted: Interrupted by the owner.",
+    "notice: The turn ended with error during execution."
+  ]
+  ending = (Bool isSlow) -> World(...Worlds.working(), isSlow).asks(Interrupt).hears([cut])
+  answered = Of(
+    number = 1,
+    outcome = TurnIsEnding(call = Some(Asked.CallId(1)), result = Ok(()))
+  )
+  // The end may be heard before the answer, and nothing is said twice, nor in the place of another.
+  [ending(False), ending(True), ending(True).through([answered])].forEach((world) ->
+    Test.assertEqual(lines, world.inShort().slice(1, 9))
+  )
+}
+
 // The gate
 
 everySessionIsOpenedWithTheChoicesOfItsTab[Test]() {
