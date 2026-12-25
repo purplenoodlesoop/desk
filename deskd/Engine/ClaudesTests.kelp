@@ -164,7 +164,10 @@ whatWaitsIsSentWhenTheLastLimitHasReset[Test, Async]() {
     after = _works()
     Test.assertEqual((["queued"], []), (_said(after), _awaited(after)))
     // The limits are asked for anew.
-    Test.assert(after.contains(AskLimits(rest = Time.seconds(0))))
+    Test.assert(after.any((work) -> match work {
+      AskLimits(rest) -> rest == Time.seconds(0),
+      else -> False
+    }))
   })
 }
 

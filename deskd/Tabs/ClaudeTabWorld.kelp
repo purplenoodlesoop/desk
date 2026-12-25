@@ -1,7 +1,7 @@
 /// Claude Code and its files in memory, for tests of a Claude tab. It does what the tab wants, and
 /// keeps what that was.
 
-import Border.Claude (Account, Answer, Beginning, ClaudeError, ContextUse, ConversationId, Heard, Mark, Opened, Opening, Question, QuestionId, RateLimit, Said, Turn, TurnEnd, TurnResult)
+import Border.Claude (Claude, Account, Answer, Beginning, ClaudeError, ContextUse, ConversationId, Heard, Mark, Opened, Opening, Question, QuestionId, RateLimit, Said, Turn, TurnEnd, TurnResult)
 import Border.Conversations (Kept, Listed)
 import Border.Message (Block, Message, ToolUseId)
 import Border.Tab (TabId)
@@ -157,20 +157,38 @@ a _around[r](World world, a fn[Around, Clock, Random, r]() action) {
       ending = of(TurnIsEnding(call, result = Ok(())))
       (told(Stopped), if world.isSlow { [] } else { ending })
     },
-    ChooseModel(call, model) ->
-      (told(Chose(model)), of(ModelIsChosen(call, model, result = Ok(())))),
-    ChooseMode(call, mode) -> (world, of(ModeIsChosen(call, result = Ok(Textual.toText(mode))))),
-    ChooseEffort(call, effort) -> (world, of(EffortIsChosen(call, effort, result = Ok(())))),
-    AskContext -> {
-      use = ContextUse(used = 10, most = 100, model = "claude-opus-5-5")
-      (world, of(ContextIs(Ok(use))))
+    Ask(question) -> {
+      (goesOn, after) = runState(world, () -> _answering(() -> question(Claude.OfTab(setup.id))))
+      (after, [Then(goesOn)])
     },
-    AskServers(call) -> (world, of(ServersAre(call, servers = Ok([])))),
-    Reconnect(call, ...) | Toggle(call, ...) -> (world, of(ServerIsChanged(call, result = Ok(())))),
-    EndRun(call, ...) -> (world, of(RunIsEnding(call, result = Ok(())))),
     Forget(mark) -> (World(...world, forgotten = world.forgotten ++ [mark]), []),
     Close -> (World(...world, closed = world.closed + 1), []),
     After(rest, input) -> (World(...world, later = world.later ++ [(rest, input)]), [])
+  }
+}
+
+// The session does all that it is asked.
+a _answering[State<World>, r](a fn[Claude, r]() action) {
+  match action() {
+    Claude.setModel(_, model) -> {
+      State.update((world) -> World(...world, told = world.told ++ [Chose(model)]))
+      Ok(())
+    },
+    Claude.setMode(_, mode) -> Ok(Textual.toText(mode)),
+    Claude.setEffort(_, _) -> Ok(()),
+    Claude.contextUse(_) -> Ok(ContextUse(used = 10, most = 100, model = "claude-opus-5-5")),
+    Claude.servers(_) -> Ok([]),
+    Claude.reconnect(_, _) -> Ok(()),
+    Claude.toggle(_, _, _) -> Ok(()),
+    Claude.stopTask(_, _) -> Ok(()),
+    Claude.held() -> Ok([]),
+    Claude.open(_, _) -> abort unreachable("a wish of its own"),
+    Claude.say(_, _) -> Ok(()),
+    Claude.answer(_, _, _) -> Ok(()),
+    Claude.interrupt(_) -> Ok(()),
+    Claude.limits(_) -> Ok(None),
+    Claude.done(_, _) -> (),
+    Claude.close(_) -> ()
   }
 }
 

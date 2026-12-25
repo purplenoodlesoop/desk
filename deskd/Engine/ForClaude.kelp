@@ -32,8 +32,6 @@ perform[Doing](TabId id, Wish wish) {
   session = OfTab(id)
   tell = (Input input) -> _tell(id, input)
   of = (Int number, Outcome outcome) -> tell(Of(number, outcome))
-  // What is asked beside the order belongs to the session that is there now.
-  now = Order.number(id)
   match wish {
     Prepare -> Order.start(() -> tell(ReadyTo(host = _host()))),
     ReadHistory(conversation) -> Order.start(() -> _folderOf(id).forEach((folder) ->
@@ -65,24 +63,7 @@ perform[Doing](TabId id, Wish wish) {
     EndTurn(call) -> Order.inLine(id, () ->
       of(Order.number(id), TurnIsEnding(call, result = Claude.interrupt(session)))
     ),
-    ChooseModel(call, model) -> Order.start(() ->
-      of(now, ModelIsChosen(call, model, result = Claude.setModel(session, model)))
-    ),
-    ChooseMode(call, mode) ->
-      Order.start(() -> of(now, ModeIsChosen(call, result = Claude.setMode(session, mode)))),
-    ChooseEffort(call, effort) -> Order.start(() ->
-      of(now, EffortIsChosen(call, effort, result = Claude.setEffort(session, effort)))
-    ),
-    AskContext -> Order.start(() -> of(now, ContextIs(Claude.contextUse(session)))),
-    AskServers(call) ->
-      Order.start(() -> of(now, ServersAre(call, servers = Claude.servers(session)))),
-    Reconnect(call, server) ->
-      Order.start(() -> of(now, ServerIsChanged(call, result = Claude.reconnect(session, server)))),
-    Toggle(call, server, isEnabled) -> Order.start(() ->
-      of(now, ServerIsChanged(call, result = Claude.toggle(session, server, isEnabled)))
-    ),
-    EndRun(call, task) ->
-      Order.start(() -> of(now, RunIsEnding(call, result = Claude.stopTask(session, task)))),
+    Ask(question) -> Order.start(() -> tell(Then(question(session)))),
     Forget(mark) -> Order.inLine(id, () -> Claude.done(session, mark)),
     Close -> Order.inLine(id, () -> Claude.close(session)),
     After(rest, input) -> Order.start(() -> {
