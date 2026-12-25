@@ -79,11 +79,12 @@ _follow[Deciding](TabId id, Wish wish) {
     Tell(news) -> Telling.tell(id, news),
     LimitIs(limit) -> _limitIs(limit),
     Spent(total, isResumed) -> {
-      (week, _) = Desk.now().usage.week()
-      Desk.quietly(() -> Desk.save((stored) -> Stored(
-        ...stored,
-        spends = Spend.record(stored.spends, id, total, isResumed, week.getOr(""))
-      )))
+      (known, _) = Desk.now().usage.week()
+      Desk.quietly(() -> Desk.save((stored) -> {
+        // A session that was held tells of its cost before the limits are known.
+        week = known.getOr(Spend.lastWeek(stored.spends).getOr(""))
+        Stored(...stored, spends = Spend.record(stored.spends, id, total, isResumed, week))
+      }))
       _restate()
     },
     AccountSeen -> if !Desk.now().areLimitsAsked {

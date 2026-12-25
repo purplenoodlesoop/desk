@@ -41,6 +41,11 @@ Spends record(Spends spends, TabId tab, Float total, Bool isResumed, String week
   put(put(spends, Of(tab), Some(total)), OfAll, None)
 }
 
+/// The week that was counted last, for a deskd that has just started and knows of none yet.
+Option<String> lastWeek(Spends spends) {
+  spends.get(OfAll).map((spend) -> spend.week)
+}
+
 Float _in(Spends spends, String week, Owner owner) {
   match spends.get(owner) {
     Some(spend) if spend.week == week -> spend.spent,
