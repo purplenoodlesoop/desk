@@ -1,0 +1,74 @@
+/// The variables of the owner's login shell, so that sessions and their hooks see what they would see
+/// in a terminal.
+
+import Gate.Environment (Environment)
+import Host.Programs (Ran, Run)
+import Lib.Command (Commands)
+import Lib.Unix (UserId)
+import Std.Array
+import Std.File (FileError)
+import Std.Int
+import Std.Map (Map)
+import Std.Process
+import Std.String
+import Std.Time
+
+String _marker = "__DESK_LOGIN_ENVIRONMENT__"
+
+/// The variables in what the shell printed, behind whatever its own files print.
+Option<Environment> parse(String output) {
+  output.splitOnce("${_marker}\0").map(((_, rest)) -> _variables(rest))
+}
+
+Environment _variables(String printed) {
+  Map.fromArray(printed.split("\0").filterMap((entry) -> {
+    pair = entry.splitOnce("=")
+    if pair.any(((name, _)) -> name != "") { pair } else { None }
+  }))
+}
+
+/// The shell of whoever runs deskd.
+String shell[Go](Option<Environment> environment) {
+  told = match environment {
+    Some(known) -> known.get("SHELL"),
+    None -> Process.variable("SHELL")
+  }
+  told.getOr(_ofAccount().getOr("/bin/zsh"))
+}
+
+// By the list of accounts. A Mac has nobody in it.
+Option<String> _ofAccount[Go]() {
+  UserId(id) = Unix.effectiveUser()
+  Result<FileError, String> accounts = try(() -> File.read("/etc/passwd"))
+  accounts.toOption().getOr("").lines().filterMap((line) -> match line.split(":") {
+    [_, _, number, _, _, _, program] if number == "${id}" && program != "" -> Some(program),
+    else -> None
+  }).get(0)
+}
+
+/// None when the shell does not tell them.
+Option<Environment> read[Go, Async, Commands]() {
+  ran = Programs.run(Run(
+    ...Programs.usual,
+    program = shell(None),
+    arguments = ["-l", "-i", "-c", "printf '%s\\0' ${_marker}; exec /usr/bin/env -0"],
+    patience = Time.seconds(15),
+    limit = 16 * 1024 * 1024
+  ))
+  if ran.failure == None { parse(ran.output) } else { None }
+}
+
+/// deskd's own variables.
+Environment own[Go, Async, Commands]() {
+  ran = Programs.run(Run(...Programs.usual, program = "/usr/bin/env", arguments = ["-0"]))
+  _variables(ran.output)
+}
+
+theVariablesStandBehindWhateverTheShellPrints[Test]() {
+  printed = "Welcome!\n${_marker}\0PATH=/bin\0EMPTY=\0=odd\0nothing\0A=b=c\nd\0"
+  Test.assertEqual(
+    Some(Map.fromArray([("PATH", "/bin"), ("EMPTY", ""), ("A", "b=c\nd")])),
+    parse(printed)
+  )
+  Test.assertEqual(None, parse("PATH=/bin\0"))
+}

@@ -1,0 +1,38 @@
+/// Where deskd keeps what is its own.
+
+type Paths(
+  String home,
+  /// The app speaks to deskd here, over HTTP/2.
+  String socket,
+  /// Programs in other languages do, over HTTP/1.1.
+  String programsSocket,
+  String database,
+  String pastes,
+  /// Files that were sent from other machines.
+  String files,
+  String images,
+  String agents,
+  /// Ids of models that were typed in.
+  String models,
+  /// An empty folder, in which judges run.
+  String judge,
+  String emoji
+)
+
+/// `chosen` is DESK_HOME, and `owner` the home folder of who runs deskd.
+Paths of(Option<String> chosen, String owner) {
+  home = chosen.getOr("${owner}/Library/Application Support/desk")
+  Paths(
+    home,
+    socket = "${home}/deskd.sock",
+    programsSocket = "${home}/deskd-http.sock",
+    database = "${home}/desk.sqlite",
+    pastes = "${home}/pastes",
+    files = "${home}/files",
+    images = "${home}/images",
+    agents = "${home}/agents.json",
+    models = "${home}/models.json",
+    judge = "${home}/judge",
+    emoji = "${home}/emoji/apple-96.ttf"
+  )
+}

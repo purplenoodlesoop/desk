@@ -102,8 +102,6 @@ type Outcome =
   | ServerIsChanged(CallId call, Result<ClaudeError, ()> result)
   | RunIsEnding(CallId call, Result<ClaudeError, ()> result)
   | ServersAreDue
-  /// Something was lost, and nothing was heard since this mark.
-  | IsStuck(Mark)
 
 /// What a session runs in.
 type Host(String program, Map<String, String> environment)
@@ -157,6 +155,10 @@ opaque type ClaudeTab(
   /// Its turn ran then. Otherwise all that it says again was told of already.
   Bool wasWorking,
   Bool isWorking,
+  /// Its turn has begun, as the session says.
+  Bool hasBegun,
+  /// Something that it said in this turn was lost.
+  Bool isInDoubt,
   /// The owner has ended a turn, and what is queued waits for their next message.
   Bool isHeld,
   /// deskd stopped during its turn, and the session with it.
@@ -201,6 +203,8 @@ ClaudeTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Boo
     before = None,
     wasWorking = False,
     isWorking = False,
+    hasBegun = False,
+    isInDoubt = False,
     isHeld = False,
     isCut = session.isRunning && !isRunning,
     model = _or(session.model, setup.defaults.model),
@@ -440,7 +444,13 @@ _setWorking[_Working](Bool isWorking) {
   tab = _tab()
   if tab.isWorking != isWorking {
     liveness = if isWorking { Some(Liveness.begun(Clock.now())) } else { None }
-    State.update((one) -> ClaudeTab(...one, isWorking, liveness))
+    State.update((one) -> ClaudeTab(
+      ...one,
+      isWorking,
+      hasBegun = False,
+      isInDoubt = False,
+      liveness
+    ))
     _store(Layout.Session(...tab.session, isRunning = isWorking))
   }
 }
@@ -1076,7 +1086,6 @@ _outcome[_Working](Int number, Outcome outcome) {
       if _succeeded(Some(call), "", result) { _do(AskServers(call = Some(call))) },
     RunIsEnding(call, result) -> if _succeeded(Some(call), "", result) { _done(call) },
     ServersAreDue -> if isNow { _do(AskServers(call = None)) },
-    IsStuck(mark) -> if isNow { _isStuck(mark) }
   }
 }
 
@@ -1202,7 +1211,13 @@ _hear[_Working](Said said) {
     ),
     Garbled(why) -> _missed("A line of Claude Code's could not be read: ${why}"),
     Lost(lines) -> _missed("${lines} lines of what Claude Code said were lost."),
-    Unknown(...) -> (),
+    Unknown(kind, whole) -> {
+      isIdle = Fields.text(whole, "state") == Some("idle")
+      if kind.contains("session_state_changed") && isIdle {
+        _settleDoubt()
+        _sendNext()
+      }
+    },
     Claude.Ended(why) -> {
       _note("session ended: ${why}")
       _ended()
@@ -1217,9 +1232,14 @@ _began[_Working](Beginning beginning) {
       if !_tab().isLoggedIn {
         _note("session ${_tab().session.id.getOr("")} admitted, apiKeySource none")
       }
+      if _tab().isInDoubt && _tab().hasBegun {
+        _settleDoubt()
+        _setWorking(True)
+      }
       State.update((tab) -> ClaudeTab(
         ...tab,
         isLoggedIn = True,
+        hasBegun = True,
         running = Some(beginning.model),
         mode = beginning.mode,
         seenEffort = _or(beginning.effort, tab.seenEffort),
@@ -1426,34 +1446,21 @@ String _workedId[_Working]() {
   }
 }
 
-// What was not heard may have been a question, or the end of the turn. The owner is told, and when
-// nothing more comes the session is taken up again.
+// What was not heard may have been the end of the turn. The owner is told, and the turn goes on until
+// the session itself says otherwise: a tool may be silent for an hour.
 _missed[_Working](String what) {
-  tab = _tab()
   _note(what)
-  if tab.isWorking {
+  if _tab().isWorking {
     _line(Notice(notice = what))
-    _doubt()
+    State.update((tab) -> ClaudeTab(...tab, isInDoubt = True))
   }
 }
 
-_doubt[_Working]() {
-  tab = _tab()
-  outcome = IsStuck(tab.heard)
-  _do(After(rest = Time.minutes(5), input = Of(number = tab.number, outcome)))
-}
-
-_isStuck[_Working](Mark mark) {
-  tab = _tab()
-  if tab.isWorking {
-    if tab.heard == mark && tab.questions.isEmpty() {
-      _note("nothing heard since something was lost; taking the session up again")
-      State.update((one) -> ClaudeTab(...one, phase = _Closed))
-      _isGone("Nothing was heard any more, so the session is taken up again.")
-      _do(Close)
-      _enter(_GoesOn)
-    } else {
-      _doubt()
-    }
+// The session is idle, or begins another turn, so the one that is in doubt has ended.
+_settleDoubt[_Working]() {
+  if _tab().isInDoubt {
+    _setWorking(False)
+    _news(TurnFinished)
+    _tell()
   }
 }

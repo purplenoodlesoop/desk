@@ -15,9 +15,9 @@ same case, printed by a script of `backend/parity` at build time. `no test` is a
 - The times of items have nanoseconds.
 - A session of Claude's that was held while deskd was away goes on, where the old one cut its turn and
   told it to carry on. What it says again is not told to the owner twice.
-- When a line of Claude Code's is lost or cannot be read in a turn, the tab says so. When nothing at all
-  is heard for five minutes after it, the session is taken up again by its conversation and told to
-  carry on. The Agent SDK has no such case.
+- When a line of Claude Code's is lost or cannot be read in a turn, the tab says so, and the turn goes
+  on. If its end was lost, the turn is over when the session says that it is idle or begins another. The
+  Agent SDK has no such case.
 - A question waits no longer when the tool that it was about has its result.
 - A message of `agents.json` that is wrong is named in other words in the log.
 - A database that is older than migration 0007 is refused with a line that says what is missing.

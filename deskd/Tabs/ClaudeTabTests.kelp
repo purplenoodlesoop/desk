@@ -498,24 +498,36 @@ aRefusedTurnIsNotLeftRunning[Test]() {
   Test.assertNotEqual(Some(True), _lastRunning(world.sends("Go")))
 }
 
-whatWasLostIsToldAndNeverWaitedForForEver[Test]() {
+whatWasLostIsToldAndTheTurnGoesOn[Test]() {
   lost = Worlds.working().hears([Lost(lines = 3)])
   Test.assertEqual(
     Some("notice: 3 lines of what Claude Code said were lost."),
     lost.inShort().last()
   )
-  stuck = (World world, Int mark) ->
-    world.through([Of(number = world.openings.length(), outcome = IsStuck(Mark(mark)))])
-  // Something was heard since.
-  alive = lost.hears([Informed(level = Info, text = "x")])
-  Test.assertEqual(1, stuck(alive, 2).openings.length())
-  taken = stuck(lost, 2)
-  Test.assertEqual((1, 2), (taken.closed, taken.openings.length()))
-  // It was neither allowed nor refused anything.
+  Test.assertEqual((TurnStateWorking, 0), (lost.state().turn, lost.closed))
+  garbled = Worlds.working().hears([Garbled(why = "no JSON")])
   Test.assertEqual(
-    [WasTold(text = "go", turn = Next), WasTold(text = Asked.carryOn, turn = Next)],
-    taken.told
+    Some("notice: A line of Claude Code's could not be read: no JSON"),
+    garbled.inShort().last()
   )
+  ended = lost.hears([Worlds.ended(Claude.Done)])
+  Test.assertEqual(TurnStateIdle, ended.state().turn)
+}
+
+aTurnInDoubtIsSettledByTheSessionItself[Test]() {
+  idle = Unknown(
+    kind = "system session_state_changed",
+    whole = Samples.json("{\"state\": \"idle\"}")
+  )
+  finished = (World world) -> world.news.count((news) -> news == TurnFinished)
+  // Nothing is in doubt, and what ends the turn is its end.
+  Test.assertEqual(TurnStateWorking, Worlds.working().hears([idle]).state().turn)
+  lost = Worlds.working().sends("next").hears([Lost(lines = 1)])
+  settled = lost.hears([idle])
+  Test.assertEqual((1, ["go", "next"]), (finished(settled), settled.texts()))
+  // Another turn begins, so the one before has ended.
+  again = Worlds.working().hears([Lost(lines = 1), Worlds.began(Some("none"), "claude-opus-5-6")])
+  Test.assertEqual((1, TurnStateWorking), (finished(again), again.state().turn))
 }
 
 aHistoryIsReadWithoutStartingASession[Test]() {
