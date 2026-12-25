@@ -23,7 +23,8 @@ type Stand(
   Int last,
   /// What it had said when deskd came, and those of its questions that are open.
   Array<String> before,
-  Array<String> open,
+  /// None when it does not speak of them.
+  Option<Array<String>> open,
   /// Whether it says that it has the settings.
   Bool confirms,
   /// What it is asked, by the subtype, and its answers.
@@ -40,7 +41,7 @@ Stand stand = Stand(
   talk = None,
   last = 0,
   before = [],
-  open = [],
+  open = Some([]),
   confirms = True,
   answers = Empty.empty(),
   written = [],
@@ -135,10 +136,11 @@ _answers[Go, Async, State<Stand>](Json request) {
   subtype = subtypeOf(request)
   id = Fields.text(request, "request_id").getOr("")
   one = State.get()
+  pending =
+    one.open.fold("", (_, open) -> ",\"pending_permission_requests\":[${String.join(open, ",")}]")
   success = (String answer) -> says(
     "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":" ++
-      "\"${id}\",\"response\":${answer}," ++
-      "\"pending_permission_requests\":[${String.join(one.open, ",")}]}}"
+      "\"${id}\",\"response\":${answer}${pending}}}"
   )
   match one.answers.get(subtype) {
     Some("ends") -> ends(WithStatus(1)),
@@ -207,7 +209,8 @@ Array<String> inShort(Array<Heard> all) {
       },
       Border.Withdrawn(QuestionId(id)) -> "withdrawn ${id}",
       Border.Suggested(text) -> text,
-      Border.CaughtUp(...) -> "caught up",
+      Border.CaughtUp(open = Some(_)) -> "caught up",
+      Border.CaughtUp(open = None) -> "caught up, but for the questions",
       Border.Garbled(...) -> "garbled",
       Border.Ended(why) -> why,
       else other -> "${other}"
@@ -418,7 +421,7 @@ aSessionThatWasHeldTellsWhatWasBeforeAndWhichQuestionsAreOpen[Test, Go, Async]()
   with withStand(Stand(
     ...stand,
     before = [suggestion("one"), question("old"), question("open"), suggestion("two")],
-    open = [question("open")]
+    open = Some([question("open")])
   ))
   Test.assertEqual(Ok([TabId("a")]), Claude.held())
   Test.assertEqual(Some(Mark(4)), opened().found)
@@ -433,6 +436,32 @@ aSessionThatWasHeldTellsWhatWasBeforeAndWhichQuestionsAreOpen[Test, Go, Async]()
   Test.assert(Claude.answer(tab, QuestionId("old"), Border.Allow(input = JsonNull)) != Ok(()))
   Claude.done(tab, Mark(7))
   _await(() -> State.get().done == [7])
+}
+
+aSessionThatHasNoQuestionOpenSaysSo[Test, Go, Async]() {
+  with withStand(Stand(...stand, before = [suggestion("one"), question("old")]))
+  _ = opened()
+  Test.assertEqual(["1 one", "2 caught up"], inShort(heard(2)))
+  Test.assert(Claude.answer(tab, QuestionId("old"), Border.Allow(input = JsonNull)) != Ok(()))
+}
+
+aSessionThatDoesNotSpeakOfItsQuestionsLeavesThemOpen[Test, Go, Async]() {
+  returned =
+    "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":" ++
+    "\"tool_result\",\"tool_use_id\":\"use-done\",\"content\":\"ok\"}]}}"
+  withdrawn = "{\"type\":\"control_cancel_request\",\"request_id\":\"gone\"}"
+  before = [question("done"), returned, question("gone"), withdrawn, question("open")]
+  with withStand(Stand(...stand, before, open = None))
+  _ = opened()
+  _ = heard(3)
+  Test.assertEqual(
+    ["5 asked open", "5 caught up, but for the questions"],
+    inShort(State.get().heard).filter((one) -> one.startsWith("5"))
+  )
+  Test.assert(
+    !inShort(State.get().heard).any((one) -> one.contains("done") && one.contains("asked"))
+  )
+  Test.assertEqual(Ok(()), Claude.answer(tab, QuestionId("open"), Border.Allow(input = JsonNull)))
 }
 
 // It ended before deskd came, or just when it was asked: either way there is no answer, and its end

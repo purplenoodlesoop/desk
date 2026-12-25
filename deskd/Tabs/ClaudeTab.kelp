@@ -672,7 +672,7 @@ Transcript _upTo(Array<Kept> saved, Array<Heard> again, Bool isRunning, Instant 
 // asked.
 Set<QuestionId> _stillOpen(Array<Heard> again) {
   told = again.filterMap((heard) -> match heard.said {
-    CaughtUp(open) -> Some(open),
+    CaughtUp(open) -> open,
     else -> None
   })
   asked = again.filterMap((heard) -> match heard.said {
@@ -1205,6 +1205,8 @@ _outcome[_Working](Int number, Outcome outcome) {
   isNow = number == tab.number && _isOpen()
   match outcome {
     Opens(result) -> if number == tab.number && tab._isStarting() { _opens(result) },
+    // Also of a session that is refused, where it may say why.
+    Hears(Heard(said = Complained(text), ...)) if number == tab.number -> _hear(Complained(text)),
     Hears(heard) -> if isNow {
       _hears(heard)
     } else if number == tab.number && tab._isStarting() {
@@ -1384,7 +1386,9 @@ _hear[_Working](Said said) {
     ),
     Garbled(why) -> _missed("A line of Claude Code's could not be read: ${why}"),
     Lost(lines) -> _missed("${lines} lines of what Claude Code said were lost."),
-    CaughtUp(...) -> (),
+    CaughtUp(open) -> if open == None {
+      _note("Claude Code does not say which questions wait: all may that were heard")
+    },
     Unknown(kind, whole) -> {
       isIdle = Fields.text(whole, "state") == Some("idle")
       if kind.contains("session_state_changed") && isIdle {

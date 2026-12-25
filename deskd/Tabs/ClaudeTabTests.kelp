@@ -8,6 +8,7 @@ import Gate.Limit (Stop)
 import Layout.Workspace (Session)
 import Refusal (Refusal)
 import Std.Array
+import Std.Json (Json)
 import Std.Map (Map)
 import Std.Test
 import Std.Time
@@ -65,7 +66,7 @@ nothingIsSaidBeforeTheAccountIsAdmitted[Test]() {
   accounts.forEach(((account, isAdmitted)) -> [None, Some(Mark(4))].forEach((found) -> {
     opened = Ok(Opened(account, models = [], found))
     // One that was held first tells again what it said.
-    world = World(...Worlds.fresh(), opened).sends("hello").hears([CaughtUp(open = [])])
+    world = World(...Worlds.fresh(), opened).sends("hello").hears([CaughtUp(open = Some([]))])
     Test.assertEqual(if isAdmitted { ["hello"] } else { [] }, world.texts())
     Test.assertEqual(if isAdmitted { 0 } else { 1 }, world.closed)
     Test.assertEqual(!isAdmitted, world.state().failure != "")
@@ -455,7 +456,7 @@ aSessionThatWasHeldGoesOnByItself[Test]() {
     Worlds.began(Some("none"), "claude-opus-5-6"),
     Replied(Samples.reply("third", "third", [Text("third")])),
     Worlds.claude("m4", [Text("fourth")]),
-    CaughtUp(open = [])
+    CaughtUp(open = Some([]))
   ])
   Test.assertEqual(["owner: three", "Claude: third", "Claude: fourth"], again.inShort().slice(4, 9))
   Test.assertEqual((TurnStateWorking, []), (again.state().turn, again.texts()))
@@ -467,7 +468,9 @@ aSessionThatWasHeldGoesOnByItself[Test]() {
 aTurnThatEndedWhileDeskdWasAwayIsToldOf[Test]() {
   world = _restarted(True, Some(Mark(2)))
     .through([GoOn])
-    .hears([Worlds.claude("m4", [Text("fourth")]), Worlds.ended(Claude.Done), CaughtUp(open = [])])
+    .hears(
+      [Worlds.claude("m4", [Text("fourth")]), Worlds.ended(Claude.Done), CaughtUp(open = Some([]))]
+    )
   Test.assertEqual((TurnStateIdle, []), (world.state().turn, world.texts()))
   Test.assert(world.news.contains(TurnFinished))
   Test.assertEqual(Some(False), _lastRunning(world))
@@ -478,11 +481,49 @@ aTurnThatHadEndedBeforeIsNotToldOfAgain[Test]() {
   opened = Ok(Opened(account = Some(Worlds.subscription), models = [], found = Some(Mark(2))))
   start = World(...Worlds.world(Worlds.setup, idle, [], True), opened)
   writes = Writing(parent = None, written = Claude.MessageBegan(message = "m"))
-  again = start.through([Shown]).hears([writes, Worlds.ended(Claude.Done), CaughtUp(open = [])])
+  again =
+    start.through([Shown]).hears([writes, Worlds.ended(Claude.Done), CaughtUp(open = Some([]))])
   Test.assert(!again.news.contains(TurnFinished))
   Test.assertEqual(TurnStateIdle, again.state().turn)
   next = again.sends("more").hears([Worlds.ended(Claude.Done)])
   Test.assert(next.news.contains(TurnFinished))
+}
+
+// Of two questions that were heard again.
+aQuestionWaitsUnlessClaudeCodeSaysThatItDoesNot[Test]() {
+  asks = (String id) -> Claude.Asked(Question(
+    id = QuestionId(id),
+    tool = "Bash",
+    input = JsonNull,
+    toolUse = ToolUseId("use ${id}"),
+    title = None
+  ))
+  after = (Option<Array<String>> open) -> _restarted(True, Some(Mark(3)))
+    .through([GoOn])
+    .hears([asks("one"), asks("two"), CaughtUp(open = open.map((ids) -> ids.map(QuestionId)))])
+  waiting = (Option<Array<String>> open) -> after(open).tab.openQuestions()
+  Test.assertEqual([], waiting(Some([])))
+  Test.assertEqual([QuestionId("two")], waiting(Some(["two"])))
+  Test.assertEqual([QuestionId("one"), QuestionId("two")], waiting(None))
+  Test.assertEqual(TurnStateWaitingForYou, after(None).state().turn)
+  told = (Option<Array<String>> open) -> after(open).news
+    .filter((news) -> match news {
+      Noted(line) -> line.contains("does not say which questions wait"),
+      else -> False
+    })
+    .length()
+  Test.assertEqual((0, 1), (told(Some([])), told(None)))
+}
+
+whatClaudeCodeComplainsOfIsLoggedAlsoWhenItsSessionIsRefused[Test]() {
+  opened = Ok(Opened(account = None, models = [], found = None))
+  refused = World(...Worlds.fresh(), opened).sends("hello")
+  world = refused.hears([Complained("a key is set\n")])
+  Test.assertEqual(1, world.refusals.length())
+  Test.assert(world.news.any((news) -> match news {
+    Noted(line) -> line.endsWith("stderr: a key is set"),
+    else -> False
+  }))
 }
 
 aSessionAtRestIsStartedAgainByTheNextMessage[Test]() {

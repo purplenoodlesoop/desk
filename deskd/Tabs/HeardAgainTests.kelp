@@ -303,7 +303,13 @@ World _again(_Life life, Int from, Int inFile) {
   })
   ends =
     open.map((heard) -> Heard(...heard, mark = last)) ++
-    [Heard(mark = last, conversation = Some(_conversation), said = CaughtUp(open = questions))]
+    [
+      Heard(
+        mark = last,
+        conversation = Some(_conversation),
+        said = CaughtUp(open = Some(questions))
+      )
+    ]
   again = life.heard.slice(from, life.heard.length()) ++ ends
   start.through([Shown]).through(again.map((heard) -> Of(number = 1, outcome = Hears(heard))))
 }
