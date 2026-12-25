@@ -87,12 +87,15 @@ Option<Reported> byModels(Json answer) {
 
 /// The effort that a session runs at, and those that its model takes, as Kiro tells it in a
 /// notification of its own.
-type Reasoning(String effort, Array<String> efforts as "effortLevels")
+type Reasoning(String effort, Array<String> efforts)
+
+type _Told(String effort, Array<String> effortLevels)
 
 Option<Reasoning> reasoning(Json params) {
   match Fields.maybe(params, "reasoning") {
-    Some(Reasoning(effort = "", ...)) -> None,
-    else told -> told
+    Some(_Told(effort, effortLevels)) if effort != "" ->
+      Some(Reasoning(effort, efforts = effortLevels)),
+    else -> None
   }
 }
 

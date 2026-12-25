@@ -2,7 +2,7 @@
 // kept, and hears again what the agent has said behind the mark.
 
 import Agents.Registry (Spec)
-import Border.Agents (AgentSaid, ToolNews, ToolStatus, Update)
+import Border.Agents (AgentId, AgentSaid, ToolNews, ToolStatus, Update)
 import Conversation.Queue
 import Conversation.Samples
 import Desk.V1.Claude as Wire (Item)
@@ -115,10 +115,19 @@ Queue.Queue _queue(World world) {
 
 // The tab as it is after this moment, when the agent has said so much more while nobody was there.
 (Array<Wish>, World) _again(World then, Array<(Int, AgentSaid)> said) {
+  _againWith(then, said, (left) -> left.memory)
+}
+
+(Array<Wish>, World) _againWith(
+  World then,
+  Array<(Int, AgentSaid)> said,
+  Option<Memory> fn(World) remembered
+) {
   left = _follows(then, _step(then, then.tab, KeepIsDue))
-  mark = left.memory.fold(0, (_, one) -> one.mark)
+  memory = remembered(left)
+  mark = memory.fold(0, (_, one) -> one.mark)
   setup = Setup(...Worlds.setup, isKept = left.kept != [])
-  tab = AgentTab.new(setup, _stored(left), _queue(left), Queue.noDraft, left.memory)
+  tab = AgentTab.new(setup, _stored(left), _queue(left), Queue.noDraft, memory)
   returns = _follows(left, _step(left, tab, Return))
   behind = said.filter(((line, _)) -> line > mark)
   heard =
@@ -188,4 +197,17 @@ whereverDeskdStopsAnAgentsTabGoesOnAsIfItHadStayed[Test]() {
       if then.tab.isOpen() && !then.tab.isSaying() { _isAsIfItHadStayed(whole, then) }
     )
   })
+}
+
+anAgentWhoseRecordIsLostGoesOnWithItsTurn[Test]() {
+  then = Worlds.world(Worlds.spec, Plain("house/model"), Workspace.fresh, _script).sends("sw")
+  name = Asked.tabName(Worlds.setup.id)
+  (wishes, again) = _againWith(then, then.lines, (left) ->
+    Memory.found("?", name, _stored(left), [AgentId("${name} 1")], Time.fromUnix(0))
+  )
+  Test.assertEqual(([], []), _toAgent(wishes))
+  Test.assertEqual(Wire.TurnStateWorking, again.state().turn)
+  over = again.tells(TurnOver(request = 40, result = Ok(Agents.EndTurn)))
+  Test.assertEqual(Wire.TurnStateIdle, over.state().turn)
+  Test.assertEqual(then.starts, over.starts)
 }

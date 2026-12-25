@@ -28,6 +28,12 @@ kiro
   {"rest":150}
   {"say":"$arguments;"}
 
+kiro slowly
+  {"notify":"_kiro.dev/metadata","params":{"sessionId":"fake-session","reasoning":{"support":"alwaysOn","effort":"high","effortLevels":["low","high","max"]}}}
+  {"say":"I begin. "}
+  {"rest":35000}
+  {"say":"I am done."}
+
 live
   {"say":"$words $model $effort;"}
 

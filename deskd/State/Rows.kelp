@@ -10,7 +10,6 @@ import Status.Spend (Owner, Spend, Spends)
 import Std.Array
 import Std.Bytes (Bytes)
 import Std.Map (Map)
-import Tabs.Memory (Memory)
 
 type ProjectRow(
   ProjectId id,
@@ -96,7 +95,11 @@ type ItemRow(
 
 /// What deskd remembers of the agent that is held for the tab. An older deskd has no such table, and
 /// leaves it alone.
-type MemoryRow(TabId tabId as "tab_id", Document<Memory> memory)
+type MemoryRow(
+  TabId tabId as "tab_id",
+  /// JSON, which `Memory` reads, so that an unreadable one is alone with it.
+  String memory
+)
 
 Table<ProjectId, ProjectRow> projects = Sqlite.table("projects", (row) -> row.id)
 
