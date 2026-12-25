@@ -2,8 +2,9 @@
 
 import Engine.Claudes
 import Engine.Desk (Deciding, Desk, Work)
-import Engine.ForAgent as Agents
-import Engine.ForClaude as Claude
+import Border.Agents (Agents)
+import Engine.ForAgent
+import Engine.ForClaude
 import Engine.Order (Doing, Order, Outside)
 import Std.Chan
 import Std.Task
@@ -17,11 +18,13 @@ all[Deciding, Outside]() {
 
 _begin[Doing](Work work) {
   match work {
-    ForClaude(tab, wish) -> Claude.perform(tab, wish),
-    ForAgent(tab, wish) -> Agents.perform(tab, wish),
+    ForClaude(tab, wish) -> ForClaude.perform(tab, wish),
+    ForAgent(tab, wish) -> ForAgent.perform(tab, wish),
+    RefuseJudge(judge, question) ->
+      Order.start(() -> { _ = Agents.answer(judge, question, Agents.NotChosen) }),
     AskLimits(rest) -> Order.start(() -> {
       Clock.sleep(rest)
-      Claude.askLimits()
+      ForClaude.askLimits()
     }),
     AwaitReset(rest, reset) -> Order.start(() -> {
       Clock.sleep(rest)

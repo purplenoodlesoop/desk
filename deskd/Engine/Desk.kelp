@@ -3,6 +3,7 @@
 /// order, and `Engine.Doing` does it.
 
 import Agents.Registry (Known)
+import Border.Agents (AgentId, PermissionId)
 import Border.Claude (Model)
 import Border.Tab (TabId)
 import Desk.V1.Events as Events (Kind)
@@ -94,6 +95,8 @@ type Caller(TabId tab, Chan<(Result<Refusal, Answer>, Int)> answers)
 type Work =
   | ForClaude(TabId tab, ClaudeTab.Wish wish)
   | ForAgent(TabId tab, AgentTab.Wish wish)
+  /// A judge only reads what it is given, and may do nothing itself.
+  | RefuseJudge(AgentId judge, PermissionId question)
   /// Asks for the limits, after a while.
   | AskLimits(Duration rest)
   /// The limit resets after this long.
