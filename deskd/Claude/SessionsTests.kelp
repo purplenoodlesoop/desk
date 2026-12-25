@@ -3,11 +3,11 @@
 import Border.Claude as Border (Answer, Claude, ClaudeError, ConversationId, Heard, Mark, Opened, Opening, Picture, QuestionId, Said, Saying, Session)
 import Border.Tab (TabId)
 import Claude.Sessions
-import Claude.Ways (Ways)
 import Conversation.Fields
 import Holder.Lines as Holding (End)
 import Holder.Programs as Held (News)
 import Holder.Talk as Talking (Asked, Talk)
+import Holder.Ways (Ways)
 import Std.Array
 import Std.Bytes (Bytes)
 import Std.Chan (Chan)
@@ -72,8 +72,8 @@ withStand[Test, Go, Async](Stand stand, fn[Claude, Testing]() action) {
 
 _standing[Test, Go, Async, Clock](Stand stand, fn[Claude, Testing]() action) {
   _ = runState(stand, () -> Task.scope(() -> match _speaking(action) {
-    Ways.held() -> if State.get().before == [] { [] } else { [TabId("a")] },
-    Ways.to(_, _) -> {
+    Ways.held() -> if State.get().before == [] { [] } else { ["a"] },
+    Ways.to(_, _, _) -> {
       talk = Talk(asks = Chan.make(64), news = Chan.make(1024))
       isFound = State.get().before != []
       State.update((one) -> Stand(...one, talk = Some(talk), last = 0, started = one.started + 1))

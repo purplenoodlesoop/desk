@@ -2,6 +2,7 @@
 
 import Agents.Judge (Judges)
 import Border.Claude (Claude)
+import Border.Agents (Agents)
 import Border.Tab (TabId)
 import Border.Terminals (Terminals)
 import Conversation.Queue (PictureKey)
@@ -18,17 +19,19 @@ import Host.Machine (Machine)
 import Host.Pictures (Pictures)
 import Journal (Journal)
 import Layout.Workspace (Tab)
+import Lib.Sqlite
 import Refusal (Refusal)
 import State.Store (Store)
 import Std.Array
 import Std.Chan
-import Std.Map
+import Std.Map (Map)
 import Std.Set (Set)
 import Std.Task (Crash)
 import Std.Time (Clock, Duration)
 import Tabs.AgentTab
 import Tabs.Asked as Asking
 import Tabs.ClaudeTab
+import Tabs.Memory (Memory)
 
 /// All that deskd does while it runs.
 type Living = [Deciding, Outside, Terminals]
@@ -102,14 +105,16 @@ _takeUp[Living]() {
   workspace = Desk.workspace()
   there = Set.fromArray(workspace.tabs().map((tab) -> tab.id))
   held.difference(there).toArray().forEach((id) -> Claude.close(Claude.OfTab(id)))
-  cut = Rest.cut(workspace.tabs())
+  memories = _heldAgents(there)
+  cut = Rest.cut(workspace.tabs()).filter((id) -> !memories.contains(id))
   Desk.alone(() -> {
     workspace.projects.forEach((project) -> project.tabs.forEach((tab) -> {
       Claudes.add(tab, project, held.contains(tab.id))
-      AgentTabs.add(tab, project)
+      AgentTabs.add(tab, project, memories.get(tab.id))
       Shells.add(tab, project, None)
     }))
     held.toArray().forEach((id) -> Claudes.step(id, ClaudeTab.Shown))
+    memories.keys().forEach((id) -> AgentTabs.step(id, AgentTab.Return))
     cut.forEach((id) -> {
       Claudes.step(id, ClaudeTab.GoOn)
       AgentTabs.step(id, AgentTab.GoOn)
@@ -119,14 +124,32 @@ _takeUp[Living]() {
     Ok(shells) -> shells.filter((id) -> !there.contains(id)).forEach((id) -> Terminals.close(id)),
     Err(Terminals.Unheld(why)) -> Journal.write("background task failed: ${why}")
   }
-  _ = Task.timeout(Time.seconds(30), () -> _haveGoneOn(cut))
+  _ = Task.timeout(Time.seconds(30), () -> _haveGoneOn(cut ++ memories.keys()))
+}
+
+// What is remembered of the agents that are held. One of which nothing is known was only starting, or
+// its tab is gone, and it ends.
+Map<TabId, Memory> _heldAgents[Living](Set<TabId> there) {
+  held = Agents.held()
+  memories = match Store.memories() {
+    Ok(all) -> all.filter((tab, memory) ->
+      there.contains(tab) && memory.running.any((one) -> held.contains(one.agent))
+    ),
+    Err(error) -> {
+      Journal.write("background task failed: ${Sqlite.errorMessage(error)}")
+      Empty.empty()
+    }
+  }
+  known = memories.values().filterMap((memory) -> memory.running.map((one) -> one.agent))
+  held.filter((agent) -> !known.contains(agent)).forEach((agent) -> Agents.stop(agent))
+  memories
 }
 
 _haveGoneOn[State<Desk>, Async](Array<TabId> tabs) {
   desk = Desk.now()
   isWaiting = tabs.any((id) ->
     desk.claudes.get(id).any((tab) -> tab.isToGoOn()) ||
-    desk.agentTabs.get(id).any((tab) -> tab.isToGoOn())
+    desk.agentTabs.get(id).any((tab) -> tab.isToGoOn() || tab.isReturning())
   )
   if isWaiting {
     Task.sleep(Time.milliseconds(20))
@@ -171,20 +194,10 @@ restIdle[Deciding]() {
   })
 }
 
-/// Whether deskd may stop now for a newer one that takes up the sessions which are held. Claude's
-/// sessions and the shells go on without deskd; only another agent ends with it.
-Bool mayUpdate[State<Desk>]() {
-  _isAtRest(Desk.now().agentTabs.keys())
-}
-
 /// Whether no tab has work that would be cut if every session ended now.
 Bool isAtRest[State<Desk>]() {
   desk = Desk.now()
-  _isAtRest(desk.claudes.keys() ++ desk.agentTabs.keys() ++ desk.signals.keys())
-}
-
-Bool _isAtRest[State<Desk>](Array<TabId> tabs) {
-  desk = Desk.now()
+  tabs = desk.claudes.keys() ++ desk.agentTabs.keys() ++ desk.signals.keys()
   Rest.isAtRest(tabs.map((id) -> Busy(
     isFinished =
       desk.stored.workspace.tab(id).any((tab) -> Rest.isPrograms(tab) && Rest.isHidden(tab)),
@@ -196,20 +209,20 @@ Bool _isAtRest[State<Desk>](Array<TabId> tabs) {
   )))
 }
 
-/// Ends every session that is held. Its conversation stays.
-endSessions[Claude]() {
-  match Claude.held() {
-    Ok(tabs) -> tabs.forEach((id) -> Claude.close(Claude.OfTab(id))),
-    Err(_) -> ()
-  }
-}
-
-// Sessions and shells go on without deskd. An agent ends with it, and what it has said is kept. Nobody
-// hears that a turn has ended, for it has not.
+// Sessions, agents and shells go on without deskd. What an agent has said is kept, and what is on its way
+// to one still arrives. Nobody hears that a turn has ended, for it has not.
 _leave[Living]() {
   Desk.alone(() -> {
     State.update((desk) -> Desk(...desk, isStopping = True))
     Desk.now().agentTabs.keys().forEach((id) -> AgentTabs.step(id, AgentTab.KeepIsDue))
   })
+  _ = Task.timeout(Time.seconds(1), _isSaid)
   Judges.rest()
+}
+
+_isSaid[State<Desk>, Async]() {
+  if Desk.now().agentTabs.any((tab) -> tab.isSaying()) {
+    Task.sleep(Time.milliseconds(10))
+    _isSaid()
+  }
 }

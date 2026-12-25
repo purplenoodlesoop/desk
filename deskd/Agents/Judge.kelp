@@ -271,7 +271,8 @@ AgentId _running[_Judging, Fail<AgentError>, r](_Court<r> court) {
         program,
         arguments = spec.args ++ court.model.args,
         folder = court.folder,
-        environment = court.environment
+        environment = court.environment,
+        isHeld = False
       )
       _ = Agents.start(agent, launch).orRaise()
       State.update((bench) -> _Bench(running = bench.running.insert(spec.id, agent)))

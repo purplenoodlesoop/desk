@@ -20,6 +20,7 @@ import Std.String
 import Std.Time (Clock)
 import Tabs.AgentTab (AgentTab, Around, Input, Outcome, Setup, Wish)
 import Tabs.Asked (CallId, News, Request)
+import Tabs.Memory (Memory)
 
 /// What the agent does with a prompt, one after another.
 type Deed =
@@ -59,6 +60,19 @@ type World(
   Bool isAllowing,
   Array<Action> judged,
   Array<Item> kept,
+  Option<Memory> memory,
+  /// What the agent has said, with how often it had been spoken to then.
+  Array<(Int, AgentSaid)> lines,
+  Array<Int> spokenTo,
+  Int fed,
+  /// The lines whose questions have an answer.
+  Array<Int> replied,
+  /// The last line that the tab has heard.
+  Int heardTo,
+  /// Every state that the tab was in.
+  Array<Moment> moments,
+  /// The number of the prompt that runs.
+  Int request,
   /// The machine's processes, and those that were ended.
   Array<Process> processes,
   Array<Int> ended,
@@ -67,6 +81,9 @@ type World(
   Array<News> news,
   Int stopped
 )
+
+/// The world after an input. deskd may stop here.
+type Moment(World world)
 
 Spec spec = Spec(
   id = "fake",
@@ -88,12 +105,12 @@ Spec spec = Spec(
 JudgeModel judge =
   JudgeModel(name = "Haiku", model = "small", effort = "low", args = [], notes = [".notes"])
 
-Setup _setup =
+Setup setup =
   Setup(id = TabId("tab"), folder = "/work", instructions = None, agent = "fake", isKept = False)
 
 World world(Spec spec, Models models, Session session, Array<Deed> fn(World, String) script) {
   World(
-    tab = AgentTab.new(_setup, session, [], Queue.noDraft),
+    tab = AgentTab.new(setup, session, [], Queue.noDraft, None),
     agent = Known(spec, path = Some("/bin/fake")),
     models,
     script,
@@ -109,6 +126,14 @@ World world(Spec spec, Models models, Session session, Array<Deed> fn(World, Str
     isAllowing = True,
     judged = [],
     kept = [],
+    memory = None,
+    lines = [],
+    spokenTo = [],
+    fed = 0,
+    replied = [],
+    heardTo = 0,
+    moments = [],
+    request = 0,
     processes = [],
     ended = [],
     answers = [],
@@ -120,7 +145,7 @@ World world(Spec spec, Models models, Session session, Array<Deed> fn(World, Str
 
 /// The same tab with other settings.
 World with(World world, Session session, Setup fn(Setup) change) {
-  World(...world, tab = AgentTab.new(change(_setup), session, [], Queue.noDraft))
+  World(...world, tab = AgentTab.new(change(setup), session, [], Queue.noDraft, None))
 }
 
 World through(World world, Array<Input> inputs) {
@@ -131,11 +156,26 @@ World through(World world, Array<Input> inputs) {
         with world._around()
         world.tab.step(input)
       }
-      (after, follow) = wishes.fold((World(...world, tab), []), ((before, more), wish) -> {
+      heardTo = match input {
+        Of(outcome = Hears(line, ...), ...) -> line,
+        else -> world.heardTo
+      }
+      (after, follow) = wishes.fold((World(...world, tab, heardTo), []), ((before, more), wish) -> {
         (next, outcome) = before._done(wish)
         (next, more ++ outcome)
       })
-      through(after, rest ++ follow)
+      ahead = rest ++ follow
+      // The owner's word to end a turn is a call of deskd's own, which it still waits for.
+      isEnding = ahead.any((one) -> match one {
+        Of(outcome = TurnIsEnding(...), ...) -> True,
+        else -> False
+      })
+      moments = if isEnding {
+        after.moments
+      } else {
+        after.moments ++ [Moment(world = World(...after, moments = []))]
+      }
+      through(World(...after, moments), ahead)
     }
   }
 }
@@ -166,17 +206,21 @@ Input _of(World world, Outcome outcome) {
       )
       (World(...world, kept), [])
     },
+    Remember(memory) -> (World(...world, memory), []),
+    Forget(...) | Join(...) -> (world, []),
     Prepare -> (world, [ReadyTo(environment = Empty.empty())]),
     Begin(plan, ...) -> world._begins(plan),
-    AgentTab.Prompt(instructions, text, ...) -> {
+    AgentTab.Prompt(request, instructions, text, ...) -> {
       parts = instructions.fold([], (_, one) -> [one]) ++ [text]
-      told = World(...world, prompts = world.prompts ++ [parts])
-      World(...told, deeds = world.script(told, text))._play()
+      told = World(...world, prompts = world.prompts ++ [parts], request, fed = world.fed + 1)
+      (after, more) = World(...told, deeds = world.script(told, text))._play()
+      (after, [world._of(IsSent(request, result = Ok(())))] ++ more)
     },
-    AgentTab.EndTurn(call, ...) -> (
-      World(...world, deeds = []),
-      [world._of(TurnIsEnding(call, result = Ok(()))), world._of(TurnIsOver(Ok(Cancelled)))]
-    ),
+    AgentTab.EndTurn(call, ...) -> {
+      told = World(...world, deeds = [], fed = world.fed + 1)
+      (after, over) = told._hear(told._isOver(Ok(Cancelled)))
+      (after, [world._of(TurnIsEnding(call, result = Ok(()))), over])
+    },
     Choose(choice, value, ...) -> {
       next = if choice == "model" {
         World(...world, model = value, effort = "medium")
@@ -185,7 +229,11 @@ Input _of(World world, Outcome outcome) {
       }
       (next, [next._of(IsChosen(Ok(next._choices())))])
     },
-    Reply(answer, ...) -> world._isAnswered(answer),
+    Reply(line, answer, ...) -> {
+      (after, more) =
+        World(...world, fed = world.fed + 1, replied = world.replied ++ [line])._isAnswered(answer)
+      (after, [world._of(IsAnswered(line))] ++ more)
+    },
     Judge(question, action, ...) -> {
       verdict = Verdict(isAllowed = world.isAllowing, reason = "it said so.")
       (World(...world, judged = world.judged ++ [action]), [world._of(IsJudged(question, verdict))])
@@ -195,12 +243,24 @@ Input _of(World world, Outcome outcome) {
     After(input = Of(outcome = ModelsAreDue, ...), ...) -> match world.models {
       Live(isLate = True) -> {
         update = Updated(session = _session, update = ChoicesChanged(world._live()))
-        (world, [world._of(Hears(update))])
+        (after, heard) = world._hear(update)
+        (after, [heard])
       },
       else -> (world, [])
     },
     End(processes) -> (World(...world, ended = world.ended ++ processes), []),
     After(...) | Look -> (world, [])
+  }
+}
+
+/// What is kept of it, whoever goes on.
+World keeps(World world, Wish wish) {
+  match wish {
+    Tell(_) | Keep(_) | Remember(_) -> {
+      (after, _) = world._done(wish)
+      after
+    },
+    else -> world
   }
 }
 
@@ -213,7 +273,8 @@ AgentSessionId _session = AgentSessionId("fake-session")
     session = AgentSession(id = _session, choices = world._choices(), whole = world._whole(plan)),
     before
   )
-  next = World(...world, starts = world.starts ++ [plan.launch.arguments])
+  next =
+    World(...world, starts = world.starts ++ [plan.launch.arguments], lines = [], spokenTo = [])
   result = match (world.refusal, plan.previous) {
     (Some(why), _) -> Err(why),
     (None, None) -> Ok(begun(plan.agent, WasNone)),
@@ -275,32 +336,48 @@ Json _whole(World world, Plan plan) {
   }
 }
 
+/// The agent says a line, which is for its tab.
+(World, Input) _hear(World world, AgentSaid said) {
+  line = world.lines.length() + 1
+  heard = world._of(Hears(line, said))
+  spoken =
+    World(...world, lines = world.lines ++ [(line, said)], spokenTo = world.spokenTo ++ [world.fed])
+  (spoken, heard)
+}
+
+AgentSaid _isOver(World world, Result<AgentError, StopReason> result) {
+  TurnOver(request = world.request, result)
+}
+
 // Goes on with the script until somebody has to answer.
 (World, Array<Input>) _play(World world) {
   match world.deeds {
-    [] -> (world, [world._of(TurnIsOver(Ok(Agents.EndTurn)))]),
+    [] -> world._ends(Ok(Agents.EndTurn)),
     [deed, ...rest] -> {
       next = World(...world, deeds = rest)
       match deed {
         Tells(update) -> {
-          (after, more) = next._play()
-          (after, [world._of(Hears(Updated(session = _session, update)))] ++ more)
+          (told, heard) = next._hear(Updated(session = _session, update))
+          (after, more) = told._play()
+          (after, [heard] ++ more)
         },
         Waits -> (next, []),
-        Fails(error) -> (World(...next, deeds = []), [world._of(TurnIsOver(Err(error)))]),
+        Fails(error) -> World(...next, deeds = [])._ends(Err(error)),
         Wants(use, title, file) -> {
           question = _question(use, title, file)
-          (
-            World(...next, asked = Some(question)),
-            [
-              world._of(Hears(Updated(session = _session, update = ToolTold(question.tool)))),
-              world._of(Hears(PermissionAsked(question)))
-            ]
-          )
+          asks = World(...next, asked = Some(question))
+          (told, tool) = asks._hear(Updated(session = _session, update = ToolTold(question.tool)))
+          (after, asked) = told._hear(PermissionAsked(question))
+          (after, [tool, asked])
         }
       }
     }
   }
+}
+
+(World, Array<Input>) _ends(World world, Result<AgentError, StopReason> result) {
+  (after, heard) = world._hear(world._isOver(result))
+  (after, [heard])
 }
 
 PermissionQuestion _question(String use, String title, Option<String> file) {
@@ -424,4 +501,15 @@ Array<(Bool, Bool, String, String)> permissions(World world) {
         Some((one.answered, one.allowed, one.toolName, one.summary)),
       else -> None
     })
+}
+
+/// The agent says this now.
+World tells(World world, AgentSaid said) {
+  (after, heard) = world._hear(said)
+  after.through([heard])
+}
+
+/// The turn that runs ends so.
+World over(World world, Result<AgentError, StopReason> result) {
+  world.tells(world._isOver(result))
 }

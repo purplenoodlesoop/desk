@@ -42,6 +42,10 @@ a _agents[State<_Office>, State<Heard>, Async, r](
   a fn[Agents, State<_Office>, State<Heard>, Async, r]() action
 ) {
   match action() {
+    Agents.begin(_, _, _, _) -> unreachable("a judge is waited for"),
+    Agents.held() -> [],
+    Agents.takeUp(_, _) -> (),
+    Agents.done(_, _) -> (),
     Agents.start(_, _) -> {
       _count((office) -> _Office(...office, starts = office.starts + 1))
       Ok(Agent(process = 1, canLoad = False, takesImages = False))

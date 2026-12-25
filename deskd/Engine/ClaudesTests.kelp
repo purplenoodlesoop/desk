@@ -74,6 +74,8 @@ a _deciding[Async, r](a fn[Deciding, r]() action) {
 a _stored[r](a fn[Store, Journal, r]() action) {
   match action() {
     Store.load() -> unreachable("it is loaded"),
+    Store.memories() -> Ok(Empty.empty()),
+    Store.remember(_, _) -> Ok(()),
     Store.save(_) -> Ok(()),
     Store.conversations() -> Ok(Empty.empty()),
     Store.conversation(_) -> Ok([]),

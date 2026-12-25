@@ -68,10 +68,10 @@ let
       '';
 
   # A deskd that runs sees by where lib/deskd leads that another one is
-  # installed, and by lib/deskd/sessions that the next one finds the sessions
-  # that are held. It starts the desk-shells beside it.
-  packageWith =
-    holdsSessions:
+  # installed. It starts the desk-shells beside it. One from before 26 December
+  # 2026 looks for lib/deskd/sessions too, and ends what is held where it is
+  # missing.
+  package =
     pkgs.runCommandLocal "deskd"
       {
         nativeBuildInputs = [ pkgs.makeWrapper ];
@@ -83,20 +83,17 @@ let
       }
       ''
         mkdir -p $out/bin $out/lib/deskd
-        ${lib.optionalString holdsSessions "touch $out/lib/deskd/sessions"}
+        touch $out/lib/deskd/sessions
         cp ${programs.deskd}/bin/deskd ${programs.desk-shells}/bin/desk-shells $out/bin/
         chmod u+w $out/bin/*
         ${lib.optionalString isDarwin "wrapProgram $out/bin/deskd --set DESK_EMOJI_TOOL ${emojiTool}"}
       '';
-  package = packageWith true;
 
-  # For the story of an update: the same twice more, elsewhere, and one from
-  # before sessions were held.
+  # For the story of an update: the same twice more, elsewhere.
   updates = [
     package
     (package.overrideAttrs { name = "deskd-second"; })
     (package.overrideAttrs { name = "deskd-third"; })
-    (packageWith false)
   ];
 
   stories = map (lib.removeSuffix ".story") (
@@ -117,6 +114,7 @@ let
       }
       ''
         export TMPDIR=$(mktemp -d /tmp/story.XXXXXX) PATH=$PATH:$STORY_PATH
+        trap 'rm -rf "$TMPDIR"' EXIT
         ${programs.stories}/bin/stories live ${../deskd/Stories}/${story}.story ${../deskd/Stories} ${lib.concatStringsSep " " updates} > told
         diff -u ${../deskd/Stories}/${story}.story told || {
           echo "deskd tells it otherwise. When that is right: nix run .#deskd-stories -- ${story}"

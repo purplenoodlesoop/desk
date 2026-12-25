@@ -1,0 +1,191 @@
+// deskd stops at any place in the life of an agent's tab, and another one takes it up: it reads what is
+// kept, and hears again what the agent has said behind the mark.
+
+import Agents.Registry (Spec)
+import Border.Agents (AgentSaid, ToolNews, ToolStatus, Update)
+import Conversation.Queue
+import Conversation.Samples
+import Desk.V1.Claude as Wire (Item)
+import Layout.Workspace (Session)
+import Std.Array
+import Std.Map (Map)
+import Std.Random (Random)
+import Std.Set
+import Std.String
+import Std.Test (Arbitrary, Generator)
+import Std.Time (Clock)
+import Tabs.AgentTab (AgentTab, Around, Input, Outcome, Setup, Wish)
+import Tabs.AgentTabWorld as Worlds (Deed, Models, Moment, World)
+import Tabs.Asked (Decision, News, Request)
+import Tabs.Memory (Memory)
+
+// What the agent does in its turns, and what the owner does meanwhile.
+type _Does = _Speaks | _UsesTool | _Asks | _Plans | _WaitsLong
+
+type _Owner = _Sends(Array<_Does> turn) | _Allows | _Denies | _Interrupts | _KeepsNow
+
+Deed _deed(_Does does, Int place) {
+  match does {
+    _Speaks -> Tells(Worlds.says("word ${place} ")),
+    _UsesTool -> Tells(ToolTold(ToolNews(
+      ...Worlds.news("use ${place % 3}"),
+      title = Some("look ${place}"),
+      status = Some(if place % 2 == 0 { ToolPending } else { ToolCompleted })
+    ))),
+    _Asks -> Wants(use = "ask ${place}", title = "rm ${place}", file = None),
+    _Plans -> Tells(Noticed(title = "news ${place}", description = None)),
+    _WaitsLong -> Worlds.Waits
+  }
+}
+
+// The turn of a message stands in its text.
+String _written(Array<_Does> turn) {
+  String.join(
+    turn.map((does) -> match does {
+      _Speaks -> "s",
+      _UsesTool -> "u",
+      _Asks -> "a",
+      _Plans -> "p",
+      _WaitsLong -> "w"
+    }),
+    ""
+  )
+}
+
+Array<Deed> _script(World world, String text) {
+  first = world.prompts.length() * 10
+  text
+    .toArray()
+    .indexed()
+    .map(((index, letter)) -> _deed(
+      match letter {
+        's' -> _Speaks,
+        'u' -> _UsesTool,
+        'a' -> _Asks,
+        'p' -> _Plans,
+        else -> _WaitsLong
+      },
+      first + index
+    ))
+}
+
+World _on(World world, _Owner owner) {
+  settles = (Decision decision) -> world
+    .items()
+    .find((item) -> match item.content {
+      Some(Wire.Permission(permission)) -> !permission.answered,
+      else -> False
+    })
+    .fold(world, (_, item) -> world.asks(Settle(request = item.id, decision)))
+  match owner {
+    _Sends(turn) -> world.sends(_written(turn)),
+    _Allows -> settles(Allowed),
+    _Denies -> settles(Denied(message = "no")),
+    _Interrupts -> world.asks(Interrupt),
+    _KeepsNow -> world.through([KeepIsDue])
+  }
+}
+
+(Array<Wish>, AgentTab) _step(World world, AgentTab tab, Input input) {
+  Random.runSeeded(99, () -> Time.fromUnix(0).runClockFrom(() -> match tab.step(input) {
+    Around.agent() -> Some(world.agent),
+    Around.home() -> "/home/me",
+    Around.kept() -> world.kept
+  }))
+}
+
+World _follows(World world, (Array<Wish>, AgentTab) stepped) {
+  (wishes, tab) = stepped
+  wishes.fold(World(...world, tab), (before, wish) -> before.keeps(wish))
+}
+
+Session _stored(World world) {
+  world.news.fold(Workspace.fresh, (before, news) -> match news {
+    SessionIs(session) -> session,
+    else -> before
+  })
+}
+
+Queue.Queue _queue(World world) {
+  world.news.fold([], (before, news) -> match news {
+    QueueIs(queue) -> queue,
+    else -> before
+  })
+}
+
+// The tab as it is after this moment, when the agent has said so much more while nobody was there.
+(Array<Wish>, World) _again(World then, Array<(Int, AgentSaid)> said) {
+  left = _follows(then, _step(then, then.tab, KeepIsDue))
+  mark = left.memory.fold(0, (_, one) -> one.mark)
+  setup = Setup(...Worlds.setup, isKept = left.kept != [])
+  tab = AgentTab.new(setup, _stored(left), _queue(left), Queue.noDraft, left.memory)
+  returns = _follows(left, _step(left, tab, Return))
+  behind = said.filter(((line, _)) -> line > mark)
+  heard =
+    Of(number = then.starts.length(), outcome = Hears(line = said.length(), said = WasSaid(behind)))
+  (wishes, after) = _step(returns, returns.tab, heard)
+  (wishes, _follows(returns, (wishes, after)))
+}
+
+// What the agent is told by these wishes: the lines that are answered, and the messages.
+(Array<Int>, Array<String>) _toAgent(Array<Wish> wishes) {
+  (
+    wishes.filterMap((wish) -> match wish {
+      Reply(line, ...) -> Some(line),
+      else -> None
+    }),
+    wishes.filterMap((wish) -> match wish {
+      AgentTab.Prompt(text, ...) -> Some(text),
+      else -> None
+    })
+  )
+}
+
+// What deskd itself writes has another id each time.
+Array<String> _shown(World world) {
+  world
+    .items()
+    .map((item) -> {
+      short = Samples.inShort(item)
+      if item.id.contains(":") || short.contains("tool:") { "${item.id} ${short}" } else { short }
+    })
+}
+
+// Those that the same tab would have, had deskd stayed: it heard just as much and was told no more.
+_isAsIfItHadStayed[Test](World whole, World then) {
+  // Until somebody speaks to the agent it says what it was going to say.
+  said =
+    whole.lines.zip(whole.spokenTo).filter(((_, fed)) -> fed <= then.fed).map(((line, _)) -> line)
+  stayed = if then.heardTo == said.length() {
+    Some(then)
+  } else {
+    whole.moments
+      .map((Moment(world)) -> world)
+      .find((world) -> world.starts == then.starts && world.heardTo == said.length())
+  }
+  (wishes, again) = _again(then, said)
+  stayed.forEach((world) -> {
+    Test.assertEqual(_shown(world), _shown(again))
+    (one, other) = (world.state(), again.state())
+    Test.assertEqual((one.turn, one.queue, one.tasks), (other.turn, other.queue, other.tasks))
+  })
+  // Nothing is answered twice, and nothing is sent but what is queued.
+  (answered, sent) = _toAgent(wishes)
+  Test.assertEqual([], answered.filter((line) -> then.replied.contains(line)))
+  queued = _queue(then).slice(0, 1).map((one) -> one.text)
+  Test.assert(sent == [] || sent == queued)
+}
+
+whereverDeskdStopsAnAgentsTabGoesOnAsIfItHadStayed[Test]() {
+  Test.forAllWith(60, ((Array<_Owner>, Bool) life) -> {
+    (owners, isJudged) = life
+    spec = if isJudged { Spec(...Worlds.spec, judge = Some(Worlds.judge)) } else { Worlds.spec }
+    session =
+      Session(...Workspace.fresh, permissionMode = if isJudged { Some("auto") } else { None })
+    start = Worlds.world(spec, Plain("house/model"), session, _script)
+    whole = ([_Sends(turn = [_Speaks])] ++ owners.slice(0, 8)).fold(start, _on)
+    whole.moments.forEach((Moment(world = then)) ->
+      if then.tab.isOpen() && !then.tab.isSaying() { _isAsIfItHadStayed(whole, then) }
+    )
+  })
+}
