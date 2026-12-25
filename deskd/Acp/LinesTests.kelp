@@ -75,6 +75,11 @@ updatesAreReadWithWhatIsNotKnown[Test]() {
     Some(ContextUsed(used = 5, most = 10)),
     _update("{\"sessionUpdate\":\"usage_update\",\"used\":5,\"size\":10,\"cost\":null}")
   )
+  // A whole number may be written with a point.
+  Test.assertEqual(
+    Some(ContextUsed(used = 5, most = 10)),
+    _update("{\"sessionUpdate\":\"usage_update\",\"used\":5.0,\"size\":10.0}")
+  )
   Test.assertEqual(
     Some(Noticed(title = "Careful", description = None)),
     _update("{\"sessionUpdate\":\"notice\",\"severity\":\"info\",\"title\":\"Careful\"}")
