@@ -30,6 +30,14 @@ type AgentError =
   /// It did not answer in time. Only `start` and `open` have a limit, of a minute.
   | AgentSilent
 
+/// One line for people.
+String errorMessage(AgentError error) {
+  match error {
+    AgentGone(why) | SignInNeeded(why) | AgentRefused(message = why, ...) -> why,
+    AgentSilent -> "it did not answer in time"
+  }
+}
+
 effect Agents {
   /// Starts the agent and tells it who asks.
   Result<AgentError, Agent> start(AgentId agent, Launch launch),

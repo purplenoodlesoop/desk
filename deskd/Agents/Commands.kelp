@@ -1,0 +1,129 @@
+/// The commands that an agent has left running. It need not tell of them: the machine's list of
+/// processes shows them under its own.
+
+import Border.Claude (TaskId)
+import Conversation.Runs (Run)
+import Desk.V1.Claude as Wire (RunKind, RunStatus)
+import Std.Array
+import Std.Int
+import Std.String
+import Std.Time (Duration, Instant)
+
+type Process(Int id, Int parent, Duration age, String command)
+
+/// The lines of `ps -axo pid=,ppid=,etime=,command=`.
+Array<Process> parse(String lines) {
+  lines.split("\n").filterMap((line) -> {
+    (id, afterId) = _word(line)
+    (parent, afterParent) = _word(afterId)
+    (age, command) = _word(afterParent)
+    match (Int.parse(id), Int.parse(parent), _age(age)) {
+      (Some(own), Some(above), Some(old)) if command != "" ->
+        Some(Process(id = own, parent = above, age = old, command)),
+      else -> None
+    }
+  })
+}
+
+// The first word, and what stands after it.
+(String, String) _word(String text) {
+  (word, rest) = text.trim().splitOnce(" ").getOr((text.trim(), ""))
+  (word, rest.trim())
+}
+
+// `[[days-]hours:]minutes:seconds`
+Option<Duration> _age(String text) {
+  (days, clock) = text.splitOnce("-").getOr(("0", text))
+  Option<Array<Int>> parts = ([days] ++ clock.split(":")).traverse(Int.parse)
+  match parts {
+    Some([day, hour, minute, second]) ->
+      Some(Time.seconds(((day * 24 + hour) * 60 + minute) * 60 + second)),
+    Some([day, minute, second]) -> Some(Time.seconds((day * 24 * 60 + minute) * 60 + second)),
+    else -> None
+  }
+}
+
+/// The commands under the process: what the outermost shells among those below it were given to run.
+Array<Run> under(Array<Process> processes, Int root, Instant now) {
+  processes
+    .filter((process) -> process.parent == root)
+    .flatMap((process) -> match _given(process.command) {
+      Some(command) -> [_run(process, command, now)],
+      None -> under(processes, process.id, now)
+    })
+}
+
+// What a shell is to run, `bash -c`.
+Option<String> _given(String command) {
+  (program, rest) = _word(command)
+  (flag, given) = _word(rest)
+  name = program.split("/").last().getOr("")
+  isShell = ["sh", "bash", "zsh", "dash", "ksh"].contains(name)
+  letters = flag.stripPrefix("-").getOr("")
+  isGiven = letters.endsWith("c") && letters.toArray().all((letter) -> letter >= 'a' && letter <= 'z')
+  if isShell && isGiven && given != "" { Some(given) } else { None }
+}
+
+String _prefix = "proc:"
+
+Run _run(Process process, String command, Instant now) {
+  Run(
+    id = TaskId("${_prefix}${process.id}"),
+    toolUse = None,
+    kind = RunKindShell,
+    description = command,
+    agent = "",
+    command,
+    isInBackground = True,
+    status = RunStatusRunning,
+    startedAt = now.add(Time.nanoseconds(-process.age.toNanoseconds())),
+    endedAt = None,
+    tokens = 0,
+    toolUses = 0,
+    lastTool = "",
+    lastSummary = "",
+    summary = "",
+    error = "",
+    parent = None,
+    outputFile = ""
+  )
+}
+
+/// The process of a run.
+Option<Int> processOf(String run) {
+  run.stripPrefix(_prefix).flatMap(Int.parse)
+}
+
+/// All that ends with the process: those below it, the deepest first, and itself.
+Array<Int> tree(Array<Process> processes, Int id) {
+  below = processes.filter((process) -> process.parent == id)
+  below.flatMap((process) -> tree(processes, process.id)) ++ [id]
+}
+
+theCommandsOfAnAgentAreFoundUnderIt[Test]() {
+  processes = parse(
+    """
+        1     0 16-17:29:18 /sbin/launchd
+    74202     1 50:00 node deskd
+    74288 74202 49:55 opencode acp
+    74289 74288 49:55 .opencode-wrapped serve --stdio --port 0
+    77279 74289 35:28 opencode-pty daemon --runtime-dir /tmp/x
+    86830 77279 05:06 bash -c maigret baldr --html --csv -fo ./reports 2>&1 | tail -40
+    86864 86830 04:54 /mi-vetting/.venv/bin/python3 /mi-vetting/.venv/bin/maigret baldr --html
+    90000 74202 01:00 sh -c echo another tab's command
+    """
+  )
+  runs = under(processes, 74_288, Time.fromUnix(1000))
+  Test.assertEqual(
+    [("proc:86830", "maigret baldr --html --csv -fo ./reports 2>&1 | tail -40", 694)],
+    runs.map((run) -> {
+      TaskId(id) = run.id
+      (id, run.command, run.startedAt.toUnix())
+    })
+  )
+  Test.assertEqual([86_864, 86_830], tree(processes, 86_830))
+  Test.assertEqual(
+    Some(Time.seconds(((16 * 24 + 17) * 60 + 29) * 60 + 18)),
+    processes.get(0).map((process) -> process.age)
+  )
+}

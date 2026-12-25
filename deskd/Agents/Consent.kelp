@@ -1,0 +1,110 @@
+/// What an agent asks before it does it, and which of that needs nobody's word on auto. Kiro tells
+/// more than the protocol has: the whole command, and the file as the project sees it.
+
+import Agents.Secrets
+import Border.Agents (OptionKind, PermissionOption, PermissionQuestion)
+import Conversation.Fields
+import Std.Array
+import Std.Json (Json)
+import Std.String
+
+type Consent(
+  String tool,
+  Option<String> command,
+  /// `fs_read`, `fs_write`, `shell`.
+  String capability,
+  String resource,
+  /// It is asked only because no rule of Kiro's speaks of it.
+  Bool isImplicit,
+  /// That, and it is inside the project.
+  Bool isOrdinary
+)
+
+Option<Consent> parse(Option<Json> meta) {
+  kiro = meta.flatMap((json) -> Fields.field(json, "kiro"))
+  asked = kiro.flatMap((json) -> Fields.field(json, "consent"))
+  match (kiro, asked) {
+    (Some(told), Some(consent)) -> {
+      text = (String name) -> Fields.text(consent, name)
+      match (Fields.text(told, "toolId"), text("capability"), text("resource"), text("askType")) {
+        (Some(tool), Some(capability), Some(resource), Some(kind)) -> {
+          isImplicit = kind == "implicit"
+          Some(Consent(
+            tool,
+            command = Fields.text(told, "command"),
+            capability,
+            resource,
+            isImplicit,
+            isOrdinary = isImplicit && text("workspaceRoot") != None
+          ))
+        },
+        else -> None
+      }
+    },
+    else -> None
+  }
+}
+
+Bool isOfFile(Consent consent) {
+  consent.capability == "fs_read" || consent.capability == "fs_write"
+}
+
+/// To read or change an ordinary file of the project, which its git has.
+Bool isInProject(Consent consent) {
+  resource = consent.resource
+  consent.isOrdinary &&
+    consent.isOfFile() &&
+    resource != "" &&
+    !resource.startsWith("/") &&
+    !resource.startsWith("~") &&
+    !resource.split("/").contains("..") &&
+    !_isGuarded(resource)
+}
+
+// Its name says that it may hold a secret, or it is hidden, as git's own files are.
+Bool _isGuarded(String path) {
+  name = path.toLower()
+  parts = name.split("/")
+  parts.any((part) -> part.startsWith(".")) ||
+    ["secret", "credential", "passw", "token"].any((word) -> name.contains(word)) ||
+    ["pem", "key", "p12", "jks", "keystore"].any((kind) -> name.endsWith(".${kind}"))
+}
+
+/// To read a note that was written for the agent, in one of these folders.
+Bool isInNotes(Consent consent, Array<String> folders) {
+  path = _plain(consent.resource)
+  consent.isImplicit &&
+    consent.capability == "fs_read" &&
+    consent.resource.endsWith(".md") &&
+    folders.any((folder) -> path.startsWith("${folder}/"))
+}
+
+// Without `.` and `..`.
+String _plain(String path) {
+  parts = path.split("/").fold([], (kept, part) -> match part {
+    "." -> kept,
+    ".." -> kept.slice(0, kept.length() - 1),
+    else -> kept ++ [part]
+  })
+  String.join(parts, "/")
+}
+
+/// Whether what it is about may hold keys or passwords. `input` is the action, where it is no file.
+Bool mayHoldSecret(Option<Consent> consent, String input) {
+  match consent {
+    Some(asked) if asked.isOfFile() -> Secrets.mayHoldSecret(asked.resource),
+    else -> Secrets.namesSecret(input)
+  }
+}
+
+/// Whether a person has to decide: a guard of the machine's asks through Kiro, or Kiro holds it to be
+/// unsafe.
+Bool isForAPerson(PermissionQuestion question) {
+  ["hook-ask-", "safety-override-"].any((start) -> question.tool.id.startsWith(start))
+}
+
+/// The option that says so, for this once if there is one.
+Option<PermissionOption> option(Array<PermissionOption> options, Bool isAllowed) {
+  kinds = if isAllowed { [AllowOnce, AllowAlways] } else { [RejectOnce, RejectAlways] }
+  kinds.filterMap((kind) -> options.find((option) -> option.kind == kind)).get(0)
+}

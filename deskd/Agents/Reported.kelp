@@ -1,0 +1,132 @@
+/// What an agent tells of the model that it runs, and what may be chosen. Agents tell it in several
+/// ways, some beside the protocol.
+
+import Border.Agents (AgentSession, Choice, ChoiceValue)
+import Conversation.Fields
+import Std.Array
+import Std.Json (Json)
+import Std.String
+
+type Model(String value, String name, Array<String> efforts)
+
+/// An effort that can be changed while the agent runs.
+type EffortChoice(String choice, String current, Array<String> levels)
+
+type Reported(
+  Model model,
+  Option<String> provider,
+  Array<Model> models,
+  /// The name of the choice by which the model is changed. None when it takes a new start.
+  Option<String> choice,
+  Option<EffortChoice> effort
+)
+
+// `kiro/claude-opus`, or `Kiro / Claude Opus`.
+Option<String> _providerOf(String value, String name) {
+  own = (Option<(String, String)> parts) ->
+    parts.flatMap(((provider, _)) -> if provider == "" { None } else { Some(provider) })
+  match own(value.splitOnce("/")) {
+    None -> own(name.splitOnce(" / ")),
+    else found -> found
+  }
+}
+
+Option<Choice> _of(Array<Choice> choices, String category) {
+  choices.find((choice) -> choice.category == Some(category))
+}
+
+/// By the choices of the session. None when it has none for the model.
+Option<Reported> byChoices(Array<Choice> choices) {
+  effort = _of(choices, "thought_level").map((choice) -> EffortChoice(
+    choice = choice.id,
+    current = choice.current,
+    levels = choice.values.map((value) -> value.value)
+  ))
+  _of(choices, "model").map((choice) -> {
+    present = effort.map((one) -> one.levels).getOr([])
+    models = choice.values.map((value) -> {
+      own = _effortsOf(value)
+      isPresent = own == [] && value.value == choice.current
+      Model(
+        value = value.value,
+        name = value.name,
+        efforts = if isPresent { present } else { own }
+      )
+    })
+    model = models
+      .find((one) -> one.value == choice.current)
+      .getOr(Model(value = choice.current, name = choice.current, efforts = []))
+    Reported(
+      model,
+      provider = _providerOf(model.value, model.name),
+      models,
+      choice = Some(choice.id),
+      effort
+    )
+  })
+}
+
+// Kiro tells the efforts of each of its models beside the protocol.
+Array<String> _effortsOf(ChoiceValue value) {
+  told = value.meta.flatMap((meta) -> Fields.field(meta, "kiro"))
+  told.map((kiro) -> _texts(kiro, "effortLevels")).getOr([])
+}
+
+Array<String> _texts(Json json, String name) {
+  Fields.items(json, name).traverse(Fields.asText).getOr([])
+}
+
+/// The older way, as Kiro has it: `models` in the answer to the opening of a session. Such an agent
+/// takes its model when it starts.
+Option<Reported> byModels(Json answer) {
+  models = Fields.field(answer, "models")
+  current = models.flatMap((told) -> Fields.text(told, "currentModelId"))
+  offered = models.map((told) -> Fields.items(told, "availableModels")).getOr([])
+  known = offered.traverse((one) -> match (Fields.text(one, "modelId"), Fields.text(one, "name")) {
+    (Some(value), Some(name)) -> Some(Model(value, name, efforts = [])),
+    else -> None
+  })
+  match (current, known) {
+    (Some(value), Some(all)) -> {
+      model = all.find((one) -> one.value == value).getOr(Model(value, name = value, efforts = []))
+      Some(Reported(
+        model,
+        provider = _providerOf(model.value, model.name),
+        models = all,
+        choice = None,
+        effort = None
+      ))
+    },
+    else -> None
+  }
+}
+
+/// The effort that a session runs at, and those that its model takes, as Kiro tells it in a
+/// notification of its own.
+type Reasoning(String effort, Array<String> efforts)
+
+Option<Reasoning> reasoning(Json params) {
+  told = Fields.field(params, "reasoning")
+  effort = told.flatMap((one) -> Fields.text(one, "effort"))
+  levels = told.flatMap((one) -> match Fields.field(one, "effortLevels") {
+    Some(JsonArray(all)) -> all.traverse(Fields.asText),
+    else -> None
+  })
+  match (effort, levels) {
+    (Some(level), Some(efforts)) if level != "" -> Some(Reasoning(effort = level, efforts)),
+    else -> None
+  }
+}
+
+/// Whether Anthropic itself would bill the model, for each use. A Claude model of another provider is
+/// that one's business.
+Bool isAnthropics(Model model) {
+  _providerOf(model.value, model.name).any((name) -> name.toLower().contains("anthropic"))
+}
+
+/// Why an agent that is set to such a model does not run.
+String refusal(String agent, Model model) {
+  "${agent} is set to ${model.name}, billed by Anthropic per use\n" ++
+    "desk never runs Claude on Anthropic's per-use billing; Claude tabs use your Claude " ++
+    "subscription. Choose another model in ${agent}'s own settings, then send again."
+}
