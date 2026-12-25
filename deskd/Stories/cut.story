@@ -2,7 +2,6 @@
 # the question takes its answer from the next deskd.
 
 start
-  resync {}
   status = {"usage":{"windows":[{"kind":"five_hour","label":"5-hour limit","utilization":0.2,"resetsAt":"2099-01-01T05:00:00Z","status":"LIMIT_STATUS_ALLOWED"},{"kind":"seven_day","label":"Weekly limit","utilization":0.4,"resetsAt":"2099-01-05T00:00:00Z","status":"LIMIT_STATUS_ALLOWED"}],"known":true,"plan":"max"},"signIn":{"admitted":true,"expiresAt":"2099-01-10T08:26:25Z"}}
   workspace = {"window":{},"sidebar":{},"agents":[{"id":"opencode","name":"OpenCode","signIn":"opencode auth login"},{"id":"omp","name":"oh-my-pi","signIn":"omp login"},{"id":"kiro","name":"Agent kiro","available":true,"signIn":"agent login"},{"id":"turn","name":"Agent turn","available":true,"signIn":"agent login"},{"id":"permission","name":"Agent permission","available":true,"signIn":"agent login"},{"id":"live","name":"Agent live","available":true,"signIn":"agent login"},{"id":"cancel","name":"Agent cancel","available":true,"signIn":"agent login"},{"id":"auth","name":"Agent auth","available":true,"signIn":"agent login"},{"id":"folder","name":"Agent folder","available":true,"signIn":"agent login"},{"id":"env","name":"Agent env","available":true,"signIn":"agent login"},{"id":"command","name":"Agent command","available":true,"signIn":"agent login"}]}
 Workspace/AddProject project=projectId {"folder":"$work"}
@@ -102,13 +101,13 @@ Claude/Send until=a:working {"tabId":"$a","text":"take a moment","priority":"PRI
   workspace.projects[$project].working = 2
 stop
 start until=c:idle
-  resync {}
-  $a notify {"tabId":"$a","title":"hello","body":"Claude finished in work"}
   $a item m31#0 = {"id":"m31#0","at":"<time>","assistantText":"There it is."}
   $a item worked:id 14 = {"id":"worked:id 14","at":"<time>","workedMs":"<a while>"}
-  $c notify {"tabId":"$c","title":"take a moment","body":"Claude finished in work"}
+  $a notify {"tabId":"$a","title":"hello","body":"Claude finished in work"}
+  $b notify {"tabId":"$b","title":"Claude","body":"Claude needs you in work"}
   $c item m33#0 = {"id":"m33#0","at":"<time>","assistantText":"At last."}
   $c item worked:id 13 = {"id":"worked:id 13","at":"<time>","workedMs":"<a while>"}
+  $c notify {"tabId":"$c","title":"take a moment","body":"Claude finished in work"}
   $a.liveness is gone
   $a.turn = "TURN_STATE_IDLE"
   $c.liveness is gone

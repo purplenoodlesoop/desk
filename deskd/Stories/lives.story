@@ -1,7 +1,6 @@
 # A conversation over several lives of deskd, with its history from disk.
 
 start
-  resync {}
   status = {"usage":{"windows":[{"kind":"five_hour","label":"5-hour limit","utilization":0.2,"resetsAt":"2099-01-01T05:00:00Z","status":"LIMIT_STATUS_ALLOWED"},{"kind":"seven_day","label":"Weekly limit","utilization":0.4,"resetsAt":"2099-01-05T00:00:00Z","status":"LIMIT_STATUS_ALLOWED"}],"known":true,"plan":"max"},"signIn":{"admitted":true,"expiresAt":"2099-01-10T08:26:25Z"}}
   workspace = {"window":{},"sidebar":{},"agents":[{"id":"opencode","name":"OpenCode","signIn":"opencode auth login"},{"id":"omp","name":"oh-my-pi","signIn":"omp login"},{"id":"kiro","name":"Agent kiro","available":true,"signIn":"agent login"},{"id":"turn","name":"Agent turn","available":true,"signIn":"agent login"},{"id":"permission","name":"Agent permission","available":true,"signIn":"agent login"},{"id":"live","name":"Agent live","available":true,"signIn":"agent login"},{"id":"cancel","name":"Agent cancel","available":true,"signIn":"agent login"},{"id":"auth","name":"Agent auth","available":true,"signIn":"agent login"},{"id":"folder","name":"Agent folder","available":true,"signIn":"agent login"},{"id":"env","name":"Agent env","available":true,"signIn":"agent login"},{"id":"command","name":"Agent command","available":true,"signIn":"agent login"}]}
 Workspace/AddProject project=projectId {"folder":"$work"}
@@ -77,7 +76,6 @@ Claude/SaveDraft picture=draft.images.0.key {"tabId":"$quiet","draft":{"text":"f
   $quiet.draft.text = "for later"
 stop
 start
-  resync {}
   $a item id 7.userImageKeys = ["$picture"]
   $a item t10.toolCall.diff = "--- /work/a.txt\n+++ /work/a.txt\n@@\n-one\n+two"
   $a.slashCommands is gone
@@ -133,7 +131,6 @@ Claude/History {"tabId":"$a"}
   = {"items":["id 5 as told","m2#0 as told","t1 as told","t2 as told","m4#0 as told","worked:id 5 as told","id 7 as told","m0#0 as told","worked:id 7 as told"],"state":"as told"}
 stop
 start
-  resync {}
   $a.mcpServers is gone
   $a.slashCommands is gone
   workspace.projects[$project].attention = "ATTENTION_NONE"
@@ -184,7 +181,6 @@ Claude/Send until=taken:idle {"tabId":"$taken","text":"hello","priority":"PRIORI
   workspace.projects[$project].tabs[$taken].attentionSince = "<time>"
 stop
 start
-  resync {}
   $taken item id 5 = {"id":"id 5","at":"<time>","userText":"look around"}
   $taken item m2#0 = {"id":"m2#0","at":"<time>","assistantText":"I look."}
   $taken item t1 = {"id":"t1","at":"<time>","toolCall":{"toolUseId":"t1","name":"Read","summary":"/work/a.txt","inputJson":"{\n  \"file_path\": \"/work/a.txt\"\n}","result":"1\tfirst line","done":true}}

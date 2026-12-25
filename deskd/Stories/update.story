@@ -1,7 +1,6 @@
 # Another package is installed while deskd runs.
 
 start
-  resync {}
   status = {"usage":{"windows":[{"kind":"five_hour","label":"5-hour limit","utilization":0.2,"resetsAt":"2099-01-01T05:00:00Z","status":"LIMIT_STATUS_ALLOWED"},{"kind":"seven_day","label":"Weekly limit","utilization":0.4,"resetsAt":"2099-01-05T00:00:00Z","status":"LIMIT_STATUS_ALLOWED"}],"known":true,"plan":"max"},"signIn":{"admitted":true,"expiresAt":"2099-01-10T08:26:25Z"}}
   workspace = {"window":{},"sidebar":{},"agents":[{"id":"opencode","name":"OpenCode","signIn":"opencode auth login"},{"id":"omp","name":"oh-my-pi","signIn":"omp login"},{"id":"kiro","name":"Agent kiro","available":true,"signIn":"agent login"},{"id":"turn","name":"Agent turn","available":true,"signIn":"agent login"},{"id":"permission","name":"Agent permission","available":true,"signIn":"agent login"},{"id":"live","name":"Agent live","available":true,"signIn":"agent login"},{"id":"cancel","name":"Agent cancel","available":true,"signIn":"agent login"},{"id":"auth","name":"Agent auth","available":true,"signIn":"agent login"},{"id":"folder","name":"Agent folder","available":true,"signIn":"agent login"},{"id":"env","name":"Agent env","available":true,"signIn":"agent login"},{"id":"command","name":"Agent command","available":true,"signIn":"agent login"}]}
 Workspace/AddProject project=projectId {"folder":"$work"}
@@ -58,7 +57,6 @@ Claude/Send until=a:working {"tabId":"$a","text":"work through","priority":"PRIO
   workspace.projects[$project].tabs[$a].activity = "ACTIVITY_WORKING"
   workspace.projects[$project].working = 1
 install until=a:idle
-  resync {}
   $a item m42#0 = {"id":"m42#0","at":"<time>","assistantText":"And it is whole."}
   $a item worked:id 7 = {"id":"worked:id 7","at":"<time>","workedMs":"<a while>"}
   $a notify {"tabId":"$a","title":"look around","body":"Claude finished in work"}
@@ -149,7 +147,7 @@ Claude/Send until=asks:waiting {"tabId":"$asks","text":"clean up","priority":"PR
   workspace.projects[$project].tabs[$asks].sessionId = "fake-session"
   workspace.projects[$project].waiting = 1
 install until=command:idle
-  resync {}
+  $asks notify {"tabId":"$asks","title":"Agent permission","body":"Agent permission needs you in work"}
   $command item id 10 line 1 goes on: "It has run."
   $command notify {"tabId":"$command","title":"Agent command","body":"Agent command finished in work"}
   $a.slashCommands is gone
@@ -199,7 +197,6 @@ Claude/Send until=long:working {"tabId":"$long","text":"go","priority":"PRIORITY
   workspace.projects[$project].tabs[$long].activity = "ACTIVITY_WORKING"
   workspace.projects[$project].working = 1
 install
-  resync {}
   $long item id 20 = {"id":"id 20","at":"<time>","notice":"Agent cancel cannot reload earlier sessions; this is a new one."}
   $long item id 21 = {"id":"id 21","at":"<time>","interrupted":"deskd stopped during this turn."}
   $long item id 22 = {"id":"id 22","at":"<time>","userText":"deskd was restarted while this turn was running, which cut it short. Carry on from where you stopped."}

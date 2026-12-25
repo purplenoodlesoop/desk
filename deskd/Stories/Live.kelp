@@ -18,6 +18,7 @@ import Std.Process
 import Std.String
 import Std.Task
 import Std.Time (Clock, Duration, Instant)
+import Std.UInt64
 import Stories.Names (Names)
 import Stories.Script (Step)
 import Stories.Stage (Life, Stage)
@@ -141,17 +142,38 @@ _begins[_Living](Stage stage) {
   Result<FileError, ()> _gone = try(() -> File.remove(_socket(stage)))
   deskd = stage.starts("${_installed()}/bin/deskd", [], before.variables)
   _awaits(Time.seconds(40), "deskd", () -> _isThere(_socket(stage)))
-  // What the one before told at its end depends on the moment.
-  State.update((_Now now) -> _Now(...now, deskd = Some(deskd), news = [], turns = Empty.empty()))
-  Task.start(() -> _listens(stage, 0, _hears))
-  // The sign-in, the agents and the limits are read soon after the start.
-  Clock.sleep(Time.seconds(2))
+  // As the app does: it reads the state, and hears from there on, and also what was told only once since
+  // the last that it has heard. So nothing depends on when it comes.
+  (workspace, one) = _reads(stage, "Workspace/Get", "workspace")
+  (status, other) = _reads(stage, "Status/GetStatus", "status")
+  State.update((_Now now) ->
+    _Now(...now, deskd = Some(deskd), news = [workspace, status], turns = Empty.empty())
+  )
+  Task.start(() -> _listens(stage, one.min(other), before.sequence, _hears))
+  _awaits(Time.minutes(1), "the limits and the agents", _hasLookedAround)
   _quiet()
-  // What the app reads when it has connected. Whether it was told too depends on the moment.
-  _reads(stage, "Workspace/Get", _nothing, "workspace", "workspace")
-  _reads(stage, "Status/GetStatus", _nothing, "status", "status")
   Map.keys(before.sessions).forEach((tab) -> _looksAt(stage, tab, True))
 }
+
+(News, UInt64) _reads[Go, Async](Stage stage, String method, String kind) {
+  answer = _asks(stage, method, _nothing)
+  number = Fields.text(answer, "sequence").flatMap(UInt64.parse).getOr(0)
+  (News(kind, value = Fields.field(answer, kind).getOr(_nothing)), number)
+}
+
+// Whether deskd has done what it does soon after its start. Without a sign-in there are no limits.
+Bool _hasLookedAround[State<_Now>]() {
+  _Now now = State.get()
+  last = (String kind) ->
+    now.news.filter((news) -> news.kind == kind).last().fold(_nothing, (_, news) -> news.value)
+  signIn = Fields.field(last("status"), "signIn").getOr(_nothing)
+  usage = Fields.field(last("status"), "usage").getOr(_nothing)
+  isRefused =
+    !Fields.isTrue(signIn, "admitted") && Fields.text(signIn, "reason") != Some(_unchecked)
+  Fields.items(last("workspace"), "agents") != [] && (Fields.isTrue(usage, "known") || isRefused)
+}
+
+String _unchecked = "The sign-in has not been checked yet"
 
 // The app reads a tab that it shows. What it reads counts as told, as far as it is news. The items that
 // were told until then are among those that it reads, there in their order.
@@ -159,19 +181,15 @@ _looksAt[_Living](Stage stage, String tab, Bool withItems) {
   of = [("tabId", JsonString(tab))]
   page = _asks(stage, "Claude/History", Fields.object(of))
   items = if withItems { Fields.items(page, "items") } else { [] }
-  read =
-    items.map((item) -> News(kind = "item", value = Fields.object(of ++ [("item", item)]))) ++
-    Fields.field(page, "state").fold([], (_, value) -> [News(kind = "claudeState", value)])
+  read = items.map((item) -> News(kind = "item", value = Fields.object(of ++ [("item", item)])))
+  state = Fields.field(page, "state").fold([], (_, value) -> [News(kind = "claudeState", value)])
   isRead = (News news) ->
     withItems &&
     (news.kind == "item" || news.kind == "textDelta") &&
     Fields.text(news.value, "tabId") == Some(tab)
-  State.update((_Now now) -> _Now(...now, news = now.news.filter((news) -> !isRead(news)) ++ read))
-}
-
-_reads[_Living](Stage stage, String method, Json input, String field, String kind) {
-  Fields.field(_asks(stage, method, input), field).forEach((value) ->
-    State.update((_Now now) -> _Now(...now, news = now.news ++ [News(kind, value)]))
+  // Whether a notification came before the tab was read depends on the moment.
+  State.update((_Now now) ->
+    _Now(...now, news = read ++ now.news.filter((news) -> !isRead(news)) ++ state)
   )
 }
 
@@ -194,13 +212,13 @@ _installsNext[_Living](Stage stage) {
 
 // Talking with it
 
-_listens[Go, Async, r](Stage stage, UInt64 after, fn[Async, r](Event) hears) {
+_listens[Go, Async, r](Stage stage, UInt64 after, UInt64 seen, fn[Async, r](Event) hears) {
   target = Target(to = At(Socket("${stage.base}/desk/deskd.sock")), security = Plaintext)
   forEver = Options(...Client.usual, deadline = None)
   // It ends with deskd.
   _ = try(() -> {
     with connection = target.connect()
-    asked = SubscribeRequest(afterSequence = after)
+    asked = SubscribeRequest(afterSequence = after, seenSequence = seen)
     connection.receive(Wire.eventsSubscribe, asked, forEver, (answer) ->
       answer.event.forEach(hears)
     )
@@ -407,7 +425,7 @@ String _kinds(Array<News> heard) {
 
 Array<News> _heardAfter[Go, Async, Clock](Stage stage, UInt64 sequence) {
   (_, heard) = runState([], () -> Task.timeout(Time.milliseconds(500), () ->
-    _listens(stage, sequence, (event) ->
+    _listens(stage, sequence, 0, (event) ->
       _news(event).forEach((news) -> State.update((Array<News> all) -> all ++ [news]))
     )
   ))
