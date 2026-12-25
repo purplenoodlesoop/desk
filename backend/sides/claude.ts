@@ -1,11 +1,10 @@
 /* A stand-in for the installed Claude Code, for both backends: it speaks its
    stream-json, and plays for each message what the story has for it. Every
    word in it is invented. */
-import { appendFileSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
-import { fileURLToPath } from "node:url";
 import { turns, type Line } from "./story.ts";
 
 const args = process.argv.slice(2);
@@ -36,7 +35,15 @@ const write = (line: object): void => {
 
 /* Claude Code keeps each conversation in a file of its own. */
 const file = join(process.env["CLAUDE_CONFIG_DIR"] ?? join(process.env["HOME"] ?? "", ".claude"), "projects", process.cwd().replaceAll(/[^a-zA-Z0-9]/gu, "-"), `${session}.jsonl`);
-const kept = { last: null as string | null };
+const before = ((): string | null => {
+  try {
+    const lines = readFileSync(file, "utf8").trim().split("\n");
+    return JSON.parse(lines.at(-1) ?? "").uuid ?? null;
+  } catch {
+    return null;
+  }
+})();
+const kept = { last: before };
 const keep = (line: Record<string, unknown>): void => {
   mkdirSync(dirname(file), { recursive: true });
   const whole = { parentUuid: kept.last, isSidechain: false, userType: "external", cwd: process.cwd(), sessionId: session, version: "2.1.0", gitBranch: "", timestamp: new Date().toISOString(), ...line };
@@ -46,8 +53,9 @@ const keep = (line: Record<string, unknown>): void => {
 
 const said = (line: Line): void => {
   const whole = { ...line, session_id: session, uuid: randomUUID() };
-  if (line["type"] === "assistant" || line["type"] === "user") {
-    keep({ type: line["type"], message: line["message"], uuid: whole.uuid });
+  /* A subagent's words are in a file of their own. */
+  if ((line["type"] === "assistant" || line["type"] === "user") && line["parent_tool_use_id"] === null) {
+    keep({ type: line["type"], message: line["message"], uuid: whole.uuid, ...(line["tool_use_result"] === undefined ? {} : { toolUseResult: line["tool_use_result"] }) });
   }
   write(whole);
 };
@@ -92,7 +100,23 @@ const play = async (message: { readonly uuid?: string; readonly message: { reado
       break;
     }
     if ("ask" in step) {
-      await ask(step.ask);
+      const answer = ask(step.ask);
+      if (step.withdrawn === true) {
+        await new Promise((resolve) => {
+          setTimeout(resolve, 300);
+        });
+        write({ type: "control_cancel_request", request_id: `ask-${String(self.asked)}` });
+      } else {
+        const given = (await answer) as { readonly behavior?: string; readonly message?: string } | undefined;
+        if (given?.behavior === "deny") {
+          said({ type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: step.ask["tool_use_id"], content: given.message ?? "", is_error: true }] }, parent_tool_use_id: null });
+          break;
+        }
+      }
+    } else if ("end" in step) {
+      process.exit(step.end);
+    } else if ("write" in step) {
+      writeFileSync(join(process.env["HOME"] ?? "", step.write), step.text);
     } else if ("rest" in step) {
       for (let waited = 0; waited < step.rest && !self.interrupted; waited += 10) {
         await new Promise((resolve) => {
@@ -100,12 +124,16 @@ const play = async (message: { readonly uuid?: string; readonly message: { reado
         });
       }
     } else {
-      said(step.say);
+      said(JSON.parse(JSON.stringify(step.say).replaceAll("$home", process.env["HOME"] ?? "")));
     }
   }
   if (self.interrupted) {
     said({ type: "user", message: { role: "user", content: [{ type: "text", text: "[Request interrupted by user]" }] }, parent_tool_use_id: null });
     said({ type: "result", subtype: "error_during_execution", is_error: true, duration_ms: 1, duration_api_ms: 1, num_turns: 1, total_cost_usd: 0.5, usage: {}, modelUsage: {}, permission_denials: [], errors: [], queued_turn_count: 0 });
+    return;
+  }
+  const last = turns[text]?.at(-1);
+  if (last !== undefined && "say" in last && last.say["type"] === "result") {
     return;
   }
   said({ type: "result", subtype: "success", is_error: false, result: "", duration_ms: 1, duration_api_ms: 1, num_turns: 1, total_cost_usd: 0.5, usage: {}, modelUsage: {}, permission_denials: [], queued_turn_count: 0 });
@@ -172,5 +200,3 @@ createInterface({ input: process.stdin })
   .on("close", () => {
     process.exit(0);
   });
-
-export const here = fileURLToPath(import.meta.url);

@@ -1,29 +1,36 @@
-/* Lives the story with one deskd and prints what it answered and told, with
+/* Lives a story with one deskd and prints what it answered and told, with
    names in place of ids and times, so that two of them can be compared:
-   `node drive.ts <package> [sessions] > told.json`. The deskd gets a folder, a
-   home and a PATH of its own, and the processes that hold its shells (and with
-   `sessions` its sessions) are started here, so that nothing of it stays. */
+   `node drive.ts <story> <package>[,<package>…] > told.json`. Each `install`
+   of the story goes on to the next package. The deskd gets a folder, a home and
+   a PATH of its own, and the processes that hold its shells and its sessions are
+   started here, so that nothing of it stays. */
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
-import { request } from "node:http";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { request, type ClientRequest, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { calls } from "./story.ts";
+import { storyOf } from "./story.ts";
 
-const [, , backend = "", sessions] = process.argv;
+const [, , story = "", packages = ""] = process.argv;
+const lives = packages.split(",");
 const base = realpathSync(mkdtempSync(join(tmpdir(), "sides-")));
 const home = join(base, "desk");
 const work = join(base, "work");
 const bin = join(base, "bin");
-for (const folder of [work, bin, join(base, "claude")]) {
-  mkdirSync(folder, { recursive: true });
+const installed = join(base, "installed");
+for (const folder of [work, bin]) {
+  mkdirSync(folder);
 }
-writeFileSync(join(bin, "claude"), `#!/bin/sh\nexec ${process.execPath} ${fileURLToPath(new URL("claude.ts", import.meta.url))} "$@"\n`);
-chmodSync(join(bin, "claude"), 0o755);
+mkdirSync(home, { mode: 0o700 });
+
+const script = (name: string, text: string): void => {
+  writeFileSync(join(bin, name), `#!/bin/sh\n${text}\n`);
+  chmodSync(join(bin, name), 0o755);
+};
+script("claude", `exec ${process.execPath} ${fileURLToPath(new URL("claude.ts", import.meta.url))} "$@"`);
 /* A login shell without the machine's own profile, whatever that puts in PATH. */
-writeFileSync(join(bin, "shell"), `#!/bin/sh\nwhile [ "$1" = -l ] || [ "$1" = -i ]; do shift; done\nexec /bin/sh "$@"\n`);
-chmodSync(join(bin, "shell"), 0o755);
+script("shell", 'while [ "$1" = -l ] || [ "$1" = -i ]; do shift; done\nexec /bin/sh "$@"');
 
 const env = {
   HOME: base,
@@ -31,45 +38,47 @@ const env = {
   PATH: `${bin}:/usr/bin:/bin:${process.env["DRIVE_PATH"] ?? ""}`,
   TMPDIR: base,
   DESK_HOME: home,
-  DESK_CLAUDE_CONFIG_DIR: join(base, "claude"),
   DESK_SHELLS: "unit",
+  DESK_INSTALLED: installed,
 };
 
 const log: string[] = [];
-const run = (program: string, args: readonly string[]): ReturnType<typeof spawn> => {
-  const child = spawn(join(backend, "bin", program), [...args], { env, stdio: ["ignore", "ignore", "pipe"] });
+type Child = ReturnType<typeof spawn>;
+const run = (program: string, args: readonly string[]): Child => {
+  const child = spawn(program, [...args], { env, stdio: ["ignore", "ignore", "pipe"] });
   child.stderr?.on("data", (data: Buffer) => {
     log.push(data.toString());
   });
   return child;
 };
-mkdirSync(home, { mode: 0o700 });
-const holders = [run("desk-shells", []), ...(sessions === "sessions" ? [run("desk-shells", ["sessions"])] : [])];
-const child = run("deskd", []);
-
-const ended = (one: ReturnType<typeof spawn>): Promise<void> =>
-  new Promise((resolve) => {
-    if (one.exitCode !== null || one.signalCode !== null) {
-      resolve();
-      return;
-    }
-    one.on("exit", () => {
-      resolve();
-    });
-    one.kill("SIGTERM");
-    setTimeout(() => {
-      one.kill("SIGKILL");
-    }, 8000).unref();
-  });
 
 const wait = (ms: number): Promise<void> =>
   new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
 
+const hasEnded = (child: Child): boolean => child.exitCode !== null || child.signalCode !== null;
+
+const ended = async (child: Child, ms: number): Promise<boolean> => {
+  for (let waited = 0; !hasEnded(child) && waited < ms; waited += 20) {
+    await wait(20);
+  }
+  return hasEnded(child);
+};
+
+const end = async (child: Child): Promise<void> => {
+  child.kill("SIGTERM");
+  if (!(await ended(child, 8000))) {
+    log.push(`${String(child.pid)} did not end\n`);
+    child.kill("SIGKILL");
+  }
+};
+
 const socketPath = join(home, "deskd-http.sock");
 
-const post = (method: string, body: object): Promise<{ readonly status: number; readonly body: Record<string, unknown> }> =>
+type Answer = { readonly status: number; readonly body: Record<string, unknown> };
+
+const post = (method: string, body: object): Promise<Answer> =>
   new Promise((resolve, reject) => {
     const call = request({ socketPath, path: `/desk.v1.${method}`, method: "POST", headers: { "content-type": "application/json" } }, (response) => {
       let text = "";
@@ -85,15 +94,16 @@ const post = (method: string, body: object): Promise<{ readonly status: number; 
   });
 
 type Told = { readonly kind: string; readonly value: Record<string, unknown> };
-const events: Told[] = [];
-let lastAt = Date.now();
+
+const now = { told: Date.now(), sequence: "0", mark: "0", life: 0 };
+const turnOf = new Map<string, string>();
 
 /* Connect's streams have five bytes before each message. */
-const listen = (): void => {
-  const body = Buffer.from("{}");
+const listen = (after: string, hear: (event: Told, sequence: string) => void): ClientRequest => {
+  const body = Buffer.from(JSON.stringify(after === "0" ? {} : { afterSequence: after }));
   const head = Buffer.alloc(5);
   head.writeUInt32BE(body.length, 1);
-  const call = request({ socketPath, path: "/desk.v1.Events/Subscribe", method: "POST", headers: { "content-type": "application/connect+json", "connect-protocol-version": "1" } }, (response) => {
+  const read = (response: IncomingMessage): void => {
     let rest = Buffer.alloc(0);
     response.on("data", (data: Buffer) => {
       rest = Buffer.concat([rest, data]);
@@ -101,23 +111,34 @@ const listen = (): void => {
         const length = rest.readUInt32BE(1);
         const message = JSON.parse(rest.subarray(5, 5 + length).toString());
         rest = rest.subarray(5 + length);
-        const { sequence: _, ...event } = message.event ?? {};
+        const { sequence, ...event } = message.event ?? {};
         for (const [kind, value] of Object.entries(event)) {
-          events.push({ kind, value: value as Record<string, unknown> });
-          lastAt = Date.now();
+          hear({ kind, value: value as Record<string, unknown> }, String(sequence));
         }
       }
     });
     response.on("error", () => undefined);
-  });
+  };
+  const call = request({ socketPath, path: "/desk.v1.Events/Subscribe", method: "POST", headers: { "content-type": "application/connect+json", "connect-protocol-version": "1" } }, read);
   call.on("error", () => undefined);
   call.end(Buffer.concat([head, body]));
+  return call;
+};
+
+const events: Told[] = [];
+const hear = (event: Told, sequence: string): void => {
+  events.push(event);
+  now.told = Date.now();
+  now.sequence = sequence;
+  if (event.kind === "claudeState") {
+    turnOf.set(String(event.value["tabId"]), String(event.value["turn"]));
+  }
 };
 
 const names = new Map<string, string>();
 const known = new Map<string, string>([["work", work]]);
 
-/* An id has a name by when it was seen first, and so has a time none. */
+/* An id has a name by when it was seen first, and a time has none. */
 const plain = (value: unknown): unknown => {
   if (typeof value === "string") {
     return value
@@ -156,16 +177,20 @@ const filled = (value: unknown): unknown => {
 const at = (value: unknown, path: string): unknown =>
   path.split(".").reduce<unknown>((each, key) => (typeof each === "object" && each !== null ? (each as Record<string, unknown>)[key] : undefined), value);
 
+/* A session that starts and a turn that runs say nothing for a while. */
 const quiet = async (): Promise<void> => {
-  while (Date.now() - lastAt < 400) {
+  const isBusy = (): boolean => [...turnOf.values()].some((turn) => turn === "TURN_STATE_STARTING" || turn === "TURN_STATE_WORKING");
+  while (Date.now() - now.told < (isBusy() ? 1500 : 400)) {
     await wait(50);
   }
 };
 
-/* The last state of each tab, and all other events in their order: how often a
-   state is told depends on the moment. */
-const summary = (from: number): unknown => {
-  const some = events.slice(from);
+/* The last state of each tab when it is news, and all other events in their
+   order: how often a state is told depends on the moment, and once in a while it
+   is told again as it was. */
+const toldLast = new Map<string, string>();
+
+const summary = (some: readonly Told[]): unknown => {
   const last = new Map<string, unknown>();
   const others: Told[] = [];
   for (const { kind, value } of some) {
@@ -182,19 +207,26 @@ const summary = (from: number): unknown => {
       others.push({ kind, value });
     }
   }
-  return { others: others.map(({ kind, value }) => ({ [kind]: plain(value) })), last: Object.fromEntries([...last].map(([key, value]) => [plain(key), plain(value)])) };
+  return {
+    others: others.map(({ kind, value }) => ({ [kind]: plain(value) })),
+    last: Object.fromEntries([...last].toSorted(([one], [other]) => (one.split(" ")[0] ?? "").localeCompare(other.split(" ")[0] ?? "")).map(([key, value]) => [String(plain(key)), plain(value)] as const).filter(([key, value]) => {
+        const isNews = toldLast.get(key) !== JSON.stringify(value);
+        toldLast.set(key, JSON.stringify(value));
+        return isNews;
+      })),
+  };
 };
 
 const untilTold = async (from: number, tab: string, state: string): Promise<void> => {
   const until = Date.now() + 15_000;
   const isTold = (): boolean => {
-    if (state === "exited") {
-      return events.slice(from).some((event) => event.kind === "shellExited" && event.value["tabId"] === tab);
+    const some = events.slice(from).filter((event) => event.value["tabId"] === tab);
+    if (state === "exited" || state === "reset") {
+      return some.some((event) => event.kind === (state === "exited" ? "shellExited" : "historyReset"));
     }
+    const states = some.filter((event) => event.kind === "claudeState").map((event) => event.value["turn"]);
     /* A turn that ends has to have begun. */
-    const states = events.slice(from).filter((event) => event.kind === "claudeState" && event.value["tabId"] === tab).map((event) => event.value["turn"]);
-    const begun = states.findIndex((turn) => turn === "TURN_STATE_WORKING" || turn === "TURN_STATE_WAITING_FOR_YOU");
-    return begun !== -1 && states.at(-1) === state;
+    return states.some((turn) => turn === "TURN_STATE_WORKING" || turn === "TURN_STATE_WAITING_FOR_YOU") && states.at(-1) === state;
   };
   while (!isTold()) {
     if (Date.now() > until) {
@@ -205,26 +237,100 @@ const untilTold = async (from: number, tab: string, state: string): Promise<void
   }
 };
 
-const told: unknown[] = [];
-try {
-  for (let tries = 0; !existsSync(socketPath) && tries < 400; tries += 1) {
+const install = (life: number): void => {
+  const next = `${installed}.next`;
+  symlinkSync(lives[Math.min(life, lives.length - 1)] ?? "", next);
+  renameSync(next, installed);
+};
+
+const begin = async (): Promise<Child> => {
+  rmSync(socketPath, { force: true });
+  const child = run(join(installed, "bin", "deskd"), []);
+  for (let tries = 0; !existsSync(socketPath) && tries < 800; tries += 1) {
     await wait(50);
   }
-  listen();
+  turnOf.clear();
+  listen("0", hear);
   /* The sign-in, the agents and the limits are read soon after the start. */
-  await wait(2500);
+  now.told = Date.now();
+  await wait(2000);
   await quiet();
-  told.push({ start: summary(0) });
-  for (const step of calls) {
+  return child;
+};
+
+const none: Answer = { status: 0, body: {} };
+
+const special = async (step: ReturnType<typeof storyOf>[number], child: Child): Promise<{ readonly child: Child; readonly told?: unknown }> => {
+  switch (step.call) {
+    case "stop": {
+      await end(child);
+      return { child };
+    }
+    case "start": {
+      return { child: await begin() };
+    }
+    case "install": {
+      const before = realpathSync(installed);
+      now.life += 1;
+      install(now.life);
+      if (realpathSync(installed) === before) {
+        await end(child);
+      } else if (!(await ended(child, 45_000))) {
+        log.push("it did not hand over\n");
+        await end(child);
+      }
+      return { child: await begin() };
+    }
+    case "mark": {
+      now.mark = now.sequence;
+      return { child };
+    }
+    default: {
+      const some: Told[] = [];
+      const call = listen(step.call === "forget" ? "17" : now.mark, (event) => {
+        some.push(event);
+      });
+      await wait(500);
+      call.destroy();
+      return { child, told: summary(some) };
+    }
+  }
+};
+
+/* Back to before the last message with this text. */
+const back = async (tabId: string, text: string): Promise<Answer> => {
+  const { body } = await post("Claude/History", { tabId });
+  const item = (body["items"] as readonly Record<string, unknown>[]).findLast((each) => each["userText"] === text);
+  return post("Claude/Rewind", { tabId, itemId: item?.["id"] ?? "none" });
+};
+
+install(0);
+const holding = lives.find((life) => existsSync(join(life, "lib", "deskd", "sessions")));
+const holders = [run(join(lives[0] ?? "", "bin", "desk-shells"), []), ...(holding === undefined ? [] : [run(join(holding, "bin", "desk-shells"), ["sessions"])])];
+const told: unknown[] = [];
+let child = await begin();
+try {
+  told.push({ start: summary(events) });
+  for (const step of storyOf(story)) {
     const from = events.length;
-    const answer = await post(step.call, filled(step.with ?? {}) as object);
+    const input = filled(step.with ?? {}) as Record<string, string>;
+    let answer: unknown = none;
+    if (step.call === "back") {
+      answer = await back(input["tabId"] ?? "", input["text"] ?? "");
+    } else if (step.call.includes("/")) {
+      answer = await post(step.call, input);
+    } else {
+      const done = await special(step, child);
+      child = done.child;
+      answer = done.told;
+    }
     for (const [name, path] of Object.entries(step.keep ?? {})) {
-      known.set(name, String(at(answer.body, path) ?? ""));
+      known.set(name, String(at((answer as Answer).body, path) ?? ""));
     }
     if (step.until !== undefined) {
       await untilTold(from, String(filled(step.until[0])), step.until[1]);
     }
-    lastAt = Date.now();
+    now.told = Date.now();
     await quiet();
     /* The question that waits now, for the calls that answer it. */
     for (const event of events.slice(from)) {
@@ -234,12 +340,12 @@ try {
         known.set("question", String(question["requestId"]));
       }
     }
-    told.push({ call: step.call, with: plain(filled(step.with ?? {})), answer: plain(answer), events: summary(from) });
+    told.push({ call: step.call, with: plain(input), answer: plain(answer), events: summary(events.slice(from)) });
   }
 } finally {
-  await ended(child);
+  await end(child);
   for (const holder of holders) {
-    await ended(holder);
+    await end(holder);
   }
   if (process.env["DRIVE_LOG"] !== undefined) {
     writeFileSync(process.env["DRIVE_LOG"], `${log.join("")}\n`);
