@@ -198,7 +198,8 @@ String _clipped(String text) {
 
 // What is said to Claude
 
-String _textOf(Array<Block> blocks) {
+/// All that is text in them, with a line for each.
+String textOf(Array<Block> blocks) {
   texts = blocks.filterMap((block) -> match block {
     Text(text) -> Some(text),
     else -> None
@@ -241,7 +242,7 @@ Change prompted(Transcript transcript, String uuid, Prompt prompt, Instant at) {
     ToolResult(id, text, isError) -> before._result(id, text, isError, prompt.outcome, at),
     else -> ([], before)
   })
-  text = _textOf(prompt.blocks)
+  text = textOf(prompt.blocks)
   keys = pictures(prompt.blocks).map(((key, _, _)) -> key)
   if text == "" && keys == [] {
     (results, after)
@@ -307,7 +308,12 @@ Change _spoken(
     transcript.put(uuid, prompt.parent, content, pictures, at)
   match Speaking.of(prompt.voice, text) {
     Owner -> put(UserText(userText = text), keys),
-    News(notice) -> transcript.noticed(uuid, prompt.parent, notice, at),
+    News(notice) -> {
+      // News open a turn as the owner's words do.
+      opened =
+        if prompt.parent == None { Transcript(...transcript, opener = Some(uuid)) } else { transcript }
+      opened.noticed(uuid, prompt.parent, notice, at)
+    },
     Summary -> put(Compaction(compaction = ""), []),
     Hidden -> ([], transcript)
   }
@@ -333,8 +339,8 @@ Change worked(Transcript transcript, String id, Int milliseconds, Instant at) {
 // From before
 
 /// Whether the message opens a turn, and is not a part of one.
-Bool _opensTurn(Prompt prompt) {
-  text = _textOf(prompt.blocks)
+Bool opensTurn(Prompt prompt) {
+  text = textOf(prompt.blocks)
   isSaid = text != "" || !pictures(prompt.blocks).isEmpty()
   prompt.parent == None &&
     isSaid &&
@@ -362,7 +368,7 @@ Transcript withHistory(Transcript transcript, Array<Kept> messages, Bool isGoing
       FromUser(prompt) -> {
         // The file has the data of results, and the old deskd never saw it there.
         told = Prompt(...prompt, outcome = None)
-        if _opensTurn(told) {
+        if opensTurn(told) {
           opened = Transcript(...before._closed(turn), opener = Some(kept.uuid))
           (_, after) = opened.prompted(kept.uuid, told, at)
           (after, Some(_Turn(opener = kept.uuid, start = at, end = at)))

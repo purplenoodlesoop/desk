@@ -29,6 +29,8 @@ type World(
   Array<Opening> openings,
   /// All that sessions were told, the text of messages among it.
   Array<Told> told,
+  /// The messages that sessions were given, by their names.
+  Array<(String, String)> given,
   Int closed,
   Array<Asked.Answer> answers,
   Array<Refusal> refusals,
@@ -76,6 +78,7 @@ World world(Setup setup, Session session, Queue queue, Bool isHeld) {
     saved = Empty.empty(),
     openings = [],
     told = [],
+    given = [],
     closed = 0,
     answers = [],
     refusals = [],
@@ -141,7 +144,10 @@ a _around[r](World world, a fn[Around, Clock, Random, r]() action) {
       World(...world, openings = world.openings ++ [opening]),
       [Of(number, outcome = Opens(world.opened))]
     ),
-    Say(text, turn, ...) -> (told(WasTold(text, turn)), of(IsSaid(Ok(())))),
+    Say(uuid, text, turn, ...) -> {
+      after = told(WasTold(text, turn))
+      (World(...after, given = after.given ++ [(uuid, text)]), of(IsSaid(Ok(()))))
+    },
     Reply(question, answer) -> (told(WasAnswered(question, answer)), []),
     EndTurn(call) -> (told(Stopped), of(TurnIsEnding(call, result = Ok(())))),
     ChooseModel(call, model) ->

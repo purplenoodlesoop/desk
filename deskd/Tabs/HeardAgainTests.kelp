@@ -1,0 +1,426 @@
+// A session that was held says again what it said before deskd started. However much of that is in Claude
+// Code's file by then, and however far back it begins, the tab is as if deskd had been there all along.
+
+import Std.Float
+import Border.Claude as Border (BackgroundTask, ConversationId, Heard, Mark, Opened, Question, QuestionId, Said, TaskEnd, TaskId, TaskStart, TurnEnd, Written, WrittenBlock)
+import Border.Conversations (Kept)
+import Border.Message (Block, Message, Prompt, Reply, ToolUseId, Voice)
+import Conversation.Queue
+import Conversation.Samples
+import Desk.V1.Claude as Wire (Item)
+import Layout.Workspace (Session)
+import Std.Array
+import Std.Int
+import Std.Map (Map)
+import Std.Set (Set)
+import Std.Test
+import Std.Time
+import Tabs.Asked (Decision, News, Request)
+import Tabs.ClaudeTab (Input, Outcome)
+import Tabs.ClaudeTabWorld as Worlds (World)
+
+// What may happen in a session. What makes no sense in the moment does not.
+type _Event =
+  | _OwnerSays
+  | _ClaudeSays(Bool isStreamed)
+  /// It writes, and has not come to the end.
+  | _ClaudeWrites
+  | _UsesTool
+  | _ToolReturns
+  | _AsksToUse
+  | _OwnerAllows
+  | _SubagentSays
+  | _BeginsBehind
+  | _EndsBehind
+  | _NewsCome
+  | _PrintsSomething
+  | _Compacts
+  | _TurnEnds
+
+// A tool that has no result yet, and whether its question waits.
+type _Tool(String id, Bool isAsked)
+
+type _Life(
+  World world,
+  Array<Heard> heard,
+  /// What the file has after each thing that was heard.
+  Array<Array<Kept>> files,
+  Array<Kept> file,
+  /// The items after each thing that was heard.
+  Array<Set<String>> items,
+  Array<_Tool> tools,
+  Array<String> behind,
+  /// How many messages of the owner's Claude Code has repeated.
+  Int repeated,
+  Int names
+)
+
+_Life _start = _Life(
+  world = Worlds.fresh(),
+  heard = [],
+  files = [[]],
+  file = [],
+  items = [Empty.empty()],
+  tools = [],
+  behind = [],
+  repeated = 0,
+  names = 0
+)
+
+ConversationId _conversation = ConversationId("s")
+
+_Life _says(_Life life, Said said, Option<Message> kept) {
+  mark = Mark(life.heard.length() + 1)
+  world = life.world.hears([said])
+  file = kept.fold(life.file, (before, message) -> {
+    uuid = match message {
+      FromClaude(reply) -> reply.uuid,
+      FromUser(prompt) -> prompt.uuid.getOr("")
+    }
+    at = Some(Time.fromUnix(life.heard.length()))
+    before ++ [Kept(uuid, at, message)]
+  })
+  _Life(
+    ...life,
+    world,
+    heard = life.heard ++ [Heard(mark, conversation = Some(_conversation), said)],
+    file,
+    files = life.files ++ [file],
+    items = life.items ++ [Set.fromArray(world.items().map((item) -> item.id))]
+  )
+}
+
+(String, _Life) _named(_Life life, String kind) {
+  ("${kind}${life.names}", _Life(...life, names = life.names + 1))
+}
+
+Bool _isWorking(_Life life) {
+  life.world.tab.isWorking()
+}
+
+Prompt _prompt(String uuid, Array<Block> blocks, Voice voice) {
+  Prompt(...Samples.prompt(blocks, voice), uuid = Some(uuid))
+}
+
+_Life _replies(_Life life, String message, Array<Block> blocks, Bool isInFile) {
+  (uuid, named) = life._named("reply ")
+  reply = Samples.reply(uuid, message, blocks)
+  named._says(Replied(reply), if isInFile { Some(FromClaude(reply)) } else { None })
+}
+
+// Claude Code repeats what it was told, and begins a turn.
+_Life _repeats(_Life life) {
+  match life.world.given.get(life.repeated) {
+    None -> life,
+    Some((uuid, text)) -> {
+      prompt = _prompt(uuid, [Text(text)], Message.owner)
+      _Life(...life, repeated = life.repeated + 1)
+        ._says(Prompted(prompt), Some(FromUser(prompt)))
+        ._says(Worlds.began(Some("none"), "claude-opus-5-6"), None)
+        ._repeats()
+    }
+  }
+}
+
+_Life _writes(_Life life, String message, String text) {
+  writing = (Written written) -> Writing(parent = None, written)
+  life
+    ._says(writing(MessageBegan(message)), None)
+    ._says(writing(BlockBegan(index = 0, block = WritesText)), None)
+    ._says(writing(Border.TextCame(index = 0, text)), None)
+}
+
+_Life _on(_Life life, _Event event) {
+  isWorking = life._isWorking()
+  match event {
+    _OwnerSays -> {
+      (text, named) = life._named("ask ")
+      _Life(...named, world = named.world.sends(text))._repeats()
+    },
+    _ClaudeSays(isStreamed) if isWorking -> {
+      (message, named) = life._named("m")
+      text = "about ${message}"
+      begun = if isStreamed { named._writes(message, text) } else { named }
+      begun._replies(message, [Text(text)], True)
+    },
+    _ClaudeWrites if isWorking -> {
+      (message, named) = life._named("m")
+      named._writes(message, "half")
+    },
+    _UsesTool if isWorking -> {
+      (id, named) = life._named("t")
+      (message, again) = named._named("m")
+      used = again
+        ._replies(message, [Text("I use it.")], True)
+        ._replies(message, [Samples.use(id, "Bash", "{\"command\": \"make\"}")], True)
+      _Life(...used, tools = used.tools ++ [_Tool(id, isAsked = False)])
+    },
+    _ToolReturns -> match life.tools {
+      [_Tool(id, isAsked = False), ...rest] if isWorking ->
+        _Life(...life, tools = rest)._returns(id, "ok"),
+      else -> life
+    },
+    _AsksToUse -> match life.tools {
+      [_Tool(id, isAsked = False), ...rest] if isWorking -> {
+        question = Question(
+          id = QuestionId("ask ${id} ${life.names}"),
+          tool = "Bash",
+          input = Samples.json("{\"command\": \"make\"}"),
+          toolUse = ToolUseId(id),
+          title = None
+        )
+        asked = _Life(
+          ...life,
+          names = life.names + 1,
+          tools = [_Tool(id, isAsked = True)] ++ rest
+        )
+        asked._says(Border.Asked(question), None)
+      },
+      else -> life
+    },
+    _OwnerAllows -> match life.world.tab.openQuestions() {
+      [QuestionId(id), ...] -> _Life(
+        ...life,
+        world = life.world.asks(Settle(request = id, decision = Allowed)),
+        tools = life.tools.map((tool) -> _Tool(...tool, isAsked = False))
+      ),
+      else -> life
+    },
+    _SubagentSays -> match life.tools {
+      [_Tool(id, ...), ...] if isWorking -> {
+        (uuid, named) = life._named("sub ")
+        reply = Reply(...Samples.reply(uuid, uuid, [Text("below")]), parent = Some(ToolUseId(id)))
+        // In a file of its own.
+        named._says(Replied(reply), None)
+      },
+      else -> life
+    },
+    _BeginsBehind if isWorking -> {
+      (id, named) = life._named("b")
+      begun = _Life(...named, behind = named.behind ++ [id])
+      start = TaskStart(
+        id = TaskId(id),
+        toolUse = None,
+        kind = Some("local_bash"),
+        description = "runs ${id}",
+        agent = None,
+        parent = None,
+        isInBackground = Some(True),
+        isAmbient = False
+      )
+      begun._says(TaskStarted(start), None)._says(begun._behind(), None)
+    },
+    _EndsBehind -> match life.behind {
+      [id, ...rest] -> {
+        ended = _Life(...life, behind = rest)
+        end = TaskEnd(
+          uuid = "end of ${id}",
+          id = TaskId(id),
+          run = None,
+          toolUse = None,
+          status = "completed",
+          outputFile = "",
+          summary = "${id} has ended",
+          isReport = False,
+          use = None,
+          isAmbient = False,
+          isSilent = False
+        )
+        ended._says(ended._behind(), None)._says(TaskEnded(end), None)
+      },
+      [] -> life
+    },
+    // It opens a turn by itself.
+    _NewsCome if !isWorking && life.world.given.length() > 0 -> {
+      (uuid, named) = life._named("news ")
+      voice = Samples.from(Samples.origin("task-notification"))
+      prompt = _prompt(uuid, [Text("<summary>${uuid}</summary>")], voice)
+      (message, again) = named._named("m")
+      again
+        ._says(Prompted(prompt), Some(FromUser(prompt)))
+        ._writes(message, "so")
+        ._replies(message, [Text("so it is")], True)
+    },
+    _PrintsSomething if life.world.given.length() > 0 ->
+      life._says(CommandPrinted("printed ${life.names}"), None),
+    _Compacts if isWorking && life.tools == [] -> {
+      (uuid, named) = life._named("compaction ")
+      voice = Voice(...Message.owner, isSummary = True)
+      summary = Kept(
+        uuid = "summary of ${uuid}",
+        at = Some(Time.fromUnix(named.heard.length())),
+        message = FromUser(_prompt("summary of ${uuid}", [Text("what was")], voice))
+      )
+      _Life(...named, file = [summary])
+        ._says(Compacted(uuid, trigger = "auto", tokensBefore = 10), None)
+    },
+    _TurnEnds if isWorking && life.tools == [] -> {
+      cost = Some(Float.fromInt(life.heard.length()))
+      end = TurnEnd(result = Border.Done, took = Time.milliseconds(5), cost, queued = 0)
+      life._says(TurnEnded(end), None)._repeats()
+    },
+    else -> life
+  }
+}
+
+Said _behind(_Life life) {
+  BackgroundChanged(life.behind.map((id) -> BackgroundTask(
+    id = TaskId(id),
+    kind = "local_bash",
+    description = "runs ${id}",
+    agent = None,
+    parent = None,
+    isAmbient = False
+  )))
+}
+
+_Life _returns(_Life life, String tool, String text) {
+  (uuid, named) = life._named("result ")
+  prompt = _prompt(uuid, [Samples.result(tool, text)], Message.owner)
+  named._says(Prompted(prompt), Some(FromUser(prompt)))
+}
+
+// Another deskd starts now, when the file has so much of what was said, and hears again all behind this
+// place.
+World _again(_Life life, Int from, Int inFile) {
+  stored = life.world.news.fold(Workspace.fresh, (before, news) -> match news {
+    SessionIs(session) -> session,
+    else -> before
+  })
+  queue = life.world.news.fold([], (before, news) -> match news {
+    QueueIs(queue) -> queue,
+    else -> before
+  })
+  last = Mark(life.heard.length())
+  opened =
+    Ok(Opened(account = Some(Worlds.subscription), models = [], found = Some(last)))
+  start = World(
+    ...Worlds.world(Worlds.setup, Session(...stored, id = Some("s")), queue, True),
+    opened,
+    saved = Map.fromArray([(_conversation, life.files.get(inFile).getOr([]))])
+  )
+  questions = life.world.tab.openQuestions()
+  open = life.heard.filter((heard) -> match heard.said {
+    Border.Asked(question) -> questions.contains(question.id),
+    else -> False
+  })
+  ends =
+    open.map((heard) -> Heard(...heard, mark = last)) ++
+    [Heard(mark = last, conversation = Some(_conversation), said = CaughtUp(open = questions))]
+  again = life.heard.slice(from, life.heard.length()) ++ ends
+  start.through([Shown]).through(again.map((heard) -> Of(number = 1, outcome = Hears(heard))))
+}
+
+String _shown(Item item) {
+  short = Samples.inShort(item)
+  // The file tells no length of a turn, nor, behind a compaction, which message has opened it, and by
+  // that a line without a name has its id.
+  if short.startsWith("worked") {
+    "worked"
+  } else if short.startsWith("notice") {
+    short
+  } else {
+    "${item.id} in ${item.parentToolUseId}: ${short}"
+  }
+}
+
+// What the app has, which read the conversation when the tab began, and heard the news from then on.
+Array<String> _inTheApp(_Life life, World world, Int inFile) {
+  Array<Item> read = _again(_Life(...life, heard = []), 0, inFile).items()
+  Map<String, Item> start = Map.fromArray(read.map((item) -> (item.id, item)))
+  after = world.news.fold(start, (items, news) -> match news {
+    ItemIs(item) -> items.insert(item.id, item),
+    HistoryChanged -> Map.fromArray(world.items().map((item) -> (item.id, item))),
+    else -> items
+  })
+  after.values().map(_shown)
+}
+
+_isAsIfItHadBeenThere[Test](_Life life, Int from, Int inFile) {
+  world = _again(life, from, inFile)
+  before = life.items.get(from).getOr(Empty.empty())
+  // What a compaction left stands in the file alone.
+  isKept = (Item item) -> before.contains(item.id) || item.id.startsWith("summary of")
+  behind = (World one) -> one.items().filter((item) -> !isKept(item)).map(_shown)
+  // Nothing twice, nothing lost, all in its order.
+  Test.assertEqual(behind(life.world), behind(world))
+  known = Map.fromArray(life.world.items().map((item) -> (item.id, _shown(item))))
+  world.items().forEach((item) -> if known.contains(item.id) {
+    Test.assertEqual(known.get(item.id), Some(_shown(item)))
+  })
+  Test.assertEqual(world.items().map(_shown), _inTheApp(life, world, inFile))
+  (one, other) = (life.world.state(), world.state())
+  Test.assertEqual(
+    (one.turn, one.queue, one.tasks, life.world.tab.openQuestions()),
+    (other.turn, other.queue, other.tasks, world.tab.openQuestions())
+  )
+  // The holder keeps what runs behind from its beginning.
+  if from == 0 {
+    Test.assertEqual(one.background, other.background)
+    Test.assertEqual(
+      one.runs.map((run) -> (run.id, run.status)),
+      other.runs.map((run) -> (run.id, run.status))
+    )
+  }
+  Test.assert(world.spent.length() <= 1)
+  Test.assert(world.news.count((news) -> news == TurnFinished) <= 1)
+}
+
+whatIsHeardAgainCountsOnce[Test]() {
+  Test.forAll((Array<_Event> events) -> {
+    life = ([_OwnerSays] ++ events).fold(_start, _on)
+    all = life.heard.length()
+    // The name of a message that is being written stands in its first line only.
+    isInside = (Int from) -> life.heard.get(from).any((heard) -> match heard.said {
+      Writing(written = MessageBegan(...), ...) -> False,
+      Writing(...) -> True,
+      else -> False
+    })
+    Array.range(0, all + 1).filter((from) -> !isInside(from)).forEach((from) -> {
+      // All that was heard before it was needed no more, so the file has it.
+      [from, (from + all) / 2, all].forEach((inFile) ->
+        _isAsIfItHadBeenThere(life, from, inFile)
+      )
+    })
+  })
+}
+
+// The next turn begins with the end of the one before, and that one is in the file.
+aTurnThatHasEndedIsForgottenAlsoWhenTheNextOneRuns[Test]() {
+  life = [_OwnerSays, _ClaudeSays(isStreamed = True), _OwnerSays, _TurnEnds, _ClaudeWrites].fold(
+    _start,
+    _on
+  )
+  ended = life.heard.filterMap((heard) -> match heard.said {
+    TurnEnded(_) -> Some(heard.mark),
+    else -> None
+  })
+  Test.assertEqual((ended, True), (life.world.forgotten, life._isWorking()))
+  // While something runs behind it is needed still.
+  behind = [_OwnerSays, _BeginsBehind, _OwnerSays, _TurnEnds].fold(_start, _on)
+  Test.assertEqual([], behind.world.forgotten)
+}
+
+twoTurnsHeardAgainKeepTheirWordsAndTheirLengths[Test]() {
+  events = [
+    _OwnerSays,
+    _OwnerSays,
+    _ClaudeSays(isStreamed = True),
+    _TurnEnds,
+    _ClaudeSays(isStreamed = True),
+    _ClaudeWrites
+  ]
+  life = events.fold(_start, _on)
+  world = _again(life, 0, life.heard.length())
+  Test.assertEqual(
+    [
+      "owner: ask 0",
+      "Claude: about m2",
+      "worked 5 ms",
+      "owner: ask 1",
+      "Claude: about m4",
+      "Claude: "
+    ],
+    world.inShort()
+  )
+}

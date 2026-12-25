@@ -203,7 +203,7 @@ Array<String> inShort(Array<Heard> all) {
       },
       Border.Withdrawn(QuestionId(id)) -> "withdrawn ${id}",
       Border.Suggested(text) -> text,
-      Border.CaughtUp -> "caught up",
+      Border.CaughtUp(...) -> "caught up",
       Border.Garbled(...) -> "garbled",
       Border.Ended(why) -> why,
       else other -> "${other}"

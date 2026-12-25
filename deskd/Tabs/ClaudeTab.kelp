@@ -28,6 +28,7 @@ import Std.Array
 import Std.Json (Json)
 import Std.Map (Map)
 import Std.Random (Random)
+import Std.Set (Set)
 import Std.String
 import Std.Time (Clock, Duration, Instant)
 import Tabs.Asked (CallId, Decision, News, Paging, Request)
@@ -151,10 +152,13 @@ opaque type ClaudeTab(
   Array<_Entry> waiting,
   /// What the session said before it was known to be open.
   Array<Heard> early,
-  /// What is heard up to this is of before deskd started.
-  Option<Mark> before,
-  /// Its turn ran then. Otherwise all that it says again was told of already.
-  Bool wasWorking,
+  /// The conversation of the file, as long as a session that was held may tell the end of it again.
+  Option<Array<Kept>> saved,
+  /// A session that was held is there, and tells again what it said before deskd started. The tab
+  /// waits for all of it.
+  Option<Opened> found,
+  /// The session of now was held. What it was told before may come back without being known here.
+  Bool isFound,
   Bool isWorking,
   /// Its turn has begun, as the session says.
   Bool hasBegun,
@@ -201,8 +205,9 @@ ClaudeTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Boo
     number = 0,
     waiting = [],
     early = [],
-    before = None,
-    wasWorking = False,
+    saved = if isRunning { Some([]) } else { None },
+    found = None,
+    isFound = False,
     isWorking = False,
     hasBegun = False,
     isInDoubt = False,
@@ -337,8 +342,9 @@ _line[_Working](Content content) {
 // The name of an item that comes of what is heard now. Heard again it has the same one.
 String _newId[_Working]() {
   tab = _tab()
-  (Mark(mark), opener) = (tab.heard, tab.transcript.opener)
-  if mark == 0 || opener == None { Ids.uuid() } else { "${opener.getOr("")}:${mark}" }
+  Mark(mark) = tab.heard
+  within = _or(tab.transcript.opener, tab.session.id)
+  if mark == 0 || within == None { Ids.uuid() } else { "${within.getOr("")}:${mark}" }
 }
 
 Bool _isOpen[State<ClaudeTab>]() {
@@ -353,6 +359,11 @@ Bool isOpen(ClaudeTab tab) {
     _Open(...) -> True,
     else -> False
   }
+}
+
+// It has not heard yet all that its session said before.
+Bool _isCatchingUp(ClaudeTab tab) {
+  tab.found != None
 }
 
 Bool _isStarting(ClaudeTab tab) {
@@ -375,6 +386,11 @@ Bool isToGoOn(ClaudeTab tab) {
 /// Whether commands of it run on behind its turns.
 Bool hasCommands(ClaudeTab tab) {
   !tab.background.isEmpty()
+}
+
+/// The questions that wait for the owner.
+Array<QuestionId> openQuestions(ClaudeTab tab) {
+  tab.questions.keys()
 }
 
 /// Whether it does nothing, and nothing waits in it.
@@ -499,7 +515,7 @@ _ready[_Working](Result<String, Host> host) {
           phase = _Starting(isOpening = True),
           number = tab.number + 1,
           early = [],
-          before = None
+          found = None
         ))
         tab = _tab()
         _do(Open(
@@ -533,43 +549,175 @@ _opens[_Working](Result<ClaudeError, Opened> result) {
       if opened != None { _do(Close) }
       _refuse(why)
     },
-    Admitted -> opened.forEach(_admitted)
+    Admitted -> opened.forEach((one) -> match one.found {
+      None -> _admitted(one),
+      Some(last) -> {
+        State.update((tab) -> ClaudeTab(...tab, found = opened))
+        if _tab().early.any((heard) -> _isLast(heard, last)) { _takeUp(one) }
+      }
+    })
+  }
+}
+
+// Whether nothing of before comes behind it.
+Bool _isLast(Heard heard, Mark last) {
+  match heard.said {
+    CaughtUp(...) | Claude.Ended(...) -> True,
+    else -> heard.mark > last
   }
 }
 
 _admitted[_Working](Opened opened) {
-  tab = _tab()
-  State.update((one) -> ClaudeTab(
-    ...one,
-    phase = _Open(isResumed = tab.session.id != None),
-    models = opened.models,
-    before = opened.found,
-    wasWorking = tab.session.isRunning,
-    heard = Mark(0),
-    isLoggedIn = False
-  ))
-  _do(AccountSeen)
-  match opened.found {
-    Some(_) -> {
-      // It has gone on by itself.
-      State.update((one) ->
-        ClaudeTab(...one, waiting = one.waiting.filter((entry) -> entry != _GoesOn))
-      )
-      if tab.session.isRunning { _setWorking(True) }
-    },
-    // The one that was held has ended meanwhile, and its turn with it.
-    None -> if tab.session.isRunning { _wasCut() }
-  }
-  _tell()
-  _do(AskServers(call = None))
-  _do(AskContext)
-  _do(After(rest = Time.seconds(15), input = Of(number = tab.number, outcome = ServersAreDue)))
+  // The one that was held has ended meanwhile, and its turn with it.
+  if _tab().session.isRunning { _wasCut() }
   early = _tab().early
-  State.update((one) -> ClaudeTab(...one, early = []))
+  _isThere(opened)
+  State.update((tab) -> ClaudeTab(...tab, found = None))
+  _tell()
+  _askAround()
   early.forEach(_hears)
   if _isOpen() {
     _admitWaiting()
     _sendNext()
+  }
+}
+
+_isThere[_Working](Opened opened) {
+  State.update((tab) -> ClaudeTab(
+    ...tab,
+    phase = _Open(isResumed = tab.session.id != None),
+    models = opened.models,
+    early = [],
+    saved = None,
+    isFound = opened.found != None,
+    heard = Mark(0),
+    isLoggedIn = False
+  ))
+  _do(AccountSeen)
+}
+
+_askAround[_Working]() {
+  _do(AskServers(call = None))
+  _do(AskContext)
+  outcome = Of(number = _tab().number, outcome = ServersAreDue)
+  _do(After(rest = Time.seconds(15), input = outcome))
+}
+
+// Takes up a session that was held. What it tells again takes the place of that part of the file, and
+// is heard once, as if deskd had been there: nothing depends on how much of it the file has, or on how
+// far back it begins. Only what has come of it all is told.
+_takeUp[_Working](Opened opened) {
+  before = _tab()
+  again = before.early
+  wishes = State.modify((Array<Wish> all) -> (all, []))
+  now = Clock.now()
+  _isThere(opened)
+  State.update((tab) -> ClaudeTab(
+    ...tab,
+    // It has gone on by itself.
+    waiting = tab.waiting.filter((entry) -> entry != _GoesOn),
+    transcript = before.saved.fold(tab.transcript, (_, saved) ->
+      _upTo(saved, again, before.session.isRunning, now)
+    )
+  ))
+  if before.session.isRunning { _setWorking(True) }
+  again.forEach(_hears)
+  open = _stillOpen(again)
+  _tab().questions.keys().forEach((id) ->
+    // It has its answer, and its tool runs.
+    if !open.contains(id) { _settled(id, True, Empty.empty()) }
+  )
+  State.update((tab) -> ClaudeTab(...tab, found = None))
+  heard = State.modify((Array<Wish> all) -> (all, wishes))
+  _onlyWhatCounts(heard, open).forEach(_do)
+  _tellChanges(before)
+  _tell()
+  if _isOpen() {
+    _askAround()
+    _holdModel()
+    _admitWaiting()
+    _sendNext()
+  }
+}
+
+// The conversation of the file, without what is heard again. The last turn has its end in what is
+// heard, if it has one at all.
+Transcript _upTo(Array<Kept> saved, Array<Heard> again, Bool isRunning, Instant now) {
+  uuids = Set.fromArray(again.filterMap((heard) -> match heard.said {
+    Replied(reply) -> Some(reply.uuid),
+    Prompted(prompt) -> prompt.uuid,
+    else -> None
+  }))
+  // The file begins anew with a compaction.
+  isCompacted = again.any((heard) -> match heard.said {
+    Compacted(...) -> True,
+    else -> False
+  })
+  end = if isCompacted {
+    0
+  } else {
+    saved.findIndex((kept) -> uuids.contains(kept.uuid)).getOr(saved.length())
+  }
+  goesOn = again.filterMap((heard) -> match heard.said {
+    TurnEnded(_) -> Some(True),
+    Prompted(prompt) if Transcript.opensTurn(prompt) -> Some(False),
+    else -> None
+  })
+  Transcript.withHistory(
+    Empty.empty(),
+    saved.slice(0, end),
+    goesOn.get(0).getOr(isRunning),
+    now
+  )
+}
+
+// The questions that wait for an answer still. When the session does not come to tell, those that were
+// asked.
+Set<QuestionId> _stillOpen(Array<Heard> again) {
+  told = again.filterMap((heard) -> match heard.said {
+    CaughtUp(open) -> Some(open),
+    else -> None
+  })
+  asked = again.filterMap((heard) -> match heard.said {
+    Claude.Asked(question) -> Some(question.id),
+    else -> None
+  })
+  Set.fromArray(told.last().getOr(asked))
+}
+
+// Of all that was heard at once, what still counts: the last cost, the last of each limit, how far
+// nothing is needed again, and an answer to each question that waits.
+Array<Wish> _onlyWhatCounts(Array<Wish> wishes, Set<QuestionId> open) {
+  named = wishes.filterMap((wish) -> match wish {
+    Tell(Answered(call, ...)) -> Some(("answer ${call}", wish)),
+    Tell(Noted(line)) -> Some((line, wish)),
+    Close -> Some(("close", wish)),
+    Spent(...) -> Some(("cost", wish)),
+    LimitIs(limit) -> Some(("limit ${limit.kind}", wish)),
+    Forget(_) -> Some(("forget", wish)),
+    Reply(question, ...) if open.contains(question) -> Some(("reply ${question}", wish)),
+    else -> None
+  })
+  Map.fromArray(named).values()
+}
+
+// What is otherwise than the app may have read by now.
+_tellChanges[_Working](ClaudeTab before) {
+  tab = _tab()
+  (old, new) = (before.transcript.all(), tab.transcript.all())
+  ids = (Array<Item> items) -> items.map((item) -> item.id)
+  if ids(new).slice(0, old.length()) == ids(old) {
+    new
+      .filter((item) -> before.transcript.item(item.id) != Some(item))
+      .forEach((item) -> _news(ItemIs(item)))
+  } else {
+    _news(HistoryChanged)
+  }
+  if tab.session != before.session { _news(SessionIs(tab.session)) }
+  _news(Waits(!tab.questions.isEmpty()))
+  if before.session.isRunning && !tab.isWorking {
+    _news(TurnFinished)
+    tab.session.id.forEach((id) -> _do(FindName(ConversationId(id))))
   }
 }
 
@@ -670,7 +818,11 @@ _historyIs[_Working](Result<Unreadable, Array<Kept>> messages) {
     isGoingOn = tab.session.isRunning && !tab.isCut
     match messages {
       Ok(kept) -> State.update((one) ->
-        ClaudeTab(...one, transcript = one.transcript.withHistory(kept, isGoingOn, now))
+        ClaudeTab(
+          ...one,
+          transcript = one.transcript.withHistory(kept, isGoingOn, now),
+          saved = one.saved.map((_) -> kept)
+        )
       ),
       Err(error) -> _note(
         "transcript of ${tab.session.id.getOr("")} unreadable: ${Conversations.errorMessage(error)}"
@@ -768,9 +920,7 @@ _queueIs[_Working](Queue queue) {
 // The first of what is queued, when nothing speaks against it.
 _sendNext[_Working]() {
   tab = _tab()
-  // A turn that ran while deskd was away may run on behind what is heard of it.
-  mayRun = tab.before != None && tab.wasWorking
-  isFree = !tab.isHeld && !tab.isWorking && !mayRun && Around.stopped() == None
+  isFree = !tab.isHeld && !tab.isWorking && !tab._isCatchingUp() && Around.stopped() == None
   match tab.queue {
     [head, ...rest] if isFree -> {
       _queueIs(rest)
@@ -1064,6 +1214,10 @@ _outcome[_Working](Int number, Outcome outcome) {
       _hears(heard)
     } else if number == tab.number && tab._isStarting() {
       State.update((one) -> ClaudeTab(...one, early = one.early ++ [heard]))
+      match tab.found {
+        Some(opened) if opened.found.any((last) -> _isLast(heard, last)) -> _takeUp(opened),
+        else -> ()
+      }
     },
     IsSaid(result) -> if isNow { _isSaid(result) },
     TurnIsEnding(call, result) -> if _succeeded(call, "interrupt after the limit failed", result) {
@@ -1117,23 +1271,22 @@ _outcome[_Working](Int number, Outcome outcome) {
 // What is heard
 
 _hears[_Working](Heard heard) {
-  State.update((tab) -> ClaudeTab(
-    ...tab,
-    heard = heard.mark,
-    before = tab.before.flatMap((until) -> if heard.mark > until { None } else { Some(until) })
-  ))
+  State.update((tab) -> ClaudeTab(...tab, heard = heard.mark))
   match heard.said {
     Cleared(...) -> (),
     else -> heard.conversation.forEach(_bind)
   }
   _hear(heard.said)
-  // A question that waits, and what runs in the background, are heard again by the next deskd.
+  // A question that waits, and what runs in the background, are heard again by the next deskd. A turn
+  // that has ended is in the file, also when the next one has begun with its end. A message that waits
+  // in Claude Code itself may not be there yet.
   tab = _tab()
-  isSettled = !tab.isWorking && tab.questions.isEmpty() && tab.background.isEmpty()
-  if isSettled && _isOpen() { _do(Forget(heard.mark)) }
-  if tab.before == Some(heard.mark) {
-    State.update((one) -> ClaudeTab(...one, before = None))
-    if _isOpen() { _sendNext() }
+  isOver = match heard.said {
+    TurnEnded(end) -> end.queued == 0,
+    else -> !tab.isWorking
+  }
+  if isOver && tab.questions.isEmpty() && tab.background.isEmpty() && _isOpen() {
+    _do(Forget(heard.mark))
   }
 }
 
@@ -1236,7 +1389,7 @@ _hear[_Working](Said said) {
     ),
     Garbled(why) -> _missed("A line of Claude Code's could not be read: ${why}"),
     Lost(lines) -> _missed("${lines} lines of what Claude Code said were lost."),
-    CaughtUp -> (),
+    CaughtUp(...) -> (),
     Unknown(kind, whole) -> {
       isIdle = Fields.text(whole, "state") == Some("idle")
       if kind.contains("session_state_changed") && isIdle {
@@ -1395,8 +1548,24 @@ _prompted[_Working](Prompt prompt) {
     prompt.blocks
   }
   uuid = prompt.uuid.getOr(_newId())
+  if isEcho && _tab().isFound { _saidBefore(uuid, prompt) }
   _put((transcript, at) -> transcript.prompted(uuid, Prompt(...prompt, blocks), at))
   _tell()
+}
+
+// A session that was held repeats what the deskd before has told it, which opens a turn.
+_saidBefore[_Working](String uuid, Prompt prompt) {
+  text = Transcript.textOf(prompt.blocks)
+  // Claude Code's own word, in the owner's place.
+  isMark = text.startsWith("[Request interrupted")
+  if Transcript.opensTurn(prompt) && !isMark && _tab().transcript.item(uuid) == None {
+    keys = Transcript.pictures(prompt.blocks).map(((key, _, _)) -> key)
+    _put((transcript, now) -> transcript.said(uuid, text, keys, now))
+    if !_tab().isWorking {
+      State.update((tab) -> ClaudeTab(...tab, runs = Runs.running(tab.runs)))
+      _setWorking(True)
+    }
+  }
 }
 
 _writing[_Working](Option<ToolUseId> parent, Written written) {
@@ -1452,7 +1621,7 @@ _turnEnded[_Working](TurnEnd end) {
   }
   if queued == 0 {
     _setWorking(False)
-    if tab.before == None || tab.wasWorking { _news(TurnFinished) }
+    _news(TurnFinished)
     _tell()
     _do(AskContext)
     _do(AskServers(call = None))
