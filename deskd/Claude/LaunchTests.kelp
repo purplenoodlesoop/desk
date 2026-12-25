@@ -13,6 +13,7 @@ Opening _plain = Opening(
   folder = "/p",
   environment = Empty.empty(),
   resume = None,
+  until = None,
   mode = None,
   model = None,
   effort = None,

@@ -37,6 +37,8 @@ type Opening(
   /// All of its variables, already cleaned of whatever could bring in a key.
   Map<String, String> environment,
   Option<ConversationId> resume,
+  /// The message after which it goes on, under another ID. The one of before stays whole.
+  Option<String> until,
   Option<Mode> mode,
   Option<String> model,
   Option<Effort> effort,

@@ -191,9 +191,10 @@ Nerd Font Mono 14 for shells and code. No light mode in 0.1.0.
   that could not be loaded says it is trying again: never an empty tab.
 - **Going back.** Under each of the owner's messages in a Claude tab is a way back
   to before it, asked once more before it is done: the tab then ends with Claude's
-  last words before that message, as if it and all after it were never sent. It is
-  a copy of the conversation cut there, so the one it came from stays whole among
-  the project's earlier sessions. Files stay as they are. Not while Claude works,
+  last words before that message, as if it and all after it were never sent. The
+  next message goes on from there in a conversation of its own, which Claude Code makes
+  (`--fork-session --resume-session-at`) with the title of the other; that one stays whole among
+  the project's earlier sessions. Until that message the tab keeps the session ID that it had. Files stay as they are. Not while Claude works,
   not to before a compaction, and not in an agent tab.
 - The tab card's header shows the session's name, model, effort, permission mode,
   context meter and state (idle, working, waiting for you, failed). Model, effort

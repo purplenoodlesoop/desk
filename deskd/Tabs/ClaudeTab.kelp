@@ -2,7 +2,7 @@
 /// It touches nothing itself. What it wants done it says, and hears of the outcome as an input.
 
 import Border.Claude (Claude, Account, Answer, Beginning, ClaudeError, ConversationId, Effort, Heard, Mark, Mode, Opened, Opening, Question, QuestionId, Said, Session, TaskId, Turn, TurnEnd, TurnResult, Work, Written, WrittenBlock)
-import Border.Conversations (Kept, Listed, Unreadable)
+import Border.Conversations (Conversations, Kept, Listed, Unreadable)
 import Border.Message (Block, Prompt, Reply, ToolUseId)
 import Border.Tab (TabId)
 import Conversation.Counts
@@ -47,18 +47,15 @@ type Wish =
   | AccountSeen
   /// `ReadyTo` follows, once the sign-in is known.
   | Prepare
-  | ReadHistory(ConversationId)
-  | FindName(ConversationId)
-  /// Makes a copy that ends before the message. `WentBack` follows.
-  | CutBefore(CallId call, ConversationId id, String message)
   | ReadEnd(CallId call, String file)
   /// The rest is for the session of this number.
   | Open(Int number, Opening opening)
   | Say(String uuid, String text, Array<Attachment> images, Turn turn)
   | Reply(QuestionId question, Answer answer)
   | EndTurn(Option<CallId> call)
-  /// Asks the session, and gives what the tab does with the answer, which comes back as `Then`.
-  | Ask(fn[Working]() fn[Claude](Claude.Session))
+  /// Asks for something that takes a while, and gives what the tab does with it, which comes back as
+  /// `Then`.
+  | Ask(fn[Working]() fn[Claude, Conversations]())
   | Forget(Mark)
   | Close
   | After(Duration rest, Input input)
@@ -78,11 +75,8 @@ type Input =
   /// Its process ends. The conversation stays, and the next message starts it again.
   | Rest
   | ReadyTo(Result<String, Host> host)
-  | HistoryIs(Result<Unreadable, Array<Kept>> messages)
-  | NameFound(Option<Listed>)
-  | WentBack(CallId call, ConversationId from, Result<Refusal, Option<ConversationId>> copy)
   /// Only the one of this number, which was asked for last.
-  /// The answer of the session is there.
+  /// What was asked for is there.
   | Then(fn[Working]())
   | StateIsDue(Int number)
   /// The rest is of the session of this number.
@@ -306,10 +300,6 @@ _follow[Working](Input input) {
     GoOn -> _enter(_GoesOn),
     Rest -> _rest(),
     ReadyTo(host) -> _ready(host),
-    HistoryIs(messages) -> _historyIs(messages),
-    NameFound(found) ->
-      found.forEach((listed) -> if listed.title != "" { _news(NameIs(listed.title)) }),
-    WentBack(call, from, copy) -> _wentBack(call, from, copy),
     Then(goesOn) -> goesOn(),
     StateIsDue(number) -> if _tab().stateDue == Some(number) { _tell() },
     Of(number, outcome) -> _outcome(number, outcome)
@@ -326,23 +316,29 @@ _do[State<Array<Wish>>](Wish wish) {
   State.update((wishes) -> wishes ++ [wish])
 }
 
+_later[Working](a fn[Claude, Conversations]() work, fn[Working](a) next) {
+  _do(Ask(() -> {
+    answer = work()
+    () -> next(answer)
+  }))
+}
+
 // Asks the session. When it cannot do it, whoever asked is told, or the log.
 _ask[Working](
   Option<CallId> call,
   String what,
-  Result<ClaudeError, a> fn[Claude](Claude.Session) question,
+  Result<ClaudeError, a> fn[Claude, Conversations](Claude.Session) question,
   fn[Working](a) next
 ) {
-  _do(Ask((session) -> {
-    answer = question(session)
-    () -> match answer {
-      Ok(value) -> next(value),
-      Err(error) -> match call {
-        Some(one) -> _answer(one, Err(Broken(why(error)))),
-        None -> _note("${what}: ${why(error)}")
-      }
+  session = Claude.OfTab(_tab().setup.id)
+  _later(
+    () -> question(session),
+    (answer) -> match (answer, call) {
+      (Ok(value), _) -> next(value),
+      (Err(error), Some(one)) -> _answer(one, Err(Broken(why(error)))),
+      (Err(error), None) -> _note("${what}: ${why(error)}")
     }
-  }))
+  )
 }
 
 _news[State<Array<Wish>>](News news) {
@@ -595,6 +591,7 @@ _ready[Working](Result<String, Host> host) {
             folder = tab.setup.folder,
             environment,
             resume = tab.session.id.map(ConversationId),
+            until = tab.session.until,
             mode = Textual.parse(tab.mode),
             model = tab.model,
             effort = tab.effort.flatMap(Textual.parse),
@@ -789,7 +786,7 @@ _tellChanges[Working](ClaudeTab before) {
   _news(Waits(!tab.questions.isEmpty()))
   if before.session.isRunning && !tab.isWorking {
     _news(TurnFinished)
-    tab.session.id.forEach((id) -> _do(FindName(ConversationId(id))))
+    tab.session.id.forEach((id) -> _findName(ConversationId(id)))
   }
 }
 
@@ -886,8 +883,31 @@ _readHistory[Working]() {
   State.update((tab) -> ClaudeTab(...tab, history = _Reading))
   match _tab().session.id {
     None -> _historyIs(Ok([])),
-    Some(id) -> _do(ReadHistory(ConversationId(id)))
+    Some(id) -> _later(_messages(_tab(), ConversationId(id)), (messages) -> match messages {
+      // The end that it had is not there any more, so all of the conversation counts again.
+      Err(NoMessage(uuid)) -> {
+        _note("${id} has no message ${uuid} any more, and is shown whole")
+        _store(Layout.Session(..._tab().session, until = None))
+        _readHistory()
+      },
+      else -> _historyIs(messages)
+    })
   }
+}
+
+Result<Unreadable, Array<Kept>> fn[Conversations]() _messages(ClaudeTab tab, ConversationId id) {
+  () -> Conversations.messages(tab.setup.folder, id, tab.session.until)
+}
+
+_findName[Working](ConversationId id) {
+  folder = _tab().setup.folder
+  _later(
+    () -> Conversations.find(folder, id),
+    (found) -> match found {
+      Ok(Some(Listed(title, ...))) if title != "" -> _news(NameIs(title)),
+      else -> ()
+    }
+  )
 }
 
 _historyIs[Working](Result<Unreadable, Array<Kept>> messages) {
@@ -1278,28 +1298,34 @@ _goBack[Working](CallId call, String message) {
   match (_busy(), _tab().session.id) {
     (Some(why), _) -> _answer(call, Err(why)),
     (None, None) -> _answer(call, Err(Asked.beforeCompaction)),
-    (None, Some(id)) -> _do(CutBefore(call, id = ConversationId(id), message))
+    (None, Some(id)) -> _later(_messages(_tab(), ConversationId(id)), (said) -> match said {
+      Err(error) -> _answer(call, Err(Broken(Conversations.errorMessage(error)))),
+      Ok(all) -> match all.findIndex((one) -> one.uuid == message && _isOwners(one)) {
+        None -> _answer(call, Err(Asked.beforeCompaction)),
+        Some(place) -> _wentBack(call, id, all.get(place - 1).map((last) -> last.uuid))
+      }
+    })
   }
 }
 
-// Claude Code keeps each conversation in a file of its own, so the tab goes on in a copy that ends
-// before the message, and the one it came from stays whole.
-_wentBack[Working](
-  CallId call,
-  ConversationId from,
-  Result<Refusal, Option<ConversationId>> result
-) {
-  match (result, _busy()) {
-    (Err(why), _) | (Ok(_), Some(why)) -> _answer(call, Err(why)),
-    (Ok(copy), None) -> {
+Bool _isOwners(Kept kept) {
+  match kept.message {
+    Message.FromUser(_) -> True,
+    Message.FromClaude(_) -> False
+  }
+}
+
+// Without a message before it the tab begins anew.
+_wentBack[Working](CallId call, String id, Option<String> until) {
+  match _busy() {
+    Some(why) -> _answer(call, Err(why)),
+    None -> {
       isOpen = _isOpen()
       State.update((tab) -> ClaudeTab(...tab, phase = _Closed))
       _isGone("The conversation went back.")
       if isOpen { _do(Close) }
-      next = copy.map((ConversationId(id)) -> id)
-      ConversationId(old) = from
-      _note("back from ${old} to ${next.getOr("its start")}")
-      _store(Layout.Session(..._tab().session, id = next, isRunning = False))
+      _note("back in ${id} to ${until.getOr("its start")}")
+      _store(Layout.Session(..._tab().session, id = until.map((_) -> id), until, isRunning = False))
       State.update((tab) -> ClaudeTab(
         ...tab,
         runs = [],
@@ -1416,7 +1442,7 @@ _bind[Working](ConversationId conversation) {
   ConversationId(id) = conversation
   tab = _tab()
   if id != "" && tab.session.id != Some(id) {
-    _store(Layout.Session(...tab.session, id = Some(id)))
+    _store(Layout.Session(...tab.session, id = Some(id), until = None))
     _tell()
   }
 }
@@ -1771,7 +1797,7 @@ _turnEnded[Working](TurnEnd end) {
     _tell()
     _askContext()
     _askServers(None)
-    _tab().session.id.forEach((id) -> _do(FindName(ConversationId(id))))
+    _tab().session.id.forEach((id) -> _findName(ConversationId(id)))
     _sendNext()
   }
   _holdModel()

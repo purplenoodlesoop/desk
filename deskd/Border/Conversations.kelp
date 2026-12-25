@@ -32,14 +32,7 @@ effect Conversations {
   Result<Unreadable, Array<Listed>> list(String folder),
   /// None when there is no such conversation, or nothing was said in it.
   Result<Unreadable, Option<Listed>> find(String folder, ConversationId id),
-  /// The branch that the conversation is on now, since its last compaction. Empty when there is none.
-  Result<Unreadable, Array<Kept>> messages(String folder, ConversationId id),
-  /// Copies the conversation up to and with the message into a new one, and leaves the old one as it
-  /// is. The title is that of the copy, None for the old one's with `(fork)`.
-  Result<Unreadable, ConversationId> fork(
-    String folder,
-    ConversationId id,
-    String upTo,
-    Option<String> title
-  )
+  /// The branch that the conversation is on now, since its last compaction, up to and with the message
+  /// `until` if there is one. Empty when there is no such conversation.
+  Result<Unreadable, Array<Kept>> messages(String folder, ConversationId id, Option<String> until)
 }

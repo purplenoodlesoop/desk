@@ -34,15 +34,6 @@ perform[Doing](TabId id, Wish wish) {
   of = (Int number, Outcome outcome) -> tell(Of(number, outcome))
   match wish {
     Prepare -> Order.start(() -> tell(ReadyTo(host = _host()))),
-    ReadHistory(conversation) -> Order.start(() -> _folderOf(id).forEach((folder) ->
-      tell(HistoryIs(messages = Conversations.messages(folder, conversation)))
-    )),
-    FindName(conversation) -> Order.start(() -> _folderOf(id).forEach((folder) ->
-      tell(NameFound(Conversations.find(folder, conversation).toOption().flatMap((one) -> one)))
-    )),
-    CutBefore(call, id = from, message) -> Order.start(() -> _folderOf(id).forEach((folder) ->
-      tell(WentBack(call, from, copy = try(() -> _cutBefore(folder, from, message))))
-    )),
     ReadEnd(call, file) -> Order.start(() -> {
       answer = match Machine.endOf(file) {
         Ok((text, isCut)) -> Ok(Asking.RunOutput(text, isCut)),
@@ -63,7 +54,7 @@ perform[Doing](TabId id, Wish wish) {
     EndTurn(call) -> Order.inLine(id, () ->
       of(Order.number(id), TurnIsEnding(call, result = Claude.interrupt(session)))
     ),
-    Ask(question) -> Order.start(() -> tell(Then(question(session)))),
+    Ask(work) -> Order.start(() -> tell(Then(work()))),
     Forget(mark) -> Order.inLine(id, () -> Claude.done(session, mark)),
     Close -> Order.inLine(id, () -> Claude.close(session)),
     After(rest, input) -> Order.start(() -> {
@@ -96,32 +87,6 @@ _noted[Journal](TabId id, String what, Result<ClaudeError, ()> result) {
     Ok(_) -> (),
     Err(error) ->
       Journal.write("claude tab ${Asking.tabName(id)}: ${what} failed: ${ClaudeTab.why(error)}")
-  }
-}
-
-// None when the message is the first.
-Option<ConversationId> _cutBefore[Conversations, Fail<Refusal>](
-  String folder,
-  ConversationId from,
-  String message
-) {
-  broken = (Unreadable why) -> Broken(Conversations.errorMessage(why))
-  with mapError(broken)
-  said = Conversations.messages(folder, from).orRaise()
-  at =
-    said.findIndex((one) -> one.uuid == message && _isOwners(one)).orFail(Asking.beforeCompaction)
-  said
-    .get(at - 1)
-    .map((last) -> {
-      title = Conversations.find(folder, from).orRaise().map((one) -> one.title)
-      Conversations.fork(folder, from, last.uuid, title).orRaise()
-    })
-}
-
-Bool _isOwners(Kept kept) {
-  match kept.message {
-    Message.FromUser(_) -> True,
-    Message.FromClaude(_) -> False
   }
 }
 
@@ -175,6 +140,7 @@ Option<a> _probe[Deciding, Outside](
         folder = desk.given.home,
         environment = desk.given.environment,
         resume = None,
+        until = None,
         mode = None,
         model = None,
         effort = None,
@@ -197,11 +163,4 @@ Option<a> _probe[Deciding, Outside](
     },
     else -> None
   }
-}
-
-Option<String> _folderOf[State<Desk>](TabId id) {
-  workspace = Desk.workspace()
-  tab = workspace.tab(id)
-  project = workspace.projectOf(id)
-  project.flatMap((known) -> tab.map((one) -> one.folder.getOr(known.folder)))
 }

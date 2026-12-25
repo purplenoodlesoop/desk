@@ -29,6 +29,8 @@ Array<String> arguments(Session session, Opening opening) {
     _given("--model", opening.model),
     ["--permission-prompt-tool=stdio"],
     _given("--resume", opening.resume.map((ConversationId(id)) -> id)),
+    if opening.until == None { [] } else { ["--fork-session"] },
+    _given("--resume-session-at", opening.until),
     ["--setting-sources=user,project,local"],
     _given("--permission-mode", opening.mode.map(Textual.toText)),
     // It only lets the owner choose that mode later.
