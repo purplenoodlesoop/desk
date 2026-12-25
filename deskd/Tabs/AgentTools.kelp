@@ -1,0 +1,90 @@
+/// An agent's use of a tool as the conversation shows it.
+
+import Border.Agents (ToolContent, ToolNews, ToolStatus)
+import Conversation.Describe
+import Conversation.Fields
+import Desk.V1.Claude as Wire (ToolCall)
+import Std.Array
+import Std.Json (Json)
+import Std.String
+
+Int _longest = 256 * 1024
+
+String _clipped(String text) {
+  if text.length() > _longest { "${text.slice(0, _longest)}\n…" } else { text }
+}
+
+String _written(Json json) {
+  if json == JsonNull { "" } else { _clipped(Fields.pretty(json)) }
+}
+
+String _nameOf(String kind) {
+  match kind {
+    "read" -> "Read",
+    "edit" -> "Edit",
+    "delete" -> "Delete",
+    "move" -> "Move",
+    "search" -> "Search",
+    "execute" -> "Run",
+    "think" -> "Think",
+    "fetch" -> "Fetch",
+    "switch_mode" -> "Mode",
+    else -> "Tool"
+  }
+}
+
+Bool isSettled(Option<ToolStatus> status) {
+  status == Some(ToolCompleted) || status == Some(ToolFailed)
+}
+
+/// The use after the news of it. What they do not say stays.
+ToolCall told(Option<ToolCall> before, ToolNews news) {
+  known = before.getOr(ToolCall(
+    toolUseId = news.id,
+    name = "Tool",
+    summary = "",
+    inputJson = "",
+    result = "",
+    isError = False,
+    done = False,
+    diff = "",
+    agent = None,
+    trimmed = False
+  ))
+  diff = news.content.map(_diff).getOr("")
+  isSilent = news.content == None && news.output == None
+  ToolCall(
+    ...known,
+    name = news.name.getOr(news.kind.map(_nameOf).getOr(known.name)),
+    summary = news.title.getOr(known.summary),
+    inputJson = news.input.map(_written).getOr(known.inputJson),
+    result = if isSilent { known.result } else { _result(news.content.getOr([]), news.output) },
+    isError = news.status.map((status) -> status == ToolFailed).getOr(known.isError),
+    done = if news.status == None { known.done } else { isSettled(news.status) },
+    diff = if diff == "" { known.diff } else { diff }
+  )
+}
+
+String _diff(Array<ToolContent> content) {
+  parts = content.filterMap((part) -> match part {
+    ContentDiff(path, before, after) -> Some(Describe.between(path, before.getOr(""), after)),
+    else -> None
+  })
+  String.join(parts, "\n")
+}
+
+String _result(Array<ToolContent> content, Option<Json> output) {
+  texts = content.filterMap((part) -> match part {
+    ContentText(text) if text != "" -> Some(text),
+    else -> None
+  })
+  if texts != [] {
+    _clipped(String.join(texts, "\n"))
+  } else {
+    match output {
+      Some(JsonString(text)) -> _clipped(text),
+      Some(json) -> _written(json),
+      None -> ""
+    }
+  }
+}

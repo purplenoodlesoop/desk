@@ -1,0 +1,82 @@
+import Std.Time
+import Std.Float
+import Border.Tab (TabId)
+import Status.Spend (Owner, Spends)
+import Std.Map (Map)
+import Std.Set
+import Std.Test
+
+TabId _a = TabId("a")
+
+TabId _b = TabId("b")
+
+Spends _none = Empty.empty()
+
+Bool _isNear(Float one, Float other) {
+  Num.abs(one - other) < 0.000001
+}
+
+Float _spent(Spends spends, Owner owner, String week) {
+  match spends.get(owner) {
+    Some(spend) if spend.week == week -> spend.spent,
+    else -> 0.0
+  }
+}
+
+type _Turn(Bool isOfA, Float added, Bool beginsWeek)
+
+type _Seen(Spends spends, Map<TabId, Float> totals, Map<TabId, Float> thisWeek, Int week)
+
+aTabHasSpentWhatItsTurnsAddedThisWeek[Test]() {
+  turns = Test.between(0, 5000).flatMap((cents) -> Test.between(0, 8).map((kind) ->
+    _Turn(isOfA = cents % 2 == 0, added = Float.fromInt(cents) / 100.0, beginsWeek = kind == 0)
+  ))
+  Test.forAllOf(turns.arrayOf(), (all) -> {
+    start = _Seen(spends = _none, totals = Empty.empty(), thisWeek = Empty.empty(), week = 0)
+    seen = all.fold(start, (before, turn) -> {
+      tab = if turn.isOfA { _a } else { _b }
+      week = if turn.beginsWeek { before.week + 1 } else { before.week }
+      thisWeek = if turn.beginsWeek { Empty.empty() } else { before.thisWeek }
+      total = before.totals.get(tab).getOr(0.0) + turn.added
+      _Seen(
+        spends = Spend.record(before.spends, tab, total, False, "w${week}"),
+        totals = before.totals.insert(tab, total),
+        thisWeek = thisWeek.insert(tab, thisWeek.get(tab).getOr(0.0) + turn.added),
+        week
+      )
+    })
+    week = "w${seen.week}"
+    [_a, _b].forEach((tab) ->
+      Test.assert(_isNear(seen.thisWeek.get(tab).getOr(0.0), _spent(seen.spends, Of(tab), week)))
+    )
+    Test.assert(_isNear(seen.thisWeek.values().sum(), _spent(seen.spends, OfAll, week)))
+  })
+}
+
+whatASessionCostBeforeIsNotOfThisWeek[Test]() {
+  resumed = Spend.record(_none, _a, 40.0, True, "w")
+  Test.assertEqual(0.0, _spent(resumed, Of(_a), "w"))
+  next = Spend.record(resumed, _a, 43.0, True, "w")
+  Test.assertEqual(3.0, _spent(next, Of(_a), "w"))
+  // A new conversation counts whole.
+  Test.assertEqual(5.0, _spent(Spend.record(next, _a, 2.0, True, "w"), Of(_a), "w"))
+  Test.assertEqual(7.0, _spent(Spend.record(_none, _b, 7.0, False, "w"), Of(_b), "w"))
+}
+
+aTabsShareIsItsPartOfWhatDeskSpent[Test]() {
+  spends = Spend.record(Spend.record(_none, _a, 3.0, False, "w"), _b, 1.0, False, "w")
+  share = (Spends all, Option<String> week) -> Spend.share(all, _a, week, 0.2)
+  Test.assert(_isNear(0.15, share(spends, Some("w"))))
+  Test.assertEqual(0.0, share(spends, Some("next")))
+  Test.assertEqual(0.0, share(spends, None))
+  // A closed tab has used its part all the same.
+  kept = Spend.keep(spends, Set.fromArray([_a]))
+  Test.assertEqual(None, kept.get(Of(_b)))
+  Test.assertEqual(share(spends, Some("w")), share(kept, Some("w")))
+}
+
+aWeekIsNamedByItsEnd[Test]() {
+  end = Time.fromUnix(1_797_717_600)
+  Test.assertEqual("2026-12-19T22:00:00.000Z", Spend.weekOf(end))
+  Test.assertEqual("2026-12-19T22:00:00.250Z", Spend.weekOf(end.add(Time.milliseconds(250))))
+}

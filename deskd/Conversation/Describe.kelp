@@ -1,0 +1,81 @@
+/// The use of a tool in a line, and what it changed in a file.
+
+import Conversation.Fields
+import Std.Array
+import Std.Json (Json, JsonError)
+import Std.String
+
+Array<String> _telling = [
+  "command",
+  "file_path",
+  "notebook_path",
+  "pattern",
+  "url",
+  "query",
+  "description",
+  "skill",
+  "subject",
+  "prompt"
+]
+
+/// The first line of what says most, or of the first text that there is.
+String summary(Json input) {
+  named = _telling.filterMap((name) -> Fields.text(input, name)).get(0)
+  first = match input {
+    JsonObject(fields) -> fields.values().filterMap(Fields.asText).get(0),
+    else -> None
+  }
+  line = named.getOr(first.getOr("")).split("\n").get(0).getOr("")
+  if line.length() > 160 { "${line.slice(0, 160)}…" } else { line }
+}
+
+Bool editsFiles(String tool) {
+  ["Edit", "Write", "MultiEdit"].contains(tool)
+}
+
+/// What the tool is about to change.
+String asked(String tool, Json input) {
+  given = (String name) -> Fields.text(input, name).getOr("")
+  match tool {
+    "Edit" -> between(given("file_path"), given("old_string"), given("new_string")),
+    "Write" -> between(given("file_path"), "", given("content")),
+    else -> ""
+  }
+}
+
+/// A text of the file, and the one that takes its place.
+String between(String file, String before, String after) {
+  String.join(_head(file) ++ ["@@"] ++ _marked("-", before) ++ _marked("+", after), "\n")
+}
+
+Array<String> _head(String file) {
+  ["--- ${file}", "+++ ${file}"]
+}
+
+Array<String> _marked(String mark, String text) {
+  if text == "" {
+    []
+  } else {
+    text.stripSuffix("\n").getOr(text).split("\n").map((line) -> mark ++ line)
+  }
+}
+
+type _Hunk(Int oldStart, Int oldLines, Int newStart, Int newLines, Array<String> lines)
+
+type _Patch(Array<_Hunk> structuredPatch, Option<String> filePath)
+
+/// What the tool says that it has changed, None when it says nothing or changed nothing. `file` is
+/// the name when it says none.
+Option<String> done(Json outcome, String file) {
+  Result<JsonError, _Patch> patch = try(() -> Json.decode(Json.encode(outcome)))
+  match patch {
+    Ok(_Patch(structuredPatch = hunks, filePath)) if hunks != [] -> {
+      lines = hunks.flatMap((hunk) -> {
+        (from, to) = ("${hunk.oldStart},${hunk.oldLines}", "${hunk.newStart},${hunk.newLines}")
+        ["@@ -${from} +${to} @@"] ++ hunk.lines
+      })
+      Some(String.join(_head(filePath.getOr(file)) ++ lines, "\n"))
+    },
+    else -> None
+  }
+}

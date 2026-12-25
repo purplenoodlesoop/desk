@@ -1,0 +1,80 @@
+/// What is said in conversations, for tests.
+
+import Border.Message (Block, Message, Origin, Prompt, Reply, ToolUseId, Voice)
+import Desk.V1.Claude as Wire (Content, Item)
+import Std.Int
+import Std.Json (Json, JsonError)
+
+Reply reply(String uuid, String message, Array<Block> blocks) {
+  Reply(
+    uuid,
+    parent = None,
+    message = Some(message),
+    model = Some("claude-test"),
+    blocks,
+    error = None
+  )
+}
+
+Prompt prompt(Array<Block> blocks, Voice voice) {
+  Prompt(uuid = None, parent = None, blocks, outcome = None, voice)
+}
+
+Origin origin(String kind) {
+  Origin(kind, run = None, body = None, isHandback = False, report = None)
+}
+
+Voice from(Origin origin) {
+  Voice(...Message.owner, origin = Some(origin), isHidden = True)
+}
+
+Block use(String id, String tool, String input) {
+  ToolUse(id = ToolUseId(id), name = tool, input = json(input))
+}
+
+Block result(String id, String text) {
+  ToolResult(id = ToolUseId(id), text, isError = False)
+}
+
+Json json(String text) {
+  Result<JsonError, Json> read = try(() -> Json.decode(text))
+  read.toOption().getOr(JsonNull)
+}
+
+Item item(String id, String parent, Content content) {
+  Item(
+    id,
+    parentToolUseId = parent,
+    at = None,
+    content = Some(content),
+    userImageCount = 0,
+    userImageKeys = []
+  )
+}
+
+/// An item in a few words, `owner: Hello`.
+String inShort(Item item) {
+  match item.content {
+    None -> "nothing",
+    Some(content) -> match content {
+      UserText(userText = text) -> "owner: ${text}",
+      AssistantText(assistantText = text) -> "Claude: ${text}",
+      Wire.Thinking(thinking) -> "thought: ${thinking}",
+      ContentToolCall(toolCall = call) ->
+        "tool: ${call.name}${if call.done { " done" } else { "" }}",
+      Permission(permission) -> "permission${_answered(permission.answered)}",
+      ContentQuestion(question) -> "question${_answered(question.answered)}",
+      Plan(plan) -> "plan${_answered(plan.answered)}",
+      Compaction(compaction) -> "compaction: ${compaction}",
+      Notice(notice) -> "notice: ${notice}",
+      Interrupted(interrupted) -> "interrupted: ${interrupted}",
+      ContentClaudeNotice(claudeNotice = said) ->
+        "news: ${said.summary}${if said.text == "" { "" } else { " (more)" }}",
+      WorkedMs(workedMs = ms) -> "worked ${Int.fromUInt64(ms).getOr(0)} ms"
+    }
+  }
+}
+
+String _answered(Bool isAnswered) {
+  if isAnswered { " answered" } else { "" }
+}

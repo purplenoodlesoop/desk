@@ -1,0 +1,137 @@
+import Border.Claude (Limit, LimitKind, RateLimit)
+import Gate.Limit (Stop)
+import Status.Usage (Level, Usage)
+import Std.Time (Instant)
+
+Instant _reset = _at("2026-12-19T22:00:00Z")
+
+Instant _nextReset = _at("2026-12-26T22:00:00Z")
+
+Instant _before = _at("2026-12-19T18:00:00Z")
+
+Instant _after = _at("2026-12-19T22:01:00Z")
+
+Instant _at(String text) {
+  match Time.parse(text) {
+    Some(instant) -> instant,
+    None -> unreachable("the test's time is wrong: ${text}")
+  }
+}
+
+RateLimit _told(String status, Option<Float> used, Option<Instant> resetsAt) {
+  RateLimit(
+    status,
+    kind = Some("seven_day"),
+    resetsAt,
+    overageResetsAt = None,
+    used,
+    isOverage = False
+  )
+}
+
+Usage _reached() {
+  usage = Usage.tell(Empty.empty(), _told("allowed_warning", Some(0.99), Some(_reset)), _before)
+  usage.tell(_told("rejected", Some(1.0), Some(_reset)), _before)
+}
+
+Option<(Float, Level)> _week(Usage usage) {
+  usage.periods.get("seven_day").map((period) -> (period.used, period.level))
+}
+
+Limit _limit(LimitKind kind, Option<Float> percent, Instant resetsAt) {
+  Limit(kind, percent, resetsAt = Some(resetsAt))
+}
+
+Limit _weekly(Option<Float> percent) {
+  _limit(Named("seven_day"), percent, _reset)
+}
+
+whatIsLeftOutStandsUntilTheReset[Test]() {
+  reached = _reached()
+  same = reached.tell(_told("rejected", None, Some(_reset)), _before)
+  Test.assertEqual(Some((1.0, Reached)), _week(same))
+  fresh = Some((0.0, Free))
+  Test.assertEqual(fresh, _week(reached.tell(_told("allowed", None, Some(_nextReset)), _after)))
+  Test.assertEqual(fresh, _week(reached.tell(_told("allowed", None, None), _after)))
+  Test.assertEqual(fresh, _week(reached.tell(_told("allowed", None, Some(_nextReset)), _before)))
+}
+
+aLimitEndsWithItsReset[Test]() {
+  Test.assertEqual(Some(_reset), _reached().nextReset())
+  settled = _reached().settled(_after)
+  Test.assertEqual(Some((0.0, Free)), _week(settled))
+  Test.assertEqual(None, settled.stopped(_after))
+  Test.assertEqual(None, settled.nextReset())
+}
+
+aReportOfTheNextWeekForgetsTheLast[Test]() {
+  next = _limit(Named("seven_day"), Some(2.0), _nextReset)
+  Test.assertEqual(Some((0.02, Free)), _week(_reached().report([next], _after)))
+  // One that comes late, of the week that is over.
+  late = _reached().settled(_after).report([_weekly(Some(100.0))], _after)
+  Test.assertEqual(Some((0.0, Free)), _week(late))
+  Test.assertEqual(None, late.nextReset())
+}
+
+aLimitThatIsResetEarlyOpensSendsAgain[Test]() {
+  until = Some(Stop(until = Some(_reset)))
+  after = (Array<Limit> limits) -> _reached().report(limits, _before).stopped(_before)
+  Test.assertEqual(until, _reached().stopped(_before))
+  Test.assertEqual(None, after([_weekly(Some(0.0))]))
+  Test.assertEqual(
+    None,
+    after([_weekly(Some(0.0)), _limit(Named("seven_day_opus"), Some(100.0), _reset)])
+  )
+  // One that is still full, or that nobody told of, stays.
+  Test.assertEqual(
+    until,
+    after([_weekly(Some(100.0)), _limit(Named("five_hour"), Some(0.0), _reset)])
+  )
+  Test.assertEqual(until, after([_weekly(None)]))
+  Test.assertEqual(until, after([]))
+}
+
+aStopWithoutANameEndsWhenAllLimitsHaveSomeLeft[Test]() {
+  unnamed = RateLimit(..._told("rejected", None, None), kind = None)
+  usage = Usage.tell(Empty.empty(), unnamed, _before)
+  Test.assertEqual(Some(Stop(until = None)), usage.stopped(_before))
+  Test.assertEqual(None, usage.report([_weekly(Some(0.0))], _before).stopped(_before))
+}
+
+aTurnThatIsAllowedEndsTheStop[Test]() {
+  allowed = _reached().tell(_told("allowed", None, Some(_reset)), _before)
+  Test.assertEqual(None, allowed.stopped(_before))
+}
+
+everyLimitHasAName[Test]() {
+  label = (LimitKind kind) -> {
+    usage = Usage.report(Empty.empty(), [_limit(kind, Some(1.0), _reset)], _before)
+    usage.periods.values().map((period) -> period.label)
+  }
+  Test.assertEqual(
+    [
+      ["5-hour limit"],
+      ["Weekly limit"],
+      ["Weekly Opus limit"],
+      ["Weekly Sonnet limit"],
+      ["Weekly apps limit"],
+      ["Weekly Fable limit"],
+      []
+    ],
+    [
+      Named("five_hour"),
+      Named("seven_day"),
+      Named("seven_day_opus"),
+      Named("seven_day_sonnet"),
+      Named("seven_day_oauth_apps"),
+      OfModel("Fable"),
+      Named("next_year")
+    ].map(label)
+  )
+  told = Usage.tell(
+    Empty.empty(),
+    RateLimit(..._told("allowed", None, None), kind = Some("some_new_one")),
+    _before
+  )
+  Test.assertEqual(["some new one"], told.periods.values().map((period) -> period.label))
+}

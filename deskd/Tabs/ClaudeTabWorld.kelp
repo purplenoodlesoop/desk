@@ -1,0 +1,265 @@
+/// Claude Code and its files in memory, for tests of a Claude tab. It does what the tab wants, and
+/// keeps what that was.
+
+import Border.Claude (Account, Answer, Beginning, ClaudeError, ContextUse, ConversationId, Heard, Mark, Opened, Opening, Question, QuestionId, RateLimit, Said, Turn, TurnEnd, TurnResult)
+import Border.Conversations (Kept, Listed)
+import Border.Message (Block, Message, ToolUseId)
+import Border.Tab (TabId)
+import Conversation.Queue (Attachment, Queue)
+import Conversation.Samples
+import Desk.V1.Claude as Wire (ClaudeTabState, Item)
+import Gate.Limit (Stop)
+import Layout.Workspace (Session)
+import Refusal (Refusal)
+import Std.Array
+import Std.Map (Map)
+import Std.Random (Random)
+import Std.Time (Clock, Duration, Instant)
+import Tabs.Asked (CallId, News, Request)
+import Tabs.ClaudeTab (Around, ClaudeTab, Defaults, Host, Input, Outcome, Setup, Wish)
+
+type World(
+  ClaudeTab tab,
+  /// What the sign-in and the search for `claude` say.
+  Result<String, Host> host,
+  Result<ClaudeError, Opened> opened,
+  Option<Stop> stop,
+  /// The conversations on disk.
+  Map<ConversationId, Array<Kept>> saved,
+  Array<Opening> openings,
+  /// All that sessions were told, the text of messages among it.
+  Array<Told> told,
+  Int closed,
+  Array<Asked.Answer> answers,
+  Array<Refusal> refusals,
+  Array<News> news,
+  Array<(Float, Bool)> spent,
+  Array<RateLimit> limits,
+  Array<Mark> forgotten,
+  /// What the tab wants to be told later, and when.
+  Array<(Duration, Input)> later,
+  Int mark,
+  Instant now
+)
+
+type Told =
+  | WasTold(String text, Turn turn)
+  | WasAnswered(QuestionId question, Answer answer)
+  | Chose(Option<String> model)
+  | Stopped
+
+Account subscription = Account(
+  email = None,
+  organization = None,
+  subscription = Some("max"),
+  tokenSource = None,
+  apiKeySource = Some("none"),
+  provider = Some("firstParty")
+)
+
+Host host = Host(program = "/opt/claude/bin/claude", environment = Map.fromArray([("A", "b")]))
+
+Setup setup = Setup(
+  id = TabId("tab"),
+  folder = "/work/project",
+  instructions = None,
+  isPrograms = False,
+  defaults = Defaults(model = Some("claude-opus-5-6"), effort = Some("high"))
+)
+
+World world(Setup setup, Session session, Queue queue, Bool isHeld) {
+  World(
+    tab = ClaudeTab.new(setup, session, queue, Queue.noDraft, isHeld),
+    host = Ok(host),
+    opened = Ok(Opened(account = Some(subscription), models = [], found = None)),
+    stop = None,
+    saved = Empty.empty(),
+    openings = [],
+    told = [],
+    closed = 0,
+    answers = [],
+    refusals = [],
+    news = [],
+    spent = [],
+    limits = [],
+    forgotten = [],
+    later = [],
+    mark = 0,
+    now = Time.fromUnix(0)
+  )
+}
+
+World fresh() {
+  world(setup, Workspace.fresh, [], False)
+}
+
+/// The world after these inputs, and after all that follows from them at once.
+World through(World world, Array<Input> inputs) {
+  match inputs {
+    [] -> world,
+    [input, ...rest] -> {
+      (wishes, tab) = world._stepped(input)
+      (after, follow) = wishes.fold((World(...world, tab), []), ((before, more), wish) -> {
+        (next, outcome) = before._done(wish)
+        (next, more ++ outcome)
+      })
+      // What a wish brings comes behind what was there before.
+      through(after, rest ++ follow)
+    }
+  }
+}
+
+(Array<Wish>, ClaudeTab) _stepped(World world, Input input) {
+  with world._around()
+  world.tab.step(input)
+}
+
+a _around[r](World world, a fn[Around, Clock, Random, r]() action) {
+  seed = world.news.length() + world.told.length() * 1000
+  Random.runSeeded(seed, () -> world.now.runClockFrom(() -> match action() {
+    Around.stopped() -> world.stop,
+    Around.weekShare() -> 0.0
+  }))
+}
+
+(World, Array<Input>) _done(World world, Wish wish) {
+  of = (Outcome outcome) -> [Of(number = world.openings.length(), outcome)]
+  told = (Told one) -> World(...world, told = world.told ++ [one])
+  match wish {
+    Tell(news) -> (world._heard(news), []),
+    LimitIs(limit) -> (World(...world, limits = world.limits ++ [limit]), []),
+    Spent(total, isResumed) -> (World(...world, spent = world.spent ++ [(total, isResumed)]), []),
+    AccountSeen | ReadEnd(...) -> (world, []),
+    FindName(id) -> {
+      name = "about ${_nameOf(id)}"
+      (world, [NameFound(Some(Listed(id, title = name, changedAt = world.now)))])
+    },
+    Prepare -> (world, [ReadyTo(host = world.host)]),
+    ReadHistory(id) -> (world, [HistoryIs(messages = Ok(world.saved.get(id).getOr([])))]),
+    CutBefore(call, id, message) -> world._cut(call, id, message),
+    Open(number, opening) -> (
+      World(...world, openings = world.openings ++ [opening]),
+      [Of(number, outcome = Opens(world.opened))]
+    ),
+    Say(text, turn, ...) -> (told(WasTold(text, turn)), of(IsSaid(Ok(())))),
+    Reply(question, answer) -> (told(WasAnswered(question, answer)), []),
+    EndTurn(call) -> (told(Stopped), of(TurnIsEnding(call, result = Ok(())))),
+    ChooseModel(call, model) ->
+      (told(Chose(model)), of(ModelIsChosen(call, model, result = Ok(())))),
+    ChooseMode(call, mode) -> (world, of(ModeIsChosen(call, result = Ok(Textual.toText(mode))))),
+    ChooseEffort(call, effort) -> (world, of(EffortIsChosen(call, effort, result = Ok(())))),
+    AskContext -> {
+      use = ContextUse(used = 10, most = 100, model = "claude-opus-5-5")
+      (world, of(ContextIs(Ok(use))))
+    },
+    AskServers(call) -> (world, of(ServersAre(call, servers = Ok([])))),
+    Reconnect(call, ...) | Toggle(call, ...) -> (world, of(ServerIsChanged(call, result = Ok(())))),
+    EndRun(call, ...) -> (world, of(RunIsEnding(call, result = Ok(())))),
+    Forget(mark) -> (World(...world, forgotten = world.forgotten ++ [mark]), []),
+    Close -> (World(...world, closed = world.closed + 1), []),
+    After(rest, input) -> (World(...world, later = world.later ++ [(rest, input)]), [])
+  }
+}
+
+World _heard(World world, News news) {
+  noted = World(...world, news = world.news ++ [news])
+  match news {
+    Answered(answer = Ok(answer), ...) -> World(...noted, answers = noted.answers ++ [answer]),
+    Answered(answer = Err(why), ...) -> World(...noted, refusals = noted.refusals ++ [why]),
+    else -> noted
+  }
+}
+
+// The copy has names of its own for its messages.
+(World, Array<Input>) _cut(World world, CallId call, ConversationId id, String message) {
+  kept = world.saved.get(id).getOr([])
+  copy = match kept.findIndex((one) -> one.uuid == message) {
+    None -> Err(Asked.beforeCompaction),
+    Some(0) -> Ok(None),
+    Some(_) -> Ok(Some(ConversationId("copy of ${_nameOf(id)}")))
+  }
+  before = kept.slice(0, kept.findIndex((one) -> one.uuid == message).getOr(0))
+  saved = match copy {
+    Ok(Some(name)) ->
+      world.saved.insert(name, before.map((one) -> Kept(...one, uuid = "copy of ${one.uuid}"))),
+    else -> world.saved
+  }
+  (World(...world, saved), [WentBack(call, from = id, copy)])
+}
+
+String _nameOf(ConversationId id) {
+  ConversationId(name) = id
+  name
+}
+
+// What tests say
+
+CallId _call = CallId(1)
+
+World asks(World world, Request request) {
+  world.through([ClaudeTab.Asked(call = _call, request)])
+}
+
+World sends(World world, String text) {
+  world.asks(Send(text, images = [], isIntoTurn = False))
+}
+
+/// The session says these, one after another.
+World hears(World world, Array<Said> said) {
+  said.fold(world, (before, one) -> {
+    mark = before.mark + 1
+    heard = Heard(mark = Mark(mark), conversation = Some(ConversationId("s")), said = one)
+    next = World(...before, mark)
+    next.through([Of(number = before.openings.length(), outcome = Hears(heard))])
+  })
+}
+
+Said began(Option<String> apiKeySource, String model) {
+  Began(
+    Beginning(apiKeySource, model, mode = "default", effort = None, commands = [], servers = [])
+  )
+}
+
+Said ended(TurnResult result) {
+  TurnEnded(TurnEnd(result, took = Time.seconds(0), cost = None, queued = 0))
+}
+
+Said claude(String message, Array<Block> blocks) {
+  Replied(Samples.reply("uuid of ${message}", message, blocks))
+}
+
+Said subagent(String parent, String message, Array<Block> blocks) {
+  reply = Samples.reply("uuid of ${message}", message, blocks)
+  Replied(Message.Reply(...reply, parent = Some(ToolUseId(parent))))
+}
+
+ClaudeTabState state(World world) {
+  with world._around()
+  world.tab.state()
+}
+
+/// The conversation as the app has it, by what was told of it.
+Array<Item> items(World world) {
+  asked = world.asks(Read(None))
+  match asked.answers.last() {
+    Some(Asked.Conversation(items, ...)) -> items,
+    else -> []
+  }
+}
+
+Array<String> inShort(World world) {
+  world.items().map(Samples.inShort)
+}
+
+/// The texts that sessions were given.
+Array<String> texts(World world) {
+  world.told.filterMap((told) -> match told {
+    WasTold(text, ...) -> Some(text),
+    else -> None
+  })
+}
+
+/// A tab whose session has begun its first turn.
+World working() {
+  fresh().sends("go").hears([began(Some("none"), "claude-opus-5-6")])
+}

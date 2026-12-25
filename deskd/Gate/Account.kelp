@@ -1,0 +1,49 @@
+/// What a session says about who pays for it. What it does not say is a no.
+
+import Border.Claude (Account)
+import Gate.Verdict (Verdict)
+import Std.Array
+
+/// The account that Claude Code tells before anything is said to it.
+Verdict judge(Option<Account> account) {
+  match account {
+    None -> Refused("Claude Code did not report which account it uses"),
+    Some(Account(provider, ...)) if provider != Some("firstParty") -> Refused(
+      "Claude Code would run on ${provider.getOr("an unknown provider")}, " ++
+        "not the claude.ai subscription"
+    ),
+    Some(known) if !_hasPlan(known) ->
+      Refused("Claude Code is not signed in with a claude.ai subscription"),
+    Some(Account(apiKeySource = Some(source), ...)) if source != "none" ->
+      Refused("Claude Code would use an API key from ${source}"),
+    else -> Admitted
+  }
+}
+
+// A token that deskd gives Claude Code itself tells no plan. It is the only way in which
+// CLAUDE_CODE_OAUTH_TOKEN reaches a session, since the gate takes it out of every environment, and the
+// sign-in was admitted with it before any session starts.
+Bool _hasPlan(Account account) {
+  account.tokenSource == Some("CLAUDE_CODE_OAUTH_TOKEN") || account.subscription.getOr("") != ""
+}
+
+/// What a session says of its key when it is ready for a turn.
+Verdict judgeKey(Option<String> source) {
+  if source == Some("none") {
+    Admitted
+  } else {
+    Refused("The session reported an API key from ${source.getOr("an unknown source")}")
+  }
+}
+
+/// Whether this error of the API is about the sign-in, so that trying again changes nothing.
+Bool isSignInError(String error) {
+  [
+    "authentication_failed",
+    "oauth_org_not_allowed",
+    "account_on_hold",
+    "verification_required",
+    "billing_error",
+    "cloud_credential_error"
+  ].contains(error)
+}

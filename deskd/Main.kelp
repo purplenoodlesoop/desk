@@ -1,0 +1,7 @@
+/// deskd, desk's backend: Claude sessions, agents and shells behind one socket.
+
+import Std.Process
+
+main[Go]() {
+  Process.printError("deskd: not yet")
+}

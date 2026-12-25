@@ -1,0 +1,134 @@
+/// All that the app shows of a tab with a session, as the contract has it.
+
+import Border.Claude
+import Border.Tab (TabId)
+import Conversation.Counts
+import Conversation.Liveness (Liveness)
+import Conversation.Queue (Attachment, Draft, MessageId, PictureKey, Queue)
+import Conversation.Runs (Run)
+import Conversation.Tasks (Task)
+import Conversation.Transcript
+import Desk.V1.Claude as Wire (ClaudeTabState, McpStatus, RunStatus, TurnState)
+import Std.Array
+
+type Snapshot(
+  TabId tab,
+  Option<String> session,
+  TurnState turn,
+  Option<String> model,
+  Option<String> effort,
+  Option<String> mode,
+  /// How many tokens of how many.
+  Option<(Int, Int)> context,
+  Array<Wire.McpServer> servers,
+  Array<Task> tasks,
+  Queue queue,
+  Draft draft,
+  Option<String> failure,
+  Array<String> commands,
+  String suggestion,
+  Option<Liveness> liveness,
+  Array<Wire.BackgroundTask> background,
+  Array<Run> runs,
+  Float weekShare,
+  /// Of an agent of another maker: whose model it runs, and how to sign in when it needs that.
+  Option<String> provider,
+  Option<String> signIn
+)
+
+ClaudeTabState state(Snapshot snapshot) {
+  TabId(tabId) = snapshot.tab
+  runs = Runs.listed(snapshot.runs)
+  text = (Option<String> value) -> value.getOr("")
+  ClaudeTabState(
+    tabId,
+    sessionId = text(snapshot.session),
+    turn = snapshot.turn,
+    model = text(snapshot.model),
+    effort = text(snapshot.effort),
+    permissionMode = text(snapshot.mode),
+    context = snapshot.context.map(((used, most)) ->
+      Wire.ContextUsage(usedTokens = Counts.large(used), maxTokens = Counts.large(most))
+    ),
+    mcpServers = snapshot.servers,
+    tasks = snapshot.tasks.map((task) -> task.item),
+    queue = snapshot.queue.map((message) -> {
+      MessageId(id) = message.id
+      Wire.QueuedMessage(id, text = message.text, images = message.images.map(_image))
+    }),
+    draft = Some(draft(snapshot.draft)),
+    failure = text(snapshot.failure),
+    slashCommands = snapshot.commands,
+    liveness = snapshot.liveness.map((live) -> _liveness(live, runs)),
+    background = snapshot.background,
+    runs = runs.map(_run),
+    provider = text(snapshot.provider),
+    signIn = text(snapshot.signIn),
+    suggestion = snapshot.suggestion,
+    weekShare = snapshot.weekShare
+  )
+}
+
+Wire.Draft draft(Draft draft) {
+  Wire.Draft(text = draft.text, images = draft.images.map(_image))
+}
+
+// By its key alone: the bytes are read once, to show it.
+Wire.Image _image(Attachment attachment) {
+  PictureKey(key) = attachment.key
+  Wire.Image(mediaType = attachment.mediaType, data = Empty.empty(), key)
+}
+
+Wire.Liveness _liveness(Liveness live, Array<Run> runs) {
+  tool = live.shownTool()
+  agents = Runs.running(runs).count((run) -> run.kind == Wire.RunKindAgent)
+  Wire.Liveness(
+    turnStartedAt = Some(live.turnStartedAt),
+    phase = live.phase,
+    phaseStartedAt = Some(live.phaseStartedAt),
+    tool = tool.map((one) -> one.name).getOr(""),
+    toolSummary = tool.map((one) -> one.summary).getOr(""),
+    outputTokens = Counts.large(live.tokens()),
+    thought = live.thought,
+    runningSubagents = Counts.small(agents),
+    runningTools = Counts.small(live.tools.length()),
+    toolStartedAt = tool.flatMap((one) -> one.startedAt),
+    retry = live.retry
+  )
+}
+
+Wire.Run _run(Run run) {
+  Claude.TaskId(id) = run.id
+  Wire.Run(
+    id,
+    toolUseId = Transcript.parentName(run.toolUse),
+    kind = run.kind,
+    description = run.description,
+    agentType = run.agent,
+    command = run.command,
+    background = run.isInBackground,
+    status = run.status,
+    startedAt = Some(run.startedAt),
+    endedAt = run.endedAt,
+    tokens = Counts.large(run.tokens),
+    toolUses = Counts.small(run.toolUses),
+    lastTool = run.lastTool,
+    lastSummary = run.lastSummary,
+    summary = run.summary,
+    error = run.error,
+    parentId = run.parent.map((Claude.TaskId(parent)) -> parent).getOr(""),
+    hasOutput = run.outputFile != ""
+  )
+}
+
+Wire.McpServer server(Claude.McpServer server) {
+  status = match server.status {
+    "connected" -> McpStatusConnected,
+    "failed" -> McpStatusFailed,
+    "needs-auth" -> McpStatusNeedsSignIn,
+    "disabled" -> McpStatusDisabled,
+    "pending" -> McpStatusPending,
+    else -> McpStatusUnspecified
+  }
+  Wire.McpServer(name = server.name, status, error = server.error.getOr(""))
+}

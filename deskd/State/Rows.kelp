@@ -1,0 +1,126 @@
+/// The tables of desk.sqlite, as the deskd in TypeScript made them with its migrations. Either of the
+/// two can open the file, so no table changes as long as that one may come back.
+
+import Border.Tab (TabId)
+import Conversation.Queue (Attachment, Draft, MessageId, PictureKey, Queue, Queued)
+import Layout.Tree (Axis, BranchId, Split, Tree)
+import Layout.Workspace (Folding, Kind, Project, ProjectId, Session, Sidebar, Tab, Window, Workspace)
+import Lib.Sqlite (Deletion, Document, Schema, Sqlite, SqliteError, Table, Unkeyed)
+import Status.Spend (Owner, Spend, Spends)
+import Std.Array
+import Std.Bytes (Bytes)
+import Std.Map (Map)
+
+type ProjectRow(
+  ProjectId id,
+  String folder,
+  String name,
+  Int position,
+  Option<TabId> focusedTab as "focused_tab",
+  /// Of a file from before the window held tabs, as `focusedProject` and `zoomedProject` are.
+  Option<TabId> zoomedTab as "zoomed_tab",
+  Folding folding
+)
+
+type KindName = ClaudeTab as "claude" | ShellTab as "shell" | AgentTab as "agent"
+
+type TabRow(
+  TabId id,
+  ProjectId projectId as "project_id",
+  Int position,
+  KindName kind,
+  String name,
+  Option<String> customName as "custom_name",
+  Option<String> sessionId as "session_id",
+  Option<String> model,
+  Option<String> effort,
+  Option<String> permissionMode as "permission_mode",
+  Option<String> command,
+  Bool running,
+  Option<String> agent,
+  Option<Document<Map<String, String>>> labels,
+  Option<String> instructions,
+  Option<String> cwd
+)
+
+type NodeKind = LeafNode as "leaf" | BranchNode as "branch"
+
+type AxisName = InRow as "row" | InColumn as "column"
+
+/// A leaf or a branch of the split of the window, which is the owner `window`. Before, each project
+/// had splits too, and the leaves of the window were projects.
+type NodeRow(
+  String id,
+  String owner,
+  Option<String> parent,
+  Int slot,
+  NodeKind kind,
+  Option<AxisName> axis,
+  Option<Float> ratio,
+  Option<String> leaf
+)
+
+/// There is one, with the id 1.
+type WindowRow(
+  Int id,
+  Option<ProjectId> focusedProject as "focused_project",
+  Option<ProjectId> zoomedProject as "zoomed_project",
+  Option<TabId> focusedTab as "focused_tab",
+  Option<TabId> zoomedTab as "zoomed_tab",
+  Option<Float> sidebarWidth as "sidebar_width",
+  Bool sidebarCollapsed as "sidebar_collapsed",
+  Option<Document<Array<String>>> foldedMachines as "folded_machines"
+)
+
+type DraftRow(TabId tabId as "tab_id", String text)
+
+type QueuedRow(MessageId id, TabId tabId as "tab_id", Int position, String text)
+
+/// A picture of a draft, whose owner is the tab, or of a message that waits.
+type AttachmentRow(String owner, Int position, String mediaType as "media_type", PictureKey file)
+
+type SpendRow(Owner owner, String week, Float spent, Option<Float> seen)
+
+type ItemRow(
+  TabId tabId as "tab_id",
+  String itemId as "item_id",
+  Int position,
+  /// As the contract encodes an item.
+  Bytes item,
+  /// The keys of the pictures that it shows.
+  Option<Document<Array<PictureKey>>> images
+)
+
+/// A migration that the file has had.
+type MigrationRow(Option<Int> id, String hash, Int createdAt as "created_at")
+
+Table<ProjectId, ProjectRow> projects = Sqlite.table("projects", (row) -> row.id)
+
+Table<TabId, TabRow> tabs =
+  Sqlite.table("tabs", (row) -> row.id).references((row) -> row.projectId, projects, Followed)
+
+Table<String, NodeRow> nodes = Sqlite.table("split_nodes", (row) -> row.id)
+
+Table<Int, WindowRow> windows = Sqlite.table("window_layout", (row) -> row.id)
+
+Table<TabId, DraftRow> drafts =
+  Sqlite.table("drafts", (row) -> row.tabId).references((row) -> row.tabId, tabs, Followed)
+
+Table<MessageId, QueuedRow> queued =
+  Sqlite.table("queued", (row) -> row.id).references((row) -> row.tabId, tabs, Followed)
+
+Table<(String, Int), AttachmentRow> attachments =
+  Sqlite.table("attachments", (row) -> Sqlite.both(row.owner, row.position))
+
+Table<Owner, SpendRow> spends = Sqlite.table("spend", (row) -> row.owner)
+
+/// Its rows outlive those of the tabs.
+Table<(TabId, String), ItemRow> items =
+  Sqlite.table("conversation", (row) -> Sqlite.both(row.tabId, row.itemId))
+
+Unkeyed<MigrationRow> migrations = Sqlite.unkeyed("__drizzle_migrations")
+
+Schema schema =
+  Sqlite.schema((projects, tabs, nodes, windows)) ++
+  Sqlite.schema((drafts, queued, attachments, spends)) ++
+  Sqlite.schema((items, migrations))

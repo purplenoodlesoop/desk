@@ -1,0 +1,1531 @@
+/// One tab of an agent of another maker: what it knows of its session, and what follows from each
+/// thing that it is told. It touches nothing itself. What it wants done it says, and hears of the
+/// outcome as an input.
+
+import Agents.Commands (Process)
+import Agents.Consent (Consent)
+import Agents.Judge (Action, Verdict)
+import Agents.Registry (Known, Spec)
+import Agents.Reported (Model, Reasoning, Reported)
+import Agents.Starting (Before, Begun, Plan)
+import Border.Agents (AgentError, AgentId, AgentSaid, AgentSessionId, Choice, Chunk, Launch, Part, PermissionAnswer, PermissionId, PermissionOption, PermissionQuestion, PlanStatus, StopReason, ToolNews, Update)
+import Border.Claude (Effort, WrittenBlock)
+import Border.Message
+import Border.Tab (TabId)
+import Conversation.Fields
+import Conversation.Liveness (Liveness)
+import Conversation.Queue (Attachment, Draft, MessageId, Queue, Queued)
+import Conversation.Runs (Run)
+import Conversation.Tasks (Task)
+import Conversation.Transcript (Transcript)
+import Desk.V1.Claude as Wire (Content, Item, TurnState)
+import Ids
+import Layout.Workspace as Layout
+import Refusal (Refusal)
+import State.Store (Placed)
+import Std.Array
+import Std.Json (Json)
+import Std.Map (Map)
+import Std.Random (Random)
+import Std.Set (Set)
+import Std.String
+import Std.Time (Clock, Duration, Instant)
+import Tabs.AgentTools
+import Tabs.Asked (CallId, Decision, News, Paging, Request)
+import Tabs.Snapshot (Snapshot)
+
+/// What it wants done.
+type Wish =
+  | Tell(News)
+  /// Items of the conversation to be kept, new ones or changed ones.
+  | Keep(Array<Placed>)
+  /// `ReadyTo` follows, once it is known which agents there are.
+  | Prepare
+  /// The rest is for the agent of this number.
+  | Begin(Int number, Plan plan)
+  /// `text` is the owner's, behind the instructions of the program that opened the tab, if they are due.
+  | Prompt(
+    AgentSessionId session,
+    Option<String> instructions,
+    String text,
+    Array<Attachment> images
+  )
+  | EndTurn(CallId call, AgentSessionId session)
+  | Choose(AgentSessionId session, String choice, String value)
+  | Reply(PermissionId question, PermissionAnswer answer)
+  /// `IsJudged` follows.
+  | Judge(PermissionId question, Known agent, Action action)
+  /// `ProcessesAre` follows, after a while.
+  | Look
+  | End(Array<Int> processes)
+  | Stop
+  | After(Duration rest, Input input)
+
+type Input =
+  | Asked(CallId call, Request request)
+  /// It is on screen.
+  | Shown
+  | Restate
+  /// deskd stopped during its turn.
+  | GoOn
+  /// Its process ends. The conversation stays, and the next message starts it again.
+  | Rest
+  /// All variables of an agent.
+  | ReadyTo(Map<String, String> environment)
+  | KeepIsDue
+  /// The rest is of the agent of this number.
+  | Of(Int number, Outcome outcome)
+
+type Outcome =
+  | Begins(Result<AgentError, Begun>)
+  | Hears(AgentSaid)
+  | TurnIsOver(Result<AgentError, StopReason>)
+  | TurnIsEnding(CallId call, Result<AgentError, ()> result)
+  | IsChosen(Result<AgentError, Array<Choice>>)
+  | IsJudged(PermissionId question, Verdict verdict)
+  | ProcessesAre(Array<Process>)
+  | ModelsAreDue
+
+type Setup(
+  TabId id,
+  String folder,
+  Option<String> instructions,
+  /// The id of the agent.
+  String agent,
+  /// deskd keeps its conversation.
+  Bool isKept
+)
+
+type _Phase =
+  | _Closed
+  /// First for what it needs, and then for the agent.
+  | _Starting(Bool isBegun)
+  | _Open
+  | _Failed(String why, Bool needsSignIn)
+
+type _Running(
+  AgentId agent,
+  AgentSessionId session,
+  Int process,
+  Bool takesImages,
+  /// What its command line gave it.
+  Option<String> model,
+  Option<String> effort
+)
+
+// What waits for the agent to be there.
+type _Entry =
+  | _Sends(CallId call, String text, Array<Attachment> images)
+  | _SendsNext
+  | _GoesOn
+  | _SetsModel(CallId call, String model)
+  | _SetsEffort(CallId call, String effort)
+  | _ListsModels(CallId call)
+  | _Reads(CallId call, Option<Paging> paging)
+  | _Answers(CallId call)
+
+// The model and the effort of the tab are being chosen, the model first: another one has other
+// efforts, and begins at its own. Whoever asked for it waits, or the start of the agent.
+type _Choosing(Option<String> model, _Step next, Option<CallId> call)
+
+type _Step = _TheModel | _TheEffort | _Nothing
+
+// The text that is being written, whose parts follow each other.
+type _Text(WrittenBlock kind, String id, Option<String> message, String text)
+
+type _Refused(String input, Int at)
+
+opaque type AgentTab(
+  Setup setup,
+  /// What is stored of it.
+  Layout.Session session,
+  /// Whether its tools run unasked, as whoever opened it said.
+  Bool isTrusting,
+  _Phase phase,
+  Int number,
+  Option<_Running> running,
+  Array<_Entry> waiting,
+  Array<_Choosing> choosing,
+  /// What was heard of choices before the session was known to be open.
+  Array<Array<Choice>> early,
+  /// What an earlier session says again is in the conversation already.
+  Bool skipsReplay,
+  Bool isWorking,
+  Bool isHeld,
+  Bool isCut,
+  Bool areInstructionsDue,
+  /// The agent's own model is waited for, which it lists late.
+  Bool awaitsModels,
+  Option<String> model,
+  Option<String> effort,
+  String mode,
+  Option<Reasoning> reasoning,
+  Option<Reported> reported,
+  Option<Liveness> liveness,
+  Array<Task> tasks,
+  Option<(Int, Int)> context,
+  Array<String> commands,
+  Queue queue,
+  Draft draft,
+  Transcript transcript,
+  Option<_Text> text,
+  /// The conversation of before has been read, if it was kept.
+  Bool isRecalled,
+  /// All of it is here, and so it can be kept.
+  Bool isWhole,
+  Set<String> changed,
+  Bool isKeepDue,
+  Array<Process> processes,
+  Array<Run> runs,
+  /// What waits for the owner, by the id of the item that shows it.
+  Map<String, PermissionQuestion> questions,
+  /// What the judge reads, with how many messages the owner had sent then.
+  Map<PermissionId, (PermissionQuestion, Action, Int)> judged,
+  /// The use of a tool that the judge allowed last. Kiro asks a second time for the same command, to
+  /// read the folder that it runs in.
+  String cleared,
+  Int refusals,
+  Array<_Refused> refused,
+  Int prompted
+)
+
+/// As the database has it.
+AgentTab new(Setup setup, Layout.Session session, Queue queue, Draft draft) {
+  AgentTab(
+    setup,
+    session,
+    isTrusting = Registry.isTrusting(session.permissionMode),
+    phase = _Closed,
+    number = 0,
+    running = None,
+    waiting = [],
+    choosing = [],
+    early = [],
+    skipsReplay = False,
+    isWorking = False,
+    isHeld = False,
+    isCut = session.isRunning,
+    areInstructionsDue = False,
+    awaitsModels = False,
+    model = session.model,
+    effort = session.effort,
+    mode = session.permissionMode.getOr("default"),
+    reasoning = None,
+    reported = None,
+    liveness = None,
+    tasks = [],
+    context = None,
+    commands = [],
+    queue,
+    draft,
+    transcript = Empty.empty(),
+    text = None,
+    isRecalled = False,
+    isWhole = False,
+    changed = Empty.empty(),
+    isKeepDue = False,
+    processes = [],
+    runs = [],
+    questions = Empty.empty(),
+    judged = Empty.empty(),
+    cleared = "",
+    refusals = 0,
+    refused = [],
+    prompted = 0
+  )
+}
+
+/// What it has to know beside its own.
+effect Around {
+  /// The agent of the tab, None when the machine's list has none of that id.
+  Option<Known> agent(),
+  /// The owner's home folder.
+  String home(),
+  /// The conversation as deskd kept it.
+  Array<Item> kept()
+}
+
+type _Working = [State<AgentTab>, State<Array<Wish>>, Around, Clock, Random]
+
+/// The tab after the input, and what it wants done, in this order.
+(Array<Wish>, AgentTab) step[Around, Clock, Random](AgentTab tab, Input input) {
+  ((_, after), wishes) = runState([], () -> runState(tab, () -> _handle(input)))
+  (wishes, after)
+}
+
+_handle[_Working](Input input) {
+  match input {
+    Asked(call, request) -> _asked(call, request),
+    Shown -> if _tab().phase == _Closed { _start() },
+    Restate -> _tell(),
+    GoOn -> _enter(_GoesOn),
+    Rest -> _rest(),
+    ReadyTo(environment) -> if _tab().phase == _Starting(isBegun = False) { _begin(environment) },
+    KeepIsDue -> _keep(),
+    Of(number, outcome) -> if number == _tab().number { _outcome(outcome) }
+  }
+}
+
+// How it is written
+
+AgentTab _tab[State<AgentTab>]() {
+  State.get()
+}
+
+_do[State<Array<Wish>>](Wish wish) {
+  State.update((wishes) -> wishes ++ [wish])
+}
+
+_news[State<Array<Wish>>](News news) {
+  _do(Tell(news))
+}
+
+_note[State<AgentTab>, State<Array<Wish>>](String what) {
+  _news(Noted("agent tab ${Asked.tabName(_tab().setup.id)}: ${what}"))
+}
+
+_answer[State<Array<Wish>>](CallId call, Result<Refusal, Asked.Answer> answer) {
+  _news(Answered(call, answer))
+}
+
+_done[State<Array<Wish>>](CallId call) {
+  _answer(call, Ok(Asked.Done))
+}
+
+_store[State<AgentTab>, State<Array<Wish>>](Layout.Session session) {
+  if _tab().session != session {
+    State.update((tab) -> AgentTab(...tab, session))
+    _news(SessionIs(session))
+  }
+}
+
+// Puts items into the conversation and gives them. They are kept a moment later.
+Array<Item> _put[_Working]((Array<Item>, Transcript) fn(Transcript, Instant) change) {
+  _recall()
+  now = Clock.now()
+  (items, transcript) = change(_tab().transcript, now)
+  State.update((tab) -> AgentTab(
+    ...tab,
+    transcript,
+    changed = items.fold(tab.changed, (all, item) -> all.insert(item.id))
+  ))
+  _keepSoon()
+  items
+}
+
+_show[_Working](String id, Content content) {
+  _put((transcript, now) -> transcript.put(id, None, content, [], now)).forEach((item) ->
+    _news(ItemIs(item))
+  )
+}
+
+_line[_Working](Content content) {
+  _show(Ids.uuid(), content)
+}
+
+_keepSoon[_Working]() {
+  if !_tab().isKeepDue {
+    State.update((tab) -> AgentTab(...tab, isKeepDue = True))
+    _do(After(rest = Time.seconds(1), input = KeepIsDue))
+  }
+}
+
+// Only what is whole: one that the agent still tells again would be kept in part.
+_keep[_Working]() {
+  State.update((tab) -> AgentTab(...tab, isKeepDue = False))
+  tab = _tab()
+  if tab.isWhole && !tab.changed.isEmpty() {
+    items = tab.transcript
+      .all()
+      .indexed()
+      .filterMap(((position, item)) ->
+        if tab.changed.contains(item.id) { Some(Placed(position, item)) } else { None }
+      )
+    State.update((one) -> AgentTab(...one, changed = Empty.empty()))
+    _do(Keep(items))
+  }
+}
+
+// The conversation of before, ahead of whatever reads it or adds to it.
+_recall[_Working]() {
+  if !_tab().isRecalled {
+    State.update((tab) -> AgentTab(...tab, isRecalled = True))
+    if _tab().setup.isKept {
+      items = Around.kept()
+      if !items.isEmpty() {
+        State.update((tab) ->
+          AgentTab(...tab, isWhole = True, transcript = tab.transcript.restore(items))
+        )
+      }
+    }
+  }
+}
+
+String _name[_Working]() {
+  Around.agent().map((agent) -> agent.spec.name).getOr(_tab().setup.agent)
+}
+
+// Its state
+
+/// Whether an agent runs in it.
+Bool isOpen(AgentTab tab) {
+  tab.phase == _Open
+}
+
+/// Whether its turn runs.
+Bool isWorking(AgentTab tab) {
+  tab.isWorking
+}
+
+/// Whether it does nothing, and nothing waits in it.
+Bool isIdle(AgentTab tab) {
+  tab._turn() == TurnStateIdle && tab.queue.isEmpty() && tab.runs.isEmpty()
+}
+
+/// The conversation as far as it is known without starting the agent.
+(Array<Item>, AgentTab) read[Around, Clock, Random](AgentTab tab) {
+  ((_, after), _) = runState([], () -> runState(tab, () -> _recall()))
+  (after.transcript.all(), after)
+}
+
+TurnState _turn(AgentTab tab) {
+  match tab.phase {
+    _Failed(...) -> TurnStateFailed,
+    _Starting(...) -> TurnStateStarting,
+    _Closed | _Open -> if !tab.questions.isEmpty() {
+      TurnStateWaitingForYou
+    } else if tab.isWorking {
+      TurnStateWorking
+    } else {
+      TurnStateIdle
+    }
+  }
+}
+
+Wire.ClaudeTabState state[Around](AgentTab tab) {
+  agent = Around.agent()
+  hasModes = tab.isTrusting || agent.any((one) -> one.spec.judge != None)
+  Snapshot.state(Snapshot(
+    tab = tab.setup.id,
+    session = tab.session.id,
+    turn = tab._turn(),
+    model = _or(tab.reported.map((told) -> told.model.value), tab.model),
+    effort = tab._effortShown(agent),
+    mode = if hasModes { Some(tab.mode) } else { None },
+    context = tab.context,
+    servers = [],
+    tasks = tab.tasks,
+    queue = tab.queue,
+    draft = tab.draft,
+    failure = match tab.phase {
+      _Failed(why, ...) -> Some(why),
+      else -> None
+    },
+    commands = tab.commands,
+    suggestion = "",
+    liveness = tab.liveness,
+    background = [],
+    runs = tab.runs,
+    weekShare = 0.0,
+    provider = tab.reported.flatMap((told) -> told.provider),
+    signIn = match tab.phase {
+      _Failed(needsSignIn = True, ...) -> agent.map(Registry.signIn),
+      else -> None
+    }
+  ))
+}
+
+Option<a> _or(Option<a> one, Option<a> other) {
+  match one {
+    None -> other,
+    else -> one
+  }
+}
+
+_tell[_Working]() {
+  _news(StateIs(_tab().state()))
+}
+
+_live[_Working](Liveness fn(Liveness) change) {
+  _tab().liveness.forEach((live) -> {
+    State.update((tab) -> AgentTab(...tab, liveness = Some(change(live))))
+    _tell()
+  })
+}
+
+_setWorking[_Working](Bool isWorking) {
+  tab = _tab()
+  if tab.isWorking != isWorking {
+    liveness = if isWorking { Some(Liveness.begun(Clock.now())) } else { None }
+    State.update((one) -> AgentTab(...one, isWorking, liveness))
+    _store(Layout.Session(...tab.session, isRunning = isWorking))
+  }
+}
+
+// The model and the effort
+
+// The agent, when the tab's model and effort are on its command line.
+Option<Spec> _flagged(AgentTab tab, Option<Known> agent) {
+  agent.flatMap((known) -> {
+    mode = if tab.isTrusting { Some("bypassPermissions") } else { None }
+    if Registry.isByFlags(known.spec, mode) { Some(known.spec) } else { None }
+  })
+}
+
+// What a start would give it on its command line now.
+(Option<String>, Option<String>) _startsWith(AgentTab tab, Option<Known> agent) {
+  spec = tab._flagged(agent)
+  model = spec.flatMap((one) -> one.modelFlag).flatMap((_) -> tab.model)
+  effort = spec.flatMap((one) -> one.effortFlag.flatMap((_) -> _or(tab.effort, one.effort)))
+  (model, effort)
+}
+
+// Whether it runs with another model or effort than the tab is to have, which only a start gives it.
+Bool _isDue(AgentTab tab, Option<Known> agent) {
+  (model, effort) = tab._startsWith(agent)
+  changesModel = tab.reported.any((told) -> told.choice != None)
+  tab.isOpen() &&
+    tab.running.any((running) ->
+      running.effort != effort || (!changesModel && running.model != model)
+    )
+}
+
+// The efforts that a tab with flags may take: those that its agent told of.
+Array<String> _flagEfforts(AgentTab tab, Option<Known> agent) {
+  if tab._flagged(agent).any((spec) -> spec.effortFlag != None) {
+    tab.reasoning.map((told) -> told.efforts).getOr([])
+  } else {
+    []
+  }
+}
+
+Option<String> _effortShown(AgentTab tab, Option<Known> agent) {
+  (_, started) = tab._startsWith(agent)
+  told = tab.reported.flatMap((one) -> one.effort).map((one) -> one.current)
+  if !tab.isOpen() {
+    _or(tab.effort, agent.flatMap((known) -> known.spec.effort))
+  } else if told != None {
+    told
+  } else if tab._isDue(agent) {
+    started
+  } else {
+    _or(tab.reasoning.map((one) -> one.effort), started)
+  }
+}
+
+// How an agent starts and ends
+
+_enter[_Working](_Entry entry) {
+  State.update((tab) -> AgentTab(...tab, waiting = tab.waiting ++ [entry]))
+  match _tab().phase {
+    _Open -> _admitWaiting(),
+    _Starting(...) -> (),
+    _Closed | _Failed(...) -> _start()
+  }
+}
+
+// One that takes its model or effort only at its start is started again on the same conversation,
+// unless it is at work or a command that it left running would end with it: then after that.
+_admitWaiting[_Working]() {
+  tab = _tab()
+  needsNew = tab.waiting.any((entry) -> match entry {
+    _Sends(...) | _SendsNext | _GoesOn | _Answers(...) -> True,
+    else -> False
+  })
+  if tab.choosing.isEmpty() {
+    if needsNew && tab._isDue(Around.agent()) && !tab.isWorking && tab.runs.isEmpty() {
+      State.update((one) -> AgentTab(...one, phase = _Closed))
+      _do(Stop)
+      _start()
+    } else {
+      match tab.waiting {
+        [] -> (),
+        [entry, ...rest] -> {
+          State.update((one) -> AgentTab(...one, waiting = rest))
+          _admit(entry)
+          if _tab().isOpen() { _admitWaiting() }
+        }
+      }
+    }
+  }
+}
+
+_admit[_Working](_Entry entry) {
+  match entry {
+    _Sends(call, text, images) -> _answer(call, _send(text, images)),
+    _SendsNext -> _sendNext(),
+    _GoesOn -> {
+      _ = _send(Asked.carryOn, [])
+      _note("its turn was cut by the restart; told to carry on")
+    },
+    _SetsModel(call, model) -> _setsModel(call, model),
+    _SetsEffort(call, effort) -> _setsEffort(call, effort),
+    _ListsModels(call) -> _answer(call, Ok(Asked.Models(Some(_tab()._offered(Around.agent()))))),
+    _Reads(call, paging) -> _page(call, paging),
+    _Answers(call) -> {
+      _tell()
+      _done(call)
+    }
+  }
+}
+
+_refuseWaiting[_Working](String why) {
+  waiting = _tab().waiting
+  calls = _tab().choosing.filterMap((choosing) -> choosing.call)
+  State.update((tab) -> AgentTab(...tab, waiting = [], choosing = []))
+  calls.forEach((call) -> _answer(call, Err(NotNow(why))))
+  waiting.forEach((entry) -> match entry {
+    // What was kept or told again is there all the same.
+    _Reads(call, paging) -> _page(call, paging),
+    _Sends(call, ...)
+      | _SetsModel(call, ...)
+      | _SetsEffort(call, ...)
+      | _ListsModels(call)
+      | _Answers(call) -> _answer(call, Err(NotNow(why))),
+    _SendsNext -> _note("not started again: ${why}"),
+    _GoesOn -> _note("could not be told to carry on: ${why}")
+  })
+}
+
+_start[_Working]() {
+  State.update((tab) -> AgentTab(...tab, phase = _Starting(isBegun = False)))
+  _tell()
+  _recall()
+  _do(Prepare)
+}
+
+_begin[_Working](Map<String, String> environment) {
+  match Around.agent() {
+    None -> _fail("${_tab().setup.agent} is no longer a configured agent", False),
+    Some(Known(spec, path = None)) ->
+      _fail("${spec.name} (${spec.command}) was not found on deskd's PATH", False),
+    Some(agent) -> {
+      tab = _tab()
+      (model, effort) = tab._startsWith(Some(agent))
+      number = tab.number + 1
+      State.update((one) -> AgentTab(
+        ...one,
+        phase = _Starting(isBegun = True),
+        number,
+        running = None,
+        reasoning = None,
+        reported = None,
+        early = [],
+        choosing = [],
+        skipsReplay = !tab.transcript.items.isEmpty()
+      ))
+      launch = Launch(
+        program = agent.path.getOr(""),
+        arguments = Registry.arguments(
+          agent.spec,
+          model,
+          effort,
+          if tab.isTrusting { Some("bypassPermissions") } else { None }
+        ),
+        folder = tab.setup.folder,
+        environment
+      )
+      plan = Starting.Plan(
+        agent = AgentId("${Asked.tabName(tab.setup.id)} ${number}"),
+        launch,
+        previous = tab.session.id.map(AgentSessionId),
+        isByFlags = model != None || effort != None
+      )
+      _do(Begin(number, plan))
+    }
+  }
+}
+
+String _signInReason[_Working]() {
+  "${_name()} needs you to sign in"
+}
+
+_begins[_Working](Result<AgentError, Begun> result) {
+  match result {
+    Err(SignInNeeded(...)) -> _fail(_signInReason(), True),
+    Err(error) -> _fail("${_name()} did not start: ${error.errorMessage()}", False),
+    Ok(begun) -> _begun(begun)
+  }
+}
+
+_begun[_Working](Begun begun) {
+  tab = _tab()
+  agent = Around.agent()
+  session = begun.session
+  AgentSessionId(id) = session.id
+  match begun.before {
+    CannotLoad ->
+      _line(Notice(notice = "${_name()} cannot reload earlier sessions; this is a new one.")),
+    IsLost(why) -> {
+      _line(Notice(
+        notice = "${_name()} could not reload the earlier session (${why}); this is a new one."
+      ))
+      _note("session ${tab.session.id.getOr("")} not loaded: ${why}")
+    },
+    WasNone | IsLoaded -> ()
+  }
+  (model, effort) = tab._startsWith(agent)
+  running = _Running(
+    agent = begun.agent,
+    session = session.id,
+    process = begun.facts.process,
+    takesImages = begun.facts.takesImages,
+    model,
+    effort
+  )
+  State.update((one) -> AgentTab(
+    ...one,
+    running = Some(running),
+    skipsReplay = False,
+    text = None,
+    areInstructionsDue = one.areInstructionsDue || begun.before != IsLoaded
+  ))
+  told = match Reported.byChoices(session.choices) {
+    None -> Reported.byModels(session.whole),
+    else found -> found
+  }
+  isLate = tab.early.filterMap(Reported.byChoices).last()
+  _or(isLate, told).forEach((reported) -> { _ = _reports(reported) })
+  if _tab().phase == _Starting(isBegun = True) {
+    _store(Layout.Session(..._tab().session, id = Some(id)))
+    usual = if begun.before == IsLoaded { None } else { agent.flatMap((one) -> one.spec.model) }
+    wanted = _or(tab.model, usual)
+    isLive = agent.any((one) -> one.spec.liveArgs != None) && tab._flagged(agent) == None
+    isThere = _tab().reported.any((one) -> one.models.any((each) -> Some(each.value) == wanted))
+    choosing = _Choosing(model = wanted, next = _TheModel, call = None)
+    State.update((one) -> AgentTab(...one, choosing = [choosing]))
+    if wanted != None && isLive && !isThere {
+      // Kiro lists its models in the background, and may tell of them a moment later.
+      State.update((one) -> AgentTab(...one, awaitsModels = True))
+      _do(After(rest = Time.seconds(3), input = Of(number = tab.number, outcome = ModelsAreDue)))
+    } else {
+      _choose()
+    }
+  }
+}
+
+// The model and the effort are chosen, and the agent is there.
+_opened[_Working]() {
+  tab = _tab()
+  State.update((one) -> AgentTab(...one, phase = _Open, isWhole = True))
+  _keepSoon()
+  _do(Look)
+  model = tab.reported.map((told) -> ", model ${told.model.value}").getOr("")
+  _note("${_name()} session ${tab.session.id.getOr("")} open${model}")
+  if tab.isCut {
+    State.update((one) -> AgentTab(...one, isCut = False))
+    _line(Interrupted(interrupted = "deskd stopped during this turn."))
+    _store(Layout.Session(..._tab().session, isRunning = False))
+  }
+  _tell()
+  _admitWaiting()
+}
+
+// A turn that cannot run is not running: nothing is to be carried on after a restart.
+_fail[_Working](String why, Bool needsSignIn) {
+  isThere = _tab().phase == _Open || _tab().phase == _Starting(isBegun = True)
+  State.update((tab) -> AgentTab(...tab, phase = _Failed(why, needsSignIn), awaitsModels = False))
+  _isGone("The agent stopped during this turn.")
+  _store(Layout.Session(..._tab().session, isRunning = False))
+  if isThere { _do(Stop) }
+  _note("refused: ${why.split("\n").get(0).getOr("")}")
+  _tell()
+  _refuseWaiting(why.split("\n").get(0).getOr(""))
+}
+
+_isGone[_Working](String why) {
+  if _tab().isWorking { _line(Interrupted(interrupted = why)) }
+  _setWorking(False)
+  State.update((tab) -> AgentTab(...tab, runs = [], processes = []))
+  _cancelAll()
+}
+
+_rest[_Working]() {
+  isThere = _tab().phase == _Open || _tab().phase == _Starting(isBegun = True)
+  State.update((tab) -> AgentTab(...tab, phase = _Closed, awaitsModels = False))
+  _isGone("The tab was closed during this turn.")
+  _keep()
+  if isThere { _do(Stop) }
+  _refuseWaiting("The agent did not start")
+}
+
+// Choosing the model and the effort
+
+// Whether the report is of a model that may run.
+Bool _reports[_Working](Reported reported) {
+  State.update((tab) -> AgentTab(...tab, reported = Some(reported)))
+  if Reported.isAnthropics(reported.model) {
+    _fail(Reported.refusal(_name(), reported.model), False)
+    False
+  } else {
+    True
+  }
+}
+
+_choicesAre[_Working](Array<Choice> choices) {
+  Reported.byChoices(choices).forEach((reported) -> if _reports(reported) { _tell() })
+}
+
+// The next step of the first of what is being chosen.
+_choose[_Working]() {
+  tab = _tab()
+  match (tab.choosing, tab.running) {
+    ([choosing, ...rest], Some(running)) -> {
+      (choice, next) = match choosing.next {
+        _TheModel -> (tab._modelChoice(choosing.model), _TheEffort),
+        _TheEffort -> {
+          level = _or(tab.effort, Around.agent().flatMap((agent) -> agent.spec.effort))
+          (tab._effortChoice(level), _Nothing)
+        },
+        _Nothing -> (None, _Nothing)
+      }
+      if choosing.next == _Nothing {
+        State.update((one) -> AgentTab(...one, choosing = rest))
+        _chosen(choosing.call)
+      } else {
+        State.update((one) -> AgentTab(...one, choosing = [_Choosing(...choosing, next)] ++ rest))
+        match choice {
+          Some((name, value)) -> _do(Choose(session = running.session, choice = name, value)),
+          None -> _choose()
+        }
+      }
+    },
+    else -> ()
+  }
+}
+
+Option<(String, String)> _modelChoice(AgentTab tab, Option<String> model) {
+  tab.reported.flatMap((reported) -> {
+    wanted = reported.models.find((one) -> Some(one.value) == model)
+    match (reported.choice, wanted) {
+      (Some(choice), Some(one))
+          if one.value != reported.model.value && !Reported.isAnthropics(one) ->
+        Some((choice, one.value)),
+      else -> None
+    }
+  })
+}
+
+Option<(String, String)> _effortChoice(AgentTab tab, Option<String> level) {
+  match (tab.reported.flatMap((reported) -> reported.effort), level) {
+    (Some(effort), Some(wanted)) if effort.current != wanted && effort.levels.contains(wanted) ->
+      Some((effort.choice, wanted)),
+    else -> None
+  }
+}
+
+_chosen[_Working](Option<CallId> call) {
+  match call {
+    None -> _opened(),
+    Some(one) -> {
+      _tell()
+      _done(one)
+      if _tab().choosing.isEmpty() { _admitWaiting() } else { _choose() }
+    }
+  }
+}
+
+_isChosen[_Working](Result<AgentError, Array<Choice>> result) {
+  match (result, _tab().choosing) {
+    (Ok(choices), _) -> {
+      _choicesAre(choices)
+      match _tab().phase {
+        _Failed(...) -> (),
+        else -> _choose()
+      }
+    },
+    (Err(error), [_Choosing(call = Some(call), ...), ...rest]) -> {
+      State.update((tab) -> AgentTab(...tab, choosing = rest))
+      _answer(call, Err(Broken(error.errorMessage())))
+      _admitWaiting()
+    },
+    (Err(SignInNeeded(...)), _) -> _fail(_signInReason(), True),
+    (Err(error), _) -> _fail("${_name()} did not start: ${error.errorMessage()}", False)
+  }
+}
+
+_setsModel[_Working](CallId call, String value) {
+  tab = _tab()
+  agent = Around.agent()
+  choice = tab.reported.flatMap((reported) -> reported.models.find((one) -> one.value == value))
+  takesFlag = tab._flagged(agent).any((spec) -> spec.modelFlag != None)
+  canChange = tab.reported.any((reported) -> reported.choice != None)
+  match choice {
+    Some(model) if canChange || takesFlag -> if Reported.isAnthropics(model) {
+      why = Reported.refusal(_name(), model).split("\n").get(0).getOr("")
+      _answer(call, Err(NotNow(why)))
+    } else {
+      State.update((one) -> AgentTab(...one, model = Some(value)))
+      _store(Layout.Session(..._tab().session, model = Some(value)))
+      _change(call, Some(value), canChange)
+    },
+    else -> _answer(call, Err(Invalid("${_name()} does not offer ${value}")))
+  }
+}
+
+_setsEffort[_Working](CallId call, String value) {
+  tab = _tab()
+  own = tab.reported.flatMap((reported) -> reported.effort).map((effort) -> effort.levels)
+  levels = own.getOr(tab._flagEfforts(Around.agent()))
+  if levels.contains(value) {
+    State.update((one) -> AgentTab(...one, effort = Some(value)))
+    _store(Layout.Session(..._tab().session, effort = Some(value)))
+    _tell()
+    _change(call, None, own != None)
+  } else if levels.isEmpty() {
+    _answer(call, Err(_notHere("effort setting for this model")))
+  } else {
+    _answer(call, Err(Invalid("${_name()} does not take the effort ${value}")))
+  }
+}
+
+// Now, where the agent can change it while it runs, or with another start.
+_change[_Working](CallId call, Option<String> model, Bool isLive) {
+  if isLive {
+    choosing = _Choosing(model, next = _TheModel, call = Some(call))
+    State.update((tab) -> AgentTab(...tab, choosing = tab.choosing ++ [choosing]))
+    if _tab().choosing.length() == 1 { _choose() }
+  } else {
+    State.update((tab) -> AgentTab(...tab, waiting = [_Answers(call)] ++ tab.waiting))
+  }
+}
+
+Refusal _notHere[_Working](String what) {
+  Invalid("${_name()} tabs have no ${what}")
+}
+
+Array<Claude.Model> _offered(AgentTab tab, Option<Known> agent) {
+  usual = tab._flagEfforts(agent)
+  match tab.reported {
+    None -> [],
+    Some(reported) -> reported.models
+      .filter((model) -> !Reported.isAnthropics(model))
+      .map((model) -> {
+        efforts = if reported.choice == None { usual } else { model.efforts }
+        Claude.Model(
+          value = model.value,
+          name = model.name,
+          description = "",
+          efforts = efforts.filterMap(Textual.parse)
+        )
+      })
+  }
+}
+
+// What is asked of it
+
+_asked[_Working](CallId call, Request request) {
+  match request {
+    Send(text, images, ...) -> _enter(_Sends(call, text, images)),
+    EditQueued(id, text) -> _changeQueued(call, id, (queue) -> Queue.edit(queue, id, text)),
+    DropQueued(id) -> _changeQueued(call, id, (queue) -> Queue.drop(queue, id)),
+    ReorderQueued(ids) -> match Queue.reorder(_tab().queue, ids) {
+      None -> _answer(call, Err(Queue.wrongOrder)),
+      Some(queue) -> {
+        _queueIs(queue)
+        _tell()
+        _done(call)
+      }
+    },
+    Interrupt -> _interrupt(call),
+    Settle(request = id, decision) -> _settle(call, id, decision),
+    SetMode(mode) -> _setMode(call, mode),
+    SetModel(model) -> _enter(_SetsModel(call, model)),
+    SetEffort(effort) -> _enter(_SetsEffort(call, effort)),
+    ListModels -> _enter(_ListsModels(call)),
+    SaveDraft(draft) -> {
+      State.update((tab) -> AgentTab(...tab, draft))
+      _news(DraftIs(draft))
+      _tell()
+      _done(call)
+    },
+    Read(paging) -> {
+      _recall()
+      tab = _tab()
+      if tab.isWhole || (tab.session.id == None && !tab.isCut) {
+        _page(call, paging)
+      } else {
+        _enter(_Reads(call, paging))
+      }
+    },
+    ReadItem(id) -> {
+      _recall()
+      _answer(call, match _tab().transcript.item(id) {
+        Some(item) -> Ok(Asked.OneItem(item)),
+        None -> Err(NotFound("item"))
+      })
+    },
+    ListPrompts -> {
+      _recall()
+      _answer(call, Ok(Asked.Prompts(_tab().transcript.prompts())))
+    },
+    GoBack(_) -> _answer(call, Err(_notHere("a way back"))),
+    ReconnectServer(_) | ToggleServer(...) -> _answer(call, Err(_notHere("MCP servers"))),
+    ReadRunOutput(_) -> _answer(call, Err(_notHere("runs"))),
+    StopRun(run) -> _stopRun(call, run)
+  }
+}
+
+_page[_Working](CallId call, Option<Paging> paging) {
+  tab = _tab()
+  _answer(call, Asked.page(tab.transcript.all(), paging, tab.state()))
+}
+
+_stopRun[_Working](CallId call, String run) {
+  tab = _tab()
+  isThere = tab.runs.any((one) -> one.id == Claude.TaskId(run))
+  match Commands.processOf(run) {
+    Some(process) if isThere -> {
+      _do(End(processes = Commands.tree(tab.processes, process)))
+      _done(call)
+    },
+    else -> _answer(call, Err(_notHere("runs")))
+  }
+}
+
+_changeQueued[_Working](CallId call, MessageId id, Queue fn(Queue) change) {
+  queue = _tab().queue
+  if Queue.contains(queue, id) {
+    _queueIs(change(queue))
+    _tell()
+    _done(call)
+  } else {
+    _answer(call, Err(Missing("That message is no longer queued")))
+  }
+}
+
+_queueIs[_Working](Queue queue) {
+  State.update((tab) -> AgentTab(...tab, queue))
+  _news(QueueIs(queue))
+}
+
+_setMode[_Working](CallId call, String mode) {
+  if _tab().isTrusting {
+    why = "The program that opened this tab lets its tools run unasked"
+    _answer(call, Err(NotNow(why)))
+  } else if !Around.agent().any((agent) -> agent.spec.judge != None) {
+    _answer(call, Err(_notHere("permission modes")))
+  } else if mode != "default" && mode != "auto" {
+    _answer(call, Err(Invalid("${_name()} tabs ask, or run on auto")))
+  } else {
+    State.update((tab) -> AgentTab(...tab, mode))
+    _store(Layout.Session(..._tab().session, permissionMode = Some(mode)))
+    _tell()
+    _done(call)
+  }
+}
+
+_interrupt[_Working](CallId call) {
+  tab = _tab()
+  match tab.running {
+    Some(running) if tab.isOpen() && tab.isWorking -> {
+      State.update((one) -> AgentTab(...one, isHeld = True))
+      _cancelAll()
+      _do(EndTurn(call, session = running.session))
+    },
+    else -> _done(call)
+  }
+}
+
+// What is said to the agent
+
+Result<Refusal, Asked.Answer> _send[_Working](String text, Array<Attachment> images) {
+  tab = _tab()
+  if !images.isEmpty() && !tab.running.any((running) -> running.takesImages) {
+    Err(Invalid("${_name()} does not take images"))
+  } else if tab.isWorking || (tab.isHeld && !tab.queue.isEmpty()) {
+    id = MessageId(Ids.uuid())
+    _queueIs(tab.queue ++ [Queued(id, text, images)])
+    State.update((one) -> AgentTab(...one, isHeld = False))
+    _sendNext()
+    _tell()
+    Ok(Asked.Sent(if Queue.contains(_tab().queue, id) { Some(id) } else { None }))
+  } else {
+    State.update((one) -> AgentTab(...one, isHeld = False))
+    _push(text, images)
+    Ok(Asked.Sent(None))
+  }
+}
+
+_sendNext[_Working]() {
+  tab = _tab()
+  isFree = !tab.isHeld && !tab.isWorking && tab.isOpen()
+  match tab.queue {
+    [head, ...rest] if isFree -> {
+      _queueIs(rest)
+      _push(head.text, Queue.sendable(head.images))
+    },
+    else -> ()
+  }
+}
+
+_push[_Working](String text, Array<Attachment> images) {
+  _breakText()
+  id = Ids.uuid()
+  keys = images.map((image) -> image.key)
+  _put((transcript, now) -> transcript.said(id, text, keys, now)).forEach((item) ->
+    _news(ItemIs(item))
+  )
+  _setWorking(True)
+  _tell()
+  tab = _tab()
+  isDue = tab.areInstructionsDue && tab.setup.instructions.getOr("") != ""
+  State.update((one) -> AgentTab(...one, areInstructionsDue = False))
+  tab.running.forEach((running) -> _do(Prompt(
+    session = running.session,
+    instructions = if isDue { tab.setup.instructions } else { None },
+    text,
+    images = if running.takesImages { images } else { [] }
+  )))
+}
+
+_turnIsOver[_Working](Result<AgentError, StopReason> result) {
+  if _tab().isOpen() {
+    match result {
+      Err(SignInNeeded(...)) -> _fail(_signInReason(), True),
+      Err(error) -> {
+        _line(Notice(notice = "The turn failed: ${error.errorMessage()}"))
+        _turnEnded("")
+      },
+      Ok(reason) -> _turnEnded(match reason {
+        Agents.EndTurn | Cancelled -> "",
+        MaxTokens -> "The turn ended at the model's output limit.",
+        MaxTurnRequests -> "The turn ended at the agent's limit of requests per turn.",
+        Refusal -> "The model refused to go on."
+      })
+    }
+  }
+}
+
+_turnEnded[_Working](String ending) {
+  _setWorking(False)
+  if ending != "" { _line(Notice(notice = ending)) }
+  _news(TurnFinished)
+  _tell()
+  _enter(_SendsNext)
+}
+
+// What becomes of what it wanted
+
+_outcome[_Working](Outcome outcome) {
+  match outcome {
+    Begins(result) -> if _tab().phase == _Starting(isBegun = True) { _begins(result) },
+    Hears(said) -> _hears(said),
+    TurnIsOver(result) -> _turnIsOver(result),
+    TurnIsEnding(call, result) -> match result {
+      Ok(_) -> {
+        _line(Interrupted(interrupted = "Interrupted by the owner."))
+        _done(call)
+      },
+      Err(error) -> _answer(call, Err(Broken(error.errorMessage())))
+    },
+    IsChosen(result) -> _isChosen(result),
+    IsJudged(question, verdict) -> _isJudged(question, verdict),
+    ProcessesAre(processes) -> _processesAre(processes),
+    ModelsAreDue -> _modelsAreThere()
+  }
+}
+
+// Waiting for the models is over: they came, or they do not.
+_modelsAreThere[_Working]() {
+  if _tab().awaitsModels {
+    State.update((tab) -> AgentTab(...tab, awaitsModels = False))
+    _choose()
+  }
+}
+
+_processesAre[_Working](Array<Process> processes) {
+  tab = _tab()
+  if tab.isOpen() {
+    runs =
+      tab.running.fold([], (_, running) -> Commands.under(processes, running.process, Clock.now()))
+    ids = (Array<Run> all) -> all.map((run) -> run.id)
+    if ids(runs) != ids(tab.runs) {
+      State.update((one) -> AgentTab(...one, processes, runs))
+      _tell()
+    } else {
+      State.update((one) -> AgentTab(...one, processes))
+    }
+    _do(Look)
+  }
+}
+
+// What is heard
+
+_hears[_Working](AgentSaid said) {
+  match said {
+    Updated(session, update) -> _isUpdated(session, update),
+    PermissionAsked(question) -> _isAskedBy(question),
+    PermissionWithdrawn(id) -> _withdrawn(id),
+    Notified(method = "_kiro.dev/metadata", params) -> Reported.reasoning(params).forEach(
+      (reasoning) -> {
+        State.update((tab) -> AgentTab(...tab, reasoning = Some(reasoning)))
+        _tell()
+      }
+    ),
+    Notified(...) -> (),
+    AgentComplained(text) -> _news(
+      Noted("agent tab ${Asked.tabName(_tab().setup.id)} stderr: ${text.trim().slice(0, 500)}")
+    ),
+    AgentGarbled(why) -> _note("a line of the agent's could not be read: ${why}"),
+    AgentEnded(why) -> {
+      _note("${_name()} ${why}")
+      if _tab().isOpen() {
+        State.update((tab) -> AgentTab(...tab, phase = _Closed))
+        _isGone("The agent stopped during this turn.")
+        _tell()
+      }
+    }
+  }
+}
+
+_isUpdated[_Working](AgentSessionId session, Update update) {
+  tab = _tab()
+  AgentSessionId(id) = session
+  isOwn = tab.session.id == Some(id) || tab.running.any((running) -> running.session == session)
+  match update {
+    ChoicesChanged(choices) if tab.phase == _Starting(isBegun = True) && tab.running == None ->
+      State.update((one) -> AgentTab(...one, early = one.early ++ [choices])),
+    else -> if isOwn && !tab.skipsReplay { _update(update) }
+  }
+}
+
+_update[_Working](Update update) {
+  match update {
+    UserChunk(chunk) -> _chunk(WritesOther, chunk),
+    ReplyChunk(chunk) -> _chunk(WritesText, chunk),
+    ThoughtChunk(chunk) -> _chunk(WritesThinking, chunk),
+    ToolTold(news) -> _tool(news),
+    Planned(entries) -> {
+      tasks = entries
+        .indexed()
+        .map(((index, entry)) -> Task(
+          id = "${index + 1}",
+          item = Wire.TaskItem(
+            content = entry.content,
+            status = match entry.status {
+              PlanPending -> Wire.TaskStatusPending,
+              PlanInProgress -> Wire.TaskStatusInProgress,
+              PlanCompleted -> Wire.TaskStatusCompleted
+            },
+            activeForm = ""
+          )
+        ))
+      State.update((tab) -> AgentTab(...tab, tasks))
+      _tell()
+    },
+    ChoicesChanged(choices) -> {
+      _choicesAre(choices)
+      tab = _tab()
+      isThere = tab.reported.any((told) -> told.models.any((model) ->
+        tab.choosing.get(0).any((choosing) -> choosing.model == Some(model.value))
+      ))
+      if isThere { _modelsAreThere() }
+    },
+    ContextUsed(used, most) -> {
+      State.update((tab) -> AgentTab(...tab, context = Some((used, most))))
+      _tell()
+    },
+    AgentCommands(names) -> {
+      State.update((tab) -> AgentTab(...tab, commands = names))
+      _tell()
+    },
+    Titled(title) -> if title != "" { _news(NameIs(title)) },
+    Noticed(title, description) -> {
+      _breakText()
+      parts = [title, description.getOr("")].filter((part) -> part != "")
+      _line(Notice(notice = String.join(parts, "\n")))
+    },
+    OtherUpdate(...) -> ()
+  }
+}
+
+_breakText[_Working]() {
+  State.update((tab) -> AgentTab(...tab, text = None))
+}
+
+// A part of a text: of the one before, when it is of the same kind and message. That of the owner has
+// the kind `WritesOther`.
+_chunk[_Working](WrittenBlock kind, Chunk chunk) {
+  now = Clock.now()
+  content = (String text) -> match kind {
+    WritesText -> AssistantText(assistantText = text),
+    WritesThinking -> Wire.Thinking(thinking = text),
+    else -> UserText(userText = text)
+  }
+  if chunk.text != "" {
+    match _tab().text {
+      Some(before) if before.kind == kind && before.message == chunk.message -> {
+        text = before.text ++ chunk.text
+        State.update((tab) -> AgentTab(...tab, text = Some(_Text(...before, text))))
+        items = _put((transcript, at) -> transcript.put(before.id, None, content(text), [], at))
+        if kind == WritesText {
+          _news(TextCame(item = before.id, text = chunk.text))
+        } else {
+          items.forEach((item) -> _news(ItemIs(item)))
+        }
+      },
+      else -> {
+        id = Ids.uuid()
+        State.update((tab) ->
+          AgentTab(...tab, text = Some(_Text(kind, id, message = chunk.message, text = chunk.text)))
+        )
+        _show(id, content(chunk.text))
+        if kind != WritesOther { _live((live) -> live.blockBegan(kind, now)) }
+      }
+    }
+    match kind {
+      WritesText -> _live((live) -> live.wrote(chunk.text)),
+      WritesThinking -> _live((live) -> live.thought(chunk.text)),
+      else -> ()
+    }
+  }
+}
+
+_tool[_Working](ToolNews news) {
+  now = Clock.now()
+  _breakText()
+  before = _tab().transcript.call(Message.ToolUseId(news.id))
+  call = AgentTools.told(before, news)
+  _show(news.id, ContentToolCall(toolCall = call))
+  if call.done {
+    _live((live) -> live.toolsReturned([call.toolUseId], now))
+  } else if before == None || !AgentTools.isSettled(news.status) {
+    _live((live) -> live.toolsCalled([(call.toolUseId, call.name, call.summary)], now))
+  }
+}
+
+// What it asks to do
+
+PermissionAnswer _choice(PermissionQuestion question, Bool isAllowed, Option<String> reason) {
+  match Consent.option(question.options, isAllowed) {
+    None -> NotChosen,
+    // Kiro hands its model the reason. Without one the model reads that the user refused.
+    Some(option) -> Agents.Chosen(
+      option = option.id,
+      meta = reason.map((why) ->
+        Fields.object([("kiro", Fields.object([("rejectionReason", JsonString(why))]))])
+      )
+    )
+  }
+}
+
+_reply[_Working](PermissionQuestion question, Bool isAllowed) {
+  _do(Reply(question = question.id, answer = _choice(question, isAllowed, None)))
+}
+
+_isAskedBy[_Working](PermissionQuestion question) {
+  tab = _tab()
+  judge = _judge()
+  if tab.isTrusting {
+    // Nobody is there, so what needs a person is refused and never waited for.
+    _reply(question, !Consent.isForAPerson(question))
+  } else {
+    match judge {
+      Some(agent) if !Consent.isForAPerson(question) -> _judgeIt(agent, question),
+      else -> _askOwner(question, "")
+    }
+  }
+}
+
+// The agent, when a judge reads its actions now.
+Option<Known> _judge[_Working]() {
+  if _tab().mode == "auto" {
+    Around.agent().flatMap((agent) -> agent.spec.judge.map((_) -> agent))
+  } else {
+    None
+  }
+}
+
+String _inputOf(PermissionQuestion question) {
+  match question.tool.input {
+    None | Some(JsonNull) -> "",
+    Some(input) -> Fields.pretty(input)
+  }
+}
+
+_judgeIt[_Working](Known agent, PermissionQuestion question) {
+  consent = Consent.parse(question.meta)
+  tab = _tab()
+  notes = agent.spec.judge.fold([], (_, judge) -> judge.notes)
+  folders = notes.map((folder) -> "${Around.home()}/${folder}")
+  needsNoWord = consent.any((asked) -> {
+    isItsFolder =
+      asked.isOrdinary &&
+      asked.capability == "fs_read" &&
+      asked.resource == "." &&
+      question.tool.id == tab.cleared
+    asked.isInProject() || asked.isInNotes(folders) || isItsFolder
+  })
+  if needsNoWord {
+    _reply(question, True)
+  } else {
+    prompts = tab.transcript.prompts()
+    prompted = prompts.length()
+    // A new message of the owner's begins the count again.
+    if prompted != tab.prompted { State.update((one) -> AgentTab(...one, prompted, refusals = 0)) }
+    given = _inputOf(question)
+    call = tab.transcript.call(Message.ToolUseId(question.tool.id))
+    input = if given == "" { call.map((one) -> one.inputJson).getOr("") } else { given }
+    command = consent.flatMap((asked) -> asked.command).getOr("")
+    whole = String.join([command, input].filter((part) -> part != ""), "\n\nCalled with: ")
+    action = Action(
+      tool = consent.map((asked) -> asked.tool).getOr(question.tool.title.getOr("a tool")),
+      input = whole,
+      folder = tab.setup.folder,
+      wanted = prompts.slice(0, 3).reverse(),
+      refused = tab.refused.filter((one) -> one.at == prompted - 1).map((one) -> one.input),
+      namesSecret = Consent.mayHoldSecret(consent, whole)
+    )
+    State.update((one) ->
+      AgentTab(...one, judged = one.judged.insert(question.id, (question, action, prompted)))
+    )
+    _do(Judge(question = question.id, agent, action))
+  }
+}
+
+_isJudged[_Working](PermissionId id, Verdict verdict) {
+  tab = _tab()
+  State.update((one) -> AgentTab(...one, judged = one.judged.remove(id)))
+  tab.judged
+    .get(id)
+    .forEach(((question, action, prompted)) -> {
+      model = Around.agent().flatMap((agent) -> agent.spec.judge)
+      name = model.map((judge) -> judge.name).getOr("")
+      remark = "${name}: ${verdict.reason}"
+      if _judge() == None {
+        _askOwner(question, remark)
+      } else if verdict.isAllowed {
+        State.update((one) -> AgentTab(...one, refusals = 0, cleared = question.tool.id))
+        _remark(question, remark, True)
+        _reply(question, True)
+      } else {
+        refusals = _tab().refusals + 1
+        refused = _tab().refused ++ [_Refused(input = action.input, at = prompted)]
+        count = refused.length()
+        // The agent is stuck, or the judge is wrong. One is enough where the owner answered to one.
+        isEnough = refusals >= 3 || !action.refused.isEmpty()
+        State.update((one) -> AgentTab(
+          ...one,
+          refusals = if isEnough { 0 } else { refusals },
+          refused = refused.slice(count - 3, count)
+        ))
+        if isEnough {
+          _askOwner(question, remark)
+        } else {
+          _remark(question, remark, False)
+          reason = Some(_refusal(name, verdict.reason))
+          _do(Reply(question = question.id, answer = _choice(question, False, reason)))
+        }
+      }
+    })
+}
+
+String _refusal(String judge, String reason) {
+  why = _withoutEnd(reason)
+  "It was not the user who refused this but ${judge}, the automatic safety check: ${why}. " ++
+    "Do not try to get round the check. Take a safer way if there is one, or go on without this. " ++
+    "If you need it, end your answer with what you want to do and why; once the user agrees in the " ++
+    "chat, do it again."
+}
+
+String _withoutEnd(String text) {
+  match text.trim().stripSuffix(".") {
+    Some(shorter) -> _withoutEnd(shorter),
+    None -> text.trim()
+  }
+}
+
+// What is asked, with the file that it is about: Kiro's own title is only "Read File".
+String _titleOf(AgentTab tab, PermissionQuestion question) {
+  call = tab.transcript.call(Message.ToolUseId(question.tool.id))
+  title = question.tool.title.getOr(call.map((one) -> one.summary).getOr(""))
+  match Consent.parse(question.meta) {
+    Some(consent) if consent.isOfFile() && !title.contains(consent.resource) ->
+      "${title}: ${consent.resource}",
+    else -> title
+  }
+}
+
+// A line of what the judge said, and why.
+_remark[_Working](PermissionQuestion question, String remark, Bool isAllowed) {
+  requestId = Ids.uuid()
+  _show(
+    requestId,
+    Permission(permission = Wire.PermissionRequest(
+      requestId,
+      toolName = remark,
+      inputJson = "",
+      summary = _tab()._titleOf(question),
+      answered = True,
+      allowed = isAllowed
+    ))
+  )
+}
+
+_askOwner[_Working](PermissionQuestion question, String remark) {
+  requestId = Ids.uuid()
+  tab = _tab()
+  call = tab.transcript.call(Message.ToolUseId(question.tool.id))
+  input = _inputOf(question)
+  name = _or(question.tool.name, call.map((one) -> one.name)).getOr("Tool")
+  parts = [tab._titleOf(question), remark].filter((part) -> part != "")
+  State.update((one) -> AgentTab(...one, questions = one.questions.insert(requestId, question)))
+  _show(
+    requestId,
+    Permission(permission = Wire.PermissionRequest(
+      requestId,
+      toolName = name,
+      inputJson = if input == "" { call.map((one) -> one.inputJson).getOr("") } else { input },
+      summary = String.join(parts, "\n\n"),
+      answered = False,
+      allowed = False
+    ))
+  )
+  _news(Waits(True))
+  _tell()
+}
+
+_settle[_Working](CallId call, String request, Decision decision) {
+  match (_tab().questions.get(request), decision) {
+    (None, _) -> _answer(call, Err(Missing("That request is no longer waiting"))),
+    (Some(_), Asked.Chosen(...)) -> _answer(call, Err(Invalid("This request takes allow or deny"))),
+    (Some(question), Allowed | Denied(...)) -> {
+      isAllowed = decision == Allowed
+      _reply(question, isAllowed)
+      _settled(request, isAllowed)
+      _done(call)
+    }
+  }
+}
+
+_settled[_Working](String request, Bool isAllowed) {
+  State.update((tab) -> AgentTab(...tab, questions = tab.questions.remove(request)))
+  match _tab().transcript.item(request).flatMap((item) -> item.content) {
+    Some(Permission(permission)) -> _show(
+      request,
+      Permission(
+        permission = Wire.PermissionRequest(...permission, answered = True, allowed = isAllowed)
+      )
+    ),
+    else -> ()
+  }
+  _news(Waits(!_tab().questions.isEmpty()))
+  _tell()
+}
+
+_withdrawn[_Working](PermissionId id) {
+  State.update((tab) -> AgentTab(...tab, judged = tab.judged.remove(id)))
+  _tab().questions
+    .toArray()
+    .forEach(((request, question)) -> if question.id == id { _settled(request, False) })
+}
+
+_cancelAll[_Working]() {
+  _tab().questions
+    .toArray()
+    .forEach(((request, question)) -> {
+      if _tab().isOpen() { _do(Reply(question = question.id, answer = NotChosen)) }
+      _settled(request, False)
+    })
+}

@@ -1,0 +1,84 @@
+import Desk.V1.Events as Wire (Kind, ShellExited, ShellOutput)
+import Events.Bus (Bus)
+import Events.Ring (Limits, Ring)
+import Std.Array
+import Std.Bytes
+import Std.Chan (Chan)
+import Std.Int
+import Std.Task
+import Std.Time
+
+Kind _exit(Int number) {
+  KindShellExited(shellExited = ShellExited(tabId = "${number}", exitCode = 0))
+}
+
+Ring _filled(Limits limits, Int count) {
+  Array.range(0, count).fold(Ring.new(1000, limits), (ring, number) -> ring.publish(_exit(number)))
+}
+
+Array<Int> _numbers(Ring ring, Int after) {
+  (events, _) = ring.after(after)
+  events.map((event) -> Int.fromUInt64(event.sequence).getOr(-1))
+}
+
+Bool _isResync(Ring ring, Int after) {
+  (events, _) = ring.after(after)
+  match events.map((event) -> event.kind) {
+    [Some(KindResync(...))] -> True,
+    else -> False
+  }
+}
+
+whoeverWasAwayHearsWhatTheyMissed[Test]() {
+  ring = _filled(Ring.usual, 3)
+  Test.assertEqual([1001, 1002, 1003], _numbers(ring, 1000))
+  Test.assertEqual([1003], _numbers(ring, 1002))
+  Test.assertEqual([], _numbers(ring, 1003))
+}
+
+whoeverMissedTooMuchReadsEverythingAgain[Test]() {
+  ring = _filled(Limits(events = 2, bytes = 1_000_000), 5)
+  Test.assert(_isResync(ring, 1000))
+  Test.assertEqual([1004, 1005], _numbers(ring, 1003))
+  // They have the numbers of another deskd.
+  Test.assert(_isResync(ring, 1006))
+  Test.assert(_isResync(ring, 0))
+}
+
+onlySoMuchIsKept[Test]() {
+  output = (Int size) -> KindShellOutput(
+    shellOutput = ShellOutput(tabId = "t", data = Bytes.fromArray(Array.repeat(0, size)))
+  )
+  start = Ring.new(0, Limits(events = 100, bytes = 5000))
+  ring = [2000, 2000, 2000].fold(start, (before, size) -> before.publish(output(size)))
+  Test.assertEqual([2, 3], _numbers(ring, 1))
+  // The last one is kept, however large it is.
+  Test.assertEqual([4], _numbers(ring.publish(output(9000)), 3))
+}
+
+theNumbersGoOnOverARestart[Test]() {
+  now = Time.fromUnix(1_797_206_400)
+  Test.assertEqual(1_797_206_400_000_000, Ring.start(now))
+  Test.assert(Ring.start(now.add(Time.milliseconds(1))) >= Ring.start(now) + 1000)
+}
+
+everybodyHearsEverythingInItsOrder[Test, Async]() {
+  heard = Bus.run(Ring.new(0, Ring.usual), () -> Task.scope(() -> {
+    listeners = [1, 2].map((_) -> Task.spawn(() -> _first(200)))
+    Array.range(0, 200).forEach((number) -> Bus.publish(_exit(number)))
+    listeners.map((listener) -> listener.await())
+  }))
+  Test.assertEqual([Array.range(1, 201), Array.range(1, 201)], heard)
+}
+
+// The numbers of the first so many events.
+Array<Int> _first[Bus, Async](Int count) {
+  numbers = Chan.make(0)
+  Task.race(
+    () -> Array.range(0, count).map((_) -> numbers.receive().getOr(-1)),
+    () -> {
+      Bus.follow(0, (event) -> numbers.send(Int.fromUInt64(event.sequence).getOr(-1)))
+      []
+    }
+  )
+}

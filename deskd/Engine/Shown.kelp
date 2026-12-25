@@ -1,0 +1,189 @@
+/// The workspace and the status as the contract has them.
+
+import Agents.Registry (Known)
+import Border.Tab (TabId)
+import Conversation.Counts
+import Desk.V1.Layout as WireLayout
+import Desk.V1.Status as WireStatus (LimitStatus, StatusSnapshot)
+import Desk.V1.Workspace as Wire (Activity, Attention, TabKind, WorkspaceSnapshot)
+import Engine.Attention as Attending (Mark)
+import Engine.Rest
+import Gate.SignIn (SignIn)
+import Gate.Verdict (Verdict)
+import Layout.Tree (Axis, BranchId, Tree)
+import Layout.Workspace (Folding, Kind, Project, ProjectId, Tab, Workspace)
+import Status.Usage (Level, Usage)
+import Std.Array
+import Std.Map (Map)
+import Std.Set (Set)
+import Std.String
+import Std.Time (Instant)
+
+/// What the app shows of the tabs beside the workspace.
+type Tabs(
+  Map<TabId, Mark> marks,
+  Map<TabId, Activity> activities,
+  /// The agents' tabs whose conversations deskd keeps.
+  Set<TabId> kept,
+  Array<Known> agents
+)
+
+/// The owner's name for the tab, or the one by the labels of a program, `#12 · build`, or its own.
+String name(Tab tab) {
+  labelled = match (tab.labels.get("ticket"), tab.labels.get("role")) {
+    (Some(ticket), Some(role)) -> "#${ticket.stripPrefix("#").getOr(ticket)} · ${role}",
+    else -> tab.name
+  }
+  tab.ownName.getOr(labelled)
+}
+
+WorkspaceSnapshot workspace(Workspace workspace, Tabs tabs) {
+  id = (Option<TabId> tab) -> tab.fold("", (_, TabId(name)) -> name)
+  WorkspaceSnapshot(
+    projects = workspace.projects.map((project) -> _project(project, tabs)),
+    window = Some(Wire.WindowLayout(
+      root = workspace.window.root.map(_split),
+      focusedTab = id(workspace.window.focused),
+      zoomedTab = id(workspace.window.zoomed)
+    )),
+    sidebar = Some(Wire.Sidebar(
+      width = workspace.sidebar.width.getOr(0.0),
+      collapsed = workspace.sidebar.isUnpinned,
+      foldedMachines = workspace.sidebar.foldedMachines
+    )),
+    agents = tabs.agents.map((agent) -> Wire.Agent(
+      id = agent.spec.id,
+      name = agent.spec.name,
+      available = agent.path != None,
+      signIn = Registry.signIn(agent)
+    ))
+  )
+}
+
+Wire.Project _project(Project project, Tabs tabs) {
+  // A finished ticket's session is not listed, and adds nothing to the marks and counts.
+  listed = project.tabs.filter((tab) -> !Rest.isHidden(tab))
+  count = (Activity activity) ->
+    Counts.small(listed.count((tab) -> tabs._activity(tab.id) == activity))
+  ProjectId(id) = project.id
+  Wire.Project(
+    id,
+    folder = project.folder,
+    name = project.name,
+    tabs = project.tabs.map((tab) -> _tab(tab, id, tabs)),
+    focusedTab = project.focused.fold("", (_, TabId(name)) -> name),
+    attention = _attention(Attending.strongest(listed.map((tab) -> tabs._mark(tab.id)))),
+    working = count(ActivityWorking),
+    waiting = count(ActivityWaiting),
+    folding = match project.folding {
+      Auto -> Wire.FoldingAuto,
+      Open -> Wire.FoldingOpen,
+      Closed -> Wire.FoldingClosed
+    }
+  )
+}
+
+Mark _mark(Tabs tabs, TabId id) {
+  tabs.marks.get(id).getOr(NoMark)
+}
+
+Activity _activity(Tabs tabs, TabId id) {
+  tabs.activities.get(id).getOr(ActivityIdle)
+}
+
+Attention _attention(Mark mark) {
+  match mark {
+    NoMark -> AttentionNone,
+    NeedsYou(...) -> AttentionNeedsYou,
+    Unseen(...) -> AttentionUnseen
+  }
+}
+
+Wire.Tab _tab(Tab tab, String projectId, Tabs tabs) {
+  TabId(id) = tab.id
+  mark = tabs._mark(tab.id)
+  (kind, agentId) = match tab.kind {
+    Claude(_) -> (TabKindClaude, ""),
+    Shell(...) -> (TabKindShell, ""),
+    Agent(agent, ...) -> (TabKindAgent, agent)
+  }
+  Wire.Tab(
+    id,
+    projectId,
+    name = name(tab),
+    kind,
+    attention = _attention(mark),
+    attentionSince = match mark {
+      NoMark -> None,
+      NeedsYou(since) | Unseen(since) -> Some(since)
+    },
+    sessionId = tab.session().flatMap((session) -> session.id).getOr(""),
+    activity = tabs._activity(tab.id),
+    agentId,
+    agentName = if agentId == "" { "" } else { agentName(tabs.agents, agentId) },
+    labels = tab.labels,
+    kept = tabs.kept.contains(tab.id)
+  )
+}
+
+/// The name of the agent, or its id when the machine does not know it any more.
+String agentName(Array<Known> agents, String id) {
+  agents.find((agent) -> agent.spec.id == id).map((agent) -> agent.spec.name).getOr(id)
+}
+
+WireLayout.Split _split(Tree tree) {
+  WireLayout.Split(node = Some(match tree {
+    Leaf(TabId(leaf)) -> WireLayout.Leaf(leaf),
+    Branch(split) -> {
+      BranchId(id) = split.id
+      WireLayout.NodeBranch(branch = WireLayout.Branch(
+        id,
+        axis = if split.axis == Row { WireLayout.AxisRow } else { WireLayout.AxisColumn },
+        ratio = split.ratio,
+        first = Some(_split(split.first)),
+        second = Some(_split(split.second))
+      ))
+    }
+  }))
+}
+
+StatusSnapshot status(Usage usage, SignIn signIn, Option<String> plan, Instant now) {
+  StatusSnapshot(
+    usage = Some(WireStatus.Usage(
+      windows = usage.periods.toArray().map(((kind, period)) -> WireStatus.UsageWindow(
+        kind,
+        label = period.label,
+        utilization = period.used,
+        resetsAt = period.resetsAt,
+        status = match period.level {
+          Free -> LimitStatusAllowed,
+          Near -> LimitStatusWarning,
+          Reached -> LimitStatusReached
+        }
+      )),
+      sendsStoppedUntil = _stoppedUntil(usage, now),
+      known = !usage.periods.isEmpty(),
+      plan = plan.getOr(signIn.plan.getOr(""))
+    )),
+    signIn = Some(WireStatus.SignIn(
+      admitted = signIn.verdict == Admitted,
+      reason = match signIn.verdict {
+        Admitted -> "",
+        Refused(why) -> why
+      },
+      expiresAt = signIn.expiresAt,
+      expiringSoon = signIn.isEnding
+    ))
+  )
+}
+
+// When nobody said how long, the last reset that is known.
+Option<Instant> _stoppedUntil(Usage usage, Instant now) {
+  usage.stopped(now).flatMap((stop) -> match stop.until {
+    None -> usage.periods
+      .values()
+      .filterMap((period) -> period.resetsAt)
+      .maximum((resetsAt) -> resetsAt),
+    else until -> until
+  })
+}

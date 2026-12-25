@@ -1,0 +1,95 @@
+/// A conversation in pages of whole turns, the last ones first.
+
+import Desk.V1.Claude as Wire (Content, Item, ToolCall)
+import Std.Array
+import Std.String
+
+type Page(
+  Array<Item> items,
+  /// The conversation goes on before these.
+  Bool isMoreBefore
+)
+
+// A page has at least one of them, unless the conversation ends first: enough to fill any screen, or
+// enough to carry.
+Int _pageItems = 60
+
+Int _pageSize = 256 * 1024
+
+// What a brief page leaves out is folded shut on screen, and is most of a long conversation.
+Int _briefInside = 1024
+
+Bool _isTop(Item item) {
+  item.parentToolUseId == ""
+}
+
+Bool _opensTurn(Item item) {
+  match item.content {
+    Some(UserText(...)) -> _isTop(item),
+    else -> False
+  }
+}
+
+Int _sizeOf(Item item) {
+  match item.content {
+    Some(ContentToolCall(toolCall = call)) ->
+      64 +
+      call.summary.length() +
+      call.inputJson.length() +
+      call.result.length() +
+      call.diff.length(),
+    Some(
+      UserText(userText = text)
+        | AssistantText(assistantText = text)
+        | Thinking(thinking = text)
+        | Compaction(compaction = text)
+        | Notice(notice = text)
+        | Interrupted(interrupted = text)
+    ) -> 64 + text.length(),
+    Some(ContentClaudeNotice(claudeNotice = notice)) ->
+      64 + notice.summary.length() + notice.text.length(),
+    else -> 256
+  }
+}
+
+/// Without the input and the result of a tool, when they are large.
+Item briefly(Item item) {
+  match item.content {
+    Some(ContentToolCall(toolCall = call))
+        if call.inputJson.length() + call.result.length() > _briefInside -> {
+      trimmed = ToolCall(...call, inputJson = "", result = "", trimmed = True)
+      Item(...item, content = Some(ContentToolCall(toolCall = trimmed)))
+    },
+    else -> item
+  }
+}
+
+/// As few whole turns as fill a page: the last ones, or the last ones before the item with this id.
+/// None when that is not in the conversation any more.
+Option<Page> page(Array<Item> items, Option<String> before, Bool isBrief) {
+  end = match before {
+    None -> Some(items.length()),
+    Some(id) -> items.findIndex((item) -> item.id == id)
+  }
+  end.map((count) -> {
+    start = _startOf(items, isBrief, count, 0, 0)
+    chosen = items.slice(start, count)
+    Page(items = if isBrief { chosen.map(briefly) } else { chosen }, isMoreBefore = start > 0)
+  })
+}
+
+// Goes back from the item before `index`, with so many items and so much in the page already.
+Int _startOf(Array<Item> items, Bool isBrief, Int index, Int count, Int size) {
+  match items.get(index - 1) {
+    None -> 0,
+    Some(item) -> {
+      items_ = count + (if _isTop(item) { 1 } else { 0 })
+      size_ = size + _sizeOf(if isBrief { briefly(item) } else { item })
+      if _opensTurn(item) && (items_ >= _pageItems || size_ >= _pageSize) {
+        index - 1
+      } else {
+        _startOf(items, isBrief, index - 1, items_, size_)
+      }
+    }
+  }
+}

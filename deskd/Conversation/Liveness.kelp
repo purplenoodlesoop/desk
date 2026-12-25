@@ -1,0 +1,172 @@
+/// What a turn does right now, as the line above the input box shows it.
+
+import Border.Claude (WrittenBlock)
+import Desk.V1.Claude as Wire (Phase, Retry)
+import Std.Array
+import Std.String
+import Std.Time (Instant)
+
+type RunningTool(String id, String name, String summary, Option<Instant> startedAt)
+
+type Liveness(
+  Instant turnStartedAt,
+  Phase phase,
+  Instant phaseStartedAt,
+  Array<RunningTool> tools,
+  /// The tool whose input is being written, empty when there is none.
+  String writtenTool,
+  /// Of the messages before this one.
+  Int tokensBefore,
+  /// Of this message, as it was told.
+  Int tokensTold,
+  Int charactersWritten,
+  /// Of the block of thoughts that is being written, and of those before in this message.
+  Int thoughtTokens,
+  Int thoughtTokensBefore,
+  /// The end of what is being thought, and its last line.
+  String thinking,
+  String thought,
+  Option<Retry> retry
+)
+
+Liveness begun(Instant now) {
+  Liveness(
+    turnStartedAt = now,
+    phase = PhaseStarting,
+    phaseStartedAt = now,
+    tools = [],
+    writtenTool = "",
+    tokensBefore = 0,
+    tokensTold = 0,
+    charactersWritten = 0,
+    thoughtTokens = 0,
+    thoughtTokensBefore = 0,
+    thinking = "",
+    thought = "",
+    retry = None
+  )
+}
+
+Liveness _enter(Liveness live, Phase phase, Instant now) {
+  if live.phase == phase { live } else { Liveness(...live, phase, phaseStartedAt = now) }
+}
+
+Liveness _goesOn(Liveness live, Instant now) {
+  live._enter(if live.tools.isEmpty() { PhaseRequesting } else { PhaseTool }, now)
+}
+
+/// The tokens that the turn has written so far, about four characters each until they are told.
+Int tokens(Liveness live) {
+  thought = live.thoughtTokensBefore + live.thoughtTokens
+  live.tokensBefore + live.tokensTold.max((live.charactersWritten + 2) / 4 + thought)
+}
+
+/// The request waits for the model.
+Liveness requesting(Liveness live, Instant now) {
+  if live.phase == PhaseCompacting || live.phase == PhaseRetrying {
+    live
+  } else {
+    live._goesOn(now)
+  }
+}
+
+Liveness messageBegan(Liveness live, Instant now) {
+  next = Liveness(
+    ...live,
+    tokensBefore = live.tokens(),
+    tokensTold = 0,
+    charactersWritten = 0,
+    thoughtTokens = 0,
+    thoughtTokensBefore = 0,
+    writtenTool = "",
+    retry = None
+  )
+  next._goesOn(now)
+}
+
+Liveness blockBegan(Liveness live, WrittenBlock block, Instant now) {
+  match block {
+    WritesThinking -> Liveness(
+      ...live._enter(PhaseThinking, now),
+      thinking = "",
+      thoughtTokensBefore = live.thoughtTokensBefore + live.thoughtTokens,
+      thoughtTokens = 0
+    ),
+    WritesText -> live._enter(PhaseResponding, now),
+    WritesToolUse(name) ->
+      Liveness(...live, phase = PhaseTool, phaseStartedAt = now, writtenTool = name),
+    WritesOther -> live
+  }
+}
+
+Liveness wrote(Liveness live, String text) {
+  Liveness(...live, charactersWritten = live.charactersWritten + text.length())
+}
+
+Liveness thought(Liveness live, String text) {
+  all = live.thinking ++ text
+  thinking = all.slice(all.length() - 4000, all.length())
+  last = _lastThought(thinking)
+  Liveness(...live.wrote(text), thinking, thought = if last == "" { live.thought } else { last })
+}
+
+String _lastThought(String thinking) {
+  lines = thinking.split("\n").map(String.trim).filter((line) -> line != "")
+  last = ["*", "_", "`", "#"].fold(lines.last().getOr(""), (line, mark) -> line.replace(mark, ""))
+  if last.length() > 160 { "${last.slice(0, 159)}…" } else { last }
+}
+
+Liveness thoughtTokensTold(Liveness live, Int tokens) {
+  Liveness(...live, thoughtTokens = live.thoughtTokens.max(tokens))
+}
+
+Liveness tokensCounted(Liveness live, Int tokens) {
+  Liveness(...live, tokensTold = tokens)
+}
+
+/// Claude uses these tools, each by its id, name and summary.
+Liveness toolsCalled(Liveness live, Array<(String, String, String)> calls, Instant now) {
+  fresh = calls
+    .filter(((id, _, _)) -> !live.tools.any((tool) -> tool.id == id))
+    .map(((id, name, summary)) -> RunningTool(id, name, summary, startedAt = Some(now)))
+  if fresh.isEmpty() {
+    live
+  } else {
+    Liveness(...live._enter(PhaseTool, now), tools = live.tools ++ fresh, writtenTool = "")
+  }
+}
+
+Liveness toolsReturned(Liveness live, Array<String> ids, Instant now) {
+  tools = live.tools.filter((tool) -> !ids.contains(tool.id))
+  if tools.length() == live.tools.length() {
+    live
+  } else {
+    Liveness(...live, tools, writtenTool = "")._goesOn(now)
+  }
+}
+
+Liveness compacting(Liveness live, Instant now) {
+  live._enter(PhaseCompacting, now)
+}
+
+Liveness compacted(Liveness live, Instant now) {
+  if live.phase == PhaseCompacting { live._goesOn(now) } else { live }
+}
+
+Liveness retrying(Liveness live, Retry retry, Instant now) {
+  Liveness(...live._enter(PhaseRetrying, now), retry = Some(retry))
+}
+
+/// The tool that is being written, or else the last one that runs.
+Option<RunningTool> shownTool(Liveness live) {
+  if live.writtenTool != "" {
+    Some(RunningTool(
+      id = "",
+      name = live.writtenTool,
+      summary = "",
+      startedAt = Some(live.phaseStartedAt)
+    ))
+  } else {
+    live.tools.last()
+  }
+}

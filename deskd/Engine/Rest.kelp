@@ -1,0 +1,76 @@
+/// Which sessions may end their process, what a stop of deskd left undone, and when deskd may stop for
+/// a newer one.
+
+import Border.Tab (TabId)
+import Layout.Workspace (Tab)
+import Std.Array
+import Std.Map (Map)
+import Std.Time (Duration, Instant)
+
+/// A program opened the tab.
+Bool isPrograms(Tab tab) {
+  tab.label("source") != ""
+}
+
+/// A program is done with the tab: its ticket is finished, or another tab does its work.
+Bool isHidden(Tab tab) {
+  tab.label("hidden") != ""
+}
+
+/// What a tab does now.
+type Doing(
+  TabId id,
+  Bool isPrograms,
+  Bool isHidden,
+  /// Its process runs, with no turn, no message that waits, and no command.
+  Bool isIdle
+)
+
+Duration patience = Time.minutes(10)
+
+/// The sessions whose processes may end, and since when each of the others has been idle. The
+/// conversation stays, and the next message starts the process again: finished and waiting tickets do
+/// not each hold half a gigabyte.
+(Array<TabId>, Map<TabId, Instant>) toRest(
+  Array<Doing> tabs,
+  Map<TabId, Instant> before,
+  Instant now
+) {
+  idle = tabs
+    .filter((tab) -> tab.isPrograms && tab.isIdle)
+    .map((tab) -> (tab, before.get(tab.id).getOr(now)))
+  isOver = (Doing tab, Instant since) -> tab.isHidden || since.add(patience) <= now
+  (
+    idle.filter(((tab, since)) -> isOver(tab, since)).map(((tab, _)) -> tab.id),
+    Map.fromArray(
+      idle.filter(((tab, since)) -> !isOver(tab, since)).map(((tab, since)) -> (tab.id, since))
+    )
+  )
+}
+
+/// The sessions whose turn ran when deskd stopped, the owner's as those of programs. A finished
+/// ticket's has nothing to carry on.
+Array<TabId> cut(Array<Tab> tabs) {
+  tabs
+    .filter((tab) -> tab.session().any((session) -> session.isRunning) && !isHidden(tab))
+    .map((tab) -> tab.id)
+}
+
+/// What an update of deskd would cut in a tab.
+type Busy(Bool isFinished, Bool isWorking, Bool hasCommands, Bool isWaiting)
+
+/// Nothing waits for the owner, and nothing runs, but for commands that a finished session of
+/// a program's left. A turn would be carried on, but what it ran would be lost.
+Bool mayUpdate(Array<Busy> tabs) {
+  tabs.all((tab) -> !tab.isWaiting && !tab.isWorking && (tab.isFinished || !tab.hasCommands))
+}
+
+type UpdateStep = NoUpdate | WaitForUpdate | Update
+
+/// Whether a newer deskd takes over, when `installed` is where the installed one is now.
+UpdateStep update(String running, Option<String> installed, Bool isReady) {
+  match installed {
+    Some(path) if path != running -> if isReady { Update } else { WaitForUpdate },
+    else -> NoUpdate
+  }
+}

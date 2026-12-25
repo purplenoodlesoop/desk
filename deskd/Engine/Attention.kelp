@@ -1,0 +1,83 @@
+/// Which tabs need the owner, and which finished turns they have not seen.
+
+import Border.Tab (TabId)
+import Std.Array (Descending)
+import Std.Set (Set)
+import Std.Time (Instant)
+
+/// What a tab shows of it, the weakest first.
+type Mark = NoMark | Unseen(Instant since) | NeedsYou(Instant since)
+
+type Signals(
+  /// Something waits for the owner since then.
+  Option<Instant> waiting,
+  /// A turn has finished then that they have not seen.
+  Option<Instant> unseen
+)
+
+Signals quiet = Signals(waiting = None, unseen = None)
+
+/// What the owner has in front of them.
+type View(Bool isFocused, Set<TabId> shown)
+
+View nothing = View(isFocused = False, shown = Empty.empty())
+
+Bool _isSeen(View view, TabId tab) {
+  view.isFocused && view.shown.contains(tab)
+}
+
+Mark mark(Signals signals) {
+  match signals {
+    Signals(waiting = Some(since), ...) -> NeedsYou(since),
+    Signals(unseen = Some(since), ...) -> Unseen(since),
+    else -> NoMark
+  }
+}
+
+/// A turn of the tab has finished.
+Signals finished(Signals signals, View view, TabId tab, Instant now) {
+  unseen = if view._isSeen(tab) { None } else { Some(signals.unseen.getOr(now)) }
+  Signals(...signals, unseen)
+}
+
+Signals waits(Signals signals, Bool isWaiting, Instant now) {
+  waiting = if isWaiting { Some(signals.waiting.getOr(now)) } else { None }
+  Signals(...signals, waiting)
+}
+
+/// The owner has this in front of them now.
+Signals viewed(Signals signals, View view, TabId tab) {
+  if view._isSeen(tab) { signals.seen() } else { signals }
+}
+
+/// They read it, wherever that was.
+Signals seen(Signals signals) {
+  Signals(...signals, unseen = None)
+}
+
+Int _rank(Mark mark) {
+  match mark {
+    NoMark -> 0,
+    Unseen(...) -> 1,
+    NeedsYou(...) -> 2
+  }
+}
+
+/// Whether the owner is told of the change with a notification.
+Bool isNews(Mark before, Mark after, View view) {
+  !view.isFocused && after._rank() > before._rank()
+}
+
+/// The first of the strongest.
+Mark strongest(Array<Mark> marks) {
+  marks.fold(NoMark, (best, mark) -> if mark._rank() > best._rank() { mark } else { best })
+}
+
+/// The one that needs the owner most, and among such for the longest time.
+Option<TabId> longestWaiting(Array<(TabId, Mark)> marks) {
+  waiting = marks.filterMap(((tab, mark)) -> match mark {
+    NoMark -> None,
+    Unseen(since) | NeedsYou(since) -> Some((Descending(mark._rank()), since, tab))
+  })
+  waiting.sort(((rank, since, _)) -> (rank, since)).get(0).map(((_, _, tab)) -> tab)
+}

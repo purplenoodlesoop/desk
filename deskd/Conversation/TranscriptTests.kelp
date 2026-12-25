@@ -1,0 +1,195 @@
+import Border.Conversations (Kept)
+import Border.Message (Block, Message, Prompt, Reply, ToolUseId, Voice)
+import Conversation.Queue (PictureKey)
+import Conversation.Samples
+import Conversation.Transcript (Transcript)
+import Std.Array
+import Std.Bytes
+import Std.Time (Instant)
+
+Instant _at(String clock) {
+  match Time.parse("2026-12-13T${clock}Z") {
+    Some(instant) -> instant,
+    None -> unreachable("the test's time is wrong: ${clock}")
+  }
+}
+
+Kept _claude(String uuid, String clock, Array<Block> blocks) {
+  reply = Samples.reply(uuid, "msg_${uuid}", blocks)
+  Kept(uuid, at = Some(_at(clock)), message = FromClaude(reply))
+}
+
+Kept _user(String uuid, String clock, Voice voice, Array<Block> blocks) {
+  Kept(uuid, at = Some(_at(clock)), message = FromUser(Samples.prompt(blocks, voice)))
+}
+
+Voice _hidden = Voice(...Message.owner, isHidden = True)
+
+String _notification = """
+  <task-notification>
+  <task-id>bq1</task-id>
+  <tool-use-id>toolu_bg</tool-use-id>
+  <status>completed</status>
+  <summary>Background command "Wait for CI && deploy" completed (exit code 0)</summary>
+  </task-notification>
+  """
+
+String _report = "The package list is checked.\n\n## Details\n- all current"
+
+Array<Kept> _history = [
+  _user("u-typed", "14:52:32.341", Message.owner, [Text("Tidy the sidebar, please.")]),
+  _claude("a-agent", "14:52:40", [
+    Thinking(""),
+    Thinking("Delegating the package check."),
+    Samples.use("toolu_agent", "Agent", "{\"description\": \"Check the packages\"}")
+  ]),
+  _user(
+    "u-result",
+    "14:52:41",
+    Message.owner,
+    [Samples.result("toolu_agent", "Async agent launched successfully.")]
+  ),
+  _user("u-reminder", "14:52:42", _hidden, [Text("<system-reminder>\nTools\n</system-reminder>")]),
+  _user(
+    "u-peer",
+    "15:00:00",
+    Samples.from(Message.Origin(
+      ...Samples.origin("peer"),
+      body = Some("[Subagent hand-back] The report follows:\n${_report}"),
+      isHandback = True,
+      report = Some(_report)
+    )),
+    [Text("Another Claude session sent a message:\n${_report}")]
+  ),
+  _user(
+    "u-peer-plain",
+    "15:00:30",
+    Samples.from(
+      Message.Origin(...Samples.origin("peer"), body = Some("Please look at the logs.\nThanks."))
+    ),
+    [Text("Another Claude session sent a message:\nPlease look at the logs.\nThanks.")]
+  ),
+  _user(
+    "u-task",
+    "15:01:00",
+    Samples.from(Message.Origin(...Samples.origin("task-notification"), run = Some("run-1"))),
+    [Text(_notification)]
+  ),
+  _user("u-sdk", "15:02:00", Message.owner, [Text("do it")]),
+  _user("u-compact", "15:03:00", Voice(..._hidden, isSummary = True), [Text("This continues.")])
+]
+
+Transcript _of(Array<Kept> kept) {
+  Transcript.withHistory(Empty.empty(), kept, False, Time.fromUnix(0))
+}
+
+inAHistoryOnlyTheOwnersWordsAreTheOwners[Test]() {
+  transcript = _of(_history)
+  Test.assertEqual(
+    [
+      "owner: Tidy the sidebar, please.",
+      "thought: Delegating the package check.",
+      "tool: Agent done",
+      "worked 7659 ms",
+      "news: The package list is checked. (more)",
+      "news: Please look at the logs. (more)",
+      "news: Background command \"Wait for CI && deploy\" completed (exit code 0) (more)",
+      "owner: do it",
+      "compaction: "
+    ],
+    transcript.all().map(Samples.inShort)
+  )
+  Test.assertEqual(["do it", "Tidy the sidebar, please."], transcript.prompts())
+  Test.assertEqual(
+    Some(Some(_at("14:52:40"))),
+    transcript.item("toolu_agent").map((item) -> item.at)
+  )
+}
+
+aMessageThatIsHeardAgainChangesNothing[Test]() {
+  transcript = _of(_history)
+  again = _history.fold(transcript, (before, kept) -> match kept.message {
+    FromClaude(reply) -> {
+      (items, after) = before.replied(reply, _at("16:00:00"))
+      Test.assertEqual([], items)
+      after
+    },
+    FromUser(prompt) -> {
+      (_, after) = before.prompted(kept.uuid, prompt, _at("16:00:00"))
+      after
+    }
+  })
+  Test.assertEqual(transcript.all(), again.all())
+}
+
+thePicturesOfAMessageAreKnownByTheirBytes[Test]() {
+  pictures = ["one", "two"].map(Bytes.fromString)
+  blocks = pictures.map((bytes) -> Image(mediaType = "image/png", bytes)) ++ [Text("look")]
+  (items, _) =
+    Transcript.prompted(Empty.empty(), "u", Samples.prompt(blocks, Message.owner), _at("10:00:00"))
+  Test.assertEqual(
+    [pictures.map(Transcript.keyOf)],
+    items.map((item) -> item.userImageKeys.map(PictureKey))
+  )
+  Test.assertEqual(
+    PictureKey("7692c3ad3540bb803c020b3aee66cd8887123234ea0c6e7143c0add73ff431ed"),
+    Transcript.keyOf(Bytes.fromString("one"))
+  )
+}
+
+aBlockOfAnUnknownKindTakesNoPlace[Test]() {
+  blocks = [OtherBlock(kind = "redacted_thinking"), Text("Hello")]
+  (items, _) = Transcript.replied(Empty.empty(), Samples.reply("a", "m", blocks), _at("10:00:00"))
+  Test.assertEqual(["m#0"], items.map((item) -> item.id))
+}
+
+anEditShowsWhatItChanged[Test]() {
+  input = "{\"file_path\": \"/a\", \"old_string\": \"x\\ny\\n\", \"new_string\": \"z\"}"
+  edit = Samples.reply("a", "m", [Samples.use("t", "Edit", input)])
+  (_, asked) = Transcript.replied(Empty.empty(), edit, _at("10:00:00"))
+  diff = (Transcript transcript) -> transcript.call(ToolUseId("t")).map((call) -> call.diff)
+  Test.assertEqual(Some("--- /a\n+++ /a\n@@\n-x\n-y\n+z"), diff(asked))
+  outcome =
+    "{\"filePath\": \"/b\", \"structuredPatch\": [{\"oldStart\": 1, \"oldLines\": 2, " ++
+    "\"newStart\": 1, \"newLines\": 1, \"lines\": [\"-x\", \"-y\", \"+z\"]}]}"
+  told = Prompt(
+    ...Samples.prompt([Samples.result("t", "ok")], Message.owner),
+    outcome = Some(Samples.json(outcome))
+  )
+  (_, done) = asked.prompted("u", told, _at("10:00:01"))
+  Test.assertEqual(Some("--- /b\n+++ /b\n@@ -1,2 +1,1 @@\n-x\n-y\n+z"), diff(done))
+}
+
+theListOfTasksFollowsTheTools[Test]() {
+  shown = (Array<(String, String, String)> uses) -> {
+    (transcript, _) = uses.fold((Empty.empty(), 0), ((before, number), (tool, input, outcome)) -> {
+      use = Samples.reply("a${number}", "m${number}", [Samples.use("t${number}", tool, input)])
+      (_, asked) = Transcript.replied(before, use, _at("10:00:00"))
+      told = Prompt(
+        ...Samples.prompt([Samples.result("t${number}", "ok")], Message.owner),
+        outcome = Some(Samples.json(outcome))
+      )
+      (_, after) = asked.prompted("u${number}", told, _at("10:00:00"))
+      (after, number + 1)
+    })
+    transcript.tasks.map((task) -> (task.id, task.item.content, task.item.activeForm))
+  }
+  create = (String subject) -> "{\"subject\": \"${subject}\"}"
+  Test.assertEqual(
+    [("7", "Build it", "Building"), ("2", "Test", "")],
+    shown([
+      ("TaskCreate", create("Build"), "{\"task\": {\"id\": \"7\"}}"),
+      ("TaskCreate", create("Test"), "null"),
+      ("TaskCreate", create("Gone"), "null"),
+      ("TaskUpdate", "{\"taskId\": \"3\", \"status\": \"deleted\"}", "null"),
+      (
+        "TaskUpdate",
+        "{\"taskId\": \"7\", \"subject\": \"Build it\", \"activeForm\": \"Building\"}",
+        "null"
+      )
+    ])
+  )
+  todos =
+    "{\"todos\": [{\"content\": \"One\", \"status\": \"completed\", \"activeForm\": \"Doing\"}]}"
+  Test.assertEqual([("1", "One", "Doing")], shown([("TodoWrite", todos, "null")]))
+}

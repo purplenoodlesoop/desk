@@ -1,0 +1,73 @@
+/// What tools say of themselves beside their text: how much a subagent used, and where a command that
+/// runs on writes.
+
+import Border.Claude (TaskId)
+import Conversation.Fields
+import Std.Array
+import Std.Char
+import Std.Int
+import Std.Json (Json)
+import Std.String
+
+type AgentUse(Int toolUses, Int tokens, Int milliseconds, Bool isInBackground)
+
+/// Whether the tool starts a subagent.
+Bool startsAgent(String tool) {
+  tool == "Task" || tool == "Agent"
+}
+
+/// From the data of the result, or else from the words at the end of its text.
+Option<AgentUse> agentUse(Option<Json> outcome, String text) {
+  match outcome.flatMap(_told) {
+    None -> _written(text),
+    else told -> told
+  }
+}
+
+Option<AgentUse> _told(Json outcome) {
+  count = (String name) -> Fields.number(outcome, name).getOr(0)
+  Fields.text(outcome, "status").map((status) -> AgentUse(
+    toolUses = count("totalToolUseCount"),
+    tokens = count("totalTokens"),
+    milliseconds = count("totalDurationMs"),
+    isInBackground = status == "async_launched"
+  ))
+}
+
+// `<usage>subagent_tokens: 5000 tool_uses: 3 duration_ms: 9000</usage>`
+Option<AgentUse> _written(String text) {
+  body = text.trim().stripSuffix("</usage>").flatMap((rest) -> rest.splitOnce("<usage>"))
+  body.map(((_, use)) -> {
+    count = (String name) ->
+      use.splitOnce("${name}:").map(((_, rest)) -> _digits(rest.trim())).flatMap(Int.parse)
+    AgentUse(
+      toolUses = count("tool_uses").getOr(0),
+      tokens = count("subagent_tokens").getOr(count("total_tokens").getOr(0)),
+      milliseconds = count("duration_ms").getOr(0),
+      isInBackground = False
+    )
+  })
+}
+
+String _digits(String text) {
+  characters = text.toArray()
+  end = characters.findIndex((character) -> !character.isDigit()).getOr(characters.length())
+  String.fromArray(characters.slice(0, end))
+}
+
+/// A command that runs on behind the turn, and the file that has what it prints.
+type Launched(TaskId task, String outputFile)
+
+Option<Launched> launched(Option<Json> outcome) {
+  outcome.flatMap((told) -> Fields.text(told, "backgroundTaskId").map((task) ->
+    Launched(task = TaskId(task), outputFile = Fields.text(told, "backgroundOutputPath").getOr(""))
+  ))
+}
+
+whatASubagentUsedIsReadFromTheEndOfItsText[Test]() {
+  Test.assertEqual(
+    Some(AgentUse(toolUses = 3, tokens = 5000, milliseconds = 9000, isInBackground = False)),
+    agentUse(None, "Done.\n<usage>subagent_tokens: 5000\ntool_uses: 3\nduration_ms: 9000</usage>\n")
+  )
+  Test.assertEqual(None, agentUse(None, "no <usage>tool_uses: 1</usage> at the end"))
+}

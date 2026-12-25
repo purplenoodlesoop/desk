@@ -1,0 +1,254 @@
+/// The coding agents that deskd can run: a few that it knows, and what the host's agents.json adds to
+/// them or changes.
+
+import Std.Array
+import Std.Json (JsonError)
+import Std.Map (Map)
+import Std.String
+
+/// The model that reads what an agent wants to do, on auto.
+type JudgeModel(
+  String name,
+  String model,
+  String effort,
+  /// What its process is started with.
+  Array<String> args,
+  /// Folders under the home folder with notes that were written for the agent.
+  Array<String> notes
+)
+
+type Spec(
+  /// `kiro`.
+  String id,
+  String name,
+  String command,
+  Array<String> args,
+  /// The agent's own command to sign in.
+  String signIn,
+  /// How its command line takes a model, an effort, and that its tools may run unasked, if it does.
+  Option<String> modelFlag,
+  Option<String> effortFlag,
+  Array<String> trustArgs,
+  /// Starts it so that it can change model and effort while it runs. The owner's tabs are started
+  /// with these, and those of programs whose tools run unasked with the flags.
+  Option<Array<String>> liveArgs,
+  /// Of a tab that was given none, where the agent has them.
+  Option<String> model,
+  Option<String> effort,
+  Option<JudgeModel> judge,
+  /// This machine's own commands that only read, with what each does.
+  Map<String, String> reads,
+  /// What it is given to bring itself up to date, once a day.
+  Option<Array<String>> update
+)
+
+/// `path` is where it was found, None when it is not on this machine.
+type Known(Spec spec, Option<String> path)
+
+Spec _plain(String id, String name, String command, String signIn) {
+  Spec(
+    id,
+    name,
+    command,
+    args = ["acp"],
+    signIn,
+    modelFlag = None,
+    effortFlag = None,
+    trustArgs = [],
+    liveArgs = None,
+    model = None,
+    effort = None,
+    judge = None,
+    reads = Empty.empty(),
+    update = None
+  )
+}
+
+Array<Spec> defaults = [
+  _plain("opencode", "OpenCode", "opencode", "opencode auth login"),
+  _plain("omp", "oh-my-pi", "omp", "omp login"),
+  Spec(
+    ..._plain("kiro", "Kiro", "kiro-cli", "kiro-cli login"),
+    modelFlag = Some("--model"),
+    effortFlag = Some("--effort"),
+    trustArgs = ["--trust-all-tools"],
+    liveArgs = Some(["--agent-engine", "v3"]),
+    model = Some("claude-opus-5.5"),
+    effort = Some("high"),
+    judge = Some(JudgeModel(
+      name = "Haiku",
+      model = "claude-haiku-5.5",
+      effort = "low",
+      args = ["--agent-engine", "v3", "--workspace-trust", "untrusted"],
+      notes = [".kiro/memory", ".kiro/steering", ".kiro/skills"]
+    )),
+    update = Some(["update"])
+  )
+]
+
+type _Judge(
+  String name,
+  String model,
+  String effort,
+  Array<String> args,
+  Option<Array<String>> notes
+)
+
+type _Entry(
+  String id,
+  Option<String> name,
+  Option<String> command,
+  Option<Array<String>> args,
+  Option<String> signIn,
+  Option<String> modelFlag,
+  Option<String> effortFlag,
+  Option<Array<String>> trustArgs,
+  Option<Array<String>> liveArgs,
+  Option<String> model,
+  Option<String> effort,
+  Option<_Judge> judge,
+  Option<Map<String, String>> reads,
+  Option<Array<String>> update,
+  Option<Bool> disabled
+)
+
+type _File(Array<_Entry> agents)
+
+/// The agents with what the text of an agents.json changes, or why it cannot be read.
+Result<String, Array<Spec>> withFile(Array<Spec> known, String text) {
+  Result<JsonError, _File> read = try(() -> Json.decode(text))
+  match read {
+    Err(error) -> Err(error.errorMessage()),
+    Ok(file) -> match file.agents.filterMap(_wrongIn).get(0) {
+      Some(why) -> Err(why),
+      None -> Ok(file.agents.fold(known, _changed))
+    }
+  }
+}
+
+Option<String> _wrongIn(_Entry entry) {
+  isLetter = (Char letter) -> letter >= 'a' && letter <= 'z' || letter >= '0' && letter <= '9'
+  characters = entry.id.toArray()
+  isId =
+    characters.get(0).any(isLetter) &&
+    characters.length() <= 32 &&
+    characters.all((one) -> isLetter(one) || one == '_' || one == '-')
+  texts = [
+    ("name", entry.name),
+    ("command", entry.command),
+    ("modelFlag", entry.modelFlag),
+    ("effortFlag", entry.effortFlag),
+    ("model", entry.model),
+    ("effort", entry.effort),
+    ("judge.name", entry.judge.map((judge) -> judge.name)),
+    ("judge.model", entry.judge.map((judge) -> judge.model))
+  ]
+  reads = entry.reads.getOr(Empty.empty())
+  if !isId {
+    Some("${entry.id.show()} is no id of an agent")
+  } else if !reads.toArray().all(((command, does)) -> _isCommand(command) && does != "") {
+    Some("reads of ${entry.id} names no command, or not what it does")
+  } else {
+    texts
+      .find(((_, text)) -> text == Some(""))
+      .map(((name, _)) -> "${name} of ${entry.id} is empty")
+  }
+}
+
+Bool _isCommand(String name) {
+  isPlain = (Char one) ->
+    one >= 'a' && one <= 'z' ||
+    one >= 'A' && one <= 'Z' ||
+    one >= '0' && one <= '9' ||
+    ['_', '.', '-'].contains(one)
+  name != "" && name.toArray().all(isPlain)
+}
+
+Array<Spec> _changed(Array<Spec> known, _Entry entry) {
+  base = known.find((spec) -> spec.id == entry.id)
+  others = (Spec spec) -> spec.id != entry.id
+  new = match _or(entry.command, base.map((spec) -> spec.command)) {
+    Some(command) if entry.disabled != Some(True) ->
+      Some(_applied(base.getOr(_plain(entry.id, entry.id, command, "")), command, entry, base)),
+    else -> None
+  }
+  match (new, base) {
+    (None, _) -> known.filter(others),
+    (Some(spec), None) -> known ++ [spec],
+    (Some(spec), Some(_)) -> known.map((one) -> if others(one) { one } else { spec })
+  }
+}
+
+Option<a> _or(Option<a> one, Option<a> other) {
+  match one {
+    None -> other,
+    else -> one
+  }
+}
+
+Spec _applied(Spec spec, String command, _Entry entry, Option<Spec> base) {
+  judge = entry.judge.map((told) -> JudgeModel(
+    name = told.name,
+    model = told.model,
+    effort = told.effort,
+    args = told.args,
+    notes = told.notes.getOr([])
+  ))
+  Spec(
+    id = spec.id,
+    name = entry.name.getOr(spec.name),
+    command,
+    args = entry.args.getOr(if base == None { [] } else { spec.args }),
+    signIn = entry.signIn.getOr(spec.signIn),
+    modelFlag = _or(entry.modelFlag, spec.modelFlag),
+    effortFlag = _or(entry.effortFlag, spec.effortFlag),
+    trustArgs = entry.trustArgs.getOr(spec.trustArgs),
+    liveArgs = _or(entry.liveArgs, spec.liveArgs),
+    model = _or(entry.model, spec.model),
+    effort = _or(entry.effort, spec.effort),
+    judge = _or(judge, spec.judge),
+    reads = entry.reads.getOr(spec.reads),
+    update = _or(entry.update, spec.update)
+  )
+}
+
+/// The command to sign in, which runs in a shell that need not know where the agent is.
+String signIn(Known agent) {
+  Known(spec, path) = agent
+  match (path, spec.signIn.stripPrefix(spec.command)) {
+    (Some(found), Some(rest)) if rest == "" || rest.startsWith(" ") -> found ++ rest,
+    else -> spec.signIn
+  }
+}
+
+/// Whether the tools of a tab with this mode run unasked.
+Bool isTrusting(Option<String> mode) {
+  mode == Some("bypassPermissions")
+}
+
+/// Whether the model and the effort of such a tab are on the agent's command line, and are not changed
+/// while it runs.
+Bool isByFlags(Spec spec, Option<String> mode) {
+  spec.liveArgs == None || isTrusting(mode)
+}
+
+/// The agent's arguments for a tab, with each choice only where the agent takes it.
+Array<String> arguments(
+  Spec spec,
+  Option<String> model,
+  Option<String> effort,
+  Option<String> mode
+) {
+  flag = (Option<String> name, Option<String> value) -> match (name, value) {
+    (Some(own), Some(chosen)) -> [own, chosen],
+    else -> []
+  }
+  spec.args ++
+    if isByFlags(spec, mode) {
+      flag(spec.modelFlag, model) ++
+        flag(spec.effortFlag, effort) ++
+        (if isTrusting(mode) { spec.trustArgs } else { [] })
+    } else {
+      spec.liveArgs.getOr([])
+    }
+}

@@ -1,0 +1,20 @@
+/// The plan's limits. Past one nothing is sent until it resets: never beyond the plan, for money.
+
+import Border.Claude (RateLimit)
+import Std.Time (Instant)
+
+/// When a limit that stops everything ends. None when nobody said.
+type Stop(Option<Instant> until)
+
+/// Nothing when it stops nothing. A status that is not known stops.
+Option<Stop> judge(RateLimit limit) {
+  isWithin = limit.status == "allowed" || limit.status == "allowed_warning"
+  if isWithin && !limit.isOverage {
+    None
+  } else {
+    Some(Stop(until = match limit.resetsAt {
+      None -> limit.overageResetsAt,
+      else resets -> resets
+    }))
+  }
+}

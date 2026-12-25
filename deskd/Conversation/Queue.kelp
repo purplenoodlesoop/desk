@@ -1,0 +1,51 @@
+/// What waits to be said in a tab: the messages for the next turns, and what is not sent yet.
+
+import Refusal (Refusal)
+import Std.Array
+import Std.Set
+
+/// A picture that deskd keeps, by the SHA-256 of its bytes.
+type PictureKey(String)
+
+type Attachment(String mediaType, PictureKey key)
+
+type MessageId(String)
+
+type Queued(MessageId id, String text, Array<Attachment> images)
+
+/// The first is sent first.
+type Queue = Array<Queued>
+
+type Draft(String text, Array<Attachment> images)
+
+/// Whether Claude and the agents take pictures of this type.
+Bool isPicture(String mediaType) {
+  ["image/jpeg", "image/png", "image/gif", "image/webp"].contains(mediaType)
+}
+
+/// What can be sent of the pictures.
+Array<Attachment> sendable(Array<Attachment> images) {
+  images.filter((image) -> isPicture(image.mediaType))
+}
+
+Draft noDraft = Draft(text = "", images = [])
+
+Bool contains(Queue queue, MessageId id) {
+  queue.any((message) -> message.id == id)
+}
+
+Queue edit(Queue queue, MessageId id, String text) {
+  queue.map((message) -> if message.id == id { Queued(...message, text) } else { message })
+}
+
+Queue drop(Queue queue, MessageId id) {
+  queue.filter((message) -> message.id != id)
+}
+
+/// None unless the ids name every message once.
+Option<Queue> reorder(Queue queue, Array<MessageId> ids) {
+  isWhole = ids.length() == queue.length() && Set.fromArray(ids).length() == ids.length()
+  if isWhole { ids.traverse((id) -> queue.find((message) -> message.id == id)) } else { None }
+}
+
+Refusal wrongOrder = Invalid("The order must name every queued message exactly once")

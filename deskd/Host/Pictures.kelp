@@ -1,0 +1,81 @@
+/// The pictures that messages and drafts carry, each kept once under the SHA-256 of its bytes.
+
+import Conversation.Queue (PictureKey)
+import Conversation.Transcript
+import Std.Array
+import Std.Bytes (Bytes)
+import Std.File (FileError)
+import Std.Set (Set)
+import Std.String
+
+effect Pictures {
+  Result<FileError, PictureKey> keep(Bytes bytes),
+  Bool isKept(PictureKey key),
+  /// None when it is no longer kept.
+  Option<Bytes> read(PictureKey key),
+  /// Deletes all others.
+  keepOnly(Set<PictureKey> keys)
+}
+
+/// Whether the text can name a picture at all, and never a file elsewhere.
+Bool isKey(PictureKey key) {
+  PictureKey(text) = key
+  text.length() == 64 &&
+    text.toArray().all((one) -> one >= '0' && one <= '9' || one >= 'a' && one <= 'f')
+}
+
+/// Keeps them in the folder.
+a run[Go, Fail<FileError>, r](String folder, a fn[Pictures, Fail<FileError>, r]() action) {
+  File.createPrivateFolder(folder)
+  path = (PictureKey(key)) -> "${folder}/${key}"
+  match action() {
+    Pictures.keep(bytes) -> try(() -> {
+      key = Transcript.keyOf(bytes)
+      if File.info(path(key)) == None { File.writePrivate(path(key), bytes) }
+      key
+    }),
+    Pictures.isKept(key) -> isKey(key) && _isThere(path(key)),
+    Pictures.read(key) -> if isKey(key) {
+      Result<FileError, Bytes> read = try(() -> File.readBytes(path(key)))
+      read.toOption()
+    } else {
+      None
+    },
+    Pictures.keepOnly(keys) -> {
+      Result<FileError, Array<String>> names = try(() -> File.list(folder))
+      names.toOption().getOr([]).forEach((name) -> if !keys.contains(PictureKey(name)) {
+        _remove("${folder}/${name}")
+      })
+    }
+  }
+}
+
+Bool _isThere[Go](String path) {
+  Result<FileError, Option<File.FileInfo>> info = try(() -> File.info(path))
+  info.toOption().flatMap((found) -> found) != None
+}
+
+// It may be gone already.
+_remove[Go](String path) {
+  _ = try(() -> File.remove(path))
+}
+
+aPictureIsKeptOnceUnderItsBytes[Test, Go]() {
+  Result<FileError, ()> done = try(() -> File.temporary((folder) -> {
+    kept = "${folder}/images"
+    (one, two) = (Bytes.fromString("one"), Bytes.fromString("two"))
+    key = run(kept, () -> {
+      first = Pictures.keep(one).orRaise()
+      second = Pictures.keep(two).orRaise()
+      Test.assertEqual(Ok(first), Pictures.keep(one))
+      Test.assertEqual(Some(two), Pictures.read(second))
+      Pictures.keepOnly(Set.fromArray([first]))
+      Test.assertEqual((True, False), (Pictures.isKept(first), Pictures.isKept(second)))
+      Test.assertEqual(None, Pictures.read(PictureKey("../secret")))
+      first
+    })
+    // A deskd that starts again has it.
+    Test.assertEqual(Some(one), run(kept, () -> Pictures.read(key)))
+  }))
+  Test.assertEqual(Ok(()), done)
+}

@@ -1,0 +1,235 @@
+// What holds of the screen whatever is done to it, and what each change means.
+
+import Border.Tab (TabId)
+import Layout.Samples (Op)
+import Layout.Tree (Axis, BranchId, Edge, Tree)
+import Layout.Workspace (Placement, ProjectId, Tab, Workspace)
+import Refusal (Refusal)
+import Std.Array
+import Std.Float
+import Std.Map (Map)
+import Std.Set
+import Std.Test
+
+// Whatever is done
+
+/// After every step the split is whole, one tab is focused, and no tab has left its project.
+anySequenceOfChangesLeavesAWholeWorkspace[Test]() {
+  Test.forAllOf(Samples.story(), (ops) -> {
+    _ = ops
+      .indexed()
+      .fold(_nothing, (before, (index, op)) -> {
+        after = Samples.step(before, op, index)
+        Test.assertEqual([], _wrongIn(after))
+        owners = _owners(after)
+        Test.assert(
+          _owners(before)
+            .toArray()
+            .all(((tab, owner)) -> owners.get(tab).all((now) -> now == owner))
+        )
+        after
+      })
+  })
+}
+
+Workspace _nothing = Empty.empty()
+
+Map<TabId, ProjectId> _owners(Workspace workspace) {
+  Map.fromArray(
+    workspace.projects.flatMap((project) -> project.tabs.map((tab) -> (tab.id, project.id)))
+  )
+}
+
+Bool _isUnique[Hash<a>](Array<a> items) {
+  Set.fromArray(items).length() == items.length()
+}
+
+Array<Float> _ratios(Tree tree) {
+  match tree {
+    Leaf(_) -> [],
+    Branch(split) -> [split.ratio] ++ _ratios(split.first) ++ _ratios(split.second)
+  }
+}
+
+Array<String> _wrongIn(Workspace workspace) {
+  shown = workspace.shown()
+  window = workspace.window
+  tabs = workspace.tabs().map((tab) -> tab.id)
+  branches = window.root.fold([], (_, root) -> root.branches())
+  ratios = window.root.fold([], (_, root) -> _ratios(root))
+  folded = workspace.sidebar.foldedMachines
+  isFocusRemembered = (TabId id) ->
+    Tree.isRemote(id) || workspace.projects.any((project) -> project.focused == Some(id))
+  isOwnFocus = (Workspace.Project project) -> match project.focused {
+    None -> project.tabs == [],
+    Some(id) -> project.tabs.any((tab) -> tab.id == id)
+  }
+  [
+    ("a tab is on screen twice", _isUnique(shown)),
+    (
+      "an unknown tab is on screen",
+      shown.all((id) -> tabs.contains(id) || Samples.remote.contains(id))
+    ),
+    (
+      "not exactly one tab on screen is focused",
+      match window.focused {
+        None -> window.root == None,
+        Some(id) -> shown.contains(id)
+      }
+    ),
+    ("a tab off screen is zoomed", window.zoomed.all((id) -> shown.contains(id))),
+    ("two dividers share an id", _isUnique(branches)),
+    ("a ratio is outside (0, 1)", ratios.all((ratio) -> ratio > 0.0 && ratio < 1.0)),
+    ("a tab is in two projects", _isUnique(tabs)),
+    (
+      "the sidebar is too wide or too narrow",
+      workspace.sidebar.width.all((width) -> width >= 160.0 && width <= 480.0)
+    ),
+    ("a machine is folded twice or has no name", _isUnique(folded) && !folded.contains("")),
+    ("a project's last focused tab is not its own", workspace.projects.all(isOwnFocus)),
+    ("the focused tab is not its project's last", window.focused.all(isFocusRemembered))
+  ].filterMap(((what, isRight)) -> if isRight { None } else { Some(what) })
+}
+
+/// What was whole stays as it is.
+aWholeWorkspaceNeedsNoMending[Test]() {
+  Test.forAllOf(Samples.story(), (ops) -> {
+    workspace = Samples.after(ops)
+    Test.assertEqual(workspace, workspace.mended())
+  })
+}
+
+// The tabs `left` and `right` of the project a, side by side, and `other` of b beside them. The tab
+// `lone` of a is off screen.
+Workspace _desk() {
+  _changed(() -> {
+    lone = _open(_projects(), "a", "lone", Alone)
+    left = _open(lone, "a", "left", Alone)
+    right = _open(left, "a", "right", Beside(tab = TabId("left"), edge = Right))
+    _open(right, "b", "other", Alone)
+  })
+}
+
+Workspace _projects() {
+  _nothing.addProject(ProjectId("a"), "/a", "a").addProject(ProjectId("b"), "/b", "b")
+}
+
+Workspace _open[Fail<Refusal>](
+  Workspace workspace,
+  String project,
+  String id,
+  Placement placement
+) {
+  workspace.openTab(ProjectId(project), Samples.tab(id), placement, BranchId("by ${id}"))
+}
+
+Workspace _changed(Workspace fn[Fail<Refusal>]() change) {
+  match try(change) {
+    Ok(workspace) -> workspace,
+    Err(refusal) -> unreachable(refusal.errorMessage())
+  }
+}
+
+_seen[Test](Array<String> tabs, Workspace workspace) {
+  Test.assertEqual(tabs.map(TabId), workspace.shown())
+}
+
+aTabTakesThePlaceOfOneOfItsProjectAndOpensBesideAnyOther[Test]() {
+  start = _desk()
+  _seen(["left", "right", "other"], start)
+  switched = _changed(() ->
+    start.focusTab(TabId("right"), BranchId("1")).focusTab(TabId("lone"), BranchId("2"))
+  )
+  _seen(["left", "lone", "other"], switched)
+  Test.assertEqual(Some(TabId("lone")), switched.window.focused)
+  Test.assertEqual(
+    Some(Some(TabId("lone"))),
+    switched.project(ProjectId("a")).map((project) -> project.focused)
+  )
+}
+
+aZoomedTabFillsTheWindowUntilItIsZoomedAgain[Test]() {
+  zoomed = _changed(() -> _desk().zoomTab(TabId("left"), BranchId("1")))
+  Test.assertEqual(
+    (Some(TabId("left")), Some(TabId("left"))),
+    (zoomed.window.zoomed, zoomed.window.focused)
+  )
+  back = _changed(() -> zoomed.zoomTab(TabId("left"), BranchId("1")))
+  Test.assertEqual(None, back.window.zoomed)
+  _seen(["left", "right", "other"], back)
+}
+
+whatIsHiddenStaysInItsProject[Test]() {
+  one = _changed(() -> _desk().hideTab(TabId("right")))
+  _seen(["left", "other"], one)
+  Test.assert(one.tab(TabId("right")) != None)
+  Test.assertEqual(
+    Err(Invalid("The tab is not on screen")),
+    try(() -> _desk().hideTab(TabId("lone")))
+  )
+  all = _changed(() -> _desk().hideProject(ProjectId("a")))
+  _seen(["other"], all)
+  Test.assertEqual(Some(TabId("other")), all.window.focused)
+  Test.assertEqual(4, all.tabs().length())
+}
+
+aTabOfAnotherMachineSitsBesideThoseOfThisOne[Test]() {
+  focus = (Workspace workspace, String tab) ->
+    _changed(() -> workspace.focusTab(TabId(tab), BranchId("by ${tab}")))
+  mine = _changed(() -> _open(_projects(), "a", "mine", Alone))
+  beside = focus(mine, "@forge/p1/r1")
+  _seen(["mine", "@forge/p1/r1"], beside)
+  // Of the same project there.
+  replaced = focus(beside, "@forge/p1/r2")
+  _seen(["mine", "@forge/p1/r2"], replaced)
+  // Of a project with the same id on another machine.
+  third = focus(replaced, "@work Mac/p1/r4")
+  _seen(["mine", "@forge/p1/r2", "@work Mac/p1/r4"], third)
+  split =
+    _changed(() -> third.splitInto(TabId("mine"), TabId("@work Mac/p1/r4"), Below, BranchId("s")))
+  Test.assertEqual(Some(TabId("mine")), split.window.focused)
+  _seen(["@work Mac/p1/r4", "mine"], _changed(() -> split.unsplit(TabId("@forge/p1/r2"))))
+  Test.assertEqual(
+    Err(NotFound("tab")),
+    try(() -> split.focusTab(TabId("@forge/no-tab"), BranchId("x")))
+  )
+}
+
+labelsAreSetOneByOneAndGoWhenTheyAreEmpty[Test]() {
+  labels = (Workspace workspace) -> workspace.tab(TabId("t")).map((tab) -> tab.labels)
+  opened = _changed(() -> _open(_projects(), "a", "t", OffScreen))
+  _seen([], opened)
+  given = Map.fromArray([("ticket", "12"), ("role", "build")])
+  labelled = _changed(() -> opened.setLabels(TabId("t"), given))
+  more = _changed(() ->
+    labelled.setLabels(TabId("t"), Map.fromArray([("role", ""), ("source", "loop")]))
+  )
+  Test.assertEqual(Some(Map.fromArray([("ticket", "12"), ("source", "loop")])), labels(more))
+}
+
+whatDoesNotFitIsMended[Test]() {
+  whole = _desk()
+  root = whole.window.root.map((tree) ->
+    tree
+      .insert(TabId("gone"), TabId("left"), Above, BranchId("1"))
+      .insert(TabId("left"), TabId("other"), Below, BranchId("2"))
+  )
+  broken = Workspace(
+    ...whole,
+    window = Workspace.Window(root, focused = Some(TabId("gone")), zoomed = Some(TabId("lone")))
+  )
+  mended = broken.mended()
+  _seen(["left", "right", "other"], mended)
+  Test.assertEqual((Some(TabId("left")), None), (mended.window.focused, mended.window.zoomed))
+}
+
+aRatioKeepsBothSidesInSight[Test]() {
+  ratioAfter = (Float ratio) -> {
+    split = Leaf(TabId("a")).insert(TabId("b"), TabId("a"), Right, BranchId("1"))
+    _ratios(split.resize(BranchId("1"), ratio))
+  }
+  Test.assertEqual(
+    [[0.3], [0.05], [0.95], [0.5], [0.5]],
+    [0.3, -4.0, 1.0, Float.nan, Float.infinity].map(ratioAfter)
+  )
+}

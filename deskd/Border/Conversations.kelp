@@ -16,6 +16,15 @@ type Unreadable =
   | NoMessage(String uuid)
   | FileTrouble(String why)
 
+/// One line for people.
+String errorMessage(Unreadable why) {
+  match why {
+    NoConversation(id = ConversationId(id)) -> "there is no conversation ${id}",
+    NoMessage(uuid) -> "there is no message ${uuid}",
+    FileTrouble(why = what) -> what
+  }
+}
+
 /// Every operation looks in the project of the folder, and in those of the other worktrees of its
 /// repository.
 effect Conversations {

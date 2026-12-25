@@ -19,7 +19,12 @@ type Paths(
   /// Files sent from other machines.
   String files,
   String images,
-  String agents
+  String agents,
+  /// Ids of models that were typed in.
+  String models,
+  /// An empty folder, in which judges run.
+  String judge,
+  String emoji
 )
 
 /// Those of this process, by `DESK_HOME` or in the place of a Mac's programs.
@@ -39,7 +44,10 @@ Paths of(String home) {
     pastes = "${home}/pastes",
     files = "${home}/files",
     images = "${home}/images",
-    agents = "${home}/agents.json"
+    agents = "${home}/agents.json",
+    models = "${home}/models.json",
+    judge = "${home}/judge",
+    emoji = "${home}/emoji/apple-96.ttf"
   )
 }
 

@@ -1,0 +1,292 @@
+// What a Claude tab shows of its turns.
+
+import Border.Claude (BackgroundTask, ConversationId, Retry, Said, TaskEnd, TaskId, TaskProgress, TaskStart, TaskUse, TurnEnd, TurnResult, Work, Written, WrittenBlock)
+import Border.Message (Block, Message, Prompt, ToolUseId)
+import Conversation.Samples
+import Desk.V1.Claude as Wire (Phase, RunKind, RunStatus, TurnState)
+import Layout.Workspace (Session)
+import Std.Array
+import Std.Time
+import Tabs.Asked (News)
+import Tabs.ClaudeTab (Input, Outcome)
+import Tabs.ClaudeTabWorld as Worlds (World)
+
+Said _writes(Written written) {
+  Writing(parent = None, written)
+}
+
+Said _returns(String tool, String text, Option<String> outcome) {
+  Prompted(Prompt(
+    ...Samples.prompt([Samples.result(tool, text)], Message.owner),
+    outcome = outcome.map(Samples.json)
+  ))
+}
+
+theLineAboveTheInputFollowsTheTurn[Test]() {
+  phase = (World world) -> world.state().liveness.map((live) -> (live.phase, live.tool))
+  thinks = Worlds.working().hears([
+    _writes(MessageBegan(message = "m1")),
+    _writes(BlockBegan(index = 0, block = WritesThinking)),
+    _writes(ThinkingCame(text = "Weighing **the fold**\nChecking the tests"))
+  ])
+  Test.assertEqual(Some((PhaseThinking, "")), phase(thinks))
+  Test.assertEqual(Some("Checking the tests"), thinks.state().liveness.map((live) -> live.thought))
+  calls = thinks.hears([
+    _writes(BlockBegan(index = 1, block = WritesToolUse(name = "Bash"))),
+    _writes(InputCame(json = "{\"command\":\"npm test\"}"))
+  ])
+  Test.assertEqual(Some((PhaseTool, "Bash")), phase(calls))
+  runs = calls.hears([
+    Worlds.claude("m1", [
+      Samples.use("t1", "Bash", "{\"command\": \"npm test\", \"description\": \"Run the tests\"}")
+    ])
+  ])
+  Test.assertEqual(
+    Some(("npm test", 1, True)),
+    runs
+      .state().liveness
+      .map((live) -> (live.toolSummary, live.runningTools, live.outputTokens > 0))
+  )
+  waits = runs.hears([_returns("t1", "ok", None)])
+  Test.assertEqual(Some((PhaseRequesting, "")), phase(waits))
+  retry =
+    Retry(attempt = 2, most = 10, pause = Time.seconds(4), error = "overloaded", status = Some(529))
+  retries = waits.hears([Retrying(retry)])
+  Test.assertEqual(Some((PhaseRetrying, "")), phase(retries))
+  Test.assertEqual(
+    Some(Some((2, 529, Some(Time.fromUnix(4))))),
+    retries
+      .state().liveness
+      .map((live) -> live.retry.map((told) -> (told.attempt, told.httpStatus, told.nextAt)))
+  )
+  answers = retries.hears([
+    _writes(MessageBegan(message = "m2")),
+    _writes(BlockBegan(index = 0, block = WritesText)),
+    _writes(Claude.TextCame(index = 0, text = "All green."))
+  ])
+  Test.assertEqual(Some((PhaseResponding, "")), phase(answers))
+  Test.assert(answers.news.contains(Asked.TextCame(item = "m2#0", text = "All green.")))
+  compacts = answers.hears([Working(work = Compacting, mode = None)])
+  Test.assertEqual(Some((PhaseCompacting, "")), phase(compacts))
+  Test.assertEqual(None, phase(answers.hears([Worlds.ended(Claude.Done)])))
+}
+
+TaskStart _start(String id, String tool, String kind, Bool isInBackground) {
+  TaskStart(
+    id = TaskId(id),
+    toolUse = Some(ToolUseId(tool)),
+    kind = Some(kind),
+    description = "What it is for",
+    agent = None,
+    parent = None,
+    isInBackground = Some(isInBackground),
+    isAmbient = False
+  )
+}
+
+aSubagentShowsWhatItDoesAndWhatItUsed[Test]() {
+  input = "{\"description\": \"Find the fold\", \"subagent_type\": \"Explore\"}"
+  progress = TaskProgress(
+    id = TaskId("a1"),
+    description = "Find the fold",
+    agent = None,
+    use = TaskUse(tokens = 1200, toolUses = 1),
+    lastTool = Some("Read"),
+    summary = None
+  )
+  called = Worlds.working().hears([Worlds.claude("m1", [Samples.use("ta", "Agent", input)])])
+  Test.assertEqual(
+    Some(("Agent", "Find the fold")),
+    called.state().liveness.map((live) -> (live.tool, live.toolSummary))
+  )
+  works = called.hears([
+    TaskStarted(_start("a1", "ta", "local_agent", False)),
+    Worlds.subagent("ta", "s1", [Samples.use("ts", "Read", "{\"file_path\": \"liveness.ts\"}")]),
+    TaskProgressed(progress)
+  ])
+  runs = works.state().runs
+  Test.assertEqual(
+    [("a1", RunKindAgent, "Explore", RunStatusRunning)],
+    runs.map((run) -> (run.id, run.kind, run.agentType, run.status))
+  )
+  Test.assertEqual(
+    [("Read", "liveness.ts", 1200, 1)],
+    runs.map((run) -> (run.lastTool, run.lastSummary, run.tokens, run.toolUses))
+  )
+  Test.assertEqual(Some(1), works.state().liveness.map((live) -> live.runningSubagents))
+  outcome = "{\"status\": \"completed\", \"totalToolUseCount\": 3, \"totalTokens\": 5000}"
+  done = works.hears([_returns("ta", "Found it", Some(outcome))])
+  Test.assertEqual(
+    [(RunStatusCompleted, 3)],
+    done.state().runs.map((run) -> (run.status, run.toolUses))
+  )
+  Test.assertEqual(Some(0), done.state().liveness.map((live) -> live.runningSubagents))
+}
+
+BackgroundTask _task(String id, Bool isAmbient) {
+  BackgroundTask(
+    id = TaskId(id),
+    kind = "local_bash",
+    description = "Start the server",
+    agent = None,
+    parent = None,
+    isAmbient
+  )
+}
+
+TaskEnd _end(String id, String tool, String status, String summary) {
+  TaskEnd(
+    uuid = "end of ${id}",
+    id = TaskId(id),
+    run = Some(id),
+    toolUse = Some(ToolUseId(tool)),
+    status,
+    outputFile = "",
+    summary,
+    isReport = False,
+    use = None,
+    isAmbient = False,
+    isSilent = False
+  )
+}
+
+aCommandInTheBackgroundRunsPastTheTurn[Test]() {
+  input = "{\"command\": \"npm run dev\", \"run_in_background\": true}"
+  outcome = "{\"backgroundTaskId\": \"b1\", \"backgroundOutputPath\": \"/tmp/b1.output\"}"
+  world = Worlds.working().hears([
+    Worlds.claude("m1", [Samples.use("tb", "Bash", input)]),
+    TaskStarted(_start("b1", "tb", "local_bash", True)),
+    _returns("tb", "Running", Some(outcome)),
+    BackgroundChanged([_task("b1", False)]),
+    Worlds.ended(Claude.Done)
+  ])
+  shown = (World at) -> at.state().runs.map((run) -> (run.command, run.status, run.hasOutput))
+  Test.assertEqual([("npm run dev", RunStatusRunning, True)], shown(world))
+  Test.assertEqual((1, None), (world.state().background.length(), world.state().liveness))
+  // A deskd that starts now has to hear of it.
+  Test.assertEqual([], world.forgotten)
+  ended = world.hears(
+    [TaskEnded(_end("b1", "tb", "failed", "Exited with code 1")), BackgroundChanged([])]
+  )
+  Test.assertEqual([("npm run dev", RunStatusFailed, True)], shown(ended))
+  Test.assertEqual(1, ended.forgotten.length())
+  Test.assertEqual([], shown(ended.sends("next")))
+}
+
+whatIsAmbientIsNoRun[Test]() {
+  world = Worlds.working().hears([BackgroundChanged([_task("w1", True)])])
+  Test.assertEqual(([], []), (world.state().runs, world.state().background))
+}
+
+newsOfClaudeCodeAreNotTheOwnersWords[Test]() {
+  report = "The list is checked.\n\n- all current"
+  peer = Message.Origin(
+    ...Samples.origin("peer"),
+    body = Some(report),
+    isHandback = True,
+    report = Some(report)
+  )
+  handed = "This agent's report was delivered to you as a message from \"a2\". Read it there."
+  hidden = Message.Voice(...Message.owner, isHidden = True)
+  took = TurnEnd(result = Claude.Done, took = Time.seconds(192), cost = None, queued = 0)
+  world = Worlds.working().hears([
+    Worlds.claude("m1", [
+      Message.Thinking(" \n"),
+      Samples.use("ta", "Agent", "{\"description\": \"Check the packages\"}")
+    ]),
+    _returns("ta", "Launched", None),
+    Prompted(Samples.prompt([Text("<system-reminder>Context</system-reminder>")], hidden)),
+    Prompted(Samples.prompt([Text("Another session sent this")], Samples.from(peer))),
+    TaskEnded(_end("r2", "tx", "completed", "Command \"Wait\" completed")),
+    TaskEnded(TaskEnd(..._end("r3", "ta", "completed", "pong"), isReport = True)),
+    TaskEnded(TaskEnd(..._end("r5", "tx", "completed", "watcher"), isSilent = True)),
+    TaskEnded(TaskEnd(..._end("r4", "ta", "completed", handed), isReport = True)),
+    TurnEnded(took)
+  ])
+  Test.assertEqual(
+    [
+      "owner: go",
+      "tool: Agent done",
+      "news: The list is checked. (more)",
+      "news: Command \"Wait\" completed",
+      "news: Check the packages (more)",
+      "worked 192000 ms"
+    ],
+    world.inShort()
+  )
+}
+
+aTurnThatEndsWithAnErrorSaysWhy[Test]() {
+  notices = (TurnResult result) ->
+    Worlds.working().hears([Worlds.ended(result)]).inShort().slice(1, 9)
+  cut = CutOff(how = "error_during_execution", errors = ["", "Tool permission stream closed"])
+  Test.assertEqual(
+    ["notice: The turn ended with error during execution: Tool permission stream closed"],
+    notices(cut)
+  )
+  Test.assertEqual(
+    ["notice: The turn ended with error max turns."],
+    notices(CutOff(how = "error_max_turns", errors = []))
+  )
+  Test.assertEqual(["notice: Overloaded"], notices(Failed(text = "Overloaded")))
+}
+
+eachTurnTellsWhatTheSessionHasCost[Test]() {
+  [None, Some("s")].forEach((id) -> {
+    start = Worlds.world(Worlds.setup, Session(...Workspace.fresh, id), [], False)
+    end = TurnEnd(result = Claude.Done, took = Time.milliseconds(10), cost = Some(1.25), queued = 0)
+    Test.assertEqual([(1.25, id != None)], start.sends("go").hears([TurnEnded(end)]).spent)
+  })
+}
+
+aTurnWithOthersBehindItIsNotTheLast[Test]() {
+  end = TurnEnd(result = Claude.Done, took = Time.seconds(1), cost = None, queued = 1)
+  world = Worlds.working().hears([TurnEnded(end)])
+  Test.assertEqual(TurnStateWorking, world.state().turn)
+  Test.assert(!world.news.contains(TurnFinished))
+}
+
+aClearedConversationIsAnother[Test]() {
+  world = Worlds.working().hears([Cleared(next = ConversationId("next"))])
+  Test.assertEqual(([], "next"), (world.inShort(), world.state().sessionId))
+  Test.assert(world.news.contains(HistoryChanged))
+}
+
+aSessionThatEndsLeavesTheTurnInterrupted[Test]() {
+  world = Worlds.working().hears([Claude.Ended(why = "exit 1")])
+  Test.assertEqual(
+    ["owner: go", "interrupted: The session stopped during this turn."],
+    world.inShort()
+  )
+  Test.assertEqual(TurnStateIdle, world.state().turn)
+}
+
+whatChangesOftenIsToldTogetherALittleLater[Test]() {
+  states = (World world) -> world.news.count((news) -> match news {
+    StateIs(_) -> True,
+    else -> False
+  })
+  start = Worlds.working()
+  writes = start.hears([_writes(MessageBegan(message = "m")), _writes(ThinkingCame(text = "a")), _writes(ThinkingCame(text = "b"))])
+  Test.assertEqual(states(start), states(writes))
+  soon = (Time.milliseconds(150), StateIsDue)
+  Test.assertEqual(1, writes.later.count((one) -> one == soon))
+  told = writes.through([StateIsDue])
+  Test.assertEqual(states(start) + 1, states(told))
+  // It was told by then already.
+  Test.assertEqual(states(told), states(told.through([StateIsDue])))
+}
+
+aSessionIsAskedForItsServersOnceMoreAfterItsStart[Test]() {
+  isDue = (Input input) -> match input {
+    Of(outcome = ServersAreDue, ...) -> True,
+    else -> False
+  }
+  waits = Worlds.fresh().through([Shown]).later.filter(((_, input)) -> isDue(input))
+  Test.assertEqual([Time.seconds(15)], waits.map(((rest, _)) -> rest))
+}
+
+aTabHasTheNameOfItsSession[Test]() {
+  world = Worlds.working().hears([Worlds.ended(Claude.Done)])
+  Test.assert(world.news.contains(NameIs("about s")))
+}

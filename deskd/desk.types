@@ -1,0 +1,14 @@
+# The types of fields that have one of Kelp's own, for protoc-gen-kelp.
+desk.v1.Tab.attention_since = Option<Std.Time.Instant>
+desk.v1.UsageWindow.resets_at = Option<Std.Time.Instant>
+desk.v1.Usage.sends_stopped_until = Option<Std.Time.Instant>
+desk.v1.SignIn.expires_at = Option<Std.Time.Instant>
+desk.v1.Retry.next_at = Option<Std.Time.Instant>
+desk.v1.Liveness.turn_started_at = Option<Std.Time.Instant>
+desk.v1.Liveness.phase_started_at = Option<Std.Time.Instant>
+desk.v1.Liveness.tool_started_at = Option<Std.Time.Instant>
+desk.v1.Run.started_at = Option<Std.Time.Instant>
+desk.v1.Run.ended_at = Option<Std.Time.Instant>
+desk.v1.Item.at = Option<Std.Time.Instant>
+desk.v1.SessionSummary.last_modified = Option<Std.Time.Instant>
+desk.v1.SearchHit.at = Option<Std.Time.Instant>
