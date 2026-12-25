@@ -74,3 +74,32 @@ aTabsShareIsItsPartOfWhatDeskSpent[Test]() {
   Test.assertEqual(None, kept.get(Of(_b)))
   Test.assertEqual(share(spends, Some("w")), share(kept, Some("w")))
 }
+
+// As two reports of one reset name it, and one that is another reset.
+aWeekIsOneHoweverItsResetIsReported[Test]() {
+  (week, again, moved) =
+    ("2026-12-29T08:00:00.000Z", "2026-12-29T07:59:58.412Z", "2026-12-29T11:00:00.000Z")
+  first = Spend.record(_none, _a, 3.0, False, week)
+  spends = Spend.record(Spend.record(first, _b, 1.0, False, again), _a, 5.0, False, week)
+  [week, again].forEach((name) -> {
+    Test.assert(_isNear(0.5, Spend.share(spends, _a, Some(name), 0.6)))
+    Test.assert(_isNear(0.1, Spend.share(spends, _b, Some(name), 0.6)))
+  })
+  Test.assertEqual(0.0, Spend.share(spends, _a, Some(moved), 0.6))
+  next = Spend.record(spends, _a, 6.0, False, moved)
+  Test.assert(_isNear(0.6, Spend.share(next, _a, Some(moved), 0.6)))
+}
+
+// The deskd before began the count of all anew with each report, and the tabs kept theirs.
+whatWasKeptOfThisWeekCountsAfterAnUpdate[Test]() {
+  kept = Map.fromArray([
+    (Of(_a), Spend.Spend(week = "2026-12-29T07:59:58.412Z", spent = 6.0, seen = Some(9.0))),
+    (Of(_b), Spend.Spend(week = "2026-12-29T08:00:00.000Z", spent = 2.0, seen = Some(2.0))),
+    (OfAll, Spend.Spend(week = "2026-12-29T08:00:00.000Z", spent = 1.0, seen = None))
+  ])
+  week = "2026-12-29T07:59:59.001Z"
+  share = (Spends spends, TabId tab) -> Spend.share(spends, tab, Some(week), 0.4)
+  Test.assert(_isNear(0.3, share(kept, _a)) && _isNear(0.1, share(kept, _b)))
+  next = Spend.record(kept, _b, 4.0, False, week)
+  Test.assert(_isNear(0.24, share(next, _a)) && _isNear(0.16, share(next, _b)))
+}
