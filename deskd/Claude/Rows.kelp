@@ -2,6 +2,7 @@
 /// before them.
 
 import Conversation.Fields
+import Holder.Text
 import Std.Array
 import Std.Bytes (Bytes)
 import Std.Json (Json, JsonError)
@@ -13,8 +14,17 @@ type Row(Json json, String kind, String uuid, Option<String> before)
 
 /// All objects of the file. A line that is none is passed over.
 Array<Json> read(Bytes file) {
-  text = String.fromBytes(file).getOr("")
-  text.split("\n").filterMap((line) -> if line.trim().isEmpty() { None } else { object(line) })
+  text(file)
+    .split("\n")
+    .filterMap((line) -> if line.trim().isEmpty() { None } else { object(line) })
+}
+
+/// A row that was cut in the middle of a character does not spoil the others.
+String text(Bytes bytes) {
+  match String.fromBytes(bytes) {
+    Some(text) -> text,
+    None -> String.fromBytes(Text.mended(bytes)).getOr("")
+  }
 }
 
 Option<Json> object(String line) {

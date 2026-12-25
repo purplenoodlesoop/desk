@@ -15,32 +15,31 @@ opaque type Rest(Bytes bytes)
   cut = [length - 1, length - 2, length - 3]
     .find((start) -> _sizeAt(all, start) > length - start)
     .getOr(length)
-  (_mended(all.slice(0, cut)), Rest(bytes = all.slice(cut, length)))
+  (mended(all.slice(0, cut)), Rest(bytes = all.slice(cut, length)))
 }
 
 /// What is left when nothing more comes.
 Bytes end(Rest rest) {
-  _mended(rest.bytes)
+  mended(rest.bytes)
 }
 
 instance Empty<Rest> {
   empty() { Rest(bytes = Bytes.fromArray([])) }
 }
 
-Bytes _mended(Bytes bytes) {
-  if String.fromBytes(bytes) != None { bytes } else { _mend(bytes, 0, []) }
-}
-
-Bytes _mend(Bytes bytes, Int start, Array<Bytes> before) {
-  if start >= bytes.length() {
-    before.fold(Bytes.fromArray([]), (all, part) -> all ++ part)
+/// The bytes as they are when they are text, and else with a `�` for each that is none.
+Bytes mended(Bytes bytes) {
+  length = bytes.length()
+  if String.fromBytes(bytes) != None {
+    bytes
+  } else if length == 1 {
+    Bytes.fromString("�")
   } else {
-    one = bytes.slice(start, start + _sizeAt(bytes, start).max(1))
-    if String.fromBytes(one) != None {
-      _mend(bytes, start + one.length(), before ++ [one])
-    } else {
-      _mend(bytes, start + 1, before ++ [Bytes.fromString("�")])
-    }
+    // In halves, neither of which begins within a character.
+    middle = [length / 2, length / 2 - 1, length / 2 - 2, length / 2 - 3]
+      .find((place) -> place > 0 && _sizeAt(bytes, place) > 0)
+      .getOr(length / 2)
+    mended(bytes.slice(0, middle)) ++ mended(bytes.slice(middle, length))
   }
 }
 
