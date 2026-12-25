@@ -13,7 +13,7 @@ import Std.File (FileError)
 import Std.Map (Map)
 import Std.Set (Set)
 import Std.String
-import Std.Test
+import Std.Test (Arbitrary)
 
 /// What the first backend wrote, and what it read there.
 type _Taken(String name, _Read read)
@@ -67,10 +67,19 @@ aConversationOfTheFirstBackendIsRead[Test, Go, Async]() {
   )
 }
 
+// What is stored at one time after another.
+type _Times(Array<Stored> all)
+
+instance Arbitrary<_Times> {
+  generator() {
+    stories = Samples.story().flatMap((ops) -> Test.between(0, 7).map((shift) -> (ops, shift)))
+    stories.map(((ops, shift)) -> _decorated(ops, shift)).arrayOf().map((all) -> _Times(all))
+  }
+}
+
 whateverIsSavedIsLoadedAgain[Test, Go, Async]() {
-  stories = Samples.story().flatMap((ops) -> Test.between(0, 7).map((shift) -> (ops, shift)))
-  states = stories.map(((ops, shift)) -> _decorated(ops, shift)).arrayOf()
-  Test.forAllOf(states, (all) -> _inFolder((folder) -> {
+  // Each case opens the file up to twelve times.
+  Test.forAllWith(25, (_Times(all)) -> _inFolder((folder) -> {
     path = "${folder}/desk.sqlite"
     // One after another in one file, so that each finds the rows of the one before.
     all
