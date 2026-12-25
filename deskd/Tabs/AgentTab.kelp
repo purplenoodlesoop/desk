@@ -377,6 +377,11 @@ Bool isWorking(AgentTab tab) {
   tab.isWorking
 }
 
+/// Whether it is still to be told to carry on.
+Bool isToGoOn(AgentTab tab) {
+  tab.waiting.contains(_GoesOn)
+}
+
 /// Whether it does nothing, and nothing waits in it.
 Bool isIdle(AgentTab tab) {
   tab._turn() == TurnStateIdle && tab.queue.isEmpty() && tab.runs.isEmpty()

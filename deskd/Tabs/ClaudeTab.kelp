@@ -356,6 +356,11 @@ Bool isWorking(ClaudeTab tab) {
   tab.isWorking
 }
 
+/// Whether it is still to be told to carry on.
+Bool isToGoOn(ClaudeTab tab) {
+  tab.waiting.contains(_GoesOn)
+}
+
 /// Whether commands of it run on behind its turns.
 Bool hasCommands(ClaudeTab tab) {
   !tab.background.isEmpty()
@@ -508,7 +513,7 @@ _opens[_Working](Result<ClaudeError, Opened> result) {
   opened = match result {
     Ok(one) -> Some(one),
     Err(error) -> {
-      _note("account info failed: ${_why(error)}")
+      _note("account info failed: ${why(error)}")
       None
     }
   }
@@ -533,7 +538,17 @@ _admitted[_Working](Opened opened) {
     isLoggedIn = False
   ))
   _do(AccountSeen)
-  if opened.found != None && tab.session.isRunning { _setWorking(True) }
+  match opened.found {
+    Some(_) -> {
+      // It has gone on by itself.
+      State.update((one) ->
+        ClaudeTab(...one, waiting = one.waiting.filter((entry) -> entry != _GoesOn))
+      )
+      if tab.session.isRunning { _setWorking(True) }
+    },
+    // The one that was held has ended meanwhile, and its turn with it.
+    None -> if tab.session.isRunning { _wasCut() }
+  }
   _tell()
   _do(AskServers(call = None))
   _do(AskContext)
@@ -558,7 +573,6 @@ _admitWaiting[_Working]() {
   })
 }
 
-// A session that was held has gone on by itself.
 _goesOn[_Working]() {
   if !_tab().isWorking {
     match Around.stopped() {
@@ -651,13 +665,15 @@ _historyIs[_Working](Result<Unreadable, Array<Kept>> messages) {
       )
     }
     State.update((one) -> ClaudeTab(...one, history = _IsRead, isCut = False, readers = []))
-    if tab.isCut {
-      _line(Interrupted(interrupted = "deskd stopped during this turn."))
-      _store(Layout.Session(..._tab().session, isRunning = False))
-    }
+    if tab.isCut { _wasCut() }
     tab.readers.forEach(_serve)
     if _tab().phase == _Starting(isOpening = False) { _do(Prepare) }
   }
+}
+
+_wasCut[_Working]() {
+  _line(Interrupted(interrupted = "deskd stopped during this turn."))
+  _store(Layout.Session(..._tab().session, isRunning = False))
 }
 
 _read[_Working](_Reader reader) {
@@ -728,7 +744,7 @@ _isSaid[_Working](Result<ClaudeError, ()> result) {
   match result {
     Ok(_) -> (),
     Err(Gone(...)) -> _ended(),
-    Err(error) -> _fail("The message did not reach Claude Code: ${_why(error)}")
+    Err(error) -> _fail("The message did not reach Claude Code: ${why(error)}")
   }
 }
 
@@ -1005,7 +1021,8 @@ _wentBack[_Working](
 
 // What becomes of what it wanted
 
-String _why(ClaudeError error) {
+/// One line for people.
+String why(ClaudeError error) {
   match error {
     Gone(why) | Claude.Refused(why) | Unheld(why) -> why
   }
@@ -1016,11 +1033,11 @@ Bool _succeeded[_Working](Option<CallId> call, String what, Result<ClaudeError, 
   match (result, call) {
     (Ok(_), _) -> True,
     (Err(error), Some(one)) -> {
-      _answer(one, Err(Broken(_why(error))))
+      _answer(one, Err(Broken(why(error))))
       False
     },
     (Err(error), None) -> {
-      _note("${what}: ${_why(error)}")
+      _note("${what}: ${why(error)}")
       False
     }
   }

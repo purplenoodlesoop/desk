@@ -71,8 +71,10 @@ type Desk(
   /// The first account has been seen, and with it the limits are asked for.
   Bool areLimitsAsked,
   Bool isStopping,
-  /// Whoever waits for an answer of a tab, which comes with the number of the last event.
-  Map<CallId, Chan<(Result<Refusal, Answer>, Int)>> callers,
+  /// The number of the session that each tab has outside now.
+  Map<TabId, Int> sessions,
+  /// Whoever waits for an answer of a tab.
+  Map<CallId, Caller> callers,
   Int calls,
   /// Whoever has the one thing in it decides.
   Chan<()> turn,
@@ -80,8 +82,13 @@ type Desk(
   /// Closed when the sign-in has been looked at, and when the agents have been looked for. A session
   /// that is to start before that waits, and is not refused for deskd's own sake.
   Chan<()> signInKnown,
-  Chan<()> agentsKnown
+  Chan<()> agentsKnown,
+  /// Whoever has the one thing in it asks Claude Code for its models.
+  Chan<()> listing
 )
+
+/// Somebody who waits. The answer comes with the number of the last event.
+type Caller(TabId tab, Chan<(Result<Refusal, Answer>, Int)> answers)
 
 /// What is to be done outside. The outcome comes back as an input.
 type Work =
@@ -97,8 +104,9 @@ type Deciding = [State<Desk>, Store, Bus, Journal, Clock, Random, Async]
 
 /// As the database has it. No tab has a session yet.
 Desk new[Async](Given given, Stored stored, Set<TabId> kept, Array<String> typed) {
-  turn = Chan.make(1)
+  (turn, listing) = (Chan.make(1), Chan.make(1))
   turn.send(())
+  listing.send(())
   Desk(
     given,
     stored,
@@ -119,12 +127,14 @@ Desk new[Async](Given given, Stored stored, Set<TabId> kept, Array<String> typed
     reset = None,
     areLimitsAsked = False,
     isStopping = False,
+    sessions = Empty.empty(),
     callers = Empty.empty(),
     calls = 0,
     turn,
     works = Chan.make(4096),
     signInKnown = Chan.make(0),
-    agentsKnown = Chan.make(0)
+    agentsKnown = Chan.make(0),
+    listing
   )
 }
 
@@ -286,9 +296,9 @@ keepSession[State<Desk>, Store, Bus, Journal](TabId id, Session session) {
 
 // Who waits for an answer
 
-/// A number for somebody who waits, and where the answer comes.
-(CallId, Chan<(Result<Refusal, Answer>, Int)>) enter[State<Desk>, Async]() {
-  caller = Chan.make(1)
+/// A number for somebody who asks the tab, and where the answer comes.
+(CallId, Caller) enter[State<Desk>, Async](TabId tab) {
+  caller = Caller(tab, answers = Chan.make(1))
   id = State.modify((Desk desk) -> {
     id = CallId(desk.calls + 1)
     (id, Desk(...desk, calls = desk.calls + 1, callers = desk.callers.insert(id, caller)))
@@ -303,6 +313,12 @@ leave[State<Desk>](CallId id) {
 
 /// Gives the answer to whoever waits for it, if they still do.
 answer[State<Desk>, Bus, Async](CallId id, Result<Refusal, Answer> answer) {
-  now().callers.get(id).forEach((caller) -> caller.send((answer, Bus.last())))
+  now().callers.get(id).forEach((caller) -> caller.answers.send((answer, Bus.last())))
   leave(id)
+}
+
+/// The tab is gone, and answers nobody any more.
+refuseAll[State<Desk>, Bus, Async](TabId tab) {
+  waiting = now().callers.toArray().filter(((_, caller)) -> caller.tab == tab)
+  waiting.forEach(((id, _)) -> answer(id, Err(NotFound("tab"))))
 }

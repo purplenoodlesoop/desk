@@ -1,0 +1,178 @@
+/// What deskd looks up on this machine, and what it does there besides the sessions and the shells.
+
+import Agents.Commands as Running (Process)
+import Agents.Registry (Known, Spec)
+import Gate.Environment (Environment)
+import Gate.SignIn (SignIn)
+import Gate.Verdict (Verdict)
+import Holder.Text
+import Host.Given
+import Host.Login
+import Host.Programs (Run)
+import Journal (Journal)
+import Lib.Command (Commands)
+import Lib.Program (ProcessId)
+import Lib.Unix
+import Paths (Paths)
+import Std.Array
+import Std.Bytes (Bytes)
+import Std.File (FileError)
+import Std.Json (JsonError)
+import Std.Process
+import Std.String
+import Std.Task
+import Std.Time (Clock)
+
+effect Machine {
+  /// The path of Claude Code. It is looked for each time, since it may be updated.
+  Option<String> claude(),
+  /// Whether Claude Code is signed in with the subscription.
+  SignIn signIn(),
+  /// The agents that deskd knows, with those that are here.
+  Array<Known> agents(),
+  /// All variables of an agent.
+  Environment forAgents(),
+  /// All that run, or why they cannot be read.
+  Result<String, Array<Process>> processes(),
+  /// Asks a process to end.
+  end(Int process),
+  Bool isFolder(String path),
+  /// The end of a file, and whether something stands before it.
+  Result<String, (String, Bool)> endOf(String file),
+  /// Keeps the models that were typed in.
+  Result<String, ()> keepModels(Array<String> models)
+}
+
+/// What the host gives deskd that it reads anew each time, and what sessions run with.
+type Settings(
+  Paths paths,
+  Environment environment,
+  /// deskd signs Claude in with its own token.
+  Bool hasOwnToken
+)
+
+a run[Go, Async, Commands, Journal, Clock, r](
+  Settings settings,
+  a fn[Machine, Go, Async, Commands, Journal, Clock, r]() action
+) {
+  environment = settings.environment
+  match action() {
+    Machine.claude() -> Programs.find("claude", environment),
+    Machine.signIn() -> _signIn(settings),
+    Machine.agents() -> _agents(settings),
+    Machine.forAgents() -> _forAgents(settings),
+    Machine.processes() -> _processes(),
+    Machine.end(process) -> Program.terminate(ProcessId(process)),
+    Machine.isFolder(path) -> {
+      Result<FileError, Option<File.FileInfo>> info = try(() -> File.info(path))
+      info.toOption().flatMap((found) -> found).any((found) -> found.isFolder)
+    },
+    Machine.endOf(file) -> _endOf(file),
+    Machine.keepModels(models) -> {
+      written = try(() ->
+        File.writePrivate(settings.paths.models, Bytes.fromString(Json.encode(models)))
+      )
+      match written {
+        Ok(_) -> Ok(()),
+        Err(error) -> Err(File.errorMessage(error))
+      }
+    }
+  }
+}
+
+/// The models that were typed in before.
+Array<String> typedModels[Go](String file) {
+  Result<FileError, String> text = try(() -> File.read(file))
+  Result<JsonError, Array<String>> models = try(() -> Json.decode(text.toOption().getOr("[]")))
+  models.toOption().getOr([])
+}
+
+SignIn _signIn[Go, Async, Commands, Clock](Settings settings) {
+  match Programs.find("claude", settings.environment) {
+    None -> SignIn(...SignIn.unknown, verdict = Refused("Claude Code (claude) was not found")),
+    Some(program) -> {
+      ran = Programs.run(Run(
+        ...Programs.usual,
+        program,
+        arguments = ["auth", "status", "--json"],
+        environment = settings.environment,
+        folder = Some(settings.paths.home)
+      ))
+      SignIn.judge(ran.output, ran.failure, settings.hasOwnToken, Clock.now())
+    }
+  }
+}
+
+// The file that home-manager writes is read each time, so that new agents are found without a restart.
+Environment _forAgents[Go](Settings settings) {
+  listed = Process.variable("DESK_AGENT_PATH_FILE").flatMap((file) -> {
+    Result<FileError, String> text = try(() -> File.read(file))
+    text.toOption()
+  })
+  path = listed.getOr(Process.variable("DESK_AGENT_PATH").getOr(""))
+  Environment.forAgents(settings.environment, Given.folders(path))
+}
+
+Array<Known> _agents[Go, Journal](Settings settings) {
+  environment = _forAgents(settings)
+  _specs(settings.paths.agents).map((spec) -> Known(spec, path = _pathOf(spec.command, environment)))
+}
+
+Array<Spec> _specs[Go, Journal](String file) {
+  Result<FileError, String> text = try(() -> File.read(file))
+  match text {
+    Err(_) -> Registry.defaults,
+    Ok(changes) -> match Registry.withFile(Registry.defaults, changes) {
+      Ok(specs) -> specs,
+      Err(why) -> {
+        Journal.write("agents: ${file} ignored: ${why}")
+        Registry.defaults
+      }
+    }
+  }
+}
+
+Option<String> _pathOf[Go](String command, Environment environment) {
+  if !command.startsWith("/") {
+    Programs.find(command, environment)
+  } else if Unix.mayExecute(command) {
+    Some(command)
+  } else {
+    None
+  }
+}
+
+Result<String, Array<Process>> _processes[Go, Async, Commands]() {
+  ran = Programs.run(Run(
+    ...Programs.usual,
+    program = "ps",
+    arguments = ["-axo", "pid=,ppid=,etime=,command="],
+    environment = Login.own(),
+    patience = Time.seconds(5),
+    limit = 8 * 1024 * 1024
+  ))
+  match ran.failure {
+    None -> Ok(Running.parse(ran.output)),
+    Some(why) -> Err(why)
+  }
+}
+
+Int _shown = 64 * 1024
+
+Result<String, (String, Bool)> _endOf[Go](String file) {
+  match try(() -> File.readBytes(file)) {
+    Err(error) -> Err(File.errorMessage(error)),
+    Ok(bytes) -> {
+      size = bytes.length()
+      Ok((_text(bytes.slice(size - _shown, size)), size > _shown))
+    }
+  }
+}
+
+// The first character may have been cut. The rest is looked through only when it is no text.
+String _text(Bytes bytes) {
+  isInside = (Int at) -> bytes.get(at).any((byte) -> byte >= 0x80 && byte < 0xC0)
+  cut = [0, 1, 2].filter((at) -> Array.range(0, at + 1).all(isInside)).length()
+  (whole, rest) = Text.whole(Empty.empty(), bytes.slice(cut, bytes.length()))
+  "�".repeat(cut) ++ String.fromBytes(whole ++ rest.end()).getOr("")
+}

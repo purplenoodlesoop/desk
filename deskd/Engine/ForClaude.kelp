@@ -1,0 +1,226 @@
+/// Does what Claude tabs want done outside, and asks Claude Code what no tab asks.
+
+import Border.Claude (Claude, ClaudeError, ConversationId, Model, Opened, Opening, Picture, Saying, Session)
+import Border.Conversations (Conversations, Kept, Unreadable)
+import Border.Message
+import Border.Tab (TabId)
+import Conversation.Queue (Attachment)
+import Engine.Claudes
+import Engine.Desk (Deciding, Desk)
+import Engine.Order (Doing, Outside)
+import Gate.Account
+import Gate.Verdict (Verdict)
+import Host.Machine (Machine)
+import Host.Pictures (Pictures)
+import Ids
+import Journal (Journal)
+import Refusal (Refusal)
+import Std.Array
+import Std.Bytes
+import Std.Chan
+import Std.Map
+import Std.Time (Clock)
+import Tabs.Asked as Asking
+import Tabs.ClaudeTab (Host, Input, Outcome, Wish)
+
+_tell[Deciding](TabId id, Input input) {
+  Desk.alone(() -> Claudes.step(id, input))
+}
+
+/// The outcome comes back to the tab.
+perform[Doing](TabId id, Wish wish) {
+  session = OfTab(id)
+  tell = (Input input) -> _tell(id, input)
+  of = (Int number, Outcome outcome) -> tell(Of(number, outcome))
+  // What is asked beside the order belongs to the session that is there now.
+  now = Order.number(id)
+  match wish {
+    Prepare -> Order.start(() -> tell(ReadyTo(host = _host()))),
+    ReadHistory(conversation) -> Order.start(() -> _folderOf(id).forEach((folder) ->
+      tell(HistoryIs(messages = Conversations.messages(folder, conversation)))
+    )),
+    FindName(conversation) -> Order.start(() -> _folderOf(id).forEach((folder) ->
+      tell(NameFound(Conversations.find(folder, conversation).toOption().flatMap((one) -> one)))
+    )),
+    CutBefore(call, id = from, message) -> Order.start(() -> _folderOf(id).forEach((folder) ->
+      tell(WentBack(call, from, copy = try(() -> _cutBefore(folder, from, message))))
+    )),
+    ReadEnd(call, file) -> Order.start(() -> {
+      answer = match Machine.endOf(file) {
+        Ok((text, isCut)) -> Ok(Asking.RunOutput(text, isCut)),
+        Err(why) -> Err(Broken(why))
+      }
+      Desk.alone(() -> Desk.answer(call, answer))
+    }),
+    Open(number, opening) -> Order.inLine(id, () -> {
+      Order.numberIs(id, number)
+      of(number, Opens(Claude.open(session, opening)))
+    }),
+    Say(uuid, text, images, turn) -> Order.inLine(id, () ->
+      of(Order.number(id), IsSaid(Claude.say(session, Saying(uuid, text, pictures = images.map(picture), turn))))
+    ),
+    Reply(question, answer) ->
+      Order.inLine(id, () -> _noted(id, "answer", Claude.answer(session, question, answer))),
+    EndTurn(call) ->
+      Order.inLine(id, () -> of(Order.number(id), TurnIsEnding(call, result = Claude.interrupt(session)))),
+    ChooseModel(call, model) -> Order.start(() ->
+      of(now, ModelIsChosen(call, model, result = Claude.setModel(session, model)))
+    ),
+    ChooseMode(call, mode) ->
+      Order.start(() -> of(now, ModeIsChosen(call, result = Claude.setMode(session, mode)))),
+    ChooseEffort(call, effort) -> Order.start(() ->
+      of(now, EffortIsChosen(call, effort, result = Claude.setEffort(session, effort)))
+    ),
+    AskContext -> Order.start(() -> of(now, ContextIs(Claude.contextUse(session)))),
+    AskServers(call) -> Order.start(() -> of(now, ServersAre(call, servers = Claude.servers(session)))),
+    Reconnect(call, server) -> Order.start(() ->
+      of(now, ServerIsChanged(call, result = Claude.reconnect(session, server)))
+    ),
+    Toggle(call, server, isEnabled) -> Order.start(() ->
+      of(now, ServerIsChanged(call, result = Claude.toggle(session, server, isEnabled)))
+    ),
+    EndRun(call, task) ->
+      Order.start(() -> of(now, RunIsEnding(call, result = Claude.stopTask(session, task)))),
+    Forget(mark) -> Order.inLine(id, () -> Claude.done(session, mark)),
+    Close -> Order.inLine(id, () -> Claude.close(session)),
+    After(rest, input) -> Order.start(() -> {
+      Clock.sleep(rest)
+      tell(input)
+    }),
+    // `Engine.Claudes` has done these.
+    Tell(_) | LimitIs(_) | Spent(...) | AccountSeen -> ()
+  }
+}
+
+// The sign-in is known soon after deskd starts, and until then a session waits for it.
+Result<String, Host> _host[Doing]() {
+  _ = Desk.now().signInKnown.receive()
+  desk = Desk.now()
+  match (desk.signIn.verdict, Machine.claude()) {
+    (Verdict.Refused(why), _) -> Err(why),
+    (_, None) -> Err("Claude Code (claude) was not found on the login shell's PATH"),
+    (Admitted, Some(program)) -> Ok(Host(program, environment = desk.given.environment))
+  }
+}
+
+/// The picture, with its bytes. One that is no longer kept goes without them.
+Picture picture[Pictures](Attachment image) {
+  Picture(
+    mediaType = image.mediaType,
+    bytes = Pictures.read(image.key).getOr(Bytes.fromArray([]))
+  )
+}
+
+_noted[Journal](TabId id, String what, Result<ClaudeError, ()> result) {
+  match result {
+    Ok(_) -> (),
+    Err(error) -> Journal.write(
+      "claude tab ${Asking.tabName(id)}: ${what} failed: ${ClaudeTab.why(error)}"
+    )
+  }
+}
+
+// None when the message is the first.
+Option<ConversationId> _cutBefore[Conversations, Fail<Refusal>](
+  String folder,
+  ConversationId from,
+  String message
+) {
+  broken = (Unreadable why) -> Broken(Conversations.errorMessage(why))
+  with mapError(broken)
+  said = Conversations.messages(folder, from).orRaise()
+  at = said.findIndex((one) -> one.uuid == message && _isOwners(one)).orFail(Asking.beforeCompaction)
+  said.get(at - 1).map((last) -> {
+    title = Conversations.find(folder, from).orRaise().map((one) -> one.title)
+    Conversations.fork(folder, from, last.uuid, title).orRaise()
+  })
+}
+
+Bool _isOwners(Kept kept) {
+  match kept.message {
+    Message.FromUser(_) -> True,
+    Message.FromClaude(_) -> False
+  }
+}
+
+// What is asked of Claude Code beside the tabs
+
+/// Asks how much of the limits is used: a session that is open, or else one of its own.
+askLimits[Deciding, Outside]() {
+  desk = Desk.now()
+  open = desk.claudes.toArray().find(((_, tab)) -> tab.isOpen()).map(((id, _)) -> id)
+  limits = match open {
+    Some(id) -> match Claude.limits(OfTab(id)) {
+      Ok(limits) -> Some(limits),
+      Err(error) -> {
+        why = ClaudeTab.why(error)
+        Journal.write("claude tab ${Asking.tabName(id)}: usage unavailable: ${why}")
+        None
+      }
+    },
+    None -> _probe("usage", (session, _) -> Claude.limits(session))
+  }
+  limits.forEach((known) -> Desk.alone(() -> Claudes.limitsAre(known.getOr([]))))
+}
+
+/// The models that Claude Code lists, by what it told last, or else by a session of its own. Whoever
+/// asks meanwhile waits for the same one.
+Array<Model> askModels[Deciding, Outside]() {
+  listing = Desk.now().listing
+  with _ = using(() -> { _ = listing.receive() }, (_) -> listing.send(()))
+  match Desk.now().listed {
+    Some(models) -> models,
+    None -> {
+      found = _probe("models", (_, opened) -> Ok(opened.models))
+      found.forEach(Claudes.listed)
+      found.getOr([])
+    }
+  }
+}
+
+// Asks a session of its own, that says nothing and leaves nothing. It has to be admitted as any other.
+Option<a> _probe[Deciding, Outside](
+  String what,
+  Result<ClaudeError, a> fn[Claude](Session, Opened) ask
+) {
+  desk = Desk.now()
+  match (desk.signIn.verdict, Machine.claude()) {
+    (Admitted, Some(program)) -> {
+      session = Probe("${what} ${Ids.uuid()}")
+      with finally(() -> Claude.close(session))
+      opening = Opening(
+        program,
+        folder = desk.given.home,
+        environment = desk.given.environment,
+        resume = None,
+        mode = None,
+        model = None,
+        effort = None,
+        instructions = None
+      )
+      answer = match Claude.open(session, opening) {
+        Err(error) -> Err(error),
+        Ok(opened) -> match Account.judge(opened.account) {
+          Admitted -> ask(session, opened).map(Some),
+          Verdict.Refused(_) -> Ok(None)
+        }
+      }
+      match answer {
+        Ok(given) -> given,
+        Err(error) -> {
+          Journal.write("${what} probe failed: ${ClaudeTab.why(error)}")
+          None
+        }
+      }
+    },
+    else -> None
+  }
+}
+
+Option<String> _folderOf[State<Desk>](TabId id) {
+  workspace = Desk.workspace()
+  tab = workspace.tab(id)
+  project = workspace.projectOf(id)
+  project.flatMap((known) -> tab.map((one) -> one.folder.getOr(known.folder)))
+}
+
