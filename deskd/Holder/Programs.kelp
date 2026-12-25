@@ -3,6 +3,7 @@
 /// here.
 
 import Holder.Endless
+import Holder.Reading
 import Holder.Lines (End, Lines, Said)
 import Lib.Program (Pipes, Program, Running, Signal, Unfinished)
 import Std.Bytes (Bytes)
@@ -111,7 +112,7 @@ Int _attend[Go, Async, Fail<Unfinished>](Held held, Running<Pipes> running) {
   says = (Said said) -> held.events.send(_Says(said))
   areRead = Chan.make(0)
   living = () -> {
-    _lines(running, Empty.empty(), says)
+    Reading.lines(running, (line) -> says(Line(line)))
     status = running.ended()
     // Its last complaints may still come, and what it left behind may keep them open.
     Chan.select(
@@ -122,7 +123,7 @@ Int _attend[Go, Async, Fail<Unfinished>](Held held, Running<Pipes> running) {
   Task.race(living, () -> {
     Task.scope(() -> {
       Task.start(() -> {
-        _complaints(running, says)
+        Reading.complaints(running, (bytes) -> says(Complaint(bytes)))
         areRead.close()
       })
       Task.start(() -> held.input.forEach((bytes) -> { _ = running.write(bytes) }))
@@ -143,43 +144,4 @@ _end[Go, Async](Running<Pipes> running) {
   running.signal(Terminated)
   Task.sleep(Time.seconds(5))
   running.signal(Killed)
-}
-
-_complaints[Go, Async](Running<Pipes> running, fn[Async](Said) says) {
-  match running.errors() {
-    Some(bytes) -> {
-      says(Complaint(bytes))
-      _complaints(running, says)
-    },
-    None -> ()
-  }
-}
-
-// What came of a line that has no end yet, in its parts.
-type _Begun = Array<Bytes>
-
-Byte _newline = 10
-
-// Each line as it is whole, and the last one also without its end.
-_lines[Go, Async](Running<Pipes> running, _Begun begun, fn[Async](Said) says) {
-  match running.output() {
-    Some(bytes) -> _lines(running, _split(bytes, begun, says), says),
-    None -> _say(begun, says)
-  }
-}
-
-_Begun _split[Async](Bytes bytes, _Begun begun, fn[Async](Said) says) {
-  match bytes.toArray().findIndex((byte) -> byte == _newline) {
-    Some(end) -> {
-      _say(begun ++ [bytes.slice(0, end)], says)
-      _split(bytes.slice(end + 1, bytes.length()), [], says)
-    },
-    None -> if bytes.isEmpty() { begun } else { begun ++ [bytes] }
-  }
-}
-
-// An empty line says nothing.
-_say[Async](_Begun parts, fn[Async](Said) says) {
-  line = parts.fold(Bytes.fromArray([]), (all, part) -> all ++ part)
-  if !line.isEmpty() { says(Line(line)) }
 }

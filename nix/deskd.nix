@@ -19,6 +19,14 @@ let
   tools = kelp.packages.${system};
   inherit (kelp.inputs.nixpkgs.legacyPackages.${system}) protobuf;
 
+  # An agent that speaks its protocol by the official library, for tests.
+  fakeAgent = pkgs.runCommandLocal "fake-agent" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+    mkdir "$out"
+    cp ${../backend/test/fake-agent.ts} "$out/fake-agent.ts"
+    ln -s ${oldDeskd}/lib/deskd/node_modules "$out/node_modules"
+    makeWrapper ${pkgs.nodejs_26}/bin/node "$out/fake-agent" --add-flags "$out/fake-agent.ts"
+  '';
+
   project = kelp.lib.project {
     src = ../deskd;
     main = {
@@ -31,6 +39,7 @@ let
     testFiles = {
       inherit parity;
       old-desk-shells = "${oldDeskd}/bin/desk-shells";
+      fake-agent = "${fakeAgent}/fake-agent";
     };
   };
 

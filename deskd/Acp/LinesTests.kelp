@@ -1,0 +1,155 @@
+import Acp.Lines (Failure, Incoming)
+import Border.Agents (AgentSaid, AgentSessionId, ChoiceValue, PermissionId, ToolContent, Update)
+import Conversation.Fields
+import Std.Bytes (Bytes)
+import Std.Json (Json)
+import Std.String
+import Std.Test
+
+Incoming _read(String line) {
+  Lines.read(Bytes.fromString(line))
+}
+
+Option<Update> _update(String update) {
+  match _read(
+    "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"s\"," ++
+      "\"update\":${update}}}"
+  ) {
+    Says(Updated(session = AgentSessionId("s"), update = one)) -> Some(one),
+    else -> None
+  }
+}
+
+String _answered(String line) {
+  match _read(line) {
+    Wrong(answer, ...) -> Json.encode(answer),
+    else other -> "${other}"
+  }
+}
+
+whatCannotBeUnderstoodIsAnsweredAsJsonRpcSays[Test]() {
+  Test.assertEqual(
+    "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32700,\"message\":\"Parse error\"}}",
+    _answered("Loading the model...")
+  )
+  Test.assertEqual(
+    "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32600,\"message\":" ++
+      "\"Invalid request: JSON-RPC batches are not supported\"}}",
+    _answered("[]")
+  )
+  // desk gives an agent no files.
+  Test.assertEqual(
+    "{\"jsonrpc\":\"2.0\",\"id\":\"r\",\"error\":{\"code\":-32601,\"message\":" ++
+      "\"\\\"Method not found\\\": fs/read_text_file\",\"data\":{\"method\":\"fs/read_text_file\"}}}",
+    _answered("{\"jsonrpc\":\"2.0\",\"id\":\"r\",\"method\":\"fs/read_text_file\",\"params\":{}}")
+  )
+  Test.assertEqual(MeansNothing, _read("  \r"))
+}
+
+anAnswerIsAResultOrAnErrorAndNotBoth[Test]() {
+  Test.assertEqual(
+    Answers(request = 3, answer = Ok(JsonNull)),
+    _read("{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":null}")
+  )
+  Test.assertEqual(
+    Answers(request = 3, answer = Err(Failure(code = 5, message = "No", data = None))),
+    _read("{\"jsonrpc\":\"2.0\",\"id\":3,\"error\":{\"code\":5,\"message\":\"No\"}}")
+  )
+  Test.assert(match _read("{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":1,\"error\":{}}") {
+    Answers(answer = Err(Failure(code = -32600, ...)), ...) -> True,
+    else -> False
+  })
+}
+
+aQuestionThatTheAgentTakesBackIsNamedAsItAsked[Test]() {
+  Test.assertEqual(
+    [Withdraws(PermissionId("7")), Withdraws(PermissionId("\"x\""))],
+    ["7", "\"x\""].map((id) -> _read(
+      "{\"jsonrpc\":\"2.0\",\"method\":\"$/cancel_request\",\"params\":{\"requestId\":${id}}}"
+    ))
+  )
+}
+
+updatesAreReadWithWhatIsNotKnown[Test]() {
+  Test.assertEqual(
+    Some(ContextUsed(used = 5, most = 10)),
+    _update("{\"sessionUpdate\":\"usage_update\",\"used\":5,\"size\":10,\"cost\":null}")
+  )
+  Test.assertEqual(
+    Some(Noticed(title = "Careful", description = None)),
+    _update("{\"sessionUpdate\":\"notice\",\"severity\":\"info\",\"title\":\"Careful\"}")
+  )
+  Test.assertEqual(
+    Some(OtherUpdate(kind = "brand_new")),
+    _update("{\"sessionUpdate\":\"brand_new\",\"x\":1}")
+  )
+  // An empty title is no title.
+  Test.assertEqual(
+    Some(OtherUpdate(kind = "session_info_update")),
+    _update("{\"sessionUpdate\":\"session_info_update\",\"title\":\"\"}")
+  )
+}
+
+aToolTellsItsChangesAndItsText[Test]() {
+  content = _update(
+    "{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"t\",\"content\":[" ++
+      "{\"type\":\"diff\",\"path\":\"/a\",\"oldText\":null,\"newText\":\"new\"}," ++
+      "{\"type\":\"content\",\"content\":{\"type\":\"resource_link\",\"uri\":\"file:///b\"}}," ++
+      "{\"type\":\"content\",\"content\":{\"type\":\"resource\",\"resource\":{\"uri\":\"u\"," ++
+      "\"text\":\"inside\"}}},{\"type\":\"terminal\",\"terminalId\":\"x\"}]}"
+  )
+  Test.assertEqual(
+    Some(Some([
+      ContentDiff(path = "/a", before = None, after = "new"),
+      ContentText("file:///b"),
+      ContentText("inside"),
+      OtherContent(kind = "terminal")
+    ])),
+    content.map((update) -> match update {
+      ToolTold(news) -> news.content,
+      else -> None
+    })
+  )
+}
+
+choicesInGroupsStandInOneList[Test]() {
+  answer = Fields.object([
+    (
+      "configOptions",
+      JsonArray([
+        Fields.object([
+          ("id", JsonString("m")),
+          ("name", JsonString("Model")),
+          ("type", JsonString("select")),
+          ("currentValue", JsonString("a")),
+          (
+            "options",
+            JsonArray([
+              Fields.object([
+                ("group", JsonString("g")),
+                ("options", JsonArray([Fields.object([("value", JsonString("a"))])]))
+              ]),
+              Fields.object([("value", JsonString("b")), ("name", JsonString("B"))])
+            ])
+          )
+        ])
+      ])
+    )
+  ])
+  Test.assertEqual(
+    [
+      [
+        ChoiceValue(value = "a", name = "a", meta = None),
+        ChoiceValue(value = "b", name = "B", meta = None)
+      ]
+    ],
+    Lines.choices(answer).map((choice) -> choice.values)
+  )
+}
+
+anyLineCanBeRead[Test]() {
+  Test.forAll((String text) -> Test.assert(match _read(text) {
+    Says(_) -> False,
+    else -> True
+  }))
+}

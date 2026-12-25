@@ -1,0 +1,282 @@
+// Against an agent that speaks by the official library: backend/test/fake-agent.ts, whose first argument
+// says what it does.
+
+import Acp.Agents
+import Border.Agents as Border (Agent, AgentError, AgentId, AgentSaid, AgentSession, AgentSessionId, Agents, Choice, ChoiceValue, Chunk, Launch, Part, PermissionAnswer, PermissionId, StopReason, ToolNews, Update)
+import Conversation.Fields
+import Std.Array
+import Std.Json (Json)
+import Std.Map (Map)
+import Std.Process
+import Std.String
+import Std.Task
+import Std.Time (Clock)
+
+type Trying = [Border.Agents, Go, Async, State<Array<AgentSaid>>]
+
+AgentId _agent = AgentId("a")
+
+AgentSessionId _session = AgentSessionId("fake-session")
+
+_with[Test, Go, Async](fn[Trying, Test]() action) {
+  _ = runState([], () -> Agents.run((_, said) -> State.update((all) -> all ++ [said]), action))
+}
+
+Launch _launch[Go](Array<String> arguments) {
+  files = Process.variable("KELP_TEST_FILES").getOr("")
+  Launch(
+    program = "${files}/fake-agent",
+    arguments,
+    folder = "/",
+    environment = Map.fromArray([("PATH", "/usr/bin:/bin"), ("KEPT", "yes")])
+  )
+}
+
+a _sure[Go](Result<AgentError, a> result) {
+  match result {
+    Ok(value) -> value,
+    Err(error) -> unreachable("${error}")
+  }
+}
+
+(Agent, AgentSession) _begun[Trying](Array<String> arguments) {
+  agent = _sure(Border.Agents.start(_agent, _launch(arguments)))
+  (agent, _sure(Border.Agents.open(_agent, "/")))
+}
+
+Result<AgentError, StopReason> _prompted[Trying](String text) {
+  Border.Agents.prompt(_agent, _session, [PartText(text)])
+}
+
+String _replies[State<Array<AgentSaid>>]() {
+  String.join(
+    State.get().filterMap((said) -> match said {
+      Updated(update = ReplyChunk(chunk), ...) -> Some(chunk.text),
+      else -> None
+    }),
+    ""
+  )
+}
+
+AgentSaid _awaited[Trying](Bool fn(AgentSaid) test) {
+  match Task.timeout(Time.seconds(15), () -> _until(test)) {
+    Some(said) -> said,
+    None -> unreachable("only this was heard: ${State.get()}")
+  }
+}
+
+AgentSaid _until[Async, State<Array<AgentSaid>>](Bool fn(AgentSaid) test) {
+  match State.get().find(test) {
+    Some(said) -> said,
+    None -> {
+      Task.sleep(Time.milliseconds(5))
+      _until(test)
+    }
+  }
+}
+
+aTurnIsHeardInItsOrder[Test, Go, Async]() {
+  with _with()
+  (agent, session) = _begun(["turn"])
+  Test.assertEqual((False, True), (agent.canLoad, agent.takesImages))
+  Test.assert(agent.process > 0)
+  Test.assertEqual(_session, session.id)
+  model = "abliteration/abliterated-model"
+  Test.assertEqual(
+    [
+      Choice(
+        id = "model",
+        name = "Model",
+        category = Some("model"),
+        current = model,
+        values = [
+          ChoiceValue(value = model, name = model, meta = None),
+          ChoiceValue(value = "other/model", name = "Other / Model", meta = None)
+        ]
+      )
+    ],
+    session.choices
+  )
+  Test.assertEqual(Ok(EndTurn), _prompted("Go"))
+  Test.assertEqual("There is one file.", _replies())
+  tools = State.get().filterMap((said) -> match said {
+    Updated(update = ToolTold(news), ...) -> Some(news),
+    else -> None
+  })
+  Test.assertEqual(
+    [
+      ToolNews(
+        id = "call-1",
+        title = Some("ls src"),
+        name = None,
+        kind = Some("execute"),
+        status = Some(Border.ToolPending),
+        content = None,
+        input = Some(Fields.object([("command", JsonString("ls src"))])),
+        output = None
+      ),
+      ToolNews(
+        id = "call-1",
+        title = None,
+        name = None,
+        kind = None,
+        status = Some(Border.ToolCompleted),
+        content = Some([Border.ContentText("main.ts")]),
+        input = None,
+        output = None
+      )
+    ],
+    tools
+  )
+  Test.assert(State.get().any((said) -> match said {
+    Updated(update = Planned(entries), ...) ->
+      entries.map((entry) -> entry.status) == [Border.PlanCompleted, Border.PlanInProgress],
+    else -> False
+  }))
+  Test.assertEqual(
+    Some(Updated(
+      session = _session,
+      update = ThoughtChunk(Chunk(message = None, text = "Looking at the files"))
+    )),
+    State.get().get(0)
+  )
+}
+
+aQuestionTakesTheAnswerWithWhatIsBesideIt[Test, Go, Async]() {
+  with _with()
+  _ = _begun(["permission"])
+  Task.scope(() -> {
+    turn = Task.spawn(() -> _prompted("Go"))
+    asked = _awaited((said) -> match said {
+      PermissionAsked(_) -> True,
+      else -> False
+    })
+    match asked {
+      PermissionAsked(question) -> {
+        Test.assertEqual("call-2", question.tool.id)
+        Test.assertEqual(["yes", "no", "always"], question.options.map((option) -> option.id))
+        Test.assert(question.meta.any((meta) -> Fields.field(meta, "kiro") != None))
+        meta = Fields.object([("why", JsonString("not now"))])
+        no = Chosen(option = "no", meta = Some(meta))
+        Test.assertEqual(Ok(()), Border.Agents.answer(_agent, question.id, no))
+        Test.assert(Border.Agents.answer(_agent, question.id, no) != Ok(()))
+      },
+      else -> ()
+    }
+    Test.assertEqual(Ok(EndTurn), turn.await())
+  })
+  Test.assertEqual("chose no {\"why\":\"not now\"}", _replies())
+}
+
+aTurnIsCancelled[Test, Go, Async]() {
+  with _with()
+  _ = _begun(["cancel"])
+  Task.scope(() -> {
+    turn = Task.spawn(() -> _prompted("Go"))
+    _ = _awaited((said) -> match said {
+      Updated(update = ReplyChunk(_), ...) -> True,
+      else -> False
+    })
+    Test.assertEqual(Ok(()), Border.Agents.cancel(_agent, _session))
+    Test.assertEqual(Ok(Cancelled), turn.await())
+  })
+}
+
+anAgentThatNeedsASignInSaysSo[Test, Go, Async]() {
+  with _with()
+  _ = _sure(Border.Agents.start(_agent, _launch(["auth"])))
+  Test.assertEqual(
+    Err(SignInNeeded(why = "Authentication required")),
+    Border.Agents.open(_agent, "/").map((_) -> ())
+  )
+}
+
+anEarlierSessionIsLoadedOrSaidToBeLost[Test, Go, Async]() {
+  with _with()
+  agent = _sure(Border.Agents.start(_agent, _launch(["live"])))
+  Test.assert(agent.canLoad)
+  loaded = _sure(Border.Agents.load(_agent, AgentSessionId("old"), "/"))
+  Test.assertEqual(AgentSessionId("old"), loaded.id)
+  Test.assertEqual(["auto"], loaded.choices.map((choice) -> choice.current))
+  _ = _sure(Border.Agents.start(_agent, _launch(["lost"])))
+  Test.assert(match Border.Agents.load(_agent, AgentSessionId("old"), "/") {
+    Err(AgentRefused(code, message, ...)) -> code == -32603 && message.contains("Internal error"),
+    else -> False
+  })
+}
+
+aChoiceChangesWhatElseMayBeChosen[Test, Go, Async]() {
+  with _with()
+  _ = _begun(["live"])
+  choices = _sure(Border.Agents.choose(_agent, _session, "model", "big"))
+  Test.assertEqual(
+    [("model", "big"), ("effortLevel", "medium")],
+    choices.map((choice) -> (choice.id, choice.current))
+  )
+  levels = choices.get(0).flatMap((choice) -> choice.values.get(1)).flatMap((value) -> value.meta)
+  Test.assert(
+    levels
+      .flatMap((meta) -> Fields.field(meta, "kiro"))
+      .any((kiro) -> Fields.items(kiro, "effortLevels").length() == 3)
+  )
+  Test.assertEqual(Ok(()), Border.Agents.delete(_agent, _session))
+}
+
+whatAnAgentTellsBesideTheProtocolIsHeard[Test, Go, Async]() {
+  with _with()
+  (_, session) = _begun(["kiro", "--effort", "high"])
+  // Its models come the older way.
+  Test.assertEqual([], session.choices)
+  Test.assert(Fields.field(session.whole, "models") != None)
+  Test.assertEqual(Ok(EndTurn), _prompted("Go"))
+  Test.assertEqual("[\"--effort\",\"high\"];", _replies())
+  Test.assert(State.get().any((said) -> match said {
+    Notified(method = "_kiro.dev/metadata", params) -> Fields.field(params, "reasoning") != None,
+    else -> False
+  }))
+}
+
+anAgentHasTheVariablesItIsGivenAlone[Test, Go, Async]() {
+  with _with()
+  _ = _begun(["env"])
+  _ = _prompted("Go")
+  Test.assertEqual("[]", _replies())
+}
+
+anAgentThatEndsFreesWhoWaits[Test, Go, Async]() {
+  with _with()
+  _ = _begun(["judge"])
+  gone = _prompted("The action, run_command:\nstops the process")
+  Test.assert(match gone {
+    Err(AgentGone(...)) -> True,
+    else -> False
+  })
+  ended = _awaited((said) -> match said {
+    AgentEnded(...) -> True,
+    else -> False
+  })
+  Test.assertEqual(AgentEnded(why = "exited with code 1"), ended)
+  Test.assert(Border.Agents.cancel(_agent, _session) != Ok(()))
+}
+
+anAgentThatIsStoppedIsNotHeard[Test, Go, Async]() {
+  with _with()
+  _ = _begun(["turn"])
+  before = State.get()
+  Border.Agents.stop(_agent)
+  Task.sleep(Time.milliseconds(300))
+  Test.assertEqual(before, State.get())
+  Test.assert(_prompted("Go") != Ok(EndTurn))
+  // Another one of the name is a new one.
+  _ = _begun(["turn"])
+  Test.assertEqual(Ok(EndTurn), _prompted("Go"))
+}
+
+anAgentThatCannotStartSaysWhy[Test, Go, Async]() {
+  with _with()
+  launch = Launch(..._launch([]), program = "/no/such")
+  Test.assertEqual(
+    Err(AgentGone(why = "/no/such is not on this machine")),
+    Border.Agents.start(_agent, launch).map((_) -> ())
+  )
+}

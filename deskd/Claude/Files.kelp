@@ -18,6 +18,7 @@ import Std.File (FileError)
 import Std.Int
 import Std.Json (Json)
 import Std.Map (Map)
+import Std.Process
 import Std.Random (Random)
 import Std.String
 import Std.Task
@@ -63,6 +64,32 @@ String projectName(String path) {
     sum = units.fold(0, (before, unit) -> _wrapped(before * 31 + unit))
     "${name.slice(0, 200)}-${_inBase36(sum.abs())}"
   }
+}
+
+/// The one folder for all projects that the owner may name with `CLAUDE_CODE_PROJECT_DIR_NAME`. None for
+/// what Claude Code does not take as a name.
+Option<String> sharedName(String given) {
+  plain = given.replace("_", "")
+  device =
+    ["con", "prn", "aux", "nul"].contains(given.toLower()) ||
+    given.length() == 4 &&
+      ["com", "lpt"].contains(given.toLower().slice(0, 3)) &&
+      Int.parse(given.slice(3, 4)) != None
+  if given == "" || given.length() > 64 || projectName(plain) != plain || device {
+    None
+  } else {
+    Some(given)
+  }
+}
+
+// Claude Code asks for the name only where its own folder is given too.
+String _folderOf[Go](String place) {
+  shared = match Process.variable("CLAUDE_CONFIG_DIR") {
+    Some(home) if home != "" ->
+      Process.variable("CLAUDE_CODE_PROJECT_DIR_NAME").flatMap(sharedName),
+    else -> None
+  }
+  shared.getOr(projectName(place))
 }
 
 // A mark over the letter before it. Claude Code takes both as one letter, which a Mac may keep as two.
@@ -120,7 +147,7 @@ Option<String> _place[_Reading](String projects, String folder, ConversationId i
   ConversationId(name) = id
   own = _resolved(folder)
   fileIn = (String place) -> {
-    path = "${projects}/${projectName(place)}/${name}.jsonl"
+    path = "${projects}/${_folderOf(place)}/${name}.jsonl"
     info = try(() -> File.info(path)).toOption().flatMap((found) -> found)
     if info.any((found) -> !found.isFolder && found.size > 0) { Some(path) } else { None }
   }
@@ -150,7 +177,7 @@ Array<Listed> _list[_Reading](String projects, String folder) {
   own = _resolved(folder)
   worktrees = _worktrees(own)
   places = if worktrees.length() <= 1 { [own] } else { [own] ++ worktrees }
-  folders = Map.fromArray(places.reverse().map((place) -> (projectName(place), place)))
+  folders = Map.fromArray(places.reverse().map((place) -> (_folderOf(place), place)))
   found = folders
     .toArray()
     .flatMap(((name, place)) -> {

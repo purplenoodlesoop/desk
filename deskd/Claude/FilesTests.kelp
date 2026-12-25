@@ -135,3 +135,12 @@ aProjectIsCalledByItsPath[Test]() {
   Test.assertEqual(207, long.length())
   Test.assert(long.endsWith("-long-fo-ff2o3s"))
 }
+
+allProjectsMayHaveOneFolder[Test]() {
+  ["all", "My_projects-2", "com", "com10", "a".repeat(64)].forEach((name) ->
+    Test.assertEqual(Some(name), Files.sharedName(name))
+  )
+  ["", "a b", "../up", "é", "a".repeat(65), "NUL", "com1", "Lpt9"].forEach((name) ->
+    Test.assertEqual(None, Files.sharedName(name))
+  )
+}
