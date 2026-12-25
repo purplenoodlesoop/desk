@@ -182,18 +182,11 @@ _open[_Serving](Island island, Array<Route<[_Serving]>> routes) {
 
 // The address may not be there yet when deskd starts, since the network comes up after it.
 _listen[_Serving](Island island, UInt16 port, String protocol, Array<Route<[_Serving]>> routes) {
-  peers = island.peers
   endpoint = Ip.Endpoint(ip = island.endpoint.ip, port)
-  limits = Limits(
-    ..._limits,
-    admits = (caller) -> match caller {
-      Remote(from) -> peers.contains(from.ip),
-      Local -> False
-    }
-  )
+  limits = Limits(..._limits, admits = (caller) -> Given.admits(island, caller))
   Result<RpcError, ()> served = try(() -> {
     with _ = Server.serve(Plain(endpoint), limits, routes)
-    names = String.join(peers.toArray().map(Ip.format), ", ")
+    names = String.join(island.peers.toArray().map(Ip.format), ", ")
     Journal.write("deskd also listening on ${endpoint.show()} (${protocol}) for ${names}")
     Task.forever()
   })

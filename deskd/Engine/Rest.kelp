@@ -1,8 +1,9 @@
 /// Which sessions may end their process, what a stop of deskd left undone, and when deskd may stop for
 /// a newer one.
 
+import Std.Test
 import Border.Tab (TabId)
-import Layout.Workspace (Tab)
+import Layout.Workspace (Kind, Session, Tab)
 import Std.Array
 import Std.Map (Map)
 import Std.Time (Duration, Instant)
@@ -73,4 +74,77 @@ UpdateStep update(String running, Option<String> installed, Bool isReady) {
     Some(path) if path != running -> if isReady { Update } else { WaitForUpdate },
     else -> NoUpdate
   }
+}
+
+Doing _doing = Doing(id = TabId("t"), isPrograms = True, isHidden = False, isIdle = True)
+
+Instant _at(Int minutes) {
+  Time.fromUnix(1_797_206_400).add(Time.minutes(minutes))
+}
+
+aProgramsIdleSessionRestsAfterAWhileAndAHiddenOneAtOnce[Test]() {
+  Test.assertEqual(
+    ([], Map.fromArray([(_doing.id, _at(0))])),
+    toRest([_doing], Empty.empty(), _at(0))
+  )
+  since = Map.fromArray([(_doing.id, _at(0))])
+  Test.assertEqual(([], since), toRest([_doing], since, _at(9)))
+  Test.assertEqual(([_doing.id], Empty.empty()), toRest([_doing], since, _at(10)))
+  hidden = Doing(..._doing, isHidden = True)
+  Test.assertEqual(([_doing.id], Empty.empty()), toRest([hidden], Empty.empty(), _at(0)))
+}
+
+oneThatWorkedInBetweenBeginsItsRestAnew[Test]() {
+  (_, since) = toRest([_doing], Empty.empty(), _at(0))
+  (_, none) = toRest([Doing(..._doing, isIdle = False)], since, _at(5))
+  Test.assertEqual(Empty.empty(), none)
+  (over, again) = toRest([_doing], none, _at(11))
+  Test.assertEqual(([], Map.fromArray([(_doing.id, _at(11))])), (over, again))
+}
+
+neitherTheOwnersNorOneAtWorkEverRests[Test]() {
+  Test.forAll(((Bool, Bool) any) -> {
+    (isHidden, isIdle) = any
+    since = Map.fromArray([(_doing.id, _at(0))])
+    owners = Doing(..._doing, isPrograms = False, isHidden, isIdle)
+    atWork = Doing(..._doing, isHidden, isIdle = False)
+    [owners, atWork].forEach((tab) ->
+      Test.assertEqual(([], Empty.empty()), toRest([tab], since, _at(1000)))
+    )
+  })
+}
+
+anUpdateWaitsForAllThatItWouldCut[Test]() {
+  Test.forAll(((Bool, Bool, Bool, Bool) any) -> {
+    (isFinished, isWorking, hasCommands, isWaiting) = any
+    busy = Busy(isFinished, isWorking, hasCommands, isWaiting)
+    isFree = !isWaiting && !isWorking && (isFinished || !hasCommands)
+    Test.assertEqual(isFree, mayUpdate([busy]))
+  })
+  Test.assertEqual(NoUpdate, update("/a", None, True))
+  Test.assertEqual(NoUpdate, update("/a", Some("/a"), True))
+  Test.assertEqual(WaitForUpdate, update("/a", Some("/b"), False))
+  Test.assertEqual(Update, update("/a", Some("/b"), True))
+}
+
+whatAStopCutCarriesOnButNoFinishedTicket[Test]() {
+  tab = (String id, Kind kind, Array<(String, String)> labels) -> Tab(
+    id = TabId(id),
+    name = id,
+    ownName = None,
+    kind,
+    labels = Map.fromArray(labels),
+    instructions = None,
+    folder = None
+  )
+  running = Session(...Workspace.fresh, isRunning = True)
+  tabs = [
+    tab("owner's", Claude(running), []),
+    tab("agent's", Agent(agent = "kiro", session = running), []),
+    tab("program's", Claude(running), [("source", "board")]),
+    tab("finished", Claude(running), [("source", "board"), ("hidden", "yes")]),
+    tab("idle", Claude(Workspace.fresh), []),
+    tab("shell", Shell(command = None), [])
+  ]
+  Test.assertEqual(["owner's", "agent's", "program's"], cut(tabs).map((TabId(id)) -> id))
 }

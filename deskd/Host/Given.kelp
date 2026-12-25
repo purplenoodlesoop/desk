@@ -2,6 +2,7 @@
 
 import Gate.Environment (Environment)
 import Lib.Ip (Endpoint, Ip)
+import Lib.Rpc.Server (Caller)
 import Std.Array
 import Std.Json (JsonError)
 import Std.Map (Map)
@@ -19,6 +20,14 @@ Option<Island> island(Option<String> listen, Option<String> peers) {
   endpoint.flatMap((one) ->
     if known.isEmpty() { None } else { Some(Island(endpoint = one, peers = Set.fromArray(known))) }
   )
+}
+
+/// Whether deskd takes a connection to the island's address: only one of a machine that it knows.
+Bool admits(Island island, Caller caller) {
+  match caller {
+    Remote(from) -> island.peers.contains(from.ip),
+    Local -> False
+  }
 }
 
 /// The model and the effort of tabs without a choice. An empty text leaves it to Claude Code.
@@ -88,4 +97,15 @@ aHostMayNameAnotherModelOrNone[Test]() {
     defaults(None, None)
   )
   Test.assertEqual(Defaults(model = None, effort = Some("max")), defaults(Some(""), Some("max")))
+}
+
+onlyTheMachinesThatAreNamedAreServed[Test]() {
+  known = island(Some("192.0.2.41:7740"), Some("192.0.2.2"))
+  isTaken = (String from) ->
+    known.any((one) -> Ip.parseEndpoint(from).any((endpoint) -> admits(one, Remote(endpoint))))
+  Test.assertEqual(
+    [True, False, False],
+    ["192.0.2.2:50000", "192.0.2.3:50000", "127.0.0.1:50000"].map(isTaken)
+  )
+  Test.assert(!known.any((one) -> admits(one, Local)))
 }

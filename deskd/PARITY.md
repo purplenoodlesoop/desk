@@ -90,9 +90,9 @@ own below, "Outside".
 | | whether sends are stopped, until the last end | `stopped` | the same |
 | | what has ended goes, and when the next ends | `settled`, `nextReset` | `aLimitEndsWithItsReset` |
 | `spend.ts` | a tab's part of the week by what its turns cost | `Status.Spend.record`, `share` | `Status.SpendTests`, all |
-| | the week is named by the exact time of its reset | `weekOf` | `aWeekIsNamedByItsEnd` |
+| | the week is named by the exact time of its reset | `Stamp.of` | `Stamp.aMomentHasItsMilliseconds` |
 | | closed tabs go, the total stays | `keep` | `aTabsShareIsItsPartOfWhatDeskSpent` |
-| `probe.ts` | a session that asks and says nothing | to come | |
+| `probe.ts` | a session that asks and says nothing | `Engine.ForClaude` | the story `day` |
 
 ### claude
 
@@ -135,19 +135,19 @@ own below, "Outside".
 | | past the limit nothing is sent, with the time of the end | `_limited` | `nothingIsSentPastTheLimit` |
 | | a message now, next or queued; after an interrupt the queue waits for the owner | `_send`, `_sendNext` | `aMessageMayGoIntoTheTurn`, `afterAnInterruptTheQueueWaitsForTheOwner` |
 | | going back: refused at work and before a compaction, a copy cut before the message, the old one whole | `_goBack`, `_wentBack` | `goingBackEndsAtClaudesLastWordsBeforeTheMessage` |
-| | the title of the copy, the search for the message | to come with the desk (`CutBefore`) | |
+| | the title of the copy, the search for the message | `Engine.ForClaude` | the story `lives` |
 | | the end of a turn: errors, an answer that is an error, its cost, how long it took, turns behind it | `_turnEnded` | `aTurnThatEndsWithAnErrorSaysWhy`, `eachTurnTellsWhatTheSessionHasCost`, `aTurnWithOthersBehindItIsNotTheLast` |
 | | the session has a new id; the conversation is cleared | `_bind`, `Cleared` | `aClearedConversationIsAnother` |
 | | the process ends in a turn, or the tab rests | `_ended`, `_rest` | `aSessionThatEndsLeavesTheTurnInterrupted`, `aSessionAtRestIsStartedAgainByTheNextMessage` |
 | | a turn that cannot run is not left marked as running | `_refuse`, `_fail` | `aRefusedTurnIsNotLeftRunning` |
-| | the end of a run's output, 64 KiB | to come with the desk (`ReadEnd`) | |
+| | the end of a run's output, 64 KiB | `Host.Machine` | the story `kinds`; a longer one: no test |
 | | the session's name | `NameFound` | `Tabs.ClaudeTurnTests.aTabHasTheNameOfItsSession` |
 | `state.ts` | the state as the contract has it | `Tabs.Snapshot` | through the tabs' tests |
 | `tasks.ts` | the list of tasks by TodoWrite, TaskCreate and TaskUpdate | `Conversation.Tasks` | `Conversation.TranscriptTests.theListOfTasksFollowsTheTools` |
 | `transcript.ts` | the items of a conversation, live and from the file, each with its first time | `Conversation.Transcript` | `Conversation.TranscriptTests`, all |
 | | a turn in the file lasted from what opened it to its last reply | `withHistory` | `inAHistoryOnlyTheOwnersWordsAreTheOwners` |
 | | texts are cut at 256 KiB | `_clipped` | `Conversation.DescribeTests.aLongResultIsCut` |
-| | the pictures of a message are kept under their SHA-256 | `pictures`; writing them: to come with the desk | `thePicturesOfAMessageAreKnownByTheirBytes` |
+| | the pictures of a message are kept under their SHA-256 | `pictures`; writing them: `Host.Pictures` | `thePicturesOfAMessageAreKnownByTheirBytes` |
 | `voice.ts` | who speaks: the owner, news, a summary, or only for Claude | `Conversation.Voice` | `inAHistoryOnlyTheOwnersWordsAreTheOwners`, `Tabs.ClaudeTurnTests.newsOfClaudeCodeAreNotTheOwnersWords` |
 
 ### agent
@@ -173,7 +173,7 @@ own below, "Outside".
 | | what Kiro tells of its effort and of a request | `reasoning`, `Agents.Consent.parse` | `anotherChoiceStartsTheAgentAgainOnTheSameConversation` |
 | `registry.ts` | the known agents; agents.json adds, changes and takes away | `Agents.Registry` | `Agents.RegistryTests.theHostsFileAddsAgentsAndChangesThem` |
 | | the arguments for a tab, the sign-in at the agent's path | `arguments`, `signIn` | the first two of `Agents.RegistryTests` |
-| | where the command is found | to come with the host | |
+| | where the command is found | `Host.Machine` | the story `agents` |
 | `secrets.ts` | files that hold secrets by their names, also in a command with quotes | `Agents.Secrets` | both of `Agents.Secrets` |
 | `session.ts` | the start: the agent is known and here, the session loaded or a new one, the choices, and then the first message | `Tabs.AgentTab._start` to `_opened`, `Agents.Starting` | `aSessionThatCannotBeLoadedGivesWayToANewOne`, `anAgentThatIsNotHereSaysSo` |
 | | the instructions lead the first prompt of a new session | `_push` | `theInstructionsLeadTheFirstPromptOnly` |
@@ -184,16 +184,46 @@ own below, "Outside".
 | | the ends of a turn in words | `_turnIsOver` | `aFailedTurnSaysWhy`, `theEndOfATurnIsToldInWords` |
 | | the conversation is kept a second later, whole or not at all, and read without the agent | `_keep`, `_recall`, `read` | `aKeptConversationIsReadWithoutTheAgent` |
 | | what an earlier session says again is dropped when it was kept | `skipsReplay` | the same |
-| | the commands under it, looked for every 2 s; stopping one ends all below it | `_processesAre`, `_stopRun` | `aCommandThatRunsOnIsListedAndCanBeEnded`; every 2 s: to come with the desk |
+| | the commands under it, looked for every 2 s; stopping one ends all below it | `_processesAre`, `_stopRun` | `aCommandThatRunsOnIsListedAndCanBeEnded`; every 2 s: no test |
 | | ask or auto, only with a judge | `_setMode` | `anAgentWithoutAJudgeAlwaysAsks` |
 | | what only Claude has is refused | `_notHere` | `whatOnlyClaudeHasIsRefused` |
 | `tools.ts` | the use of a tool with its news, results and diffs | `Tabs.AgentTools` | `aTurnBecomesTheItemsOfAConversation`, `aToolShowsItsKindItsResultAndWhatItChanged` |
 | `updates.ts` | parts of a text follow each other in one item; tools, plans, context, commands, titles, notices | `Tabs.AgentTab._update` | `aTurnBecomesTheItemsOfAConversation`, `whatTheAgentTellsBesideItsWordsIsShown` |
 
-### The rest
+### The desk, the host and the API
 
-`attention.ts`, `desk.ts`, `main.ts`, `refused.ts`, `server.ts`, `events/`, `host/`, `rpc/`, `shell/` and
-`status/probe.ts` are not carried over yet.
+A story is one of `backend/sides`, lived by both backends and compared: `day`, `kinds`, `lives`, `cut`,
+`handing`, `agents` and random ones, in the check `deskd-sides`.
+
+| File | Behaviour | Here | Test |
+|---|---|---|---|
+| `attention.ts` | what needs the owner, what they have not seen, when they are told | `Engine.Attention` | the stories; the one that waits longest: `day` |
+| `refused.ts`, `rpc/errors.ts` | refusals and their codes; a fault is logged by the name of the method | `Refusal`, `Services.Refusals` | `day` |
+| `desk.ts` | all that is known, one decision at a time | `Engine.Desk` | the stories |
+| | the news of a tab: events, activity, what is stored, names | `Engine.Telling` | the stories |
+| | Claude tabs, the limits, the week, the sign-in, the models | `Engine.Claudes`, `Engine.ForClaude` | the stories; a reset that comes by the clock, and polls at their times: no test |
+| | agents' tabs and the agents of the machine | `Engine.AgentTabs`, `Engine.ForAgent` | `agents` |
+| | shells: known, shown, ended once | `Engine.Shells`, `Tabs.ShellTab` | `day`, `handing` |
+| | projects, opening and closing, labels, search, sessions | `Engine.Asks` | `day`, `kinds`, `lives`, random |
+| | the start: pictures nobody shows go, tabs are taken up, cut turns carry on before anybody is served | `Engine.Life` | `lives`, `cut` |
+| | shells of tabs that are gone end at the start | `Engine.Life` | no test |
+| | the stop: nobody hears that a turn has ended | `Engine.Life` | `cut` |
+| `rpc/*.ts` | the six services | `Services` | the stories |
+| `rpc/convert.ts` | the workspace, the names of tabs, the marks of a project | `Engine.Shown` | `aProgramsTabIsNamedByItsTicket`, `aHiddenTabAddsNothingToItsProject`, the stories |
+| `server.ts`, `host/listen.ts` | two sockets for the account alone, and the island's address with its port and the next one | `Main` | the sockets: the stories, over HTTP/1.1; the island: no test |
+| | only listed peers; the address is tried every 15 s until it is there | `Host.Given.admits`, `Main` | `Host.Given.onlyTheMachinesThatAreNamedAreServed`; `Lib.Rpc.Server` writes an address one way |
+| `events/bus.ts` | numbers from the clock, 20,000 events or 32 MiB, resync | `Events.Ring`, `Events.Bus` | `Events.BusTests`, `kinds` |
+| `status/probe.ts` | asks a session of its own for the limits and the models, admitted as any other | `Engine.ForClaude` | `day` |
+| `host/auth-status.ts`, `run.ts` | other programs, with their time and their output limited | `Host.Machine`, `Host.Programs` | `Host.Programs`, `day` |
+| `host/login-env.ts`, `session-env.ts` | the login shell's variables, and the host's | `Host.Login`, `Host.Given` | `Host.Login`, `Host.Given` |
+| `host/models.ts` | what is offered, the last 20 that were typed, one probe for all who ask | `Status.Models`, `Engine.ForClaude` | `aTabIsOfferedEachModelOnce`, `theLastTwentyModelsThatWereTypedAreRemembered`, `day`; that many who ask share one probe: no test |
+| `host/rest.ts`, `update.ts` | which sessions rest, when deskd may stop, a newer one | `Engine.Rest`, `Main` | `Engine.Rest`, `handing` |
+| `host/agent-updates.ts` | the daily updates | `Host.Updates` | `Host.Updates`; what a tool says to its standard error is not read for its version |
+| `host/images.ts` | pictures by their SHA-256 | `Host.Pictures` | `Host.Pictures`, `day`, `lives` |
+| `host/files.ts` | files that are sent, pasted texts | `Host.Files` | `Host.Files` |
+| `host/emoji.ts` | the Mac's emoji, whole or in part | `Host.Emoji` | the ranges: `aRangeIsReadAsTheBytesThatItAsksFor`; made and served: no test |
+| `host/log.ts`, `paths.ts` | the log and the places | `Journal`, `Paths` | |
+| `main.ts` | the parts together, the stop, the newer one | `Main` | the stories, `handing` |
 
 ## Tests of `backend/test`
 
@@ -230,12 +260,12 @@ own below, "Outside".
 | `agent.test.ts` | a reloaded tab without a choice of its own keeps the model its session has | `Tabs.AgentTabTests.aReloadedTabKeepsTheModelOfItsSession` |
 | `agent.test.ts` | a program's tab of such an agent is started with the flags | `Tabs.AgentTabTests.aProgramsTabIsStartedWithTheFlags` |
 | `agent.test.ts` | a session whose process was stopped at rest goes on with the next message | `Tabs.AgentTabTests.aTabAtRestGoesOnWithTheNextMessage` |
-| `agent.test.ts` | a session that cannot be reloaded gives way to a new one, whose agent still has its flags | `Tabs.AgentTabTests.aSessionThatCannotBeLoadedGivesWayToANewOne`; that its flags are spent again: to come |
+| `agent.test.ts` | a session that cannot be reloaded gives way to a new one, whose agent still has its flags | `Tabs.AgentTabTests.aSessionThatCannotBeLoadedGivesWayToANewOne`; that its flags are spent again: no test |
 | `agent.test.ts` | an agent that reports its model the older way shows that model | `Tabs.AgentTabTests.aTabWithoutAnEffortHasTheAgentsUsualOne` |
 | `agent.test.ts` | a kept conversation is read without starting the agent, and a whole one is what deskd is given to keep | `Tabs.AgentTabTests.aKeptConversationIsReadWithoutTheAgent` |
-| `emoji.test.ts` | a Range header is read as the bytes it asks for, or refused when it asks past the end | to come |
-| `emoji.test.ts` | the emoji copy is made once, then served whole or from where a download stopped | to come |
-| `files.test.ts` | a file from another machine arrives whole under its own name, always inside deskd's folder, and one cut ... | to come |
+| `emoji.test.ts` | a Range header is read as the bytes it asks for, or refused when it asks past the end | `Host.Emoji.aRangeIsReadAsTheBytesThatItAsksFor` |
+| `emoji.test.ts` | the emoji copy is made once, then served whole or from where a download stopped | no test |
+| `files.test.ts` | a file from another machine arrives whole under its own name, always inside deskd's folder, and one cut ... | `Host.Files.aFileIsKeptAsItComesAndOneThatIsCutLeavesNothing`, `Host.Files.aFileKeepsItsOwnNameAndStaysInItsFolder` |
 | `gate.test.ts` | a session is admitted exactly when Claude Code reports a first-party subscription, or deskd's own token, ... | `Gate.GateTests.aSessionIsAdmittedOnlyOnASubscriptionAndWithoutAKey` |
 | `gate.test.ts` | claude auth status admits new sessions exactly for a claude.ai sign-in without an API key | `Gate.GateTests.aSignInIsAdmittedOnlyByClaudeAiAndWithoutAKey` |
 | `gate.test.ts` | a sign-in status is read around other output and with any date form, and a failure says why | `Gate.GateTests.aStatusIsFoundAmongOtherWords`, `Gate.GateTests.aStatusThatCannotBeReadSaysWhy`; RFC 3339 only |
@@ -243,43 +273,43 @@ own below, "Outside".
 | `gate.test.ts` | the plan is named as claude.ai sells it: the 20× Max tier is Ultra | `Gate.GateTests.thePlanHasTheNameItIsSoldBy` |
 | `gate.test.ts` | sends stop exactly when extra usage is in use or the status is anything but allowed | `Gate.GateTests.nothingIsSentPastALimitOrForMoney` |
 | `gate.test.ts` | the environment filter removes every listed variable and keeps everything else | `Gate.GateTests.theEnvironmentLosesWhatIsListedAndNothingElse` |
-| `images.test.ts` | a pasted draft image rides in tab state as its key alone, and a restarted deskd serves it from disk | to come |
-| `images.test.ts` | a draft naming an image deskd no longer keeps is refused, not saved without it | to come |
+| `images.test.ts` | a pasted draft image rides in tab state as its key alone, and a restarted deskd serves it from disk | the story `lives` |
+| `images.test.ts` | a draft naming an image deskd no longer keeps is refused, not saved without it | the story `day` for a message; a draft: no test |
 | `judge.test.ts` | the judge lets through what its model allows, and says why | `Agents.JudgeTests.theModelsWordIsTheVerdict` |
-| `judge.test.ts` | whatever goes wrong with the judge is a no, and the next action is judged again | `Agents.JudgeTests.whateverGoesWrongIsANoAndTheNextIsJudgedAgain`; one that never answers: to come |
+| `judge.test.ts` | whatever goes wrong with the judge is a no, and the next action is judged again | `Agents.JudgeTests.whateverGoesWrongIsANoAndTheNextIsJudgedAgain`; one that never answers: no test, it takes 20 s |
 | `judge.test.ts` | a judge whose model is not listed yet is asked again | `Agents.JudgeTests.aModelThatIsListedLateIsAskedForAgain` |
 | `judge.test.ts` | only one line that starts with ALLOW is a yes | `Agents.JudgeTests.onlyOneLineWithAllowIsAYes` |
 | `judge.test.ts` | the action stands between marks it cannot know | `Agents.JudgeTests.theActionStandsBetweenMarksThatItCannotKnow` |
 | `judge.test.ts` | only an ordinary file of the project goes through unjudged | `Agents.JudgeTests.onlyAnOrdinaryFileOfTheProjectNeedsNoJudge` |
 | `judge.test.ts` | only a note in the agent's own folders is read unjudged | `Agents.JudgeTests.onlyANoteInTheAgentsOwnFoldersIsReadWithoutTheJudge` |
 | `layout.test.ts` | any sequence of layout changes leaves valid trees, one focus, and tabs in their projects | `Layout.WorkspaceTests.anySequenceOfChangesLeavesAWholeWorkspace` |
-| `layout.test.ts` | a program's labels are set and removed key by key, never left empty, and name the tab #ticket · role ... | `Layout.WorkspaceTests.labelsAreSetOneByOneAndGoWhenTheyAreEmpty`; the name by the labels: to come |
+| `layout.test.ts` | a program's labels are set and removed key by key, never left empty, and name the tab #ticket · role ... | `Layout.WorkspaceTests.labelsAreSetOneByOneAndGoWhenTheyAreEmpty`; `Engine.Shown.aProgramsTabIsNamedByItsTicket` |
 | `layout.test.ts` | a tab of another machine sits in a split beside this machine's: it replaces a tab of its own project and ... | `Layout.WorkspaceTests.aTabOfAnotherMachineSitsBesideThoseOfThisOne` |
-| `layout.test.ts` | a hidden tab adds nothing to its project's marks: a finished ticket's session neither spins nor dots the ... | to come |
-| `listen.test.ts` | the API is served to the app over HTTP/2 and to programs over HTTP/1.1 | to come |
-| `listen.test.ts` | only listed peers are served, however the address is written | to come |
+| `layout.test.ts` | a hidden tab adds nothing to its project's marks: a finished ticket's session neither spins nor dots the ... | `Engine.Shown.aHiddenTabAddsNothingToItsProject` |
+| `listen.test.ts` | the API is served to the app over HTTP/2 and to programs over HTTP/1.1 | HTTP/1.1: the stories; HTTP/2: `Lib.Rpc.Server` in Kelp |
+| `listen.test.ts` | only listed peers are served, however the address is written | `Host.Given.onlyTheMachinesThatAreNamedAreServed` |
 | `listen.test.ts` | a subscription token is accepted only when deskd put it there from its own file | `Gate.GateTests.aTokenIsAdmittedOnlyWhenDeskdGaveIt` |
 | `liveness.test.ts` | the phase follows thinking, then the tool that runs, then the wait for the model, then writing, and a ... | `Tabs.ClaudeTurnTests.theLineAboveTheInputFollowsTheTurn` |
 | `liveness.test.ts` | a subagent shows its type, what it runs now, its tool count and tokens, and its usage stays on the Agent ... | `Tabs.ClaudeTurnTests.aSubagentShowsWhatItDoesAndWhatItUsed` |
-| `liveness.test.ts` | a background shell is listed with its command and output while it runs past the turn, ends on its notice, ... | `Tabs.ClaudeTurnTests.aCommandInTheBackgroundRunsPastTheTurn`; reading its output: to come |
+| `liveness.test.ts` | a background shell is listed with its command and output while it runs past the turn, ends on its notice, ... | `Tabs.ClaudeTurnTests.aCommandInTheBackgroundRunsPastTheTurn`; reading its output: the story `kinds` |
 | `liveness.test.ts` | an ambient task never shows as a run | `Tabs.ClaudeTurnTests.whatIsAmbientIsNoRun` |
 | `model-choice.test.ts` | a tab reopened after an error starts on its own model and effort, not the one the last process fell back to | `Tabs.ClaudeTabTests.aTabStartsAgainOnItsOwnModel` |
 | `model-choice.test.ts` | when Claude Code reports another model than the tab's choice, deskd puts the choice back; the alias's own ... | `Tabs.ClaudeTabTests.anotherModelThanTheChosenIsPutBack` |
 | `model-choice.test.ts` | the model match is exact for ids and by family for aliases | `Tabs.ClaudeTabTests.aModelIsKnownByItsIdOrItsFamily` |
-| `model-choice.test.ts` | Opus 5.6 at high effort is the default only for a tab without its own choice | `Tabs.ClaudeTabTests.everySessionIsOpenedWithTheChoicesOfItsTab`; what the host names: to come |
-| `model-choice.test.ts` | a tab is offered Claude Code's models, then the default and ids typed before that it does not list, once each | to come |
+| `model-choice.test.ts` | Opus 5.6 at high effort is the default only for a tab without its own choice | `Tabs.ClaudeTabTests.everySessionIsOpenedWithTheChoicesOfItsTab`; `Host.Given.aHostMayNameAnotherModelOrNone` |
+| `model-choice.test.ts` | a tab is offered Claude Code's models, then the default and ids typed before that it does not list, once each | `Status.Models.aTabIsOfferedEachModelOnce` |
 | `model-choice.test.ts` | asking a closed tab for its models starts no Claude Code; an open one answers from its own | `Tabs.ClaudeTabTests.aClosedTabStartsNothingToTellItsModels` |
-| `model-choice.test.ts` | every tab asking at once shares one probe, a running session's list replaces it, and a failed one is asked ... | to come |
-| `model-choice.test.ts` | the daily update runs once a day, the first time at start, and only when deskd may be busy with nothing of ... | to come |
-| `model-choice.test.ts` | Claude Code and every agent that says how it updates are kept current; one without an update or not found ... | to come |
-| `model-choice.test.ts` | an agent in the Nix store or not writable is skipped; one that updates logs its versions before and after | to come |
+| `model-choice.test.ts` | every tab asking at once shares one probe, a running session's list replaces it, and a failed one is asked ... | no test |
+| `model-choice.test.ts` | the daily update runs once a day, the first time at start, and only when deskd may be busy with nothing of ... | `Host.Updates.theDailyUpdateRunsOnceADayWhenNothingIsAtWork` |
+| `model-choice.test.ts` | Claude Code and every agent that says how it updates are kept current; one without an update or not found ... | `Host.Updates.whatSaysHowItUpdatesIsKeptCurrent` |
+| `model-choice.test.ts` | an agent in the Nix store or not writable is skipped; one that updates logs its versions before and after | `Host.Updates.anUpdateTellsTheVersionsBeforeAndAfter` |
 | `pages.test.ts` | the pages of a conversation, newest first, are the whole of it in whole turns, whatever its length | `Conversation.PagesTests.thePagesOfAConversationAreAllOfItInWholeTurns` |
 | `pages.test.ts` | a brief page leaves out only what is folded shut and large, and says so | `Conversation.PagesTests.aBriefPageLeavesOutWhatIsFoldedShutAndLarge` |
 | `queue.test.ts` | queued messages are sent exactly once each, in the order shown, as turns end | `Tabs.ClaudeTabTests.queuedMessagesAreSentInTheirOrder` |
-| `rest.test.ts` | a program's idle session keeps its process for a while, and a hidden one's stops at once | to come |
-| `rest.test.ts` | a session that worked in between starts its rest anew | to come |
-| `rest.test.ts` | neither the owner's session nor one at work is ever stopped | to come |
-| `restart.test.ts` | a turn cut by deskd's stop carries on at the next start, a Claude tab's and an agent's, though the sign-in ... | `Tabs.ClaudeTabTests.aCutTurnIsToldToCarryOn`, `Tabs.AgentTabTests.aTurnThatWasCutCarriesOn`; the whole of deskd: to come |
+| `rest.test.ts` | a program's idle session keeps its process for a while, and a hidden one's stops at once | `Engine.Rest.aProgramsIdleSessionRestsAfterAWhileAndAHiddenOneAtOnce` |
+| `rest.test.ts` | a session that worked in between starts its rest anew | `Engine.Rest.oneThatWorkedInBetweenBeginsItsRestAnew` |
+| `rest.test.ts` | neither the owner's session nor one at work is ever stopped | `Engine.Rest.neitherTheOwnersNorOneAtWorkEverRests` |
+| `restart.test.ts` | a turn cut by deskd's stop carries on at the next start, a Claude tab's and an agent's, though the sign-in ... | `Tabs.ClaudeTabTests.aCutTurnIsToldToCarryOn`, `Tabs.AgentTabTests.aTurnThatWasCutCarriesOn`; the whole of deskd: the story `cut`, for Claude |
 | `runs.test.ts` | a subagent is one run whatever order its reports arrive in | `Conversation.RunsTests.aSubagentIsOneRunInWhateverOrderItIsToldOf` |
 | `runs.test.ts` | a subagent's foreground command is its current tool, not a run of its own | `Conversation.RunsTests.aCommandThatASubagentWaitsForIsNoRunOfItsOwn` |
 | `search.test.ts` | search finds the owner's words and the replies in every tab, newest first, never a tool's or a subagent's | `Conversation.PagesTests.aWordIsFoundWhereItWasSaidTheNewestFirst` |
@@ -287,7 +317,7 @@ own below, "Outside".
 | `search.test.ts` | a snippet is the match with its surroundings on one line, cut marks where cut | `Conversation.PagesTests.aSnippetIsOneLineAroundTheWord` |
 | `secrets.test.ts` | a file that holds secrets by its kind is one, and code that speaks of them is not | `Agents.Secrets.theKindOfAFileSaysWhetherItHoldsSecrets` |
 | `secrets.test.ts` | a command that names such a file is found, however it is written | `Agents.Secrets.aCommandThatNamesSuchAFileIsFoundHoweverItIsWritten` |
-| `session-env.test.ts` | the host's session variables and secrets reach sessions; a provider key never does, either way | to come |
+| `session-env.test.ts` | the host's session variables and secrets reach sessions; a provider key never does, either way | `Host.Given.theHostsVariablesReachSessionsAndNoKeyDoes` |
 | `session.test.ts` | every session is opened with the installed claude, every setting source, the claude.ai login, the cleaned ... | `Tabs.ClaudeTabTests.everySessionIsOpenedWithTheChoicesOfItsTab`; the options of the program: Border |
 | `session.test.ts` | a tab that has not run a turn yet shows its model and context once it opens | `Tabs.ClaudeTabTests.aNewTabKnowsItsModelOnceItIsOpen` |
 | `session.test.ts` | nothing is sent unless the account is a first-party subscription, and a later init with an API key stops ... | `Tabs.ClaudeTabTests.nothingIsSaidBeforeTheAccountIsAdmitted`, `Tabs.ClaudeTabTests.aSessionThatTellsOfAKeyIsStopped` |
@@ -295,13 +325,13 @@ own below, "Outside".
 | `session.test.ts` | in a program's tab with permissions bypassed a request is refused at once with a way on; in the owner's, ... | `Tabs.ClaudeTabTests.aQuestionWaitsForTheOwnerUnlessNobodyIsThere` |
 | `session.test.ts` | going back leaves the tab at Claude's last words before the message, in a copy that the next message goes ... | `Tabs.ClaudeTabTests.goingBackEndsAtClaudesLastWordsBeforeTheMessage` |
 | `shells.test.ts` | a shell outlives the deskd that opened it: the next one finds the same shell, what it showed, and what ran ... | Border |
-| `shells.test.ts` | closing a tab ends its shell, a tab gone meanwhile loses its own, and an ended command keeps its exit code | Border; shells of tabs that are gone: to come |
+| `shells.test.ts` | closing a tab ends its shell, a tab gone meanwhile loses its own, and an ended command keeps its exit code | "Outside"; shells of tabs that are gone: no test |
 | `spend.test.ts` | a tab's spend is what each turn added to its session's cost, from nothing every week, and desk's total is ... | `Status.SpendTests.aTabHasSpentWhatItsTurnsAddedThisWeek` |
 | `spend.test.ts` | a resumed session's earlier cost is not this week's; a new conversation's total counts whole | `Status.SpendTests.whatASessionCostBeforeIsNotOfThisWeek` |
 | `spend.test.ts` | each tab's share of the limit is its part of desk's spend this week; closing a tab keeps desk's total | `Status.SpendTests.aTabsShareIsItsPartOfWhatDeskSpent` |
-| `spend.test.ts` | a newer deskd takes over only when installed and ready | to come |
-| `spend.test.ts` | deskd may update exactly when no tab waits on the owner and nothing runs, but what a finished session left | to come |
-| `spend.test.ts` | after a stop, exactly the sessions whose turn was running are told to carry on, the owner's and programs' ... | to come |
+| `spend.test.ts` | a newer deskd takes over only when installed and ready | `Engine.Rest.anUpdateWaitsForAllThatItWouldCut`, the story `handing` |
+| `spend.test.ts` | deskd may update exactly when no tab waits on the owner and nothing runs, but what a finished session left | `Engine.Rest.anUpdateWaitsForAllThatItWouldCut` |
+| `spend.test.ts` | after a stop, exactly the sessions whose turn was running are told to carry on, the owner's and programs' ... | `Engine.Rest.whatAStopCutCarriesOnButNoFinishedTicket` |
 | `spend.test.ts` | live: each turn's end reports the session's cost so far, saying whether the conversation was taken up from ... | `Tabs.ClaudeTurnTests.eachTurnTellsWhatTheSessionHasCost` |
 | `spend.test.ts` | a session refused before its turn could run is not left marked running, so a restart does not try to carry ... | `Tabs.ClaudeTabTests.aRefusedTurnIsNotLeftRunning` |
 | `state.test.ts` | any workspace saved and loaded again is unchanged, on a fresh database after the migrations run | `State.StoreTests.whateverIsSavedIsLoadedAgain`, `State.StoreTests.aFileOfTheOldBackendIsTakenOverWhole` (old) |

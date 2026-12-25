@@ -112,7 +112,16 @@ in
         ${lib.concatMapStringsSep "\n" (
           story:
           "node ${sides}/compare.ts ${lib.escapeShellArg story} ${lived story [ oldDeskd ]} ${
-            lived story (if story == "handing" then [ oldDeskd package oldDeskd ] else [ package ])
+            lived story (
+              if story == "handing" then
+                [
+                  oldDeskd
+                  package
+                  oldDeskd
+                ]
+              else
+                [ package ]
+            )
           }"
         ) stories}
         touch "$out"

@@ -30,8 +30,8 @@ const script = (name: string, text: string): void => {
 };
 script("claude", `exec ${process.execPath} ${fileURLToPath(new URL("claude.ts", import.meta.url))} "$@"`);
 /* A login shell without the machine's own profile, whatever that puts in PATH.
-   Where there is none it is the shell itself: on Linux the two name a script that
-   runs in a terminal differently. */
+   Where there is none it is the shell itself, so that a command which is over
+   before anybody looks has the same name as one that is seen. */
 const hasProfile = existsSync("/etc/profile");
 script("shell", 'while [ "$1" = -l ] || [ "$1" = -i ]; do shift; done\nexec /bin/sh "$@"');
 
@@ -203,7 +203,9 @@ const at = (value: unknown, path: string): unknown =>
 /* A session that starts and a turn that runs say nothing for a while. */
 const quiet = async (): Promise<void> => {
   const isBusy = (): boolean => [...turnOf.values()].some((turn) => turn === "TURN_STATE_STARTING" || turn === "TURN_STATE_WORKING");
-  while (Date.now() - now.told < (isBusy() ? 1500 : 400)) {
+  /* An agent's words are kept a second after they came, and that is told. */
+  const silence = story === "agents" ? 1300 : 400;
+  while (Date.now() - now.told < (isBusy() ? 1500 : silence)) {
     await wait(50);
   }
 };

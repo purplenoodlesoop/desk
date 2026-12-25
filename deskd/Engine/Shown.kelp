@@ -191,3 +191,48 @@ Option<Instant> _stoppedUntil(Usage usage, Instant now) {
       else until -> until
     })
 }
+
+Tab _tabNamed(String id, Map<String, String> labels) {
+  Tab(
+    id = TabId(id),
+    name = "Claude",
+    ownName = None,
+    kind = Workspace.Claude(Workspace.fresh),
+    labels,
+    instructions = None,
+    folder = None
+  )
+}
+
+aProgramsTabIsNamedByItsTicket[Test]() {
+  labels = (Array<(String, String)> all) -> _tabNamed("t", Map.fromArray(all))
+  Test.assertEqual("#12 · build", name(labels([("ticket", "#12"), ("role", "build")])))
+  Test.assertEqual("#12 · build", name(labels([("ticket", "12"), ("role", "build")])))
+  Test.assertEqual("Claude", name(labels([("ticket", "12")])))
+  own = Tab(...labels([("ticket", "12"), ("role", "build")]), ownName = Some("Mine"))
+  Test.assertEqual("Mine", name(own))
+}
+
+aHiddenTabAddsNothingToItsProject[Test]() {
+  project = Project(
+    id = ProjectId("p"),
+    folder = "/p",
+    name = "p",
+    tabs =
+      [_tabNamed("shown", Empty.empty()), _tabNamed("hidden", Map.fromArray([("hidden", "yes")]))],
+    focused = None,
+    folding = Auto
+  )
+  Workspace none = Empty.empty()
+  there = Workspace(...none, projects = [project])
+  both = (Mark mark, Activity activity) -> Tabs(
+    marks = Map.fromArray([(TabId("hidden"), mark)]),
+    activities = Map.fromArray([(TabId("hidden"), activity)]),
+    kept = Empty.empty(),
+    agents = []
+  )
+  seen = workspace(there, both(NeedsYou(since = Time.fromUnix(0)), ActivityWorking)).projects.map(
+    (one) -> (one.attention, one.working, one.tabs.map((tab) -> tab.attention))
+  )
+  Test.assertEqual([(AttentionNone, 0, [AttentionNone, AttentionNeedsYou])], seen)
+}
