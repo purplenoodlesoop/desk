@@ -1,5 +1,5 @@
-/// What is asked of a tab with a session, and what is told of it. It is the same for Claude and for
-/// other agents.
+/// What is asked of a tab with a session, and what is told of it. It is the same for
+/// Claude and for other agents.
 
 import Border.Claude (Model)
 import Border.Tab (TabId)
@@ -14,11 +14,17 @@ import Tabs.Ties (Remembered)
 /// Whoever asked waits for the answer under this number.
 type CallId(Int)
 
-type Request =
-  | Send(String text, Array<Attachment> images, Bool isIntoTurn)
+/// What is over at once, and the same in every tab.
+type Small =
   | EditQueued(MessageId id, String text)
   | ReorderQueued(Array<MessageId>)
   | DropQueued(MessageId)
+  | SaveDraft(Draft)
+  | ReadItem(String)
+
+type Request =
+  | AtOnce(Small request)
+  | Send(String text, Array<Attachment> images, Bool isIntoTurn)
   /// Ends the turn.
   | Interrupt
   | Settle(String request, Decision decision)
@@ -29,10 +35,8 @@ type Request =
   | ListModels
   | ReconnectServer(String)
   | ToggleServer(String name, Bool isEnabled)
-  | SaveDraft(Draft)
   /// The conversation, or a page of it.
   | Read(Option<Paging>)
-  | ReadItem(String)
   /// Back to before the message with this id.
   | GoBack(String)
   | ListPrompts

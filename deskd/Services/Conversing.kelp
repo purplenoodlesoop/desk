@@ -19,7 +19,7 @@ import Services.Refusals
 import Std.Array
 import Std.Bytes (Bytes)
 import Std.Map
-import Tabs.Asked (Answer, Decision, Paging, Request)
+import Tabs.Asked (Answer, Decision, Paging, Request, Small)
 import Tabs.Snapshot
 
 /// Files and pasted texts go into folders of these.
@@ -30,6 +30,10 @@ Array<Route<[Living, r]>> routes(Paths paths) {
 // Asks the tab, which only has to do it.
 _do[Deciding, Fail<Refusal>](String tab, Request request) {
   _ = Asks.ask(TabId(tab), request)
+}
+
+_atOnce[Deciding, Fail<Refusal>](String tab, Small request) {
+  _do(tab, AtOnce(request))
 }
 
 // What is said, and what is queued
@@ -49,13 +53,13 @@ Array<Route<[Living, r]>> _said = [
     })
   }),
   Refusals.does(Wire.claudeEditQueued, (request) ->
-    _do(request.tabId, EditQueued(id = MessageId(request.queuedId), text = request.text))
+    _atOnce(request.tabId, EditQueued(id = MessageId(request.queuedId), text = request.text))
   ),
   Refusals.does(Wire.claudeReorderQueued, (request) ->
-    _do(request.tabId, ReorderQueued(request.queuedIds.map(MessageId)))
+    _atOnce(request.tabId, ReorderQueued(request.queuedIds.map(MessageId)))
   ),
   Refusals.does(Wire.claudeDropQueued, (request) ->
-    _do(request.tabId, DropQueued(MessageId(request.queuedId)))
+    _atOnce(request.tabId, DropQueued(MessageId(request.queuedId)))
   ),
   Refusals.does(Wire.claudeInterrupt, (request) -> _do(request.tabId, Interrupt)),
   Refusals.does(Wire.claudeAnswer, (request) -> {
@@ -66,7 +70,7 @@ Array<Route<[Living, r]>> _said = [
   Refusals.answers(Wire.claudeSaveDraft, (request) -> {
     told = request.draft.getOr(Wire.Draft(text = "", images = []))
     draft = Draft(text = told.text, images = told.images.map(_toKeep))
-    _do(request.tabId, SaveDraft(draft))
+    _atOnce(request.tabId, SaveDraft(draft))
     Wire.SaveDraftResponse(draft = Some(Snapshot.draft(draft)))
   })
 ]
@@ -166,7 +170,7 @@ Array<Route<[Living, r]>> _read = [
     }
   }),
   Refusals.answers(Wire.claudeReadItem, (request) ->
-    match Asks.ask(TabId(request.tabId), ReadItem(request.itemId)) {
+    match Asks.ask(TabId(request.tabId), AtOnce(request = ReadItem(request.itemId))) {
       (OneItem(item), _) -> Wire.ReadItemResponse(item = Some(item)),
       else -> fail(_other)
     }
