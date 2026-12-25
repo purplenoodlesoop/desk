@@ -1,6 +1,6 @@
 // What a Claude tab shows of its turns.
 
-import Border.Claude (BackgroundTask, ConversationId, Retry, Said, TaskEnd, TaskId, TaskProgress, TaskStart, TaskUse, TurnEnd, TurnResult, Work, Written, WrittenBlock)
+import Border.Claude (BackgroundTask, ConversationId, Mark, Retry, Said, TaskEnd, TaskId, TaskProgress, TaskStart, TaskUse, TurnEnd, TurnResult, Work, Written, WrittenBlock)
 import Border.Message (Block, Message, Prompt, ToolUseId)
 import Conversation.Samples
 import Conversation.Queue (Draft)
@@ -12,6 +12,7 @@ import Std.Time
 import Tabs.Asked (News, Request)
 import Tabs.ClaudeTab (Input, Outcome)
 import Tabs.ClaudeTabWorld as Worlds (World)
+import Tabs.Ties (Remembered)
 
 Said _writes(Written written) {
   Writing(parent = None, written)
@@ -165,13 +166,18 @@ aCommandInTheBackgroundRunsPastTheTurn[Test]() {
   shown = (World at) -> at.state().runs.map((run) -> (run.command, run.status, run.hasOutput))
   Test.assertEqual([("npm run dev", RunStatusRunning, True)], shown(world))
   Test.assertEqual((1, None), (world.state().background.length(), world.state().liveness))
-  // A deskd that starts now has to hear of it.
-  Test.assertEqual([], world.forgotten)
+  // A deskd that starts now finds it with what is remembered, and need not hear of it.
+  Test.assertEqual([Mark(6)], world.forgotten)
+  behind = world.news.filterMap((news) -> match news {
+    TiesAre(Remembered(standing, ...)) -> Some(standing.fold([], (_, one) -> one.background)),
+    else -> None
+  })
+  Test.assertEqual(Some(world.state().background), behind.last())
   ended = world.hears(
     [TaskEnded(_end("b1", "tb", "failed", "Exited with code 1")), BackgroundChanged([])]
   )
   Test.assertEqual([("npm run dev", RunStatusFailed, True)], shown(ended))
-  Test.assertEqual(1, ended.forgotten.length())
+  Test.assertEqual(2, ended.forgotten.length())
   Test.assertEqual([], shown(ended.sends("next")))
 }
 

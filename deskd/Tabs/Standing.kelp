@@ -1,0 +1,28 @@
+/// How it stands in a session beside its conversation: what runs in it, and since when its turn does.
+/// deskd keeps it with the place up to which nothing that the session said is needed again, since no
+/// file of Claude Code's tells it.
+
+import Border.Claude (TaskId)
+import Border.Message (ToolUseId)
+import Conversation.Liveness (Liveness)
+import Conversation.Runs (Run)
+import Desk.V1.Claude as Wire
+import Std.Array
+
+type Standing(
+  /// What runs behind, as the app has it.
+  Array<Wire.BackgroundTask> background,
+  /// All that runs behind, Claude Code's own too.
+  Array<TaskId> behind,
+  /// Those that run, and those that have ended in this turn.
+  Array<Run> runs,
+  /// None when no turn runs.
+  Option<Liveness> liveness
+)
+
+/// The subagents among them, whose messages Claude Code keeps in files of their own.
+Array<(TaskId, ToolUseId)> agents(Standing standing) {
+  standing.runs.filterMap((run) ->
+    if run.kind == Wire.RunKindAgent { run.toolUse.map((use) -> (run.id, use)) } else { None }
+  )
+}

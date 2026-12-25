@@ -93,7 +93,9 @@ ConversationId _conversation = ConversationId("s")
 
 _Life _says(_Life life, Said said, Option<Message> kept) {
   mark = Mark(life.heard.length() + 1)
-  world = life.world.hears([said])
+  // Between two things some time passes, so that a turn is long enough to be let go in parts.
+  later = life.world.now.add(Time.seconds(25))
+  world = World(...life.world, now = later).hears([said])
   file = kept.fold(life.file, (before, message) -> {
     uuid = match message {
       FromClaude(reply) -> reply.uuid,
@@ -363,7 +365,8 @@ World _takenUp(_Life life, Int from, Int inFile, Option<Remembered> ties) {
   start = World(
     ...Worlds.world(setup, Session(...stored, id = Some("s")), queue, True),
     opened,
-    saved = Map.fromArray([(_conversation, life.files.get(inFile).getOr([]))])
+    saved = Map.fromArray([(_conversation, life.files.get(inFile).getOr([]))]),
+    below = life.world.below
   )
   questions = life.world.tab.openQuestions()
   open = life.heard.filter((heard) -> match heard.said {
@@ -431,10 +434,9 @@ _isAsIfItHadBeenThere[Test](_Life life, Int from, Int inFile) {
   // The holder keeps what runs behind from its beginning.
   if from == 0 {
     Test.assertEqual(one.background, other.background)
-    Test.assertEqual(
-      one.runs.map((run) -> (run.id, run.status)),
-      other.runs.map((run) -> (run.id, run.status))
-    )
+    runs = (Wire.ClaudeTabState state) ->
+      state.runs.map((run) -> (run.id, run.status)).sort((run) -> run.show())
+    Test.assertEqual(runs(one), runs(other))
   }
   Test.assert(world.spent.length() <= 1)
   Test.assert(world.news.count((news) -> news == TurnFinished) <= 1)
@@ -444,16 +446,8 @@ whatIsHeardAgainCountsOnce[Test]() {
   Test.forAllWith(30, (Array<_Event> events) -> {
     life = ([_OwnerSays] ++ events).fold(_start, _on)
     all = life.heard.length()
-    // The name of a message that is being written stands in its first line only.
-    isInside = (Int from) -> life.heard
-      .get(from)
-      .any((heard) -> match heard.said {
-        Writing(written = MessageBegan(...), ...) -> False,
-        Writing(...) -> True,
-        else -> False
-      })
     Array.range(0, all + 1)
-      .filter((from) -> !isInside(from))
+      .filter((from) -> !life._isInside(from))
       .forEach((from) -> {
         // All that was heard before it was needed no more, so the file has it.
         [from, (from + all) / 2, all].forEach((inFile) -> _isAsIfItHadBeenThere(life, from, inFile))
@@ -471,10 +465,94 @@ aTurnThatHasEndedIsForgottenAlsoWhenTheNextOneRuns[Test]() {
     TurnEnded(_) -> Some(heard.mark),
     else -> None
   })
-  Test.assertEqual((ended, True), (life.world.forgotten, life._isWorking()))
-  // While something runs behind it is needed still.
-  behind = [_OwnerSays, _BeginsBehind, _OwnerSays, _TurnEnds].fold(_start, _on)
-  Test.assertEqual([], behind.world.forgotten)
+  Test.assert(ended != [] && ended.all((mark) -> life.world.forgotten.contains(mark)))
+  Test.assert(life._isWorking())
+}
+
+// The name of a message that is being written stands in its first line only.
+Bool _isInside(_Life life, Int from) {
+  life.heard
+    .get(from)
+    .any((heard) -> match heard.said {
+      Writing(written = MessageBegan(...), ...) -> False,
+      Writing(...) -> True,
+      else -> False
+    })
+}
+
+// What runs beside the conversation, which no file has.
+Array<(String, String, Bool)> _besides(World world) {
+  state = world.state()
+  running = state.runs.filter((run) -> run.status == Wire.RunStatusRunning)
+  state.background.map((task) -> (task.id, task.description, True)) ++
+    running.map((run) -> (run.id, run.description, run.background))
+}
+
+whatIsLetGoOfIsRemembered[Test]() {
+  Test.forAllWith(60, (Array<_Event> events) -> {
+    lives = events.fold([_start._on(_OwnerSays)], (before, event) ->
+      before ++ [before.last().getOr(_start)._on(event)]
+    )
+    lives.forEach((life) -> {
+      from = life.world.forgotten.last().fold(0, (_, Mark(mark)) -> mark)
+      heard = life.heard.length()
+      if from > 0 && !life._isInside(from) {
+        life._isAsIfItHadBeenThere(from, heard)
+        again = life._takenUp(from, heard, life._remembered())
+        Test.assertEqual(_besides(life.world), _besides(again))
+      }
+    })
+  })
+}
+
+// The words of a subagent are in a file of its own, whether it runs still or has ended in this turn.
+aSubagentsWordsAreReadAgainWhenTheyWereLetGo[Test]() {
+  use = ToolUseId("task")
+  started = TaskStart(
+    id = TaskId("agent"),
+    toolUse = Some(use),
+    kind = Some("local_agent"),
+    description = "looks around",
+    agent = Some("Explore"),
+    parent = None,
+    isInBackground = None,
+    isAmbient = False
+  )
+  below = Reply(...Samples.reply("sub", "sub", [Text("below")]), parent = Some(use))
+  works = Array.repeat([_UsesTool, _ToolReturns], 5).flatMap((one) -> one)
+  begun = [_OwnerSays]
+    .fold(_start, _on)
+    ._replies("m", [Samples.use("task", "Agent", "{\"prompt\": \"look\"}")], True)
+    ._says(TaskStarted(started), None)
+    ._says(Replied(below), None)
+  life = works.fold(begun, _on)
+  from = life.world.forgotten.last().fold(0, (_, Mark(mark)) -> mark)
+  Test.assert(from > begun.heard.length())
+  words = (World world) ->
+    world.items().filter((item) -> item.parentToolUseId == "task").map(_shown)
+  Test.assertEqual(["sub#0 in task: Claude: below"], words(life.world))
+  kept = Kept(uuid = "sub", at = Some(Time.fromUnix(3)), message = FromClaude(below))
+  // How far the last deskd had let go makes no difference.
+  [from, 0].forEach((start) -> {
+    again = _Life(...life, world = World(...life.world, below = [kept]))
+    Test.assertEqual(
+      words(life.world),
+      words(again._takenUp(start, life.heard.length(), life._remembered()))
+    )
+  })
+}
+
+// Otherwise a turn of hours would be kept whole.
+aLongTurnIsLetGoInParts[Test]() {
+  works = Array.repeat([_UsesTool, _ToolReturns], 20).flatMap((one) -> one)
+  life = ([_OwnerSays, _BeginsBehind] ++ works).fold(_start, _on)
+  heard = life.heard.length()
+  from = life.world.forgotten.last().fold(0, (_, Mark(mark)) -> mark)
+  Test.assert(life._isWorking())
+  Test.assert(heard - from < 12)
+  // The next deskd knows since when it runs.
+  since = (World world) -> world.state().liveness.flatMap((live) -> live.turnStartedAt)
+  Test.assertEqual(since(life.world), since(life._takenUp(from, heard, life._remembered())))
 }
 
 twoTurnsHeardAgainKeepTheirWordsAndTheirLengths[Test]() {

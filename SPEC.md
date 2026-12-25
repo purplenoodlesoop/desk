@@ -743,9 +743,14 @@ deskd starts none itself but waits ten seconds for it.
   one that was answered while its tool still runs may be asked again. A turn is told to carry on only when its session ended too, by a logout or a
   fault. While deskd stops it tells nobody that a turn has ended, since none has.
 - **What a session says again counts once.** The next deskd is told again all that the session
-  said since the last turn that is over. That takes the place of the same part of the conversation
+  said since deskd let go of it. That takes the place of the same part of the conversation
   in Claude Code's file, however much of it the file has, and of what follows from it only what
   still counts is told: the last cost, the last of each limit, one end of a turn.
+- **What the file has is let go**, so that the process that holds a session stays small: at the end of
+  each turn, and in a long one about once a minute, up to a message that is a minute old. What no file
+  has, that is what runs behind, the agents of the turn and since when it runs, deskd keeps in
+  `ties.json` before. What those agents have said the next deskd reads from their own files. While a question waits nothing from there on is let go. The pieces of a reply that
+  is being written may go too, once 32 MiB wait.
 - **When a line is lost** or cannot be read, the tab says so and the turn goes on; it is over when the
   session says that it is idle or begins another.
 - A message of the owner's has one ID everywhere: in the app, in what Claude Code repeats and in its

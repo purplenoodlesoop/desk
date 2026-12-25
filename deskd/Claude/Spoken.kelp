@@ -2,7 +2,7 @@
 /// `getSessionMessages`.
 
 import Border.Conversations (Kept)
-import Border.Message (Message)
+import Border.Message (Block, Message, Prompt, Reply, ToolUseId)
 import Claude.Messages
 import Claude.Queued
 import Claude.Rows (Row)
@@ -18,6 +18,27 @@ Array<Kept> messages(Array<Json> file) {
   match Thread.of(rows) {
     None -> [],
     Some(thread) -> Queued.taken(file, rows, thread).filter(_isShown).map(_kept)
+  }
+}
+
+/// What the file of a subagent has of what its session says too. What it was asked is not among that.
+Array<Kept> below(Array<Json> file, ToolUseId use) {
+  Rows.placed(file)
+    .filter((row) -> Rows.isSpoken(row) && !Fields.isTrue(row.json, "isMeta"))
+    .map(_kept)
+    .filterMap((kept) -> match kept.message {
+      FromClaude(reply) ->
+        Some(Kept(...kept, message = FromClaude(Reply(...reply, parent = Some(use))))),
+      FromUser(prompt) if prompt.blocks.any(_isResult) ->
+        Some(Kept(...kept, message = FromUser(Prompt(...prompt, parent = Some(use))))),
+      FromUser(_) -> None
+    })
+}
+
+Bool _isResult(Block block) {
+  match block {
+    ToolResult(...) -> True,
+    else -> False
   }
 }
 
