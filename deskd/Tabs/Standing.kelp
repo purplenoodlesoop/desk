@@ -17,7 +17,12 @@ type Standing(
   /// Those that run, and those that have ended in this turn.
   Array<Run> runs,
   /// None when no turn runs.
-  Option<Liveness> liveness
+  Option<Liveness> liveness,
+  /// What it told when the turn began.
+  Option<String> model,
+  Option<String> effort,
+  String mode,
+  Array<String> commands
 )
 
 /// The subagents among them, whose messages Claude Code keeps in files of their own.

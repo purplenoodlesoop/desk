@@ -756,6 +756,11 @@ _standsAgain[State<ClaudeTab>](Standing standing) {
     behind = standing.behind,
     runs = standing.runs,
     liveness = if tab.isWorking { _or(standing.liveness, tab.liveness) } else { None },
+    hasBegun = tab.isWorking && standing.liveness != None,
+    running = standing.model,
+    seenEffort = standing.effort,
+    mode = standing.mode,
+    commands = standing.commands,
     standing = Some(standing)
   ))
 }
@@ -1501,7 +1506,16 @@ Option<Standing> _standing(ClaudeTab tab) {
   if !tab.isWorking && tab.behind.isEmpty() && tab.background.isEmpty() && runs.isEmpty() {
     None
   } else {
-    Some(Standing(background = tab.background, behind = tab.behind, runs, liveness = tab.liveness))
+    Some(Standing(
+      background = tab.background,
+      behind = tab.behind,
+      runs,
+      liveness = tab.liveness,
+      model = tab.running,
+      effort = tab.seenEffort,
+      mode = tab.mode,
+      commands = tab.commands
+    ))
   }
 }
 

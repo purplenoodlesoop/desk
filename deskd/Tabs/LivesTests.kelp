@@ -551,8 +551,12 @@ aLongTurnIsLetGoInParts[Test]() {
   Test.assert(life._isWorking())
   Test.assert(heard - from < 12)
   // The next deskd knows since when it runs.
-  since = (World world) -> world.state().liveness.flatMap((live) -> live.turnStartedAt)
-  Test.assertEqual(since(life.world), since(life._takenUp(from, heard, life._remembered())))
+  shown = (World world) -> {
+    state = world.state()
+    since = state.liveness.flatMap((live) -> live.turnStartedAt)
+    (since, state.permissionMode, state.slashCommands)
+  }
+  Test.assertEqual(shown(life.world), shown(life._takenUp(from, heard, life._remembered())))
 }
 
 twoTurnsHeardAgainKeepTheirWordsAndTheirLengths[Test]() {

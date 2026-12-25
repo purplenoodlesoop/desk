@@ -238,9 +238,14 @@ World hears(World world, Array<Said> said) {
 }
 
 Said began(Option<String> apiKeySource, String model) {
-  Began(
-    Beginning(apiKeySource, model, mode = "default", effort = None, commands = [], servers = [])
-  )
+  Began(Beginning(
+    apiKeySource,
+    model,
+    mode = "default",
+    effort = None,
+    commands = ["compact"],
+    servers = []
+  ))
 }
 
 Said ended(TurnResult result) {

@@ -742,9 +742,9 @@ deskd starts none itself but waits ten seconds for it.
   in Claude Code's file, however much of it the file has, and of what follows from it only what
   still counts is told: the last cost, the last of each limit, one end of a turn.
 - **What the file has is let go**, so that the process that holds a session stays small: at the end of
-  each turn, and in a long one up to a message that is 20 seconds old. What no file
-  has, that is what runs behind, the agents of the turn and since when it runs, deskd keeps in
-  `ties.json` before. What those agents have said the next deskd reads from their own files. While
+  each turn, and in a long one up to a message that is 20 seconds old. What no file has deskd keeps in
+  `ties.json` before: what runs behind, the agents of the turn, since when it runs and what it told at
+  its beginning. What those agents have said the next deskd reads from their own files. While
   a question waits nothing from there on is let go. The pieces of a reply that is being written may go
   too, once 32 MiB wait.
 - **Another agent is not asked where it is**, since its protocol has no such question. So deskd remembers
