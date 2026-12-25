@@ -1,13 +1,19 @@
 /* Where the two are meant to differ, by the story and the path of what is told.
    Whatever is not here has to be the same. */
 
-export type Meant = { readonly why: string; readonly story: RegExp; readonly path: RegExp };
+export type Meant = { readonly why: string; readonly story: RegExp; readonly path: RegExp; /** The call, where it is only there. */ readonly call?: string };
 
 export const meant: readonly Meant[] = [
   {
     why: "a session that is held over a restart still knows its context, its servers and its tasks, and has no need to start again when it is looked at",
     story: /^(?:lives|rest)$/u,
     path: /^\.(?:events\.last\.claudeState [^.]+|(?:events\.last\.claudeState [^.]+|answer\.body\.state)\.(?:context|mcpServers|tasks))$/u,
+  },
+  {
+    why: "a session with something that runs behind is heard again from its beginning, and tells of it",
+    story: /^rest$/u,
+    path: /^\.events\.(?:others\.\d+|last\.claudeState [^.]+\.(?:background|runs|slashCommands))$/u,
+    call: "start",
   },
   {
     why: "an agent's words of the last second are kept at the stop, and that the tab is kept is told by the next deskd",

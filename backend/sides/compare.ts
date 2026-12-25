@@ -51,9 +51,9 @@ const [, , story = "", first, second] = process.argv;
 const [old, now] = [read(first), read(second)];
 const counted = new Map<string, number>();
 
-const isMeant = (difference: string): boolean => {
+const isMeant = (difference: string, call: unknown): boolean => {
   const path = difference.trimStart().split("\n")[0] ?? "";
-  const found = meant.find((each) => each.story.test(story) && each.path.test(path));
+  const found = meant.find((each) => each.story.test(story) && each.path.test(path) && (each.call === undefined || each.call === call));
   if (found !== undefined) {
     counted.set(found.why, (counted.get(found.why) ?? 0) + 1);
   }
@@ -115,7 +115,7 @@ settle(old, now);
 settle(now, old);
 
 const told = old.flatMap((step, at) => {
-  const found = differences(step, now[at], "").filter((difference) => !isMeant(difference));
+  const found = differences(step, now[at], "").filter((difference) => !isMeant(difference, step["call"]));
   return found.length === 0 ? [] : [`${String(at)} ${String(step["call"] ?? "start")} ${JSON.stringify(step["with"] ?? {}).slice(0, 120)}`, ...found];
 });
 for (const [why, count] of counted) {

@@ -47,7 +47,9 @@ Duration owners = Time.hours(1)
   idle = tabs
     .filter((tab) -> tab.isIdle && (tab.isPrograms || tab.isFree))
     .map((tab) -> (tab, before.get(tab.id).getOr(now)))
-  isOver = (Doing tab, Instant since) -> (tab.isPrograms && tab.isHidden) || since.add(if tab.isPrograms { _programs } else { owners }) <= now
+  isOver = (Doing tab, Instant since) ->
+    (tab.isPrograms && tab.isHidden) ||
+    since.add(if tab.isPrograms { _programs } else { owners }) <= now
   (
     idle.filter(((tab, since)) -> isOver(tab, since)).map(((tab, _)) -> tab.id),
     Map.fromArray(
@@ -83,13 +85,8 @@ UpdateStep update(String running, Option<String> installed, Bool isReady) {
   }
 }
 
-Doing _doing = Doing(
-  id = TabId("t"),
-  isPrograms = True,
-  isHidden = False,
-  isIdle = True,
-  isFree = False
-)
+Doing _doing =
+  Doing(id = TabId("t"), isPrograms = True, isHidden = False, isIdle = True, isFree = False)
 
 Instant _at(Int minutes) {
   Time.fromUnix(1_797_206_400).add(Time.minutes(minutes))

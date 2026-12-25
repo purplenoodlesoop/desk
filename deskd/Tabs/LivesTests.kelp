@@ -288,17 +288,13 @@ _Life _on(_Life life, _Event event) {
       cost = Some(Float.fromInt(life.heard.length()))
       end = TurnEnd(result = Border.Done, took = Time.milliseconds(5), cost, queued = 0)
       pausing = Pausing(timers = Some(life.timers), tasks = Some(life.behind.map(TaskId)))
-      _Life(...life, isFinished = True)
-        ._says(pausing, None)
-        ._says(TurnEnded(end), None)
-        ._repeats()
+      _Life(...life, isFinished = True)._says(pausing, None)._says(TurnEnded(end), None)._repeats()
     },
     _TurnIsCut if isWorking -> {
       result = Border.CutOff(how = "error_during_execution", errors = [])
       end = TurnEnd(result, took = Time.milliseconds(5), cost = None, queued = 0)
-      withdrawn = life.world.tab.openQuestions().fold(life, (before, id) ->
-        before._says(Withdrawn(id), None)
-      )
+      withdrawn =
+        life.world.tab.openQuestions().fold(life, (before, id) -> before._says(Withdrawn(id), None))
       _Life(...withdrawn, tools = [])._says(TurnEnded(end), None)._repeats()
     },
     else -> life

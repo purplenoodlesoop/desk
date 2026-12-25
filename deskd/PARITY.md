@@ -19,6 +19,8 @@ own below, "Outside".
 - When a line of Claude Code's is lost or cannot be read in a turn, the tab says so, and the turn goes
   on. If its end was lost, the turn is over when the session says that it is idle or begins another. The
   Agent SDK has no such case.
+- The owner's sessions of Claude rest after an hour when nothing may call them (SPEC.md, *Sessions at
+  rest*); the old ones never do.
 - A question waits no longer when the tool that it was about has its result.
 - A message of `agents.json` that is wrong is named in other words in the log.
 - A database that is older than migration 0007 is refused with a line that says what is missing.
@@ -192,7 +194,7 @@ own below, "Outside".
 
 ### The desk, the host and the API
 
-A story is one of `backend/sides`, lived by both backends and compared: `day`, `kinds`, `lives`, `cut`,
+A story is one of `backend/sides`, lived by both backends and compared: `day`, `kinds`, `lives`, `cut`, `rest`,
 `handing`, `agents` and random ones, in the check `deskd-sides`.
 
 | File | Behaviour | Here | Test |
@@ -217,7 +219,7 @@ A story is one of `backend/sides`, lived by both backends and compared: `day`, `
 | `host/auth-status.ts`, `run.ts` | other programs, with their time and their output limited | `Host.Machine`, `Host.Programs` | `Host.Programs`, `day` |
 | `host/login-env.ts`, `session-env.ts` | the login shell's variables, and the host's | `Host.Login`, `Host.Given` | `Host.Login`, `Host.Given` |
 | `host/models.ts` | what is offered, the last 20 that were typed, one probe for all who ask | `Status.Models`, `Engine.ForClaude` | `aTabIsOfferedEachModelOnce`, `theLastTwentyModelsThatWereTypedAreRemembered`, `day`; that many who ask share one probe: no test |
-| `host/rest.ts`, `update.ts` | which sessions rest, when deskd may stop, a newer one | `Engine.Rest`, `Main` | `Engine.Rest`, `handing` |
+| `host/rest.ts`, `update.ts` | which sessions rest, when deskd may stop, a newer one | `Engine.Rest`, `Tabs.Ties`, `Main` | `Engine.Rest`, `Tabs.LivesTests.noSessionRestsThatSomethingMayCall`, `rest`, `handing` |
 | `host/agent-updates.ts` | the daily updates | `Host.Updates` | `Host.Updates`; what a tool says to its standard error is not read for its version |
 | `host/images.ts` | pictures by their SHA-256 | `Host.Pictures` | `Host.Pictures`, `day`, `lives` |
 | `host/files.ts` | files that are sent, pasted texts | `Host.Files` | `Host.Files` |
@@ -308,7 +310,7 @@ A story is one of `backend/sides`, lived by both backends and compared: `day`, `
 | `queue.test.ts` | queued messages are sent exactly once each, in the order shown, as turns end | `Tabs.ClaudeTabTests.queuedMessagesAreSentInTheirOrder` |
 | `rest.test.ts` | a program's idle session keeps its process for a while, and a hidden one's stops at once | `Engine.Rest.aProgramsIdleSessionRestsAfterAWhileAndAHiddenOneAtOnce` |
 | `rest.test.ts` | a session that worked in between starts its rest anew | `Engine.Rest.oneThatWorkedInBetweenBeginsItsRestAnew` |
-| `rest.test.ts` | neither the owner's session nor one at work is ever stopped | `Engine.Rest.neitherTheOwnersNorOneAtWorkEverRests` |
+| `rest.test.ts` | neither the owner's session nor one at work is ever stopped | one at work: `Engine.Rest.noneThatIsAtWorkRestsAndNoneOfTheOwnersThatMayBeCalled`; the owner's rest now |
 | `restart.test.ts` | a turn cut by deskd's stop carries on at the next start, a Claude tab's and an agent's, though the sign-in ... | `Tabs.ClaudeTabTests.aCutTurnIsToldToCarryOn`, `Tabs.AgentTabTests.aTurnThatWasCutCarriesOn`; the whole of deskd: the story `cut`, for Claude |
 | `runs.test.ts` | a subagent is one run whatever order its reports arrive in | `Conversation.RunsTests.aSubagentIsOneRunInWhateverOrderItIsToldOf` |
 | `runs.test.ts` | a subagent's foreground command is its current tool, not a run of its own | `Conversation.RunsTests.aCommandThatASubagentWaitsForIsNoRunOfItsOwn` |

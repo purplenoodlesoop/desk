@@ -166,13 +166,8 @@ whatWaitsIsSentWhenTheLastLimitHasReset[Test, Async]() {
 
 aCostThatIsToldBeforeTheLimitsAreKnownIsOfTheWeekThatWasCounted[Test, Async]() {
   week = "2026-12-19T22:00:00.000Z"
-  before = Spend.record(
-    Spend.record(Empty.empty(), _waiter, 1.0, False, week),
-    _hearer,
-    1.0,
-    False,
-    week
-  )
+  before =
+    Spend.record(Spend.record(Empty.empty(), _waiter, 1.0, False, week), _hearer, 1.0, False, week)
   after = _deciding(() -> {
     State.update((desk) -> Desk(...desk, stored = Stored(...desk.stored, spends = before)))
     workspace = Desk.workspace()

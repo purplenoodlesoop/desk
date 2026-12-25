@@ -113,7 +113,13 @@ type Work =
 type Deciding = [State<Desk>, Store, Bus, Journal, Clock, Random, Async]
 
 /// As the database has it. No tab has a session yet.
-Desk new[Async](Given given, Stored stored, Set<TabId> kept, Array<String> typed, Map<TabId, Remembered> ties) {
+Desk new[Async](
+  Given given,
+  Stored stored,
+  Set<TabId> kept,
+  Array<String> typed,
+  Map<TabId, Remembered> ties
+) {
   (turn, listing) = (Chan.make(1), Chan.make(1))
   turn.send(())
   listing.send(())

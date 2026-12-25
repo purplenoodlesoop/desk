@@ -925,10 +925,12 @@ Ties _spoken(Array<Kept> kept) {
 
 // The names by which Claude writes to the agents inside its own session.
 Set<String> _ownAgents(ClaudeTab tab) {
-  named = tab.transcript.inputs.toArray().filterMap(((use, input)) -> {
-    isAgent = tab.transcript.call(use).any((call) -> Outcome.startsAgent(call.name))
-    if isAgent { Fields.text(input, "name") } else { None }
-  })
+  named = tab.transcript.inputs
+    .toArray()
+    .filterMap(((use, input)) -> {
+      isAgent = tab.transcript.call(use).any((call) -> Outcome.startsAgent(call.name))
+      if isAgent { Fields.text(input, "name") } else { None }
+    })
   Set.fromArray(runs(tab) ++ named)
 }
 
@@ -1466,8 +1468,7 @@ _hear[_Working](Said said) {
     },
     TaskProgressed(progress) -> _changeRuns((runs) -> Runs.progressed(runs, progress)),
     TaskChanged(change) -> {
-      isOver =
-        change.status.any((status) -> ["completed", "failed", "killed"].contains(status))
+      isOver = change.status.any((status) -> ["completed", "failed", "killed"].contains(status))
       if isOver { _tie((ties) -> ties.ended(change.id)) }
       _changeRuns((runs) -> Runs.changed(runs, change, now))
     },

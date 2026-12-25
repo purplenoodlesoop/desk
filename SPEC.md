@@ -769,6 +769,31 @@ deskd starts none itself but waits ten seconds for it.
 - An account that Claude Code does not tell of in full, a new way of signing in or a missing fact, is
   refused: nothing is said to a session before the gate has admitted it, also to one that was held.
 
+### Sessions at rest
+
+A session of the owner's that has had nothing to do for **an hour** gives up its process (about
+130 MB). Nothing in the app says so, since nothing is lost: the conversation stays, and the next message,
+or looking at the tab, starts it again as it was. In the one in TypeScript the owner's sessions never rest.
+
+It keeps its process as long as anything but the owner may call it:
+
+- a turn, a queued message or a question that waits;
+- a command, a subagent or any other task in the background;
+- a timer that it has set itself (a wake-up, a scheduled prompt, a loop), or a goal: they fire only while
+  the process runs, and what comes due meanwhile is not made up for;
+- another session: one that has once written to another session or heard from one stays, since its
+  inbox ends with its process. The same holds for messages of a service.
+
+Claude Code tells of timers and tasks when it finishes a turn, to the hook by which desk also learns the
+effort. **What it does not tell keeps the session awake**: after a turn that was interrupted or failed until
+one has ended by itself, and in a conversation that somebody else went on with, in a terminal, until it has
+had a turn here. deskd remembers what it was told in `ties.json`, with the last message of the conversation
+at that time, so that a restart forgets nothing. A session that only knows of others is not among these: who
+writes to one at rest for the first time does not find it in their list.
+
+A program's session rests after ten minutes, or at once when it is hidden, as *Labeled sessions* says. An
+agent of another maker does not say whether anything may call it, so the owner's tabs of these never rest.
+
 desk.app replaces itself with a newly installed one the same way: when nobody is
 at the Mac (the screen is locked, or nothing was touched for ten minutes) it
 relaunches, in front if it was in front, behind the other apps if not, and in
