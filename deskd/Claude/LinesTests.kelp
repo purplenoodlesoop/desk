@@ -1,0 +1,314 @@
+// The lines have the form of real ones, and invented content.
+
+import Border.Claude as Border (Answer, Beginning, ConversationId, McpServer, Question, QuestionId, RateLimit, Said, Saying, TaskId, TaskUse, TurnEnd)
+import Border.Message (Block, Origin, Prompt, Reply, ToolUseId, Voice)
+import Claude.Lines (Incoming, RequestId)
+import Std.Bytes (Bytes)
+import Std.Json (Json)
+import Std.Map
+import Std.String
+import Std.Test
+import Std.Time (Instant)
+
+Incoming _read(String line) {
+  Lines.read(Bytes.fromString(line))
+}
+
+Said _said(String line) {
+  match _read(line) {
+    Says(said, ...) -> said,
+    else other -> Garbled(why = "it means ${other}")
+  }
+}
+
+Instant _at(String text) {
+  Time.parse(text).getOr(Time.fromUnix(0))
+}
+
+theBeginningOfATurnIsRead[Test]() {
+  Test.assertEqual(
+    Says(
+      conversation = Some(ConversationId("c1")),
+      said = Began(Beginning(
+        apiKeySource = Some("none"),
+        model = "claude-test",
+        mode = "auto",
+        effort = Some("high"),
+        commands = ["cost", "compact"],
+        servers = [McpServer(name = "docs", status = "needs-auth", error = None)]
+      ))
+    ),
+    _read(
+      "{\"type\":\"system\",\"subtype\":\"init\",\"session_id\":\"c1\",\"apiKeySource\":\"none\"," ++
+        "\"model\":\"claude-test\",\"permissionMode\":\"auto\",\"effort\":\"high\"," ++
+        "\"slash_commands\":[\"cost\",\"compact\"],\"tools\":[\"Bash\"]," ++
+        "\"mcp_servers\":[{\"name\":\"docs\",\"status\":\"needs-auth\"}],\"later\":{\"x\":1}}"
+    )
+  )
+}
+
+aReplyHasItsBlocksInTheirPlaces[Test]() {
+  Test.assertEqual(
+    Replied(Reply(
+      uuid = "u1",
+      parent = Some(ToolUseId("t0")),
+      message = Some("m1"),
+      model = Some("claude-test"),
+      blocks = [
+        Thinking("Hm"),
+        OtherBlock(kind = "redacted_thinking"),
+        Text("Hello"),
+        ToolUse(id = ToolUseId("t1"), name = "Bash", input = JsonObject(Empty.empty()))
+      ],
+      error = None
+    )),
+    _said(
+      "{\"type\":\"assistant\",\"uuid\":\"u1\",\"parent_tool_use_id\":\"t0\",\"message\":{\"id\":" ++
+        "\"m1\",\"model\":\"claude-test\",\"content\":[{\"type\":\"thinking\",\"thinking\":\"Hm\"}," ++
+        "{\"type\":\"redacted_thinking\",\"data\":\"x\"},{\"type\":\"text\",\"text\":\"Hello\"}," ++
+        "{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"Bash\",\"input\":{}}]}}"
+    )
+  )
+}
+
+whatAToolGaveBackIsText[Test]() {
+  Test.assertEqual(
+    Prompted(Prompt(
+      uuid = Some("u2"),
+      parent = None,
+      blocks = [
+        ToolResult(id = ToolUseId("t1"), text = "one\n[image]", isError = True),
+        ToolResult(id = ToolUseId("t2"), text = "", isError = False),
+        Image(mediaType = "image/png", bytes = Bytes.fromArray([1, 2])),
+        OtherBlock(kind = "image")
+      ],
+      outcome = Some(JsonObject(Empty.empty())),
+      voice = Voice(
+        origin = Some(Origin(
+          kind = "peer",
+          run = Some("r"),
+          body = Some("b"),
+          isHandback = True,
+          report = Some("all")
+        )),
+        isHidden = True,
+        isSummary = False
+      )
+    )),
+    _said(
+      "{\"type\":\"user\",\"uuid\":\"u2\",\"parent_tool_use_id\":null,\"isSynthetic\":true," ++
+        "\"origin\":{\"kind\":\"peer\",\"runId\":\"r\",\"body\":\"b\",\"handback\":true," ++
+        "\"handbackReportText\":\"all\"},\"tool_use_result\":{},\"message\":{\"content\":[" ++
+        "{\"type\":\"tool_result\",\"tool_use_id\":\"t1\",\"is_error\":true,\"content\":" ++
+        "[{\"type\":\"text\",\"text\":\"one\"},{\"type\":\"image\"}]}," ++
+        "{\"type\":\"tool_result\",\"tool_use_id\":\"t2\"}," ++
+        "{\"type\":\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\"," ++
+        "\"data\":\"AQI=\"}},{\"type\":\"image\",\"source\":{\"type\":\"url\"}}]}}"
+    )
+  )
+}
+
+aReplyIsHeardWhileItIsWritten[Test]() {
+  event = (String one) ->
+    _said("{\"type\":\"stream_event\",\"parent_tool_use_id\":null,\"event\":${one}}")
+  written = (Border.Written one) -> Writing(parent = None, written = one)
+  Test.assertEqual(
+    written(Border.MessageBegan(message = "m1")),
+    event("{\"type\":\"message_start\",\"message\":{\"id\":\"m1\"}}")
+  )
+  Test.assertEqual(
+    written(Border.BlockBegan(index = 1, block = Border.WritesToolUse(name = "Bash"))),
+    event(
+      "{\"type\":\"content_block_start\",\"index\":1,\"content_block\":" ++
+        "{\"type\":\"tool_use\",\"name\":\"Bash\"}}"
+    )
+  )
+  Test.assertEqual(
+    written(Border.TextCame(index = 0, text = "He")),
+    event(
+      "{\"type\":\"content_block_delta\",\"index\":0,\"delta\":" ++
+        "{\"type\":\"text_delta\",\"text\":\"He\"}}"
+    )
+  )
+  Test.assertEqual(
+    written(Border.TokensCounted(12)),
+    event("{\"type\":\"message_delta\",\"usage\":{\"output_tokens\":12}}")
+  )
+}
+
+aTurnEndsInOneOfThreeWays[Test]() {
+  end = (String fields) -> _said("{\"type\":\"result\",\"duration_ms\":1500,${fields}}")
+  ended =
+    TurnEnd(result = Border.Done, took = Time.milliseconds(1500), cost = Some(0.5), queued = 2)
+  Test.assertEqual(
+    TurnEnded(ended),
+    end("\"subtype\":\"success\",\"is_error\":false,\"total_cost_usd\":0.5,\"queued_turn_count\":2")
+  )
+  Test.assertEqual(
+    TurnEnded(
+      TurnEnd(...ended, result = Border.Failed(text = "Too long"), cost = None, queued = 0)
+    ),
+    end("\"subtype\":\"success\",\"is_error\":true,\"result\":\"Too long\"")
+  )
+  Test.assertEqual(
+    TurnEnded(TurnEnd(
+      ...ended,
+      result = Border.CutOff(how = "error_max_turns", errors = ["a"]),
+      cost = None,
+      queued = 0
+    )),
+    end("\"subtype\":\"error_max_turns\",\"errors\":[\"a\",\"\"],\"queued_turn_count\":2")
+  )
+}
+
+limitsHaveTheirTimesInSecondsOrLess[Test]() {
+  read = (String time) -> _said(
+    "{\"type\":\"rate_limit_event\",\"rate_limit_info\":{\"status\":" ++
+      "\"allowed_warning\",\"rateLimitType\":\"five_hour\",\"utilization\":0.9," ++
+      "\"isUsingOverage\":true,\"resetsAt\":${time}}}"
+  )
+  expected = RateLimited(RateLimit(
+    status = "allowed_warning",
+    kind = Some("five_hour"),
+    resetsAt = Some(_at("2027-01-15T08:00:00Z")),
+    overageResetsAt = None,
+    used = Some(0.9),
+    isOverage = True
+  ))
+  Test.assertEqual([expected, expected], ["1800000000", "1800000000000"].map(read))
+}
+
+whatRunsInTheBackgroundIsRead[Test]() {
+  Test.assertEqual(
+    TaskEnded(Border.TaskEnd(
+      uuid = "u3",
+      id = TaskId("b1"),
+      run = Some("r1"),
+      toolUse = Some(ToolUseId("t1")),
+      status = "completed",
+      outputFile = "/tmp/b1",
+      summary = "Built",
+      isReport = True,
+      use = Some(TaskUse(tokens = 5, toolUses = 2)),
+      isAmbient = False,
+      isSilent = True
+    )),
+    _said(
+      "{\"type\":\"system\",\"subtype\":\"task_notification\",\"uuid\":\"u3\",\"task_id\":\"b1\"," ++
+        "\"run_id\":\"r1\",\"tool_use_id\":\"t1\",\"status\":\"completed\",\"output_file\":" ++
+        "\"/tmp/b1\",\"summary\":\"Built\",\"summary_is_report\":true,\"skip_transcript\":true," ++
+        "\"usage\":{\"total_tokens\":5,\"tool_uses\":2,\"duration_ms\":9}}"
+    )
+  )
+}
+
+whatIsNotKnownIsNoFailure[Test]() {
+  Test.assertEqual(
+    Unknown(kind = "system/brand_new", whole = JsonObject(Empty.empty())),
+    match _said("{\"type\":\"system\",\"subtype\":\"brand_new\"}") {
+      Unknown(kind, ...) -> Unknown(kind, whole = JsonObject(Empty.empty())),
+      else other -> other
+    }
+  )
+  Test.assertEqual(MeansNothing, _read("{\"type\":\"keep_alive\"}"))
+  isGarbled = (String line) -> match _said(line) {
+    Garbled(...) -> True,
+    else -> False
+  }
+  Test.assertEqual([True, True], ["Warning: x", "{\"type\":\"assis"].map(isGarbled))
+}
+
+// Whatever a line holds, reading it gives something.
+anyValueCanBeRead[Test]() {
+  Test.forAll(((String, String) sample) -> {
+    (kind, text) = sample
+    line = Json.encode(JsonObject(Map.fromArray([
+      ("type", JsonString(kind)),
+      ("message", JsonString(text)),
+      ("event", JsonArray([JsonString(text)]))
+    ])))
+    Test.assert(match _read(line) {
+      Says(said = Garbled(...), ...) -> False,
+      else -> True
+    })
+  })
+}
+
+aQuestionIsForAToolAndItsAnswerNamesTheUse[Test]() {
+  Test.assertEqual(
+    AsksForTool(Question(
+      id = QuestionId("q1"),
+      tool = "Bash",
+      input = JsonString("x"),
+      toolUse = ToolUseId("t1"),
+      title = Some("Run it?")
+    )),
+    _read(
+      "{\"type\":\"control_request\",\"request_id\":\"q1\",\"request\":{\"subtype\":" ++
+        "\"can_use_tool\",\"tool_name\":\"Bash\",\"input\":\"x\",\"tool_use_id\":\"t1\"," ++
+        "\"title\":\"Run it?\"}}"
+    )
+  )
+  written = (Answer answer) -> Json.encode(Lines.answer(QuestionId("q1"), ToolUseId("t1"), answer))
+  Test.assertEqual(
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"q1\"," ++
+      "\"response\":{\"behavior\":\"allow\",\"updatedInput\":\"y\",\"toolUseID\":\"t1\"}}}",
+    written(Allow(input = JsonString("y")))
+  )
+  Test.assertEqual(
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"q1\"," ++
+      "\"response\":{\"behavior\":\"deny\",\"message\":\"No.\",\"toolUseID\":\"t1\"}}}",
+    written(Deny(message = "No."))
+  )
+}
+
+whatDeskHasNoPartInIsAnsweredAsTheSdkDoes[Test]() {
+  answered = (String request) ->
+    match _read("{\"type\":\"control_request\",\"request_id\":\"r\",\"request\":${request}}") {
+      AsksInVain(answer) -> answer.map(Json.encode),
+      else other -> Some("${other}")
+    }
+  Test.assertEqual(
+    Some(
+      "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":\"r\"," ++
+        "\"error\":\"Unsupported control request subtype: fly\"," ++
+        "\"error_code\":\"unsupported_request\"}}"
+    ),
+    answered("{\"subtype\":\"fly\"}")
+  )
+  Test.assertEqual(
+    Some(
+      "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":" ++
+        "\"r\",\"response\":{\"action\":\"decline\"}}}"
+    ),
+    answered("{\"subtype\":\"elicitation\"}")
+  )
+  // Another host may answer it.
+  Test.assertEqual(None, answered("{\"subtype\":\"request_user_dialog\"}"))
+}
+
+theHookTellsTheEffort[Test]() {
+  Test.assertEqual(
+    TellsEffort(request = RequestId("r"), effort = Some("max")),
+    _read(
+      "{\"type\":\"control_request\",\"request_id\":\"r\",\"request\":{\"subtype\":" ++
+        "\"hook_callback\",\"callback_id\":\"hook_0\",\"input\":{\"effort\":{\"level\":\"max\"}}}}"
+    )
+  )
+}
+
+aMessageHasItsPicturesFirst[Test]() {
+  saying = Saying(
+    uuid = "u",
+    text = "Look",
+    pictures = [Border.Picture(mediaType = "image/png", bytes = Bytes.fromArray([1, 2]))],
+    turn = Border.Now
+  )
+  Test.assertEqual(
+    "{\"type\":\"user\",\"uuid\":\"u\",\"priority\":\"now\",\"origin\":{\"kind\":\"human\"}," ++
+      "\"parent_tool_use_id\":null,\"message\":{\"role\":\"user\",\"content\":[{\"type\":" ++
+      "\"image\",\"source\":{\"type\":\"base64\",\"media_type\":\"image/png\",\"data\":" ++
+      "\"AQI=\"}},{\"type\":\"text\",\"text\":\"Look\"}]}}",
+    Json.encode(Lines.message(saying))
+  )
+}

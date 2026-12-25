@@ -5,17 +5,15 @@
 
 import Border.Claude as Border (Account, Claude, ClaudeError, ContextUse, Effort, Heard, Limit, LimitKind, Mark, Model, Opened, Opening, Question, QuestionId, Said, Session)
 import Border.Message (ToolUseId)
-import Border.Tab (TabId)
 import Claude.Launch
 import Claude.Lines (Incoming, RequestId)
+import Claude.Ways (Ways)
 import Conversation.Fields
-import Desk.V1.Holder as Wire (ListProgramsRequest, ReleaseProgramRequest)
 import Holder.Lines as Holding (End)
-import Holder.Programs (Programs)
+import Holder.Programs
 import Holder.Reach (Reach, Starter)
 import Holder.Talk (Asked, Talk)
 import Journal (Journal)
-import Lib.Rpc (RpcError)
 import Std.Bytes (Bytes)
 import Std.Chan (Chan)
 import Std.Json (Json)
@@ -44,7 +42,7 @@ type _Sessions(
   Map<Session, _Open> open
 )
 
-type _Speaking = [Go, Async, Clock, Journal, Starter, Programs, State<_Sessions>]
+type _Speaking = [Async, Clock, Ways, State<_Sessions>]
 
 /// Tells all that the sessions say. When the action ends the sessions of tabs stay held, and what was
 /// said to them last still arrives, in a second at most. Probes end with it.
@@ -53,15 +51,23 @@ a run[Go, Async, Clock, Journal, Starter, r](
   fn[Go, Async, Clock, Journal, Starter, r](Session, Heard) tell,
   a fn[Claude, Go, Async, Clock, Journal, Starter, r]() action
 ) {
+  with Ways.run(reach)
+  speaking(tell, action)
+}
+
+/// `run`, whatever the processes are.
+a speaking[Async, Clock, Ways, r](
+  fn[Async, Clock, Ways, r](Session, Heard) tell,
+  a fn[Claude, Async, Clock, Ways, r]() action
+) {
   none = _Sessions(
     prefix = "${Time.fromUnix(0).elapsed(Clock.now()).toNanoseconds()}",
     last = 0,
     open = Empty.empty()
   )
-  with Programs.run()
   (result, _) = runState(none, () -> Task.scope(() -> finally(_leaveAll, () -> match action() {
-    Claude.held() -> Ok(_held(reach)),
-    Claude.open(session, opening) -> _open(reach, session, opening, tell),
+    Claude.held() -> Ok(Ways.held()),
+    Claude.open(session, opening) -> _open(session, opening, tell),
     Claude.say(session, saying) -> _write(session, Lines.message(saying)),
     Claude.answer(session, question, answer) -> _reply(session, question, answer),
     Claude.interrupt(session) -> _tellTo(session, "interrupt", []),
@@ -96,7 +102,7 @@ a run[Go, Async, Clock, Journal, Starter, r](
       _ask(session, "get_usage", [("skip_behaviors", JsonBool(True))]).map(_limits),
     Claude.done(session, Mark(number)) ->
       _find(session).forEach((open) -> open.talk.asks.send(IsDone(number))),
-    Claude.close(session) -> if _take(session, None) { _release(reach, session) }
+    Claude.close(session) -> if _take(session, None) { Ways.release(session) }
   })))
   result
 }
@@ -134,35 +140,6 @@ Bool _take[State<_Sessions>, Async](Session session, Option<Int> number) {
 
 _leaveAll[State<_Sessions>, Async]() {
   Map.keys(State.get().open).forEach((session) -> { _ = _take(session, None) })
-}
-
-String _nameOf(Session session) {
-  match session {
-    OfTab(TabId(tab)) -> tab,
-    Probe(name) -> "probe:${name}"
-  }
-}
-
-Array<TabId> _held[Go, Async](Reach reach) {
-  names = try(() ->
-    if reach.isThere() { reach.ask(Wire.holderListPrograms, ListProgramsRequest).names } else { [] }
-  )
-  names.toOption().getOr([]).map(TabId)
-}
-
-// At once, so that the next session of the name is a new one.
-_release[Go, Async, Programs, Journal](Reach reach, Session session) {
-  match session {
-    Probe(_) -> Programs.release(_nameOf(session)),
-    OfTab(TabId(tab)) -> {
-      Result<RpcError, Wire.ReleaseProgramResponse> released =
-        try(() -> reach.ask(Wire.holderReleaseProgram, ReleaseProgramRequest(name = tab)))
-      match released {
-        Ok(_) -> (),
-        Err(error) -> Journal.write("claude tab ${tab}: not ended: ${error.message}")
-      }
-    }
-  }
 }
 
 // What is asked
@@ -226,20 +203,13 @@ Result<ClaudeError, ()> _reply[State<_Sessions>, Async](
 // Whether the program was there, and the number of the last thing that it had said.
 type _Found = _New | _Was(Int last)
 
-Array<String> _expendable = ["{\"type\":\"stream_event\","]
-
 Result<ClaudeError, Opened> _open[_Speaking, r](
-  Reach reach,
   Session session,
   Opening opening,
-  fn[Clock, Journal, Starter, r](Session, Heard) tell
+  fn[Async, Clock, Ways, r](Session, Heard) tell
 ) {
-  program = Launch.program(session, opening)
-  talk = match session {
-    OfTab(_) -> Talk.far(reach, _nameOf(session), program, _expendable),
-    Probe(_) -> Talk.near(_nameOf(session), program, _expendable)
-  }
   _ = _take(session, None)
+  talk = Ways.to(session, Launch.program(session, opening))
   number = State.modify((_Sessions all) -> {
     number = all.last + 1
     open = _Open(number, talk, waiting = Empty.empty(), questions = Empty.empty())
@@ -249,7 +219,7 @@ Result<ClaudeError, Opened> _open[_Speaking, r](
   found = Chan.make(1)
   Task.start(() -> {
     hearing = _Hearing(session, number, first, found, before = None, early = [], errors = "")
-    _listen(reach, hearing, talk.news, tell)
+    _listen(hearing, talk.news, tell)
     found.close()
   })
   answer = Task.timeout(Time.seconds(660), () ->
@@ -257,7 +227,7 @@ Result<ClaudeError, Opened> _open[_Speaking, r](
   )
   match (answer, found.receive()) {
     // It ended while no deskd was there, so there is nothing to go on with.
-    (Some(Err(Gone(...))), Some(_Was(...))) -> _open(reach, session, opening, tell),
+    (Some(Err(Gone(...))), Some(_Was(...))) -> _open(session, opening, tell),
     (Some(Err(error)), _) -> Err(error),
     (Some(Ok(given)), was) if Fields.isTrue(given, "settings_applied") -> Ok(Opened(
       account = Fields.field(given, "account").map(_account),
@@ -269,13 +239,11 @@ Result<ClaudeError, Opened> _open[_Speaking, r](
     )),
     // Without the settings it could sign in to the Console, which is paid by use.
     (Some(Ok(_)), _) -> _ended(
-      reach,
       session,
       "Claude Code did not confirm the settings sent in the initialize request, so the session was " ++
         "ended and no further prompt was sent."
     ),
     (None, _) -> _ended(
-      reach,
       session,
       "Claude Code did not answer initialize, so the values sent in it could not be confirmed and " ++
         "the prompt was not sent. Start a new session."
@@ -283,8 +251,8 @@ Result<ClaudeError, Opened> _open[_Speaking, r](
   }
 }
 
-Result<ClaudeError, Opened> _ended[_Speaking](Reach reach, Session session, String why) {
-  if _take(session, None) { _release(reach, session) }
+Result<ClaudeError, Opened> _ended[_Speaking](Session session, String why) {
+  if _take(session, None) { Ways.release(session) }
   Err(Border.Refused(why))
 }
 
@@ -305,31 +273,30 @@ type _Hearing(
 )
 
 _listen[_Speaking, r](
-  Reach reach,
   _Hearing hearing,
   Chan<Result<String, Programs.News>> news,
-  fn[Clock, Journal, Starter, r](Session, Heard) tell
+  fn[Async, Clock, Ways, r](Session, Heard) tell
 ) {
   match news.receive() {
     Some(Ok(Programs.Joined(isFound, last, dropped))) -> {
       hearing.found.send(if isFound { _Was(last) } else { _New })
       lost = if dropped > 0 { [_heard(0, Border.Lost(lines = dropped))] } else { [] }
       before = if isFound { Some(last) } else { None }
-      _listen(reach, _Hearing(...hearing, before, early = lost), news, tell)
+      _listen(_Hearing(...hearing, before, early = lost), news, tell)
     },
     Some(Ok(Programs.Heard(number, said = Holding.Line(line)))) ->
-      _listen(reach, _hear(hearing, number, Lines.read(line), tell), news, tell),
+      _listen(_hear(hearing, number, Lines.read(line), tell), news, tell),
     Some(Ok(Programs.Heard(number, said = Holding.Complaint(bytes)))) -> {
       text = String.fromBytes(bytes).getOr("")
       errors = hearing.errors ++ text
       length = errors.length()
       kept = _Hearing(...hearing, errors = errors.slice(length - _mostErrors, length))
-      _listen(reach, _say(kept, _heard(number, Border.Complained(text)), tell), news, tell)
+      _listen(_say(kept, _heard(number, Border.Complained(text)), tell), news, tell)
     },
     Some(Ok(Programs.Heard(number, said = Holding.Over(end)))) ->
-      _over(reach, hearing, number, _why(end, hearing), tell),
-    Some(Err(why)) -> _over(reach, hearing, _afterAll, why, tell),
-    None -> _over(reach, hearing, _afterAll, "desk-shells ended it", tell)
+      _over(hearing, number, _why(end, hearing), tell),
+    Some(Err(why)) -> _over(hearing, _afterAll, why, tell),
+    None -> _over(hearing, _afterAll, "desk-shells ended it", tell)
   }
 }
 
@@ -353,14 +320,13 @@ String _why(End end, _Hearing hearing) {
 
 // The name is free before anybody hears of the end, so that a new session can take it.
 _over[_Speaking, r](
-  Reach reach,
   _Hearing hearing,
   Int number,
   String why,
-  fn[Clock, Journal, Starter, r](Session, Heard) tell
+  fn[Async, Clock, Ways, r](Session, Heard) tell
 ) {
   if _isCurrent(hearing.session, hearing.number) {
-    _release(reach, hearing.session)
+    Ways.release(hearing.session)
     isThere = _take(hearing.session, Some(hearing.number))
     // One that was found and has ended is opened anew.
     if isThere && hearing.before == None {
@@ -382,7 +348,7 @@ _Hearing _hear[_Speaking, r](
   _Hearing hearing,
   Int number,
   Incoming incoming,
-  fn[Clock, Journal, Starter, r](Session, Heard) tell
+  fn[Async, Clock, Ways, r](Session, Heard) tell
 ) {
   session = hearing.session
   isOld = hearing.before.any((last) -> number <= last)
@@ -440,8 +406,7 @@ _answered[State<_Sessions>, Async](Session session, RequestId request, _Answer a
 }
 
 // The first request is answered, with the questions that are open. All that was said before it was asked
-// is there now, and is told: at its end those questions, and a word that nothing else means, so that
-// its last mark is heard in any case. What came since then follows.
+// is there now, and is told: at its end those questions and `CaughtUp`. What came since then follows.
 _Hearing _caughtUp[State<_Sessions>, r](
   _Hearing hearing,
   Array<Question> open,
@@ -459,7 +424,7 @@ _Hearing _caughtUp[State<_Sessions>, r](
   } else {
     old = hearing.early.filter((heard) -> heard.mark <= Mark(last))
     new = hearing.early.filter((heard) -> heard.mark > Mark(last) && !isAgain(heard))
-    old ++ asked ++ [_heard(last, Border.Unknown(kind = "desk/caught_up", whole = JsonNull))] ++ new
+    old ++ asked ++ [_heard(last, Border.CaughtUp)] ++ new
   }
   all.fold(_Hearing(...hearing, before = None, early = []), (after, heard) ->
     _say(after, heard, tell)

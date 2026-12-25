@@ -1,5 +1,5 @@
-/// How Claude Code is started: its arguments, its variables and the first request, as the Agent SDK
-/// 0.3.346 makes them of desk's options.
+/// How Claude Code is started: its arguments, its variables and the first request. They are those that
+/// the Agent SDK 0.3.346 made of desk's options, but for the two variables by which it names itself.
 
 import Border.Claude (ConversationId, Effort, Mode, Opening, Session)
 import Conversation.Fields
@@ -53,11 +53,8 @@ Map<String, String> environment(Map<String, String> given) {
   reports = ["BUN_ENABLE_CRASH_REPORTING", "BUN_CRASH_REPORT_URL"]
   hasReports = reports.any((name) -> given.get(name).getOr("") != "")
   readsState = given.keys().any((name) -> name.toUpper() == "CLAUDE_CODE_SDK_READS_SESSION_STATE")
-  usual =
-    Map.fromArray([("CLAUDE_CODE_ENTRYPOINT", "sdk-ts"), ("CLAUDE_AGENT_SDK_VERSION", "0.3.346")])
   [
     given.filter((name, _) -> name != "NODE_OPTIONS" && name != "DEBUG"),
-    usual.filter((name, _) -> given.get(name).getOr("") == ""),
     if readsState { Empty.empty() } else { _one("CLAUDE_CODE_SDK_READS_SESSION_STATE", "1") },
     if hasReports { Empty.empty() } else { _one("BUN_ENABLE_CRASH_REPORTING", "0") },
     if isDebugging { _one("DEBUG", "1") } else { Empty.empty() },

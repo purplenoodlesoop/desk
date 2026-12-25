@@ -28,6 +28,9 @@ main[Go, Async]() {
   match Process.arguments() {
     ["ask", claude, folder, words] -> _with(folder, (heard) -> _asks(heard, claude, folder, words)),
     ["answer", claude, folder] -> _with(folder, (heard) -> _answers(heard, claude, folder)),
+    // Nothing is said: whether the session is there, for a trial by hand.
+    ["open", claude, folder] ->
+      _with(folder, (_) -> Process.print("found: ${_open(claude, folder, None).found}")),
     ["say", claude, folder, words] -> _with(folder, (heard) -> _says(heard, claude, folder, words)),
     else -> Process.printError("usage: claude-trial ask|say <claude> <folder> <words>, or answer")
   }
@@ -122,7 +125,7 @@ _answers[_Trying](Chan<Heard> heard, String claude, String folder) {
   opened = _open(claude, folder, None)
   _expect("the session was held", opened.found != None)
   before = _until(heard, [], (said) -> match said {
-    Border.Unknown(kind = "desk/caught_up", ...) -> True,
+    Border.CaughtUp -> True,
     else -> False
   })
   asked = File.read("${folder}/question")
@@ -143,7 +146,7 @@ _says[_Trying](Chan<Heard> heard, String claude, String folder, String words) {
   opened = _open(claude, folder, None)
   if opened.found != None {
     _ = _until(heard, [], (said) -> match said {
-      Border.Unknown(kind = "desk/caught_up", ...) -> True,
+      Border.CaughtUp -> True,
       else -> False
     })
   }
