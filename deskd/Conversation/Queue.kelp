@@ -1,5 +1,6 @@
 /// What waits to be said in a tab: the messages for the next turns, and what is not sent yet.
 
+import Refusal (Refusal)
 import Std.Array
 import Std.Set
 
@@ -36,3 +37,5 @@ Option<Queue> reorder(Queue queue, Array<MessageId> ids) {
   isWhole = ids.length() == queue.length() && Set.fromArray(ids).length() == ids.length()
   if isWhole { ids.traverse((id) -> queue.find((message) -> message.id == id)) } else { None }
 }
+
+Refusal wrongOrder = Invalid("The order must name every queued message exactly once")

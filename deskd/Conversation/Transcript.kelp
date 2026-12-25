@@ -347,8 +347,9 @@ Bool _opensTurn(Prompt prompt) {
 type _Turn(String opener, Instant start, Instant end)
 
 /// The conversation as Claude Code has kept it, where a message without a time is of `now`. It keeps no
-/// lengths of turns: one lasted from the message that opened it to the last reply in it.
-Transcript withHistory(Transcript transcript, Array<Kept> messages, Instant now) {
+/// lengths of turns: one lasted from the message that opened it to the last reply in it. The last one
+/// has none yet when it still goes on.
+Transcript withHistory(Transcript transcript, Array<Kept> messages, Bool isGoingOn, Instant now) {
   Option<_Turn> none = None
   (last, turn) = messages.fold((transcript, none), ((before, turn), kept) -> {
     at = kept.at.getOr(now)
@@ -372,7 +373,7 @@ Transcript withHistory(Transcript transcript, Array<Kept> messages, Instant now)
       }
     }
   })
-  last._closed(turn)
+  if isGoingOn { last } else { last._closed(turn) }
 }
 
 Transcript _closed(Transcript transcript, Option<_Turn> turn) {

@@ -80,7 +80,7 @@ Array<Kept> _history = [
 ]
 
 Transcript _of(Array<Kept> kept) {
-  Transcript.withHistory(Empty.empty(), kept, Time.fromUnix(0))
+  Transcript.withHistory(Empty.empty(), kept, False, Time.fromUnix(0))
 }
 
 inAHistoryOnlyTheOwnersWordsAreTheOwners[Test]() {

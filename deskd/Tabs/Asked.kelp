@@ -1,0 +1,99 @@
+/// What is asked of a tab with a session, and what is told of it. It is the same for Claude and for
+/// other agents.
+
+import Border.Claude (Model)
+import Border.Tab (TabId)
+import Conversation.Pages (Page)
+import Conversation.Queue (Attachment, Draft, MessageId, Queue)
+import Desk.V1.Claude as Wire (ClaudeTabState, Item)
+import Layout.Workspace (Session)
+import Refusal (Refusal)
+import Std.Map (Map)
+
+/// Whoever asked waits for the answer under this number.
+type CallId(Int)
+
+type Request =
+  | Send(String text, Array<Attachment> images, Bool isIntoTurn)
+  | EditQueued(MessageId id, String text)
+  | ReorderQueued(Array<MessageId>)
+  | DropQueued(MessageId)
+  /// Ends the turn.
+  | Interrupt
+  | Settle(String request, Decision decision)
+  | SetMode(String)
+  /// Empty is nobody's choice.
+  | SetModel(String)
+  | SetEffort(String)
+  | ListModels
+  | ReconnectServer(String)
+  | ToggleServer(String name, Bool isEnabled)
+  | SaveDraft(Draft)
+  /// The conversation, or a page of it.
+  | Read(Option<Paging>)
+  | ReadItem(String)
+  /// Back to before the message with this id.
+  | GoBack(String)
+  | ListPrompts
+  | ReadRunOutput(String)
+  | StopRun(String)
+
+type Paging(Option<String> before, Bool isBrief)
+
+/// What the owner says to a question.
+type Decision = Allowed | Denied(String message) | Chosen(Map<String, String> answers)
+
+type Answer =
+  | Done
+  /// The message was sent, or it waits under this id.
+  | Sent(Option<MessageId>)
+  | Conversation(Array<Item> items, Bool isMoreBefore, ClaudeTabState state)
+  | OneItem(Item)
+  | Prompts(Array<String>)
+  /// Those that the running session knows, None when none runs.
+  | Models(Option<Array<Model>>)
+  | RunOutput(String text, Bool isCut)
+
+type News =
+  | StateIs(ClaudeTabState)
+  | ItemIs(Item)
+  /// More of a text that is being written.
+  | TextCame(String item, String text)
+  /// All of the conversation is another one.
+  | HistoryChanged
+  /// What is stored of the session.
+  | SessionIs(Session)
+  | QueueIs(Queue)
+  | DraftIs(Draft)
+  /// Whether something waits for the owner.
+  | Waits(Bool)
+  | TurnFinished
+  | NameIs(String)
+  | Answered(CallId call, Result<Refusal, Answer> answer)
+  /// A line for the log.
+  | Noted(String)
+
+/// What every session is told that was at work when deskd stopped.
+String carryOn =
+  "deskd was restarted while this turn was running, which cut it short. " ++
+  "Carry on from where you stopped."
+
+/// The conversation, or the page of it that was asked for.
+Result<Refusal, Answer> page(Array<Item> items, Option<Paging> paging, ClaudeTabState state) {
+  whole = Page(items, isMoreBefore = False)
+  found = paging.fold(Some(whole), (_, asked) -> Pages.page(items, asked.before, asked.isBrief))
+  match found {
+    None -> Err(Missing("The conversation has changed")),
+    Some(Page(items = some, isMoreBefore)) -> Ok(Conversation(items = some, isMoreBefore, state))
+  }
+}
+
+/// Why there is no going back to a message that Claude Code's file has no more.
+Refusal beforeCompaction = NotNow(
+  "That message is from before the conversation was compacted, so there is no going back to it"
+)
+
+String tabName(TabId id) {
+  TabId(name) = id
+  name
+}
