@@ -2,18 +2,30 @@
 
 import Border.Conversations (Kept)
 import Border.Message (Message)
+import Claude.Fork (Copy, NoFork)
 import Claude.Messages
 import Claude.Rows
 import Claude.Spoken
 import Conversation.Fields
+import Ids
 import Parity
 import Std.Array
 import Std.Bytes (Bytes)
 import Std.Json (Json)
+import Std.Map (Map)
+import Std.Random (Random)
 import Std.String
-import Std.Time
+import Std.Time (Instant)
 
-type _Case(String file, Array<Json> messages)
+type _Case(
+  String id,
+  String file,
+  Array<Json> messages,
+  /// Where the copy ends, and what the SDK wrote or said.
+  String upTo,
+  Option<Array<Json>> copy,
+  Option<String> refused
+)
 
 Kept _expected(Json line) {
   Kept(
@@ -41,4 +53,91 @@ theMessagesOfAConversationAreThoseOfTheSdk[Test, Go]() {
       )
     }
   })
+}
+
+aCopyIsThatOfTheSdk[Test, Go]() {
+  Array<_Case> cases = Parity.read("conversations")
+  Test.assert(cases.filter((one) -> one.copy != None).length() > 100)
+  cases.forEach((one) -> {
+    copy = Copy(from = one.id, to = "copy", upTo = one.upTo, title = "A copy", now = _now)
+    made =
+      Random.runSeeded(1, () -> try(() -> Fork.rows(Rows.read(Bytes.fromString(one.file)), copy)))
+    match (made, one.copy) {
+      (Ok(rows), Some(expected)) -> {
+        (found, wanted) = (_plain(rows, one.file), _plain(expected, one.file))
+        if found != wanted {
+          differs = wanted.zip(found).find(((left, right)) -> left != right)
+          unreachable(
+            "${wanted.length()} rows expected, ${found.length()} found\nup to ${one.upTo}\n" ++
+              "first other: ${differs.map(((left, right)) -> "\n${left}\n${right}")}\n${one.file}"
+          )
+        }
+      },
+      (Err(NothingSaid), None) ->
+        Test.assert(one.refused.any((why) -> why.contains("no messages"))),
+      (Err(NoSuchMessage), None) ->
+        Test.assert(one.refused.any((why) -> why.contains("not found"))),
+      else -> unreachable(
+        "expected ${one.refused}, found ${made.map((_) -> "a copy")}\nup to ${one.upTo}\n${one.file}"
+      )
+    }
+  })
+}
+
+Instant _now = Time.fromUnix(0)
+
+// The rows as text, with names that two copies share: a row is called by the one that it was copied
+// from. One that is not in the copy has a new name all the same, which nobody knows. The time of the
+// copy is left out.
+Array<String> _plain(Array<Json> rows, String file) {
+  names = Map.fromArray(rows.filterMap((row) -> {
+    from = Fields.field(row, "forkedFrom").flatMap((one) -> Fields.text(one, "messageUuid"))
+    match (Fields.text(row, "uuid"), from) {
+      (Some(name), Some(old)) -> Some((name, "copy of ${old}")),
+      else -> None
+    }
+  }))
+  last = rows.indexed().filter(((_, row)) -> Fields.field(row, "forkedFrom") != None).last()
+  rows
+    .indexed()
+    .map(((place, row)) -> {
+      isNew = Fields.field(row, "forkedFrom") == None || last.any(((end, _)) -> end == place)
+      session = Fields.text(row, "sessionId").getOr("")
+      known = names ++ Map.fromArray([(session, "copy")])
+      Json.encode(_sorted(_renamed(row, (text) -> _nameOf(text, known, file), isNew)))
+    })
+}
+
+String _nameOf(String text, Map<String, String> names, String file) {
+  isNobody = Ids.isUuid(text) && !file.contains(text)
+  names.get(text).getOr(if isNobody { "nobody" } else { text })
+}
+
+Json _renamed(Json json, String fn(String) nameOf, Bool isNew) {
+  match json {
+    JsonObject(all) -> JsonObject(Map.fromArray(
+      all
+        .toArray()
+        .filterMap(((name, value)) ->
+          if isNew && (name == "timestamp" || name == "ts") {
+            None
+          } else {
+            Some((name, _renamed(value, nameOf, False)))
+          }
+        )
+    )),
+    JsonArray(all) -> JsonArray(all.map((one) -> _renamed(one, nameOf, False))),
+    JsonString(text) -> JsonString(nameOf(text)),
+    else -> json
+  }
+}
+
+Json _sorted(Json json) {
+  match json {
+    JsonObject(all) -> JsonObject(Map.fromArray(
+      all.toArray().sort(((name, _)) -> name).map(((name, value)) -> (name, _sorted(value)))
+    )),
+    JsonArray(all) -> JsonArray(all.map(_sorted)),
+    else -> json
+  }
 }

@@ -1,12 +1,12 @@
 /* Files of conversations with every kind of row that Claude Code writes, put
    together at random and with invented content, and what the Agent SDK makes of
    them, for deskd/Claude/ParityTests.kelp. Printed as JSON. */
-import { getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
-import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
+import { forkSession, getSessionMessages } from "@anthropic-ai/claude-agent-sdk";
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const count = 600;
+const count = 800;
 
 /* The same every time (mulberry32). */
 const seeded = (seed: number): (() => number) => {
@@ -166,7 +166,7 @@ const conversation = (): readonly Row[] => {
       { preservedMessages: { anchorUuid: chance(0.6) ? own["uuid"] : pick(names), uuids: [...new Set(kept)] } },
       { preservedSegment: { anchorUuid: chance(0.6) ? own["uuid"] : pick(names), headUuid: pick(names), tailUuid: pick(names) } },
     ]);
-    rows.push({ type: "system", subtype: "compact_boundary", ...own, ...(chance(0.7) ? { parentUuid: null } : {}), compactMetadata: { trigger: "auto", preTokens: 5, ...metadata } });
+    rows.push({ type: "system", subtype: "compact_boundary", ...own, ...(chance(0.7) ? { parentUuid: null } : {}), compactMetadata: { trigger: "auto", preTokens: 5, ...some(0.3, "durationMs", 0), ...some(0.3, "postTokens", 3), ...some(0.2, "runningTurnSends", ["x"]), ...metadata }, ...some(0.5, "logicalParentUuid", names.length > 1 ? pick(names) : null) });
   };
   const other = (): void => {
     rows.push(pick<() => Row>([
@@ -176,9 +176,45 @@ const conversation = (): readonly Row[] => {
       () => ({ type: "file-history-snapshot", messageId: uuid(), snapshot: {} }),
     ])());
   };
+  /* Rows that name others, and what plugins keep. */
+  const naming = (): void => {
+    const name = (): string => (names.length > 0 && chance(0.8) ? pick(names) : uuid());
+    rows.push({
+      ...place(),
+      ...pick<Row>([
+        { type: "attachment", attachment: { type: "deferred_tools_record", nameOnlyAnnouncements: [name(), name(), 5] } },
+        { type: "attachment", attachment: { type: "attachment_answer", rowUuid: name() } },
+        { type: "attachment", attachment: { type: "blocked_prompts_withdrawn", prompts: [name()], rest: [name(), 5] } },
+        { type: "system", subtype: "model_refusal_fallback", content: "x" },
+        { type: "system", subtype: "plugin", content: "", pluginRow: { name: pick(["state:kept", "other"]) } },
+        { type: "system", subtype: "plugin", content: "", pluginRow: { name: "state:kept" } },
+        { type: "assistant", message: { id: `msg_${hex(6)}`, content: [] }, forkedFrom: { sessionId: uuid(), messageUuid: uuid() } },
+        { type: "assistant", message: { id: `msg_${hex(6)}`, content: [] }, requestSessionId: "asked", slug: "s", sentAsUuid: "x" },
+      ]),
+    });
+  };
+  /* Whose it is and where it comes from. */
+  const provenance = (): void => {
+    const about = { sessionId: chance(0.85) ? sessionId : uuid() };
+    rows.push({
+      ...pick<Row>([
+        { type: "api-request-route", provider: pick(["anthropic", "bedrock", "new"]), credential: pick(["login", "key", "new"]) },
+        { type: "atis-latch", atis: pick(["", "abc", "a b"]) },
+        { type: "tools-used", tools: pick([["Bash"], ["Bash", "", 5, "Agent"]]), ...some(0.3, "stated", ["x", pick(["y", "z"])]) },
+        { type: "history-suppression", cause: "x" },
+        { type: "isolation-latch", side: pick(["web", "connectors", ""]) },
+        { type: "hybrid-organization", organizationUuid: pick([uuid().toUpperCase(), "none"]) },
+        { type: "session-owner", accountUuid: pick(["a", ""]), organizationUuid: "o", via: pick(["login", "x"]), ...some(0.5, "restricted", ["ldr", "x"]) },
+        { type: "curious-sprout", ...some(0.8, "began", pick(["2026-12-01T10:00:00Z", "2026-11-01T10:00:00Z", "then"])), ...some(0.9, "account", "a"), ...some(0.9, "organization", pick(["o", "p"])) },
+        { type: "relocated", relocatedCwd: pick(["/elsewhere", ""]) },
+        { type: "content-replacement", replacements: [{ id: hex(4) }, "x"] },
+      ]),
+      ...about,
+    });
+  };
   const length = 3 + below(35);
   while (rows.length < length) {
-    pick([user, user, user, assistant, assistant, assistant, assistant, queued, queued, other, ...(chance(0.3) ? [command] : []), ...(chance(0.3) ? [compaction] : [])])();
+    pick([user, user, user, assistant, assistant, assistant, assistant, queued, queued, other, ...(chance(0.3) ? [provenance] : []), ...(chance(0.4) ? [naming] : []), ...(chance(0.3) ? [command] : []), ...(chance(0.3) ? [compaction] : [])])();
   }
   return rows;
 };
@@ -196,6 +232,13 @@ for (let index = 0; index < count; index += 1) {
   const lines = conversation().map((row) => JSON.stringify(row));
   const file = `${(chance(0.1) ? [...lines.slice(0, 2), "{\"type\":\"user\",\"uu", ...lines.slice(2)] : lines).join("\n")}\n`;
   writeFileSync(join(kept, `${id}.jsonl`), file);
-  cases.push({ file, messages: await getSessionMessages(id, { dir: folder }) });
+  const messages = await getSessionMessages(id, { dir: folder });
+  const names = [...file.matchAll(/"(?:source_)?uuid":"([^"]+)"/gu)].map((found) => found[1] ?? "");
+  const upTo = chance(0.03) ? uuid() : pick(names);
+  const copy = await forkSession(id, { dir: folder, upToMessageId: upTo, title: "A copy" }).then(
+    (made) => readFileSync(join(kept, `${made.sessionId}.jsonl`), "utf8").trim().split("\n").map((line) => JSON.parse(line) as unknown),
+    (error: unknown) => (error instanceof Error ? error.message.replaceAll(id, "it").replaceAll(upTo, "the message") : ""),
+  );
+  cases.push({ id, file, messages, upTo, ...(typeof copy === "string" ? { refused: copy } : { copy }) });
 }
 process.stdout.write(JSON.stringify(cases));
