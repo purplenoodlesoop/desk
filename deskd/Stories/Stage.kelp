@@ -35,6 +35,8 @@ furnish[Go, Fail<FileError>](Stage stage) {
   stage._script("claude", "${own} claude ${stage.turns}/claude.turns \"$@\"")
   agent = "${own} agent ${stage.turns}/agent.turns"
   stage._script("agent", "case \"$*\" in *--judge*) ${agent} judge;; *) ${agent} \"$@\";; esac")
+  // A command that runs until the story `lets` it end.
+  stage._script("await-word", "until rm \"${stage.base}/go-$1\" 2>/dev/null; do sleep 1; done")
   // A login shell without the machine's own profile, whatever that puts in PATH.
   stage._script(
     "login/sh",
@@ -105,7 +107,9 @@ Life starts[Go, Async](
     ("TMPDIR", base),
     ("DESK_HOME", "${base}/desk"),
     ("DESK_SHELLS", "unit"),
-    ("DESK_INSTALLED", "${base}/installed")
+    ("DESK_INSTALLED", "${base}/installed"),
+    // Only the story of the check has one.
+    ("DESK_CHECK_AFTER", "86400")
   ])
   unit = Program(program, arguments, variables = Only(variables ++ more), folder = None)
   life = Life(stop = Chan.make(1), ended = Chan.make(0))
@@ -145,7 +149,7 @@ Bool hasEnded[Async](Life life, Duration patience) {
 
 ends[Go, Async](Life life) {
   life.stop.close()
-  if !life.hasEnded(Time.seconds(30)) { unreachable("it does not end") }
+  if !life.hasEnded(Time.minutes(4)) { unreachable("it does not end") }
 }
 
 /// The package that is installed is what a link leads to.

@@ -56,13 +56,20 @@ Claude/Send until=a:working {"tabId":"$a","text":"work through","priority":"PRIO
   $a.turn = "TURN_STATE_WORKING"
   workspace.projects[$project].tabs[$a].activity = "ACTIVITY_WORKING"
   workspace.projects[$project].working = 1
-install until=a:idle
+install
+  workspace.projects[$project].attention = "ATTENTION_NONE"
+  workspace.projects[$project].tabs[$a].attention = "ATTENTION_NONE"
+  workspace.projects[$project].tabs[$a].attentionSince is gone
+lets turn=through until=a:idle
   $a item m42#0 = {"id":"m42#0","at":"<time>","assistantText":"And it is whole."}
   $a item worked:id 7 = {"id":"worked:id 7","at":"<time>","workedMs":"<a while>"}
   $a notify {"tabId":"$a","title":"look around","body":"Claude finished in work"}
   $a.liveness is gone
   $a.turn = "TURN_STATE_IDLE"
+  workspace.projects[$project].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$a].activity = "ACTIVITY_IDLE"
+  workspace.projects[$project].tabs[$a].attention = "ATTENTION_UNSEEN"
+  workspace.projects[$project].tabs[$a].attentionSince = "<time>"
   workspace.projects[$project].working is gone
 running
   = ["a"]
@@ -146,15 +153,16 @@ Claude/Send until=asks:waiting {"tabId":"$asks","text":"clean up","priority":"PR
   workspace.projects[$project].tabs[$asks].kept = true
   workspace.projects[$project].tabs[$asks].sessionId = "fake-session"
   workspace.projects[$project].waiting = 1
-install until=command:idle
+install
   $asks notify {"tabId":"$asks","title":"Agent permission","body":"Agent permission needs you in work"}
-  $command item id 10 line 1 goes on: "It has run."
-  $command notify {"tabId":"$command","title":"Agent command","body":"Agent command finished in work"}
   $a.slashCommands is gone
-  $command.liveness is gone
-  $command.turn = "TURN_STATE_IDLE"
   workspace.projects[$project].tabs[$a].attention = "ATTENTION_NONE"
   workspace.projects[$project].tabs[$a].attentionSince is gone
+lets turn=made until=command:idle
+  $command item id 10 line 1 goes on: "It has run."
+  $command notify {"tabId":"$command","title":"Agent command","body":"Agent command finished in work"}
+  $command.liveness is gone
+  $command.turn = "TURN_STATE_IDLE"
   workspace.projects[$project].tabs[$command].activity = "ACTIVITY_IDLE"
   workspace.projects[$project].tabs[$command].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$command].attentionSince = "<time>"
@@ -214,16 +222,25 @@ install
   workspace.projects[$project].tabs[$long].attentionSince is gone
 Claude/History {"tabId":"$long"}
   = {"items":["id 12 as told","id 13 line 1 as told","id 18 as told","id 19 as told","id 13 line 2 as told","id 20 as told","id 21 as told","id 22 as told","id 23 line 1 as told"],"state":"as told"}
-Claude/Send until=command:idle {"tabId":"$command","text":"once more","priority":"PRIORITY_NEXT"}
+Claude/Send until=command:working {"tabId":"$command","text":"once more","priority":"PRIORITY_NEXT"}
   $command item id 24 = {"id":"id 24","at":"<time>","notice":"Agent command cannot reload earlier sessions; this is a new one."}
   $command item id 25 = {"id":"id 25","at":"<time>","userText":"once more"}
   $command item id 26 line 1 = {"id":"id 26 line 1","at":"<time>","assistantText":"I run it. "}
-  $command item id 26 line 1 goes on: "It has run."
-  $command notify {"tabId":"$command","title":"Agent command","body":"Agent command finished in work"}
+  $command.liveness = {"turnStartedAt":"<time>","phase":"PHASE_RESPONDING","phaseStartedAt":"<time>","outputTokens":"3"}
   $command.model = "abliteration/abliterated-model"
   $command.provider = "abliteration"
+  $command.turn = "TURN_STATE_WORKING"
+  workspace.projects[$project].tabs[$command].activity = "ACTIVITY_WORKING"
+  workspace.projects[$project].working = 2
+lets turn=made until=command:idle
+  $command item id 26 line 1 goes on: "It has run."
+  $command notify {"tabId":"$command","title":"Agent command","body":"Agent command finished in work"}
+  $command.liveness is gone
+  $command.turn = "TURN_STATE_IDLE"
   workspace.projects[$project].attention = "ATTENTION_UNSEEN"
+  workspace.projects[$project].tabs[$command].activity = "ACTIVITY_IDLE"
   workspace.projects[$project].tabs[$command].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$command].attentionSince = "<time>"
+  workspace.projects[$project].working = 1
 Tabs/Close {"tabId":"$s"}
   workspace.projects[$project].tabs = ["$a","$command","$long","$asks"]

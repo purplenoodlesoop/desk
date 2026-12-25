@@ -1,0 +1,77 @@
+/// Whether the processes of a story have anything to do. On a busy machine one may have, and get no time
+/// for it, which a clock cannot tell from one that is done.
+
+import Lib.Command
+import Std.Array
+import Std.Int
+import Std.Map (Map)
+import Std.Set (Set)
+import Std.String
+
+type Process(Int id, Int parent, Bool isAsleep)
+
+/// This program and all below it. Those that look are not asked.
+Bool areAll[Go, Async]() {
+  with Command.run()
+  match try(() -> Command.of("/bin/sh", ["-c", _look]).outputOf()) {
+    Err(why) -> unreachable(Command.errorMessage(why)),
+    Ok(output) -> match String.fromBytes(output).getOr("").lines() {
+      [looking, own, ...rows] -> match (Int.parse(looking.trim()), Int.parse(own.trim())) {
+        (Some(looks), Some(root)) -> areAsleep(rows.filterMap(_read), root, looks),
+        else -> unreachable("no numbers: ${looking} ${own}")
+      },
+      else -> unreachable("nothing was looked up")
+    }
+  }
+}
+
+// On Linux a process shows the state of its first thread alone, so each thread is asked there.
+String _look = """
+  echo $$
+  echo $PPID
+  if [ "$(uname)" = Linux ]; then ps -eLo pid=,ppid=,stat=; else ps -axo pid=,ppid=,state=; fi
+  """
+
+Option<Process> _read(String row) {
+  match row.split(" ").filter((word) -> word != "") {
+    [id, parent, state] -> match (Int.parse(id), Int.parse(parent)) {
+      // It runs, wants to, or waits for a disk.
+      (Some(own), Some(above)) -> Some(Process(
+        id = own,
+        parent = above,
+        isAsleep = !["R", "D", "U"].any((mark) -> state.startsWith(mark))
+      )),
+      else -> None
+    },
+    else -> None
+  }
+}
+
+/// All that are below `root`, and it, but for what is below `looks`.
+Bool areAsleep(Array<Process> all, Int root, Int looks) {
+  below = Map.groupBy(all, (process) -> process.parent)
+  own = _below(below, [root], looks, Empty.empty())
+  if !all.any((process) -> process.id == root) { unreachable("the story is not in the list") }
+  all.filter((process) -> own.contains(process.id)).all((process) -> process.isAsleep)
+}
+
+Set<Int> _below(Map<Int, Array<Process>> below, Array<Int> next, Int looks, Set<Int> found) {
+  match next.filter((id) -> id != looks && !found.contains(id)) {
+    [] -> found,
+    else ids -> _below(
+      below,
+      ids.flatMap((id) -> below.get(id).getOr([]).map((process) -> process.id)),
+      looks,
+      ids.fold(found, (all, id) -> all.insert(id))
+    )
+  }
+}
+
+oneThatWantsToRunIsNotAsleep[Test]() {
+  process = (Int id, Int parent, Bool isAsleep) -> Process(id, parent, isAsleep)
+  others = [process(1, 0, False), process(10, 1, True), process(11, 10, True)]
+  Test.assert(areAsleep(others, 10, 20))
+  Test.assert(!areAsleep(others ++ [process(12, 11, False)], 10, 20))
+  // Those that look, and what they start.
+  Test.assert(areAsleep(others ++ [process(20, 10, False), process(21, 20, False)], 10, 20))
+}

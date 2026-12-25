@@ -42,9 +42,10 @@ final link = Store<Link>.accum((ctx) {
   // A handler replaced by a newer attempt runs on to its next yield, so an
   // older attempt's wait must not dial over the newer one.
   var latest = 0;
-  // The last event that came. What was told only once after it, while the link
-  // was down, is told again.
+  // The last event that came, and since when the link is down. What was told
+  // only once since then is told again, but no news of long ago.
   var seen = Int64.ZERO;
+  DateTime? lost;
   Timer? beat;
 
   void rest() => beat?.cancel();
@@ -83,8 +84,12 @@ final link = Store<Link>.accum((ctx) {
         status.sequence,
       ].reduce((a, b) => a < b ? a : b);
       final stream = client.events.subscribe(
-        wire.SubscribeRequest(afterSequence: after, seenSequence: seen),
+        wire.SubscribeRequest(
+          afterSequence: after,
+          seenSequence: _isRecent(lost) ? seen : Int64.ZERO,
+        ),
       );
+      lost = null;
       if (seen == Int64.ZERO) {
         seen = after;
       }
@@ -107,6 +112,7 @@ final link = Store<Link>.accum((ctx) {
         return;
       }
       rest();
+      lost ??= DateTime.now();
       client.channel.redial();
       final wait = min(attempt, 4).backoff;
       final failure = Failure.of(error);
@@ -171,3 +177,8 @@ final link = Store<Link>.accum((ctx) {
   unawaited(connect(ctx, 0));
   return const Link.connecting();
 }, debugLabel: "link");
+
+/// Whether the link was down for a short time only, if at all.
+bool _isRecent(DateTime? lost) =>
+    lost == null ||
+    DateTime.now().difference(lost) < const Duration(minutes: 10);

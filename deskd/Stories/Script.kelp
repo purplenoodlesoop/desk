@@ -15,6 +15,7 @@
 /// | `start`, `stop` | deskd |
 /// | `install` | the next package, to which deskd hands over |
 /// | `rest ms=1000` | |
+/// | `lets turn=moment` | a stand-in that `awaits` this word goes on |
 /// | `running` | tells which tabs have a process of Claude Code |
 /// | `mark`, `catch-up` | what is told to an app that had heard all until the mark |
 /// | `forget` | the same with a number that nobody has any more |

@@ -788,8 +788,8 @@ deskd starts none itself but waits ten seconds for it.
 - Events are numbered from the clock (milliseconds × 1000), so the numbers grow over a restart. deskd keeps
   the last 20,000 or 32 MiB; an app that missed more is told to read everything again.
 - A notification is told once and stands in no state. So an app that comes back says which event it had
-  last, and hears the notifications since then too: that of a turn that ended while deskd was restarting,
-  or while the link was down.
+  last, and hears the notifications since then too, once: that of a turn that ended while deskd was
+  restarting, or while the link was down. After more than ten minutes it asks for none.
 - At the start, kept images that no draft, queued message or kept conversation shows are deleted.
 - An account that Claude Code does not tell of in full, a new way of signing in or a missing fact, is
   refused: nothing is said to a session before the gate has admitted it, also to one that was held.

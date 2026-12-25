@@ -80,7 +80,7 @@ Claude/Send until=c:working {"tabId":"$c","text":"take a moment","priority":"PRI
 Claude/Send {"tabId":"$c","text":"take longer","priority":"PRIORITY_NEXT"}
   = {"queuedId":"id 13"}
   $c.queue = [{"id":"id 13","text":"take longer"}]
-rest ms=3500
+lets turn=moment
   $c item m31#0 = {"id":"m31#0","at":"<time>","assistantText":"There it is."}
   $c item worked:id 11 = {"id":"worked:id 11","at":"<time>","workedMs":"<a while>"}
   $c notify {"tabId":"$c","title":"Claude","body":"Claude finished in work"}
@@ -100,6 +100,8 @@ Claude/Send until=a:working {"tabId":"$a","text":"take a moment","priority":"PRI
   workspace.projects[$project].tabs[$a].activity = "ACTIVITY_WORKING"
   workspace.projects[$project].working = 2
 stop
+lets turn=moment
+lets turn=longer
 start until=c:idle
   $a item m31#0 = {"id":"m31#0","at":"<time>","assistantText":"There it is."}
   $a item worked:id 14 = {"id":"worked:id 14","at":"<time>","workedMs":"<a while>"}
@@ -132,7 +134,6 @@ Claude/Answer {"tabId":"$b","requestId":"$question","allow":{}}
   workspace.projects[$project].tabs[$b].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$b].name = "make a file"
   workspace.projects[$project].waiting is gone
-rest ms=7000
 Claude/History {"tabId":"$a"}
   = {"items":["id 6 as told","m1#0 as told","worked:id 6 as told","id 14 as told","m30#0 as told","m31#0 as told","worked:id 14 as told"],"state":"as told"}
 Claude/History {"tabId":"$b"}
