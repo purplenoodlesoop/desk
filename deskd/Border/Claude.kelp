@@ -154,6 +154,7 @@ type Said =
   /// A reply while it is written. All of it comes as `Replied` too.
   | Writing(Option<ToolUseId> parent, Written written)
   | TurnEnded(TurnEnd)
+  /// One that is still open is heard again, with the same id, by a deskd that finds the session.
   | Asked(Question)
   /// The question needs no answer any more.
   | Withdrawn(QuestionId)
@@ -187,6 +188,8 @@ type Said =
   | Garbled(String why)
   /// So many lines were lost, since nobody took them for too long.
   | Lost(Int lines)
+  /// All of before has been heard, for a session that was found. Its mark is `Opened.found`.
+  | CaughtUp
   /// Something that deskd does not know, by the names of its type and subtype.
   | Unknown(String kind, Json whole)
   /// The process ended, by itself or by a fault. Nothing more is heard.

@@ -122,7 +122,7 @@ _answers[_Trying](Chan<Heard> heard, String claude, String folder) {
   opened = _open(claude, folder, None)
   _expect("the session was held", opened.found != None)
   before = _until(heard, [], (said) -> match said {
-    Border.Unknown(kind = "desk/caught_up", ...) -> True,
+    Border.CaughtUp -> True,
     else -> False
   })
   asked = File.read("${folder}/question")
@@ -143,7 +143,7 @@ _says[_Trying](Chan<Heard> heard, String claude, String folder, String words) {
   opened = _open(claude, folder, None)
   if opened.found != None {
     _ = _until(heard, [], (said) -> match said {
-      Border.Unknown(kind = "desk/caught_up", ...) -> True,
+      Border.CaughtUp -> True,
       else -> False
     })
   }

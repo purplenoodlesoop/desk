@@ -1,0 +1,93 @@
+// What is expected is what the Agent SDK 0.3.346 gave a stand-in for `claude`, but for the two
+// variables by which it names itself.
+
+import Border.Claude (ConversationId, Effort, Mode, Opening, Session)
+import Border.Tab (TabId)
+import Claude.Launch
+import Std.Json
+import Std.Map (Map)
+import Std.String
+
+Opening _plain = Opening(
+  program = "/opt/claude",
+  folder = "/p",
+  environment = Empty.empty(),
+  resume = None,
+  mode = None,
+  model = None,
+  effort = None,
+  instructions = None
+)
+
+String _arguments(Session session, Opening opening) {
+  String.join(Launch.arguments(session, opening), " ")
+}
+
+everyChoiceIsAnArgument[Test]() {
+  opening = Opening(
+    ..._plain,
+    resume = Some(ConversationId("00000000-0000-4000-8000-000000000000")),
+    mode = Some(Auto),
+    model = Some("opus"),
+    effort = Some(High)
+  )
+  Test.assertEqual(
+    "--output-format stream-json --verbose --input-format stream-json --thinking=adaptive " ++
+      "--thinking-display=summarized --effort=high --model=opus --permission-prompt-tool=stdio " ++
+      "--resume=00000000-0000-4000-8000-000000000000 --setting-sources=user,project,local " ++
+      "--permission-mode=auto --allow-dangerously-skip-permissions --include-partial-messages " ++
+      "--await-initialize --initialize-fields=settings",
+    _arguments(OfTab(TabId("a")), opening)
+  )
+}
+
+aProbeLeavesNoConversation[Test]() {
+  Test.assertEqual(
+    "--output-format stream-json --verbose --input-format stream-json --thinking=adaptive " ++
+      "--thinking-display=summarized --permission-prompt-tool=stdio " ++
+      "--setting-sources=user,project,local --allow-dangerously-skip-permissions " ++
+      "--include-partial-messages --await-initialize --no-session-persistence " ++
+      "--initialize-fields=settings",
+    _arguments(Probe("usage"), _plain)
+  )
+}
+
+theFirstRequestIsThatOfTheSdk[Test]() {
+  Test.assertEqual(
+    "{\"subtype\":\"initialize\",\"hooks\":{\"Stop\":[{\"hookCallbackIds\":[\"hook_0\"]}]}," ++
+      "\"appendSystemPrompt\":\"Be short.\",\"promptSuggestions\":true," ++
+      "\"agentProgressSummaries\":true,\"forwardSubagentText\":true," ++
+      "\"settings\":{\"forceLoginMethod\":\"claudeai\"}}",
+    Json.encode(Launch.initialize(Some("Be short.")))
+  )
+  Test.assert(!Json.encode(Launch.initialize(None)).contains("appendSystemPrompt"))
+}
+
+Map<String, String> _environment(Array<(String, String)> given) {
+  Launch.environment(Map.fromArray(given))
+}
+
+theVariablesSayWhoAsksAndLoseThoseOfNode[Test]() {
+  Test.assertEqual(
+    Map.fromArray([
+      ("A", "b"),
+      ("CLAUDE_CODE_SDK_READS_SESSION_STATE", "1"),
+      ("BUN_ENABLE_CRASH_REPORTING", "0"),
+      ("CLAUDE_AGENT_SDK_CLIENT_APP", "desk/0.1.0")
+    ]),
+    _environment([("A", "b"), ("NODE_OPTIONS", "x"), ("DEBUG", "y")])
+  )
+}
+
+whatTheOwnerHasSetStays[Test]() {
+  all = _environment([
+    ("DEBUG_CLAUDE_AGENT_SDK", "True"),
+    ("BUN_ENABLE_CRASH_REPORTING", "1"),
+    ("claude_code_sdk_reads_session_state", "0"),
+    ("CLAUDE_CODE_ENTRYPOINT", "cli")
+  ])
+  Test.assertEqual(Some("1"), all.get("DEBUG"))
+  Test.assertEqual(Some("1"), all.get("BUN_ENABLE_CRASH_REPORTING"))
+  Test.assertEqual(None, all.get("CLAUDE_CODE_SDK_READS_SESSION_STATE"))
+  Test.assertEqual(Some("cli"), all.get("CLAUDE_CODE_ENTRYPOINT"))
+}

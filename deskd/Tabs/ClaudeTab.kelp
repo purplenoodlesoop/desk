@@ -1207,6 +1207,7 @@ _hear[_Working](Said said) {
     ),
     Garbled(why) -> _missed("A line of Claude Code's could not be read: ${why}"),
     Lost(lines) -> _missed("${lines} lines of what Claude Code said were lost."),
+    CaughtUp -> (),
     Unknown(kind, whole) -> {
       isIdle = Fields.text(whole, "state") == Some("idle")
       if kind.contains("session_state_changed") && isIdle {
