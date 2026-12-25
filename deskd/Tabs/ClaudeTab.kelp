@@ -1456,7 +1456,7 @@ _hears[_Working](Heard heard) {
 
 // What the file has need not be heard again by the next deskd. A turn that has ended is there, also when
 // the next one has begun with its end. In a long turn, or while something runs behind, it is what was
-// said before a message of a minute ago. A question that waits is heard again, so that nothing from
+// said before a message of some seconds ago. A question that waits is heard again, so that nothing from
 // there on is let go; a message that waits in Claude Code itself may not be in the file either.
 _letGo[_Working](Heard heard) {
   now = Clock.now()
@@ -1469,7 +1469,7 @@ _letGo[_Working](Heard heard) {
   if isOver && tab.questions.isEmpty() {
     _isOver(here)
   } else {
-    tab.place.forEach((place) -> if place.at.add(Time.minutes(1)) <= now { _isOver(place) })
+    tab.place.forEach((place) -> if place.at.add(Time.seconds(20)) <= now { _isOver(place) })
     if _tab().place == None && tab.questions.isEmpty() && tab._isBetween(heard.said) {
       State.update((one) -> ClaudeTab(...one, place = Some(here)))
     }
