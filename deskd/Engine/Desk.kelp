@@ -6,6 +6,7 @@ import Agents.Registry (Known)
 import Border.Agents (AgentId, PermissionId)
 import Border.Claude (Model)
 import Border.Tab (TabId)
+import Desk.V1.Claude as WireClaude (ClaudeTabState)
 import Desk.V1.Events as Events (Kind)
 import Desk.V1.Workspace as WireWorkspace (Activity, WorkspaceSnapshot)
 import Engine.Attention (Mark, Signals, View)
@@ -52,6 +53,8 @@ type Desk(
   Given given,
   Stored stored,
   Map<TabId, ClaudeTab> claudes,
+  /// The state of each Claude tab as it was told last.
+  Map<TabId, ClaudeTabState> shown,
   Map<TabId, AgentTab> agentTabs,
   Map<TabId, ShellTab> shells,
   Array<Known> agents,
@@ -127,6 +130,7 @@ Desk new[Async](
     given,
     stored,
     claudes = Empty.empty(),
+    shown = Empty.empty(),
     agentTabs = Empty.empty(),
     shells = Empty.empty(),
     agents = [],

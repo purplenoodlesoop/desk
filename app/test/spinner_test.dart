@@ -9,9 +9,14 @@ void main() {
     tester,
   ) async {
     await tester.pumpWidget(
-      const Directionality(
+      Directionality(
         textDirection: TextDirection.ltr,
-        child: Center(child: Spinner(color: Color(0xFFFFFFFF))),
+        child: Center(
+          child: Spinner(
+            color: const Color(0xFFFFFFFF),
+            clock: tester.binding.clock.now,
+          ),
+        ),
       ),
     );
     String glyph() => tester.widget<SymbolGlyph>(find.byType(SymbolGlyph)).char;

@@ -223,7 +223,7 @@ Tabs/Close {"tabId":"$t50","duringTurnConfirmed":true}
 Claude/Send queued=queuedId {"tabId":"$t21","text":"end now","priority":"PRIORITY_NEXT"}
   $t21 item id 21 = {"id":"id 21","at":"<time>","userText":"end now"}
   $t21 item m20#0 = {"id":"m20#0","at":"<time>","assistantText":"I go."}
-  $t21 item id 21:33 = {"id":"id 21:33","at":"<time>","interrupted":"The session stopped during this turn."}
+  $t21 item id 21 line 1 = {"id":"id 21 line 1","at":"<time>","interrupted":"The session stopped during this turn."}
   $t21.runs[b1].endedAt = "<time>"
   $t21.runs[b1].status = "RUN_STATUS_STOPPED"
 Workspace/HideProject {"projectId":"$project"}

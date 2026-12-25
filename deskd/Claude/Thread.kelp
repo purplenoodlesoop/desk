@@ -201,7 +201,7 @@ Array<Row> _back(Map<String, Row> all, Option<Row> at, Map<String, Row> passed) 
 // different ones of these. A branch passes through one of them. The others and their results are put
 // after the last row of that message in the branch.
 type _Answers(
-  // The rows of each message of Claude's.
+  // The rows of each message of Claude's that the branch passes through. The rest is about these alone.
   Map<String, Array<Row>> parts,
   // The row that uses the tool, None when several messages claim to.
   Map<String, Option<Row>> uses,
@@ -215,7 +215,7 @@ Array<Row> _withSiblings(Map<String, Row> all, Array<Row> branch) {
   if said.isEmpty() {
     branch
   } else {
-    answers = _answers(all)
+    answers = _answers(all, Set.fromArray(said.map(((name, _)) -> name)))
     // The last row of each message, and the messages in the order of their first ones.
     last = Map.fromArray(said)
     known = Set.fromArray(branch.flatMap((row) -> _resultsOf(row)))
@@ -246,25 +246,31 @@ Bool _hasResult(Row row) {
   blocks.any((block) -> Fields.text(block, "type") == Some("tool_result"))
 }
 
-_Answers _answers(Map<String, Row> all) {
+_Answers _answers(Map<String, Row> all, Set<String> passed) {
   rows = all.values()
   spoken = rows.filterMap((row) -> Rows.answer(row).map((name) -> (name, row)))
-  parts = spoken.fold(Empty.empty(), (Map<String, Array<Row>> before, (String, Row) one) -> {
+  asked = spoken.filter(((name, _)) -> passed.contains(name))
+  own = Set.fromArray(asked.map(((_, row)) -> row.uuid))
+  tools = Set.fromArray(asked.flatMap(((_, row)) -> Rows.named(row, "tool_use", "id")))
+  parts = asked.fold(Empty.empty(), (Map<String, Array<Row>> before, (String, Row) one) -> {
     (name, row) = one
     before.update(name, (known) -> Some(known.getOr([]) ++ [row]))
   })
   uses = spoken.fold(Empty.empty(), (Map<String, Option<Row>> before, (String, Row) one) -> {
     (name, row) = one
-    Rows.named(row, "tool_use", "id").fold(before, (known, use) -> known.update(use, (old) ->
-      match old {
+    Rows.named(row, "tool_use", "id")
+      .filter((use) -> tools.contains(use))
+      .fold(before, (known, use) -> known.update(use, (old) -> match old {
         None -> Some(Some(row)),
         Some(Some(other)) if Rows.answer(other) == Some(name) -> Some(Some(row)),
         Some(_) -> Some(None)
-      }
-    ))
+      }))
   })
-  pairs =
-    rows.filter(_isResult).flatMap((row) -> _ownersOf(row, all, uses).map((owner) -> (owner, row)))
+  pairs = rows
+    .filter(_isResult)
+    .flatMap((row) ->
+      _ownersOf(row, all, uses).filter((owner) -> own.contains(owner)).map((owner) -> (owner, row))
+    )
   results = pairs.fold(Empty.empty(), (Map<String, Array<Row>> before, (String, Row) one) -> {
     (owner, row) = one
     before.update(owner, (known) -> {
