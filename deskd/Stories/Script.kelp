@@ -1,0 +1,92 @@
+/// A story as it is written: what is asked of deskd, a line for each call, and indented below it what
+/// deskd answered and told. A line that begins with `#` is for people.
+///
+/// ```
+/// Tabs/Open a=tabId until=a:idle {"projectId":"$project","newClaude":{},"prompt":"hello"}
+/// ```
+///
+/// `a=tabId` keeps that field of the answer, which is `$a` from there on. `until=a:idle` waits until
+/// the turn of that tab is there. What happens beside the calls:
+///
+/// | | |
+/// |---|---|
+/// | `set NAME=value` | a variable of the deskd that starts next |
+/// | `silence ms=1300` | from now on, how long nothing is told before the next call |
+/// | `start`, `stop` | deskd |
+/// | `install` | the next package, to which deskd hands over |
+/// | `offer ms=20000` | installs it too, and tells whether deskd runs on after that time |
+/// | `hand-over` | waits until deskd does so |
+/// | `rest ms=1000` | |
+/// | `running` | tells which tabs have a process of Claude Code |
+/// | `mark`, `catch-up` | what is told to an app that had heard all until the mark |
+/// | `forget` | the same with a number that nobody has any more |
+/// | `back` | to before the last message with this text |
+
+import Std.Array
+import Std.Json (Json)
+import Std.String
+import Stories.Turns
+
+type Step(
+  /// As it stands in the story.
+  String written,
+  /// A method, or what happens beside the calls.
+  String call,
+  Array<(String name, String value)> choices,
+  Option<(String tab, String state)> until,
+  /// With names in place of what is kept.
+  Json input
+)
+
+type Line = Remark(String) | Asked(Step)
+
+/// Without what was told.
+Array<Line> parse(String text) {
+  text
+    .lines()
+    .filter((line) -> !line.startsWith("  "))
+    .map((line) -> if line.isEmpty() || line.startsWith("#") { Remark(line) } else { _step(line) })
+}
+
+Line _step(String line) {
+  (before, input) = match line.splitOnce(" {") {
+    Some((before, rest)) -> (before, Turns.json("{${rest}")),
+    None -> (line, JsonObject(Empty.empty()))
+  }
+  words = before.words()
+  choices = words.slice(1, words.length()).filterMap((word) -> word.splitOnce("="))
+  untils = choices.filter(((name, _)) -> name == "until")
+  Asked(Step(
+    written = line,
+    call = words.get(0).getOr(""),
+    choices = choices
+      .filter(((name, _)) -> name != "until")
+      .map(((name, value)) -> (name = name, value = value)),
+    until = untils
+      .get(0)
+      .flatMap(((_, state)) -> state.splitOnce(":"))
+      .map(((tab, state)) -> (tab = tab, state = state)),
+    input
+  ))
+}
+
+aLineSaysWhatIsAskedAndKept[Test]() {
+  story =
+    parse("# Two\nTabs/Open a=tabId until=a:idle {\"text\":\"x y\"}\n  {\"tabId\":\"$a\"}\nstop\n")
+  Test.assertEqual(
+    [
+      Remark("# Two"),
+      Asked(Step(
+        written = "Tabs/Open a=tabId until=a:idle {\"text\":\"x y\"}",
+        call = "Tabs/Open",
+        choices = [(name = "a", value = "tabId")],
+        until = Some((tab = "a", state = "idle")),
+        input = Turns.json("{\"text\":\"x y\"}")
+      )),
+      Asked(
+        Step(written = "stop", call = "stop", choices = [], until = None, input = Turns.json("{}"))
+      )
+    ],
+    story
+  )
+}

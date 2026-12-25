@@ -1,5 +1,4 @@
-// Each deskd here is one `Terminals.run`. The holder is a task beside it, or the one in TypeScript, the
-// program `old-desk-shells` among the files of the tests.
+// Each deskd here is one `Terminals.run`. The holder is a task beside it.
 
 import Border.Tab (TabId)
 import Border.Tail (Tail)
@@ -70,17 +69,6 @@ ours[Go, Async](String folder) {
   }
 }
 
-theOld[Go, Async](String folder) {
-  files = Process.variable("KELP_TEST_FILES").getOr("")
-  holder = Program(
-    program = "${files}/old-desk-shells",
-    arguments = [],
-    variables = Besides(Map.fromArray([("DESK_HOME", folder)])),
-    folder = None
-  )
-  _ = try(() -> holder.overPipes((_) -> Task.forever()))
-}
-
 a deskd[World, r](String socket, a fn[Border.Terminals, World, r]() action) {
   State.update((seen) -> Seen(...seen, said = Empty.empty()))
   Result<RpcError, a> result = try(() -> {
@@ -149,15 +137,7 @@ _until[Async, r](Bool fn[r]() isSo) {
 }
 
 aShellOutlivesTheDeskdThatOpenedIt[Test, Go, Async]() {
-  _outlives(ours)
-}
-
-aShellOfTheOldHolderDoesToo[Test, Go, Async]() {
-  _outlives(theOld)
-}
-
-_outlives[Test, Go, Async](Holding holding) {
-  with socket = withHolder(holding)
+  with socket = withHolder(ours)
   before = deskd(socket, () -> {
     Border.Terminals.attach(TabId("tab"), shell())
     // Typed at once, before the shell is there: it has to arrive, in order.
@@ -182,15 +162,7 @@ _outlives[Test, Go, Async](Holding holding) {
 }
 
 aClosedTabEndsItsShellAndAnEndedOneKeepsItsStatus[Test, Go, Async]() {
-  _closes(ours)
-}
-
-theOldHolderClosesToo[Test, Go, Async]() {
-  _closes(theOld)
-}
-
-_closes[Test, Go, Async](Holding holding) {
-  with socket = withHolder(holding)
+  with socket = withHolder(ours)
   tabs = ["closed", "gone", "stays", "ended"]
   deskd(socket, () -> {
     ["closed", "gone", "stays"].forEach((tab) -> Border.Terminals.attach(TabId(tab), shell()))

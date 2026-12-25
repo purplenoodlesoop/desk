@@ -8,8 +8,7 @@
   ...
 }:
 let
-  hostOf =
-    backend:
+  host =
     (inputs.nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
       modules = [
@@ -19,11 +18,7 @@ let
           services.desk = {
             enable = true;
             user = "worker";
-            inherit backend;
-            instances.friend = {
-              user = "friend";
-              inherit backend;
-            };
+            instances.friend.user = "friend";
           };
           # What a host adds to one of them.
           systemd.services.deskd-friend.serviceConfig = {
@@ -35,7 +30,7 @@ let
       ];
     }).config.systemd.services;
 
-  names = host: lib.filter (lib.hasPrefix "deskd") (lib.attrNames host);
+  names = lib.filter (lib.hasPrefix "deskd") (lib.attrNames host);
   confined =
     service:
     removeAttrs service.serviceConfig [
@@ -44,24 +39,11 @@ let
     ];
   runs = service: service.serviceConfig.ExecStart;
 
-  kelp = hostOf "kelp";
-  old = hostOf "typescript";
-
   wrong = lib.filter (each: !each.holds) [
     {
-      what = "the old backend has two units for each deskd";
+      what = "each deskd has one beside it that holds the shells, and one that holds the sessions";
       holds =
-        names old == [
-          "deskd"
-          "deskd-friend"
-          "deskd-friend-shells"
-          "deskd-shells"
-        ];
-    }
-    {
-      what = "the one in Kelp has a third, which holds the sessions";
-      holds =
-        names kelp == [
+        names == [
           "deskd"
           "deskd-friend"
           "deskd-friend-sessions"
@@ -72,7 +54,7 @@ let
     }
     {
       what = "a shell and a session are as confined as their deskd";
-      holds = lib.all (name: confined kelp."deskd-friend-${name}" == confined kelp.deskd-friend) [
+      holds = lib.all (name: confined host."deskd-friend-${name}" == confined host.deskd-friend) [
         "shells"
         "sessions"
       ];
@@ -80,29 +62,29 @@ let
     {
       what = "the host's additions are there at all, and only for the one that they are for";
       holds =
-        kelp.deskd-friend-sessions.serviceConfig.Slice == "friends.slice"
-        && kelp.deskd-friend-sessions.serviceConfig.User == "friend"
-        && !(kelp.deskd-sessions.serviceConfig ? Slice)
-        && kelp.deskd-sessions.serviceConfig.User == "worker";
+        host.deskd-friend-sessions.serviceConfig.Slice == "friends.slice"
+        && host.deskd-friend-sessions.serviceConfig.User == "friend"
+        && !(host.deskd-sessions.serviceConfig ? Slice)
+        && host.deskd-sessions.serviceConfig.User == "worker";
     }
     {
       what = "each holder runs its own part of the installed package, on the home of its deskd";
       holds =
-        runs kelp.deskd-friend-shells == "/etc/desk/friend/deskd/bin/desk-shells"
-        && runs kelp.deskd-friend-sessions == "/etc/desk/friend/deskd/bin/desk-shells sessions"
-        && kelp.deskd-friend-sessions.environment.DESK_HOME == kelp.deskd-friend.environment.DESK_HOME;
+        runs host.deskd-friend-shells == "/etc/desk/friend/deskd/bin/desk-shells"
+        && runs host.deskd-friend-sessions == "/etc/desk/friend/deskd/bin/desk-shells sessions"
+        && host.deskd-friend-sessions.environment.DESK_HOME == host.deskd-friend.environment.DESK_HOME;
     }
     {
       what = "a switch back leaves the sessions to deskd, which ends them when it hands over";
       holds =
-        !kelp.deskd-sessions.unitConfig.X-StopOnRemoval
-        && lib.hasSuffix "/etc/desk/friend/deskd/lib/deskd/sessions" kelp.deskd-friend-sessions.serviceConfig.ExecCondition;
+        !host.deskd-sessions.unitConfig.X-StopOnRemoval
+        && lib.hasSuffix "/etc/desk/friend/deskd/lib/deskd/sessions" host.deskd-friend-sessions.serviceConfig.ExecCondition;
     }
     {
       what = "deskd starts no holder itself, and a switch restarts none of them";
       holds =
-        kelp.deskd.environment.DESK_SHELLS == "unit"
-        && lib.all (name: !kelp.${name}.restartIfChanged) (names kelp);
+        host.deskd.environment.DESK_SHELLS == "unit"
+        && lib.all (name: !host.${name}.restartIfChanged) names;
     }
   ];
 in

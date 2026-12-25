@@ -10,7 +10,7 @@ let
   # A stable place for the installed deskd and its agents' PATH. launchd runs
   # deskd through it, so a new generation leaves the agent's definition as it
   # was and launchd does not restart deskd; deskd sees the link lead to a
-  # newer deskd and restarts into it once no tab is busy.
+  # newer deskd and restarts into it while Claude works on.
   installed = "${config.xdg.dataHome}/desk/deskd";
   agentPathFile = "${config.xdg.dataHome}/desk/agent-path";
   agentPath = lib.concatStringsSep ":" (
@@ -25,21 +25,16 @@ in
 {
   options.services.desk = {
     enable = lib.mkEnableOption "deskd, desk's backend, as a launchd user agent";
+    # There were two backends once.
     backend = lib.mkOption {
-      type = lib.types.enum [
-        "typescript"
-        "kelp"
-      ];
-      default = "typescript";
-      description = "Which of the two backends runs: they keep the same files and answer alike, and either takes over from the other.";
+      type = lib.types.nullOr (lib.types.enum [ "kelp" ]);
+      default = null;
+      visible = false;
     };
     package = lib.mkOption {
       type = lib.types.package;
-      default =
-        self.packages.${pkgs.stdenv.hostPlatform.system}.${
-          if cfg.backend == "kelp" then "deskd-kelp" else "deskd"
-        };
-      defaultText = lib.literalMD "that of `backend`";
+      default = self.packages.${pkgs.stdenv.hostPlatform.system}.deskd;
+      defaultText = lib.literalMD "that of this flake";
       description = "The deskd package to run.";
     };
     listen = lib.mkOption {
@@ -91,6 +86,11 @@ in
   };
 
   config = lib.mkMerge [
+    {
+      warnings = lib.optional (
+        cfg.backend != null
+      ) "services.desk.backend says nothing any more, since there is one backend: take it out.";
+    }
     (lib.mkIf (cfg.machines != { }) {
       xdg.configFile."desk/machines.json".text = builtins.toJSON cfg.machines;
     })
