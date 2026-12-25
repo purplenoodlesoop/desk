@@ -25,9 +25,21 @@ in
 {
   options.services.desk = {
     enable = lib.mkEnableOption "deskd, desk's backend, as a launchd user agent";
+    backend = lib.mkOption {
+      type = lib.types.enum [
+        "typescript"
+        "kelp"
+      ];
+      default = "typescript";
+      description = "Which of the two backends runs: they keep the same files and answer alike, and either takes over from the other.";
+    };
     package = lib.mkOption {
       type = lib.types.package;
-      default = self.packages.${pkgs.stdenv.hostPlatform.system}.deskd;
+      default =
+        self.packages.${pkgs.stdenv.hostPlatform.system}.${
+          if cfg.backend == "kelp" then "deskd-kelp" else "deskd"
+        };
+      defaultText = lib.literalMD "that of `backend`";
       description = "The deskd package to run.";
     };
     listen = lib.mkOption {

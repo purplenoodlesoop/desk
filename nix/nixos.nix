@@ -8,13 +8,24 @@ self:
 let
   cfg = config.services.desk;
 
+  packageOf = backend: if backend == "kelp" then "deskd-kelp" else "deskd";
+
   # What every deskd on the machine is given. `services.desk` itself is one
   # such deskd (the unit `deskd`); `services.desk.instances.<name>` adds more,
   # each `deskd-<name>` with its own account, state, sockets and listener.
-  instanceOptions = home: {
+  instanceOptions = home: own: {
+    backend = lib.mkOption {
+      type = lib.types.enum [
+        "typescript"
+        "kelp"
+      ];
+      default = "typescript";
+      description = "Which of the two backends runs: they keep the same files and answer alike, and either takes over from the other.";
+    };
     package = lib.mkOption {
       type = lib.types.package;
-      default = self.packages.${pkgs.stdenv.hostPlatform.system}.deskd;
+      default = self.packages.${pkgs.stdenv.hostPlatform.system}.${packageOf own.backend};
+      defaultText = lib.literalMD "that of `backend`";
       description = "The deskd package to run.";
     };
     user = lib.mkOption {
@@ -123,12 +134,14 @@ let
       };
     };
 
-  # The shells of a deskd's tabs, held beside it so they run on through its
-  # restarts: stopping deskd's unit ends everything deskd itself started. It
-  # runs exactly as its deskd does, whatever the host adds to that unit (an
-  # account, a slice, what it may not reach): a shell is never less confined
-  # than the deskd it belongs to.
-  shellsOf =
+  # The shells of a deskd's tabs, and the Claude sessions of one in Kelp, held
+  # beside it so they run on through its restarts: stopping deskd's unit ends
+  # everything deskd itself started. It runs exactly as its deskd does,
+  # whatever the host adds to that unit (an account, a slice, what it may not
+  # reach): neither a shell nor a session is ever less confined than the deskd
+  # it belongs to.
+  holderOf =
+    what: arguments:
     {
       unit,
       etc,
@@ -138,7 +151,7 @@ let
       deskd = config.systemd.services.${unit};
     in
     {
-      description = "desk-shells, the shells of ${unit}'s tabs";
+      description = "desk-shells, the ${what} of ${unit}'s tabs";
       wantedBy = [
         "multi-user.target"
         "${unit}.service"
@@ -149,19 +162,19 @@ let
         wants
         requires
         ;
-      # It takes a newly installed version by itself once no shell is open.
+      # It takes a newly installed version by itself once it holds nothing.
       restartIfChanged = false;
       environment = {
         DESK_HOME = instance.home;
         DESK_INSTALLED = "/etc/${etc}/deskd";
       };
       serviceConfig = deskd.serviceConfig // {
-        ExecStart = "/etc/${etc}/deskd/bin/desk-shells";
+        ExecStart = "/etc/${etc}/deskd/bin/desk-shells${arguments}";
       };
     };
 in
 {
-  options.services.desk = instanceOptions "/var/lib/desk" // {
+  options.services.desk = instanceOptions "/var/lib/desk" cfg // {
     enable = lib.mkEnableOption "deskd, desk's backend, as a system service other machines reach over island";
     instances = lib.mkOption {
       default = { };
@@ -182,9 +195,9 @@ in
       '';
       type = lib.types.attrsOf (
         lib.types.submodule (
-          { name, ... }:
+          { name, config, ... }:
           {
-            options = instanceOptions "/var/lib/desk-${name}";
+            options = instanceOptions "/var/lib/desk-${name}" config;
           }
         )
       );
@@ -206,10 +219,16 @@ in
     ) running;
 
     systemd.services = lib.listToAttrs (
-      lib.concatMap (each: [
-        (lib.nameValuePair each.unit (serviceOf each))
-        (lib.nameValuePair "${each.unit}-shells" (shellsOf each))
-      ]) running
+      lib.concatMap (
+        each:
+        [
+          (lib.nameValuePair each.unit (serviceOf each))
+          (lib.nameValuePair "${each.unit}-shells" (holderOf "shells" "" each))
+        ]
+        ++ lib.optional (each.instance.backend == "kelp") (
+          lib.nameValuePair "${each.unit}-sessions" (holderOf "Claude sessions" " sessions" each)
+        )
+      ) running
     );
   };
 }
