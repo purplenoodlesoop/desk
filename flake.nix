@@ -15,7 +15,7 @@
       url = "github:purplenoodlesoop/core-flake";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    kelp.url = "github:purplenoodlesoop/kelp/1117daa2d3b568e06cf0c02cacecb7ddfb26fad8";
+    kelp.url = "github:purplenoodlesoop/kelp/0bda9a3a8fdbd99c9bb5154c536a21b52aa5c392";
   };
 
   outputs =

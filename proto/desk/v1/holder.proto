@@ -2,8 +2,8 @@ syntax = "proto3";
 
 package desk.v1;
 
-// What deskd asks of desk-shells, the small process that holds the shells so
-// they outlive deskd. Spoken only between those two, over a Unix socket. A
+// What deskd asks of desk-shells, the small process that holds the shells, and
+// the programs that speak in lines, so they outlive deskd. Spoken only between those two, over a Unix socket. A
 // holder with shells in it outlives many versions of deskd, so this contract
 // only ever grows.
 service Holder {
@@ -15,6 +15,16 @@ service Holder {
   rpc Attach(stream AttachRequest) returns (stream AttachResponse);
   // Ends a tab's shell.
   rpc Release(ReleaseRequest) returns (ReleaseResponse);
+
+  // The programs held, by the names they were started with.
+  rpc ListPrograms(ListProgramsRequest) returns (ListProgramsResponse);
+  // One program for as long as the caller listens: the first request starts it,
+  // or finds it if it is held; the first response says which, and then comes
+  // what it said since the last `done`. The program stays when the call ends.
+  rpc AttachProgram(stream AttachProgramRequest) returns (stream AttachProgramResponse);
+  // Ends a program: its input closes, and it is asked to end, and killed, when
+  // it stays.
+  rpc ReleaseProgram(ReleaseProgramRequest) returns (ReleaseProgramResponse);
 }
 
 message ListHeldRequest {}
@@ -67,3 +77,71 @@ message ReleaseRequest {
 }
 
 message ReleaseResponse {}
+
+message ListProgramsRequest {}
+
+message ListProgramsResponse {
+  repeated string names = 1;
+}
+
+message AttachProgramRequest {
+  oneof ask {
+    StartProgram start = 1;
+    // For its standard input.
+    bytes write = 2;
+    // What it said up to and with this number is not needed again.
+    uint64 done = 3;
+  }
+}
+
+message StartProgram {
+  string name = 1;
+  // The path of the program.
+  string program = 2;
+  repeated string arguments = 3;
+  string folder = 4;
+  // All of its variables.
+  map<string, string> environment = 5;
+  // A line with one of these texts in it may be dropped when too much waits for
+  // a `done`, the oldest first. No other ever is.
+  repeated string expendable = 6;
+}
+
+message AttachProgramResponse {
+  oneof news {
+    HeldProgram known = 1;
+    // A line of its output, without its end.
+    ProgramLine line = 2;
+    // A part of its standard error, as it came.
+    ProgramLine complaint = 3;
+    ProgramEnd end = 4;
+  }
+}
+
+message HeldProgram {
+  // It ran before this call.
+  bool found = 1;
+  // The number of the last thing it had said then.
+  uint64 last = 2;
+  // How many lines were dropped since the last `done`.
+  uint64 dropped = 3;
+}
+
+message ProgramLine {
+  // Counts all that the program says, from 1.
+  uint64 number = 1;
+  bytes text = 2;
+}
+
+message ProgramEnd {
+  uint64 number = 1;
+  int32 status = 2;
+  // Why there is no status: it did not start, or a signal ended it.
+  string failure = 3;
+}
+
+message ReleaseProgramRequest {
+  string name = 1;
+}
+
+message ReleaseProgramResponse {}

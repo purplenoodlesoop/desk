@@ -188,7 +188,10 @@ let
       '';
 in
 {
-  _module.args = { inherit parity; };
+  _module.args = {
+    inherit parity;
+    oldDeskd = deskd;
+  };
 
   flake.packages = {
     inherit deskd proto-ts;

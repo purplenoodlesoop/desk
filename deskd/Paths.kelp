@@ -1,0 +1,64 @@
+/// Where deskd and desk-shells keep and find their things.
+
+import Lib.Unix
+import Std.File
+import Std.Process
+import Std.String
+
+type Paths(
+  String home,
+  String socket,
+  /// Where programs in other languages reach the API over HTTP/1.1.
+  String programsSocket,
+  /// Where desk-shells, which holds the shells, answers deskd.
+  String shellsSocket,
+  /// Where the desk-shells answers that holds the sessions of Claude Code.
+  String sessionsSocket,
+  String database,
+  String pastes,
+  /// Files sent from other machines.
+  String files,
+  String images,
+  String agents,
+  /// Ids of models that were typed in.
+  String models,
+  /// An empty folder, in which judges run.
+  String judge,
+  String emoji
+)
+
+/// Those of this process, by `DESK_HOME` or in the place of a Mac's programs.
+Paths ours[Go]() {
+  user = Process.variable("HOME").getOr("")
+  of(Process.variable("DESK_HOME").getOr("${user}/Library/Application Support/desk"))
+}
+
+Paths of(String home) {
+  Paths(
+    home,
+    socket = "${home}/deskd.sock",
+    programsSocket = "${home}/deskd-http.sock",
+    shellsSocket = "${home}/shells.sock",
+    sessionsSocket = "${home}/sessions.sock",
+    database = "${home}/desk.sqlite",
+    pastes = "${home}/pastes",
+    files = "${home}/files",
+    images = "${home}/images",
+    agents = "${home}/agents.json",
+    models = "${home}/models.json",
+    judge = "${home}/judge",
+    emoji = "${home}/emoji/apple-96.ttf"
+  )
+}
+
+/// The folder of the package that this program is of, `<package>/bin/deskd`.
+String package[Go]() {
+  own = try(() -> Unix.ownPath()).toOption().flatMap(leadsTo).getOr("")
+  parts = own.split("/")
+  String.join(parts.slice(0, parts.length() - 2), "/")
+}
+
+/// Where a path leads over every link in it, None when it leads nowhere.
+Option<String> leadsTo[Go](String path) {
+  try(() -> File.resolved(path)).toOption()
+}

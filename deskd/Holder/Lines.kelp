@@ -1,0 +1,125 @@
+/// What a held program has said and deskd may still need: numbered, and kept until deskd says that it
+/// is done with it.
+///
+/// Whatever waits is kept, but for the lines that may go: of those the oldest are dropped when too
+/// much waits.
+
+import Std.Bytes (Bytes)
+import Std.SortedMap (SortedMap)
+import Std.SortedSet (SortedSet)
+import Std.String
+
+type Said =
+  /// Of its output, without its end.
+  | Line(Bytes)
+  /// A part of its standard error.
+  | Complaint(Bytes)
+  | Over(End)
+
+type End = WithStatus(Int) | WithoutStatus(String why)
+
+opaque type Lines(
+  // A line with one of these in it may go.
+  Array<String> expendable,
+  SortedMap<Int, Said> waiting,
+  // The numbers of those that may go.
+  SortedSet<Int> loose,
+  // Of all that waits, in bytes.
+  Int size,
+  Int last,
+  // How many are gone that were still waited for, and the number of the last of them.
+  (Int count, Int upTo) dropped
+)
+
+/// The most bytes that wait before lines go.
+Int most = 32 * 1024 * 1024
+
+Lines none(Array<String> expendable) {
+  Lines(
+    expendable,
+    waiting = Empty.empty(),
+    loose = Empty.empty(),
+    size = 0,
+    last = 0,
+    dropped = (count = 0, upTo = 0)
+  )
+}
+
+/// The number that it gets, and all with it.
+(Int, Lines) add(Lines lines, Said said) {
+  number = lines.last + 1
+  loose = if lines._mayGo(said) { lines.loose.insert(number) } else { lines.loose }
+  added = Lines(
+    ...lines,
+    waiting = lines.waiting.insert(number, said),
+    loose,
+    size = lines.size + said._size(),
+    last = number
+  )
+  (number, added._cut())
+}
+
+/// The number of the last thing said, 0 before the first.
+Int last(Lines lines) {
+  lines.last
+}
+
+/// All that waits, in its order.
+Array<(Int, Said)> waiting(Lines lines) {
+  lines.waiting.toArray()
+}
+
+/// How many lines were dropped that nobody has said to be done with.
+Int dropped(Lines lines) {
+  lines.dropped.count
+}
+
+/// Nothing up to and with this number is needed again.
+Lines done(Lines lines, Int number) {
+  match lines.waiting.first() {
+    Some((first, said)) if first <= number -> lines._without(first, said).done(number),
+    else -> if lines.dropped.upTo <= number {
+      Lines(...lines, dropped = (count = 0, upTo = 0))
+    } else {
+      lines
+    }
+  }
+}
+
+Lines _cut(Lines lines) {
+  match lines.loose
+    .first()
+    .flatMap((number) -> lines.waiting.get(number).map((said) -> (number, said))) {
+    Some((number, said)) if lines.size > most -> {
+      without = lines._without(number, said)
+      Lines(...without, dropped = (count = lines.dropped.count + 1, upTo = number))._cut()
+    },
+    else -> lines
+  }
+}
+
+Lines _without(Lines lines, Int number, Said said) {
+  Lines(
+    ...lines,
+    waiting = lines.waiting.remove(number),
+    loose = lines.loose.remove(number),
+    size = lines.size - said._size()
+  )
+}
+
+Bool _mayGo(Lines lines, Said said) {
+  match said {
+    Line(bytes) -> {
+      text = String.fromBytes(bytes).getOr("")
+      lines.expendable.any((part) -> text.contains(part))
+    },
+    Complaint(_) | Over(_) -> False
+  }
+}
+
+Int _size(Said said) {
+  match said {
+    Line(bytes) | Complaint(bytes) -> bytes.length(),
+    Over(_) -> 0
+  }
+}

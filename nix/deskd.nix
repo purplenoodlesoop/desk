@@ -6,6 +6,7 @@
   protoSrc,
   protoFiles,
   parity,
+  oldDeskd,
   ...
 }:
 let
@@ -19,7 +20,10 @@ let
     main = "Main";
     systems = [ system ];
     # What the backend in TypeScript does in the same case.
-    testFiles = { inherit parity; };
+    testFiles = {
+      inherit parity;
+      old-desk-shells = "${oldDeskd}/bin/desk-shells";
+    };
   };
 
   # Desk/V1, as protoc-gen-kelp writes them from the contract.
