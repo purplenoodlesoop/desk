@@ -10,7 +10,7 @@ String of(Instant moment) {
 }
 
 aMomentHasItsMilliseconds[Test]() {
-  moment = Time.fromUnix(1_797_202_800)
-  Test.assertEqual("2026-12-14T03:00:00.000Z", of(moment))
-  Test.assertEqual("2026-12-14T03:00:00.007Z", of(moment.add(Time.milliseconds(7))))
+  moment = Time.fromUnix(1_797_717_600)
+  Test.assertEqual("2026-12-19T22:00:00.000Z", of(moment))
+  Test.assertEqual("2026-12-19T22:00:00.007Z", of(moment.add(Time.milliseconds(7))))
 }
