@@ -81,7 +81,7 @@ export const createHolder = (log: Log) => {
     }
   };
 
-  const service: ServiceImpl<typeof Holder> = {
+  const service: Pick<ServiceImpl<typeof Holder>, "listHeld" | "release" | "attach"> = {
     listHeld: () => ({ tabIds: [...shells.keys()] }),
     release: (request) => {
       release(request.tabId);
