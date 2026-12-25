@@ -19,16 +19,18 @@ Array<Row> taken(Array<Json> file, Array<Row> rows, Thread thread) {
   known = _known(all, _deliveries(file))
   followed = _followed(all)
   there = Set.fromArray(all.map((row) -> row.uuid))
-  (_, shown) = all
+  Map<Int, Row> none = Empty.empty()
+  (_, messages) = all
     .indexed()
-    .fold((there, []), ((before, passed), (place, row)) -> {
+    .filter(((_, row)) -> Rows.queued(row) != None)
+    .fold((there, none), ((before, found), (place, row)) -> {
       isTaken = known.get(place).getOr(followed.contains(place) || names.contains(row.uuid))
       match if isTaken { _asMessage(row, before) } else { None } {
-        Some(one) -> (before.insert(one.uuid), passed ++ [one]),
-        None -> (before, passed ++ [row])
+        Some(one) -> (before.insert(one.uuid), found.insert(place, one)),
+        None -> (before, found)
       }
     })
-  shown
+  all.indexed().map(((place, row)) -> messages.get(place).getOr(row))
 }
 
 // Who sent it
@@ -227,7 +229,7 @@ Map<Int, Bool> _known(Array<Row> rows, _Deliveries deliveries) {
 // The places after which Claude went on before anybody said something else.
 Set<Int> _followed(Array<Row> rows) {
   commands = _localCommands(rows)
-  Array<Int> none = []
+  Set<Int> none = Empty.empty()
   (_, places) = rows
     .indexed()
     .reverse()
@@ -239,9 +241,9 @@ Set<Int> _followed(Array<Row> rows) {
       } else {
         isAnswered
       }
-      (next, if isAnswered { before ++ [place] } else { before })
+      (next, if isAnswered { before.insert(place) } else { before })
     })
-  Set.fromArray(places)
+  places
 }
 
 Bool _isPrompt(Row row) {

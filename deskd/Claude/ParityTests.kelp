@@ -1,13 +1,17 @@
 // What the Agent SDK makes of the same files.
 
-import Border.Conversations (Kept)
+import Border.Claude (ConversationId)
+import Border.Conversations (Conversations, Kept)
 import Border.Message (Message)
+import Claude.Files
 import Claude.Fork (Copy, NoFork)
+import Claude.Listing (Ends)
 import Claude.Messages
 import Claude.Rows
 import Claude.Spoken
 import Conversation.Fields
 import Ids
+import Lib.Command
 import Parity
 import Std.Array
 import Std.Bytes (Bytes)
@@ -17,15 +21,22 @@ import Std.Random (Random)
 import Std.String
 import Std.Time (Instant)
 
+type _Compared(Array<_Case> cases, Array<(String id, String title)> list)
+
 type _Case(
   String id,
   String file,
   Array<Json> messages,
+  Option<String> title,
   /// Where the copy ends, and what the SDK wrote or said.
   String upTo,
   Option<Array<Json>> copy,
   Option<String> refused
 )
+
+_Compared _compared[Go]() {
+  Parity.read("conversations")
+}
 
 Kept _expected(Json line) {
   Kept(
@@ -40,7 +51,7 @@ Kept _expected(Json line) {
 }
 
 theMessagesOfAConversationAreThoseOfTheSdk[Test, Go]() {
-  Array<_Case> cases = Parity.read("conversations")
+  cases = _compared().cases
   Test.assert(cases.length() > 100)
   cases.forEach((one) -> {
     found = Spoken.messages(Rows.read(Bytes.fromString(one.file)))
@@ -56,7 +67,7 @@ theMessagesOfAConversationAreThoseOfTheSdk[Test, Go]() {
 }
 
 aCopyIsThatOfTheSdk[Test, Go]() {
-  Array<_Case> cases = Parity.read("conversations")
+  cases = _compared().cases
   Test.assert(cases.filter((one) -> one.copy != None).length() > 100)
   cases.forEach((one) -> {
     copy = Copy(from = one.id, to = "copy", upTo = one.upTo, title = "A copy", now = _now)
@@ -139,5 +150,32 @@ Json _sorted(Json json) {
     )),
     JsonArray(all) -> JsonArray(all.map(_sorted)),
     else -> json
+  }
+}
+
+aConversationIsCalledAsTheSdkCallsIt[Test, Go]() {
+  _compared().cases.forEach((one) -> {
+    found = Listing.title(Ends(head = one.file, tail = one.file), None)
+    if found != one.title { unreachable("expected ${one.title}, found ${found}\n${one.file}") }
+  })
+}
+
+theListIsThatOfTheSdk[Test, Go, Async]() {
+  with Time.runClock()
+  with Command.run()
+  with Random.run()
+  with Files.run("${Parity.folder()}/claude")
+  match Conversations.list("/") {
+    Err(why) -> unreachable("${why}"),
+    Ok(all) -> {
+      expected = _compared().list
+      found = all.map((one) -> {
+        ConversationId(id) = one.id
+        (id = id, title = one.title)
+      })
+      Test.assertEqual([], expected.filter((one) -> !found.contains(one)))
+      Test.assertEqual([], found.filter((one) -> !expected.contains(one)))
+      Test.assertEqual(expected, found)
+    }
   }
 }

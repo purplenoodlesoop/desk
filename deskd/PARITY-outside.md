@@ -18,6 +18,19 @@ backend. It goes into PARITY.md under "Outside" when both sides stand.
 - When desk-shells itself is stopped, a shell that ignores the hang-up is killed after 5 seconds. The
   old one left it behind.
 
+- Claude Code is not told any more that the Agent SDK asks (`CLAUDE_CODE_ENTRYPOINT`,
+  `CLAUDE_AGENT_SDK_VERSION`). It writes `sdk-cli` into its files instead of `sdk-ts`.
+- `session ended: …` is logged for a session that ended by itself with status 0 too.
+- The records of what data a conversation touched go into its copy as they stand, where the SDK puts
+  them together first. Claude Code puts them together when it reads them.
+
+### Not carried over, and why
+
+- Of `getSessionMessages`: rows of tools that a host ran (`host-row`, `ranByToolUseId`,
+  `hostHiddenToolUseIds`) and of voice calls. desk has neither.
+- Of `listSessions`: folders whose path is longer than 200 characters are found by the name that the
+  SDK gives them, and not by a search for others that begin alike; `CLAUDE_CODE_PROJECT_DIR_NAME`.
+
 ## Files
 
 ### shell
@@ -50,3 +63,32 @@ backend. It goes into PARITY.md under "Outside" when both sides stand.
 | | a signal's end reads as status 0, a shell that cannot start as 1 | `_runs` | no test |
 | | a size without columns or rows is passed over | `resize` | no test |
 | | closing sends SIGHUP and no more | `_attend` | `aClosedTabEndsItsShellAndAnEndedOneKeepsItsStatus` |
+
+### claude, status
+
+| File | Behaviour | Here | Test |
+|---|---|---|---|
+| `sdk.ts` | the calls of the SDK that desk makes | `Border.Claude`, `Border.Conversations` | |
+| `options.ts` | the options of a session, as arguments, variables and the first request | `Claude.Launch` | `Claude.LaunchTests`: what the SDK itself gave a stand-in for `claude` |
+| | the effort is told by a hook at the end of a turn | `Claude.Lines` `TellsEffort` | `Claude.SessionsTests.theHookIsAnsweredAndTellsTheEffort` |
+| `channel.ts` | what is said to a session waits in a queue | `Holder.Talk` | |
+| `messages.ts` | the owner's message with its uuid, priority and pictures | `Claude.Lines.message` | `Claude.LinesTests.aMessageHasItsPicturesFirst` |
+| `blocks.ts` | the blocks of a message, and the text of a result | `Claude.Messages` | `Claude.LinesTests.aReplyHasItsBlocksInTheirPlaces`, `whatAToolGaveBackIsText` |
+| `requests.ts` | a question is asked, answered once, and withdrawn | `Claude.Sessions` | `aQuestionIsAnsweredOnce`, `aWithdrawnQuestionTakesNoAnswer`; who is asked and in which words is INSIDE's |
+| `session.ts` | what is read of each message | `Claude.Lines` | `Claude.LinesTests` |
+| | interrupt, model, mode, effort, context, servers, tasks, limits | `Claude.Sessions.run` | `everyRequestHasTheFormOfTheSdk` |
+| `probe.ts` | a session that leaves no conversation | `Border.Claude.Probe` | `Claude.LaunchTests.aProbeLeavesNoConversation` |
+
+### What the Agent SDK does itself
+
+| What | Here | Test |
+|---|---|---|
+| waits for the first answer, 660 s at most, and refuses a session that does not confirm its settings | `Claude.Sessions._open` | `aSessionWithoutItsSettingsIsEnded`; the 660 s: no test |
+| closes the input, asks after 2 s, kills after 5 more | `Holder.Programs._end` | no test |
+| passes over a line that is no JSON | `Claude.Lines.read` | `aLineThatCannotBeReadIsPassedOver` |
+| answers requests that desk has no part in | `Claude.Lines` `AsksInVain` | `whatDeskHasNoPartInIsAnsweredAsTheSdkDoes` |
+| frees who waits when the process ends | `Claude.Sessions._take` | `theEndIsHeardAndFreesWhoWaits` |
+| `getSessionMessages`: branches, tools at once, compaction, messages sent into a turn | `Claude.Thread`, `Queued`, `Spoken` | `Claude.ParityTests.theMessagesOfAConversationAreThoseOfTheSdk` (old): 1500 random conversations |
+| `forkSession` | `Claude.Fork`, `Provenance` | `aCopyIsThatOfTheSdk` (old): the same 1500 |
+| `listSessions`, `getSessionInfo` | `Claude.Listing`, `Files` | `theListIsThatOfTheSdk`, `aConversationIsCalledAsTheSdkCallsIt` (old) |
+| the other worktrees of a repository | `Claude.Files` | `Claude.FilesTests.aConversationOfAnotherWorktreeIsFoundToo` |
