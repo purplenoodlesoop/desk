@@ -1,0 +1,60 @@
+/// What was said on the branch that a conversation is on, as the Agent SDK 0.3.346 gives it with
+/// `getSessionMessages`.
+
+import Border.Conversations (Kept)
+import Border.Message (Message)
+import Claude.Messages
+import Claude.Queued
+import Claude.Rows (Row)
+import Claude.Thread
+import Conversation.Fields
+import Std.Array
+import Std.Json (Json)
+import Std.String
+import Std.Time
+
+Array<Kept> messages(Array<Json> file) {
+  rows = Rows.placed(file)
+  match Thread.of(rows) {
+    None -> [],
+    Some(thread) -> Queued.taken(file, rows, thread).filter(_isShown).map(_kept)
+  }
+}
+
+Kept _kept(Row row) {
+  isTrue = (String name) -> Fields.isTrue(row.json, name)
+  isHidden = isTrue("isMeta") || isTrue("isCompactSummary") || isTrue("isVisibleInTranscriptOnly")
+  origin = Fields.field(row.json, "origin").flatMap(Queued.origin)
+  line = Fields.object([
+    ("uuid", JsonString(row.uuid)),
+    ("message", Rows.message(row).getOr(JsonNull)),
+    ("is_meta", JsonBool(isHidden)),
+    ("isCompactSummary", JsonBool(isTrue("isCompactSummary"))),
+    ("origin", origin.getOr(JsonNull))
+  ])
+  Kept(
+    uuid = row.uuid,
+    at = Fields.text(row.json, "timestamp").flatMap(Time.parse),
+    message = if row.kind == "user" {
+      FromUser(Messages.prompt(line))
+    } else {
+      FromClaude(Messages.reply(line))
+    }
+  )
+}
+
+Bool _isShown(Row row) {
+  isRead =
+    !Fields.isTrue(row.json, "isMeta") || Queued.isAddressed(Fields.field(row.json, "origin"))
+  Rows.isSpoken(row) && Rows.isOwn(row) && isRead && !_isQuiet(row)
+}
+
+// The word by which Claude ends a turn that asked for none.
+Bool _isQuiet(Row row) {
+  text = match Rows.message(row).fold([], (_, said) -> Fields.items(said, "content")) {
+    [block] if Fields.text(block, "type") == Some("text") -> Fields.text(block, "text"),
+    else -> None
+  }
+  isEmpty = text == Some("") || text == Some("No response requested.")
+  row.kind == "assistant" && Fields.isTrue(row.json, "closesQuietTurn") && isEmpty
+}

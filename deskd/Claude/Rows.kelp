@@ -1,0 +1,99 @@
+/// The rows of a conversation's file. Each is an object in a line of its own, and most name the row
+/// before them.
+
+import Conversation.Fields
+import Std.Array
+import Std.Bytes (Bytes)
+import Std.Json (Json, JsonError)
+import Std.Map (Map)
+import Std.String
+
+/// A row that has a place in the conversation.
+type Row(Json json, String kind, String uuid, Option<String> before)
+
+/// All objects of the file. A line that is none is passed over.
+Array<Json> read(Bytes file) {
+  text = String.fromBytes(file).getOr("")
+  text.split("\n").filterMap((line) -> if line.trim().isEmpty() { None } else { object(line) })
+}
+
+Option<Json> object(String line) {
+  Result<JsonError, Json> read = try(() -> Json.decode(line))
+  match read {
+    Ok(JsonObject(fields)) -> Some(JsonObject(fields)),
+    else -> None
+  }
+}
+
+Array<Row> placed(Array<Json> all) {
+  all.filterMap((json) -> match (Fields.text(json, "type"), Fields.text(json, "uuid")) {
+    (Some(kind), Some(uuid)) if _kinds.contains(kind) ->
+      Some(Row(json, kind, uuid, before = _name(json, "parentUuid"))),
+    else -> None
+  })
+}
+
+Array<String> _kinds = ["user", "assistant", "attachment", "system", "progress"]
+
+// An empty name is none.
+Option<String> _name(Json json, String field) {
+  match Fields.text(json, field) {
+    Some("") -> None,
+    else name -> name
+  }
+}
+
+Bool isSpoken(Row row) {
+  row.kind == "user" || row.kind == "assistant"
+}
+
+/// Of the conversation itself, and not of a subagent's or a teammate's.
+Bool isOwn(Row row) {
+  !Fields.isTrue(row.json, "isSidechain") && _name(row.json, "teamName") == None
+}
+
+Bool isCompaction(Row row) {
+  row.kind == "system" && Fields.text(row.json, "subtype") == Some("compact_boundary")
+}
+
+Option<Json> message(Row row) {
+  Fields.field(row.json, "message")
+}
+
+/// The API's name for what Claude said, which several rows may share.
+Option<String> answer(Row row) {
+  if row.kind == "assistant" {
+    message(row).flatMap((said) -> Fields.text(said, "id"))
+  } else {
+    None
+  }
+}
+
+/// What a field of the blocks of this kind says.
+Array<String> named(Row row, String kind, String field) {
+  blocks = message(row).fold([], (_, said) -> Fields.items(said, "content"))
+  blocks
+    .filter((block) -> Fields.text(block, "type") == Some(kind))
+    .filterMap((block) -> Fields.text(block, field))
+}
+
+/// A message that was sent into a turn that ran, which waited until Claude could take it.
+Option<Json> queued(Row row) {
+  if row.kind == "attachment" {
+    Fields.field(row.json, "attachment").flatMap((attached) ->
+      if Fields.text(attached, "type") == Some("queued_command") { Some(attached) } else { None }
+    )
+  } else {
+    None
+  }
+}
+
+/// The uuid that the message had when it was sent, where its row has another one.
+Option<String> sentAs(Row row) {
+  queued(row).flatMap((command) -> _name(command, "source_uuid"))
+}
+
+/// The rows by their names, each in the place of the first of its name and with what the last one says.
+Map<String, Row> byName(Array<Row> rows) {
+  Map.fromArray(rows.map((row) -> (row.uuid, row)))
+}
