@@ -1,0 +1,73 @@
+/// What each Claude tab has used of the week's limit. Claude Code tells the cost of a session so far
+/// after each turn. A week has the name of the time at which the limit resets, and begins with nothing.
+
+import Border.Tab (TabId)
+import Std.Map (Map)
+import Std.Set (Set)
+import Std.String
+import Std.Time (Instant)
+
+type Spend(
+  String week,
+  Float spent,
+  /// The cost of the session so far, as it was told last.
+  Option<Float> seen
+)
+
+/// Of a tab, or of all that desk had, also of those that are closed.
+type Owner = OfAll | Of(TabId)
+
+type Spends = Map<Owner, Spend>
+
+instance Textual<Owner> {
+  parse(text) { Some(if text == "*" { OfAll } else { Of(TabId(text)) }) },
+  toText(owner) {
+    match owner {
+      OfAll -> "*",
+      Of(TabId(id)) -> id
+    }
+  }
+}
+
+/// A turn has ended, and the session has cost `total` so far. A total below the last one is that of
+/// a new conversation. What a resumed session had cost before desk saw it is of other weeks.
+Spends record(Spends spends, TabId tab, Float total, Bool isResumed, String week) {
+  added = match spends.get(Of(tab)).flatMap((spend) -> spend.seen) {
+    None -> if isResumed { 0.0 } else { total },
+    Some(seen) -> if total >= seen { total - seen } else { total }
+  }
+  put = (Spends all, Owner owner, Option<Float> seen) ->
+    all.insert(owner, Spend(week, spent = _in(all, week, owner) + added, seen))
+  put(put(spends, Of(tab), Some(total)), OfAll, None)
+}
+
+/// The week that was counted last, for a deskd that has just started and knows of none yet.
+Option<String> lastWeek(Spends spends) {
+  spends.get(OfAll).map((spend) -> spend.week)
+}
+
+Float _in(Spends spends, String week, Owner owner) {
+  match spends.get(owner) {
+    Some(spend) if spend.week == week -> spend.spent,
+    else -> 0.0
+  }
+}
+
+/// The part of the limit that the tab has used: its part of desk's cost, of what is used of the limit.
+Float share(Spends spends, TabId tab, Option<String> week, Float used) {
+  match week {
+    None -> 0.0,
+    Some(name) -> {
+      all = _in(spends, name, OfAll)
+      if all <= 0.0 { 0.0 } else { used * _in(spends, name, Of(tab)) / all }
+    }
+  }
+}
+
+/// Without the tabs that are gone. What all have used stays.
+Spends keep(Spends spends, Set<TabId> tabs) {
+  spends.filter((owner, _) -> match owner {
+    OfAll -> True,
+    Of(tab) -> tabs.contains(tab)
+  })
+}

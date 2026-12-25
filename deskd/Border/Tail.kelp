@@ -1,0 +1,50 @@
+/// The end of what a shell has shown: the last 2 MiB.
+
+import Std.Array
+import Std.Bytes (Bytes)
+
+opaque type Tail(Array<Bytes> parts, Int size)
+
+Int most = 2 * 1024 * 1024
+
+Tail append(Tail tail, Bytes bytes) {
+  size = tail.size + bytes.length()
+  parts = tail.parts ++ [bytes]
+  // Joined only now and then: a shell that floods would otherwise be copied whole for every part.
+  if size > 2 * most || parts.length() > 1024 {
+    kept = _joined(parts)
+    Tail(parts = [kept], size = kept.length())
+  } else {
+    Tail(parts, size)
+  }
+}
+
+Bytes contents(Tail tail) {
+  _joined(tail.parts)
+}
+
+instance Empty<Tail> {
+  empty() { Tail(parts = [], size = 0) }
+}
+
+Bytes _joined(Array<Bytes> parts) {
+  whole = parts.fold(Bytes.fromArray([]), (all, part) -> all ++ part)
+  whole.slice(whole.length() - most, whole.length())
+}
+
+theLastPartIsKept[Test]() {
+  long = Bytes.fromArray(Array.repeat(1, most))
+  tail = _of([Bytes.fromString("lost"), long, Bytes.fromString("end")])
+  shown = tail.contents()
+  Test.assertEqual(most, shown.length())
+  Test.assertEqual(Bytes.fromString("end"), shown.slice(most - 3, most))
+}
+
+everythingIsKeptWhileItFits[Test]() {
+  tail = _of([Bytes.fromString("a"), Bytes.fromString("b")])
+  Test.assertEqual(Bytes.fromString("ab"), tail.contents())
+}
+
+Tail _of(Array<Bytes> parts) {
+  parts.fold(Empty.empty(), append)
+}

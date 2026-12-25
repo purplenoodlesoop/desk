@@ -1,0 +1,213 @@
+// The first of desk's hard rules: no session ever on an API key, and nothing beyond the plan.
+
+import Std.Json
+import Border.Claude (Account, RateLimit)
+import Gate.Account
+import Gate.Environment
+import Gate.Limit (Stop)
+import Gate.SignIn
+import Gate.Verdict (Verdict)
+import Std.Array
+import Std.Map (Map)
+import Std.String
+import Std.Test (Generator)
+import Std.Time (Instant)
+
+// One of the words that matter, or none, or any other.
+Generator<Option<String>> _word(Array<String> known) {
+  any = Test.oneOf("", ["x", "Claude.ai", "NONE"])
+  Test.between(0, 4).flatMap((kind) -> match kind {
+    0 -> Applicative.pure(None),
+    1 -> any.map(Some),
+    else -> Test.between(0, known.length()).map((pick) -> known.get(pick))
+  })
+}
+
+Array<String> _providers = [
+  "firstParty",
+  "firstParty",
+  "firstParty",
+  "bedrock",
+  "vertex",
+  "foundry",
+  "anthropicAws",
+  "mantle",
+  "gateway"
+]
+
+Generator<Account> _accounts() {
+  _word(_providers).flatMap((provider) -> _word(["max", "pro", "team"]).flatMap((subscription) ->
+    _word(["none", "ANTHROPIC_API_KEY", "apiKeyHelper"]).flatMap((apiKeySource) -> _word(
+      ["CLAUDE_CODE_OAUTH_TOKEN", "claude.ai"]
+    ).map((tokenSource) ->
+      Account(email = None, organization = None, subscription, tokenSource, apiKeySource, provider)
+    ))
+  ))
+}
+
+aSessionIsAdmittedOnlyOnASubscriptionAndWithoutAKey[Test]() {
+  sources = _word(["none", "ANTHROPIC_API_KEY", "apiKeyHelper"])
+  cases = _accounts().flatMap((account) -> sources.map((source) -> (account, source)))
+  Test.forAllOf(cases.arrayOf(), (all) -> all.forEach(((account, source)) -> {
+    hasPlan = account.subscription.any((plan) -> plan != "")
+    isRight =
+      account.provider == Some("firstParty") &&
+      (hasPlan || account.tokenSource == Some("CLAUDE_CODE_OAUTH_TOKEN")) &&
+      account.apiKeySource.all((key) -> key == "none") &&
+      source == Some("none")
+    verdict = Account.judge(Some(account)).and(Account.judgeKey(source))
+    Test.assertEqual(isRight, verdict == Admitted)
+  }))
+}
+
+anAccountThatNobodyToldIsRefused[Test]() {
+  Test.assertNotEqual(Admitted, Account.judge(None))
+  Test.assertNotEqual(Admitted, Account.judgeKey(None))
+}
+
+type _Status(
+  Bool loggedIn,
+  Option<String> authMethod,
+  Option<String> apiProvider,
+  Option<String> apiKeySource,
+  Option<String> loginExpiresAt
+)
+
+Instant _now = Time.fromUnix(1_797_206_400)
+
+aSignInIsAdmittedOnlyByClaudeAiAndWithoutAKey[Test]() {
+  statuses = Test.oneOf(True, [True, False]).flatMap((loggedIn) -> _word(
+    ["claude.ai", "claude.ai", "console", "oauth_token"]
+  ).flatMap((authMethod) -> _word(_providers).flatMap((apiProvider) -> _word(
+    ["ANTHROPIC_API_KEY"]
+  ).flatMap((apiKeySource) -> Test.between(-9, 9).map((days) -> (
+    days,
+    _Status(
+      loggedIn,
+      authMethod,
+      apiProvider,
+      apiKeySource = if days > 0 { None } else { apiKeySource },
+      loginExpiresAt = Some(_now.add(Time.hours(24 * days)).format())
+    )
+  ))))))
+  Test.forAllOf(statuses.arrayOf(), (all) -> all.forEach(((days, status)) -> {
+    isRight =
+      status.loggedIn &&
+      status.authMethod == Some("claude.ai") &&
+      status.apiProvider == Some("firstParty") &&
+      status.apiKeySource == None
+    judged = SignIn.judge(Json.encode(status), None, False, _now)
+    Test.assertEqual(isRight, judged.verdict == Admitted)
+    Test.assertEqual(days <= 3, judged.isEnding)
+  }))
+  Test.forAll((String output) ->
+    Test.assertNotEqual(Admitted, SignIn.judge(output, None, True, _now).verdict)
+  )
+}
+
+String _signedIn =
+  "{\"loggedIn\": true, \"authMethod\": \"claude.ai\", \"apiProvider\": \"firstParty\", " ++
+  "\"loginExpiresAt\": \"2027-01-10T10:26:25+02:00\"}"
+
+aStatusIsFoundAmongOtherWords[Test]() {
+  noisy = SignIn.judge("A new version is available.\n${_signedIn}\n", None, False, _now)
+  Test.assertEqual(Admitted, noisy.verdict)
+  Test.assertEqual(Time.parse("2027-01-10T08:26:25Z"), noisy.expiresAt)
+}
+
+aStatusThatCannotBeReadSaysWhy[Test]() {
+  why = (String output, Option<String> failure) ->
+    SignIn.judge(output, failure, False, _now).verdict
+  Test.assertEqual(
+    Refused("claude auth status failed (exit 1: error: unknown option '--json')"),
+    why("", Some("exit 1: error: unknown option '--json'"))
+  )
+  Test.assertEqual(
+    Refused("claude auth status printed no sign-in status: Not logged in. Run claude."),
+    why("Not logged in. Run claude.\nBye", None)
+  )
+  Test.assertEqual(Refused("claude auth status printed nothing"), why("\n", None))
+}
+
+aStatusCountsAlsoWhenClaudeCodeFails[Test]() {
+  signedOut = SignIn.judge("{\"loggedIn\": false}", Some("exit 1"), False, _now)
+  Test.assertEqual(Refused("Claude Code is not signed in"), signedOut.verdict)
+  Test.assertNotEqual(Admitted, SignIn.judge("[${_signedIn}]", None, False, _now).verdict)
+}
+
+aTokenIsAdmittedOnlyWhenDeskdGaveIt[Test]() {
+  status =
+    "{\"loggedIn\": true, \"authMethod\": \"oauth_token\", \"apiProvider\": \"firstParty\", " ++
+    "\"loginExpiresAt\": null, \"apiKeySource\": null}"
+  Test.assertNotEqual(Admitted, SignIn.judge(status, None, False, _now).verdict)
+  Test.assertEqual(Admitted, SignIn.judge(status, None, True, _now).verdict)
+  keyed =
+    "{\"loggedIn\": true, \"authMethod\": \"api_key\", \"apiProvider\": \"firstParty\", " ++
+    "\"apiKeySource\": \"ANTHROPIC_API_KEY\"}"
+  Test.assertNotEqual(Admitted, SignIn.judge(keyed, None, True, _now).verdict)
+}
+
+thePlanHasTheNameItIsSoldBy[Test]() {
+  plan = (String tier) -> {
+    status = "{\"loggedIn\": true, \"subscriptionType\": \"max\"${tier}}"
+    SignIn.judge(status, None, False, _now).plan
+  }
+  Test.assertEqual(Some("ultra"), plan(", \"planTier\": \"max_20x\""))
+  Test.assertEqual(Some("max"), plan(", \"planTier\": \"max_5x\""))
+  Test.assertEqual(Some("max"), plan(""))
+}
+
+nothingIsSentPastALimitOrForMoney[Test]() {
+  Test.forAll(((Bool, Bool, Int) drawn) -> {
+    (isOverage, isKnown, pick) = drawn
+    statuses = ["allowed", "allowed_warning", "rejected", "", "Allowed", "paused"]
+    status = statuses.get((pick % 6).abs()).getOr("")
+    resetsAt = if isKnown { Some(_now) } else { None }
+    limit =
+      RateLimit(status, kind = None, resetsAt, overageResetsAt = None, used = Some(0.1), isOverage)
+    isAllowed = !isOverage && (status == "allowed" || status == "allowed_warning")
+    Test.assertEqual(
+      if isAllowed { None } else { Some(Stop(until = resetsAt)) },
+      Limit.judge(limit)
+    )
+  })
+}
+
+theEnvironmentLosesWhatIsListedAndNothingElse[Test]() {
+  names = Test.oneOf(
+    "PATH",
+    ["CLAUDE_CODE_USE_NEXT", "CLAUDE_CONFIG_DIR", "HOME", "ANTHROPIC"] ++ Environment.scrubbed
+  )
+  Test.forAllOf(names.arrayOf(), (given) -> {
+    environment = Map.fromArray(given.map((name) -> (name, "of ${name}")))
+    cleaned = Environment.clean(environment)
+    environment
+      .toArray()
+      .forEach(((name, value)) -> {
+        isListed = Environment.scrubbed.contains(name) || name.startsWith("CLAUDE_CODE_USE_")
+        Test.assertEqual(if isListed { None } else { Some(value) }, cleaned.get(name))
+      })
+  })
+}
+
+everyChildHasAUtf8Locale[Test]() {
+  language = (Array<(String, String)> given) -> Environment.clean(Map.fromArray(given)).get("LANG")
+  Test.assertEqual(Some("en_US.UTF-8"), language([("PATH", "/bin")]))
+  Test.assertEqual(Some("en_US.UTF-8"), language([("LANG", "")]))
+  Test.assertEqual(Some("ru_RU.UTF-8"), language([("LANG", "ru_RU.UTF-8")]))
+  Test.assertEqual(None, language([("LC_ALL", "de_DE.UTF-8")]))
+}
+
+anotherAgentGetsNothingOfAnthropics[Test]() {
+  given = Map.fromArray([
+    ("PATH", "/bin:/usr/bin"),
+    ("ANTHROPIC_NEW", "x"),
+    ("CLAUDE_CODE_ANY", "x"),
+    ("AWS_BEARER_TOKEN_BEDROCK", "x"),
+    ("OPENAI_API_KEY", "own")
+  ])
+  Test.assertEqual(
+    Map.fromArray([("PATH", "/bin:/usr/bin:/agents"), ("OPENAI_API_KEY", "own")]),
+    Environment.forAgents(given, ["/agents", "/bin"])
+  )
+}

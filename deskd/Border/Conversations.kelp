@@ -1,0 +1,45 @@
+/// The conversations that Claude Code keeps on disk, one file each. `Claude.Files.run` reads the real
+/// ones.
+
+import Border.Claude (ConversationId)
+import Border.Message (Message)
+import Std.Time (Instant)
+
+/// A conversation in a list.
+type Listed(ConversationId id, String title, Instant changedAt)
+
+/// A message in a file. Its uuid is there always.
+type Kept(String uuid, Option<Instant> at, Message message)
+
+type Unreadable =
+  | NoConversation(ConversationId id)
+  | NoMessage(String uuid)
+  | FileTrouble(String why)
+
+/// One line for people.
+String errorMessage(Unreadable why) {
+  match why {
+    NoConversation(id = ConversationId(id)) -> "there is no conversation ${id}",
+    NoMessage(uuid) -> "there is no message ${uuid}",
+    FileTrouble(why = what) -> what
+  }
+}
+
+/// Every operation looks in the project of the folder, and in those of the other worktrees of its
+/// repository.
+effect Conversations {
+  /// The latest first.
+  Result<Unreadable, Array<Listed>> list(String folder),
+  /// None when there is no such conversation, or nothing was said in it.
+  Result<Unreadable, Option<Listed>> find(String folder, ConversationId id),
+  /// The branch that the conversation is on now, since its last compaction. Empty when there is none.
+  Result<Unreadable, Array<Kept>> messages(String folder, ConversationId id),
+  /// Copies the conversation up to and with the message into a new one, and leaves the old one as it
+  /// is. The title is that of the copy, None for the old one's with `(fork)`.
+  Result<Unreadable, ConversationId> fork(
+    String folder,
+    ConversationId id,
+    String upTo,
+    Option<String> title
+  )
+}

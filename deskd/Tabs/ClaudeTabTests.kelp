@@ -1,0 +1,595 @@
+import Border.Claude (Account, Answer, ClaudeError, ConversationId, Effort, Level, Mark, Mode, Opened, Opening, Question, QuestionId, RateLimit, Retry, Said, Turn, TurnResult)
+import Border.Conversations (Kept)
+import Border.Message (Block, Message, ToolUseId)
+import Conversation.Queue (MessageId, Queued)
+import Conversation.Samples
+import Desk.V1.Claude as Wire (TurnState)
+import Gate.Limit (Stop)
+import Layout.Workspace (Session)
+import Refusal (Refusal)
+import Std.Array
+import Std.Json (Json)
+import Std.Map (Map)
+import Std.Test
+import Std.Time
+import Tabs.Asked (Decision, News, Request)
+import Tabs.ClaudeTab (Input, Outcome, Setup)
+import Tabs.ClaudeTabWorld as Worlds (Told, World)
+import Tabs.Questions
+
+// Ending a turn
+
+whoeverEndsATurnIsNamedBeforeItsEnd[Test]() {
+  cut = Worlds.ended(CutOff(how = "error_during_execution", errors = []))
+  lines = [
+    "interrupted: Interrupted by the owner.",
+    "notice: The turn ended with error during execution."
+  ]
+  ending = (Bool isSlow) -> World(...Worlds.working(), isSlow).asks(Interrupt).hears([cut])
+  answered = Of(number = 1, outcome = TurnIsEnding(call = Some(Asked.CallId(1)), result = Ok(())))
+  // The end may be heard before the answer, and nothing is said twice, nor in the place of another.
+  [ending(False), ending(True), ending(True).through([answered])].forEach((world) ->
+    Test.assertEqual(lines, world.inShort().slice(1, 9))
+  )
+}
+
+// The gate
+
+everySessionIsOpenedWithTheChoicesOfItsTab[Test]() {
+  opening = (Session session) ->
+    Worlds.world(Worlds.setup, session, [], False).sends("hello").openings
+  plain = Opening(
+    program = Worlds.host.program,
+    folder = "/work/project",
+    environment = Worlds.host.environment,
+    resume = None,
+    mode = Some(Auto),
+    model = Some("claude-opus-5-6"),
+    effort = Some(High),
+    instructions = None
+  )
+  Test.assertEqual([plain], opening(Workspace.fresh))
+  own = Session(
+    id = Some("s"),
+    model = Some("sonnet"),
+    effort = Some("low"),
+    permissionMode = Some("plan"),
+    isRunning = False
+  )
+  chosen = Opening(
+    ...plain,
+    resume = Some(ConversationId("s")),
+    mode = Some(Claude.Plan),
+    model = Some("sonnet"),
+    effort = Some(Low)
+  )
+  Test.assertEqual([chosen], opening(own))
+}
+
+nothingIsSaidBeforeTheAccountIsAdmitted[Test]() {
+  none = Account(...Worlds.subscription, subscription = None)
+  accounts = [
+    (Some(Worlds.subscription), True),
+    (None, False),
+    (Some(none), False),
+    (Some(Account(...Worlds.subscription, subscription = Some(""))), False),
+    (Some(Account(...Worlds.subscription, provider = None)), False),
+    (Some(Account(...Worlds.subscription, provider = Some("bedrock"))), False),
+    (Some(Account(...Worlds.subscription, apiKeySource = Some("apiKeyHelper"))), False),
+    (Some(Account(...Worlds.subscription, apiKeySource = None)), True),
+    (Some(Account(...none, tokenSource = Some("CLAUDE_CODE_OAUTH_TOKEN"))), True)
+  ]
+  accounts.forEach(((account, isAdmitted)) -> [None, Some(Mark(4))].forEach((found) -> {
+    opened = Ok(Opened(account, models = [], found))
+    // One that was held first tells again what it said.
+    world = World(...Worlds.fresh(), opened).sends("hello").hears([CaughtUp(open = Some([]))])
+    Test.assertEqual(if isAdmitted { ["hello"] } else { [] }, world.texts())
+    Test.assertEqual(if isAdmitted { 0 } else { 1 }, world.closed)
+    Test.assertEqual(!isAdmitted, world.state().failure != "")
+    Test.assertEqual(if isAdmitted { 0 } else { 1 }, world.refusals.length())
+  }))
+}
+
+aSessionThatDoesNotStartIsRefused[Test]() {
+  opened = Err(Gone(why = "no such file"))
+  world = World(...Worlds.fresh(), opened).sends("hello")
+  why = "Claude Code did not report which account it uses"
+  Test.assertEqual(([NotNow(why)], why), (world.refusals, world.state().failure))
+  notHere = World(...Worlds.fresh(), host = Err("not signed in")).sends("hello")
+  Test.assertEqual(([NotNow("not signed in")], []), (notHere.refusals, notHere.openings))
+}
+
+aSessionThatTellsOfAKeyIsStopped[Test]() {
+  sent = Worlds.fresh().sends("hello")
+  good = sent.hears([Worlds.began(Some("none"), "claude-opus-5-6")])
+  Test.assertEqual((0, ""), (good.closed, good.state().failure))
+  [None, Some("ANTHROPIC_API_KEY")].forEach((source) -> {
+    bad = sent.hears([Worlds.began(source, "claude-opus-5-6")])
+    Test.assertEqual((1, TurnStateFailed), (bad.closed, bad.state().turn))
+  })
+}
+
+nothingIsSentPastTheLimit[Test]() {
+  until = Time.parse("2026-12-19T22:00:00Z")
+  halted = World(...Worlds.fresh(), stop = Some(Stop(until))).sends("hello")
+  Test.assertEqual(
+    ([NotNow("Limit reached, resets 2026-12-19T22:00:00.000Z")], []),
+    (halted.refusals, halted.openings)
+  )
+  queued = Worlds.working().sends("later")
+  stopped = World(...queued, stop = Some(Stop(until = None))).hears([Worlds.ended(Claude.Done)])
+  Test.assertEqual(["go"], stopped.texts())
+  open = World(...stopped, stop = None).through([Reopened])
+  Test.assertEqual(["go", "later"], open.texts())
+}
+
+aLimitIsToldAndHaltsTheTurn[Test]() {
+  limit = RateLimit(
+    status = "rejected",
+    kind = Some("seven_day"),
+    resetsAt = None,
+    overageResetsAt = None,
+    used = None,
+    isOverage = False
+  )
+  world = Worlds.working().hears([RateLimited(limit)]).through([Halt])
+  Test.assertEqual(([limit], Some(Stopped)), (world.limits, world.told.last()))
+}
+
+aSignInErrorFailsTheTab[Test]() {
+  error = (Said said) -> Worlds.working().hears([said]).state().failure
+  why = "Claude Code could not sign in (authentication_failed). Sign in again."
+  retry = Retry(
+    attempt = 1,
+    most = 10,
+    pause = Time.seconds(1),
+    error = "authentication_failed",
+    status = None
+  )
+  reply = Message.Reply(...Samples.reply("u", "m", []), error = Some("authentication_failed"))
+  Test.assertEqual(
+    [why, why, why, ""],
+    [
+      Retrying(retry),
+      Replied(reply),
+      SignInFailed(why = "authentication_failed"),
+      Retrying(Retry(...retry, error = "overloaded"))
+    ].map(error)
+  )
+}
+
+// Messages
+
+type _Command = Sends(Int) | Edits(Int) | Reorders(Int) | Drops(Int) | Ends
+
+/// Whatever is done to them, messages are sent once each and in the order shown.
+queuedMessagesAreSentInTheirOrder[Test]() {
+  commands = Test.between(0, 10).flatMap((kind) -> Test.between(0, 100).map((number) ->
+    if kind < 4 {
+      Sends(number)
+    } else if kind < 7 {
+      Ends
+    } else {
+      [Edits(number), Reorders(number), Drops(number)].get(kind - 7).getOr(Ends)
+    }
+  ))
+  Test.forAllOf(commands.arrayOf(), (all) -> {
+    start = Worlds.fresh().through([Shown])
+    (last, shown, sent) = all.fold((start, [], []), ((world, shown, sent), command) -> {
+      (next, left, more) = _commanded(world, shown, command)
+      Test.assertEqual(left, next.state().queue.map((message) -> message.text))
+      (next, left, sent ++ more)
+    })
+    ends = Array.range(0, shown.length() + 1).map((_) -> Worlds.ended(Claude.Done))
+    Test.assertEqual(sent ++ shown, last.hears(ends).texts())
+  })
+}
+
+(World, Array<String>, Array<String>) _commanded(
+  World world,
+  Array<String> shown,
+  _Command command
+) {
+  queue = world.state().queue
+  pick = (Int number) -> number % queue.length().max(1)
+  match command {
+    Sends(number) -> if world.state().turn == TurnStateWorking {
+      (world.sends("m${number}"), shown ++ ["m${number}"], [])
+    } else {
+      (world.sends("m${number}"), shown, ["m${number}"])
+    },
+    Ends -> if world.state().turn == TurnStateWorking {
+      next = world.hears([Worlds.ended(Claude.Done)])
+      (next, shown.slice(1, shown.length()), shown.slice(0, 1))
+    } else {
+      (world, shown, [])
+    },
+    Edits(number) -> match queue.get(pick(number)) {
+      None -> (world, shown, []),
+      Some(message) -> {
+        edited = shown.set(pick(number), "e${number}").getOr(shown)
+        (world.asks(EditQueued(id = MessageId(message.id), text = "e${number}")), edited, [])
+      }
+    },
+    Reorders(number) -> {
+      at = pick(number)
+      messages = queue.slice(at, queue.length()) ++ queue.slice(0, at)
+      ids = messages.map((message) -> MessageId(message.id))
+      (world.asks(ReorderQueued(ids)), messages.map((message) -> message.text), [])
+    },
+    Drops(number) -> match queue.get(pick(number)) {
+      None -> (world, shown, []),
+      Some(message) -> {
+        left = shown.slice(0, pick(number)) ++ shown.slice(pick(number) + 1, shown.length())
+        (world.asks(DropQueued(MessageId(message.id))), left, [])
+      }
+    }
+  }
+}
+
+aMessageMayGoIntoTheTurn[Test]() {
+  now = Worlds.working().asks(Send(text = "stop that", images = [], isIntoTurn = True))
+  Test.assertEqual(
+    [WasTold(text = "go", turn = Next), WasTold(text = "stop that", turn = Now)],
+    now.told
+  )
+  Test.assertEqual(["owner: go", "owner: stop that"], now.inShort())
+}
+
+afterAnInterruptTheQueueWaitsForTheOwner[Test]() {
+  stopped = Worlds.working().sends("later").asks(Interrupt).hears([Worlds.ended(Claude.Done)])
+  Test.assertEqual(["go"], stopped.texts())
+  Test.assert(stopped.inShort().contains("interrupted: Interrupted by the owner."))
+  // The next message goes behind what waits, and the first of them is sent.
+  next = stopped.sends("again")
+  Test.assertEqual(["go", "later"], next.texts())
+  Test.assertEqual(["again"], next.state().queue.map((message) -> message.text))
+}
+
+theGuessOfTheNextPromptGoesWithTheNextMessage[Test]() {
+  guessed = Worlds.working().hears([Worlds.ended(Claude.Done), Suggested("run the tests")])
+  Test.assertEqual("run the tests", guessed.state().suggestion)
+  Test.assertEqual("", guessed.sends("something else").state().suggestion)
+}
+
+// Models
+
+aTabStartsAgainOnItsOwnModel[Test]() {
+  own = Session(...Workspace.fresh, model = Some("fable"), effort = Some("max"))
+  world = Worlds.world(Worlds.setup, own, [], False)
+    .sends("one")
+    .hears([
+      Worlds.began(Some("none"), "claude-opus-5-5"),
+      Worlds.ended(CutOff(how = "error_during_execution", errors = ["boom"])),
+      Claude.Ended(why = "exit 1")
+    ])
+  Test.assertEqual(TurnStateIdle, world.state().turn)
+  Test.assertEqual(
+    [(Some("fable"), Some(Max)), (Some("fable"), Some(Max))],
+    world.sends("two").openings.map((opening) -> (opening.model, opening.effort))
+  )
+}
+
+anotherModelThanTheChosenIsPutBack[Test]() {
+  own = Session(...Workspace.fresh, model = Some("fable"))
+  sent = Worlds.world(Worlds.setup, own, [], False).sends("hi")
+  fallen = sent.hears([Worlds.began(Some("none"), "claude-opus-5-5")])
+  Test.assertEqual(Some(Chose(model = Some("fable"))), fallen.told.last())
+  same = sent.hears([Worlds.began(Some("none"), "claude-fable-5-2")])
+  Test.assertEqual([WasTold(text = "hi", turn = Next)], same.told)
+  Test.assertEqual("claude-fable-5-2", same.state().model)
+}
+
+aModelIsKnownByItsIdOrItsFamily[Test]() {
+  ["fable", "opus", "sonnet", "haiku"].forEach((family) -> ["5", "5-1", "5-6"].forEach(
+    (version) -> {
+      id = "claude-${family}-${version}"
+      Test.assert(ClaudeTab.isModel(family, id))
+      Test.assert(ClaudeTab.isModel(id, "${id}[1m]"))
+      Test.assert(!ClaudeTab.isModel(if family == "opus" { "sonnet" } else { "opus" }, id))
+    }
+  ))
+  Test.assert(ClaudeTab.isModel("default", "claude-opus-5-6"))
+}
+
+aNewTabKnowsItsModelOnceItIsOpen[Test]() {
+  state = Worlds.fresh().through([Shown]).state()
+  Test.assertEqual("claude-opus-5-5", state.model)
+  Test.assertEqual(Some(100), state.context.map((context) -> context.maxTokens))
+}
+
+aClosedTabStartsNothingToTellItsModels[Test]() {
+  asked = Worlds.fresh().asks(ListModels)
+  Test.assertEqual(([Asked.Models(None)], []), (asked.answers, asked.openings))
+  open = asked.sends("hi").asks(ListModels)
+  Test.assertEqual(Some(Asked.Models(Some([]))), open.answers.last())
+}
+
+aChoiceIsKeptAndShown[Test]() {
+  chosen = Worlds.working().asks(SetModel("sonnet")).asks(SetEffort("low")).asks(SetMode("plan"))
+  state = chosen.state()
+  Test.assertEqual(("sonnet", "low", "plan"), (state.model, state.effort, state.permissionMode))
+  wrong = chosen.asks(SetEffort("huge")).asks(SetMode("yolo"))
+  Test.assertEqual(
+    [Invalid("Unknown effort huge"), Invalid("Unknown permission mode yolo")],
+    wrong.refusals
+  )
+}
+
+// Questions
+
+Question _question(String tool) {
+  Question(
+    id = QuestionId("q"),
+    tool,
+    input = Samples.json("{\"command\": \"rm -f db/*\"}"),
+    toolUse = ToolUseId("t"),
+    title = None
+  )
+}
+
+World _questioned(Bool isPrograms, String mode, String tool) {
+  session = Session(...Workspace.fresh, permissionMode = Some(mode))
+  Worlds.world(Setup(...Worlds.setup, isPrograms), session, [], False)
+    .sends("clean up")
+    .hears([Claude.Asked(_question(tool))])
+}
+
+aQuestionWaitsForTheOwnerUnlessNobodyIsThere[Test]() {
+  ["Bash", "AskUserQuestion", "ExitPlanMode"].forEach((tool) -> {
+    alone = _questioned(True, "bypassPermissions", tool)
+    Test.assertEqual(
+      Some(WasAnswered(
+        question = QuestionId("q"),
+        answer = Deny(message = Questions.nobodyHere(tool))
+      )),
+      alone.told.last()
+    )
+    Test.assertEqual(TurnStateWorking, alone.state().turn)
+    [(False, "bypassPermissions"), (True, "default")].forEach(((isPrograms, mode)) -> {
+      watched = _questioned(isPrograms, mode, tool)
+      Test.assertEqual(TurnStateWaitingForYou, watched.state().turn)
+      Test.assertEqual(1, watched.told.length())
+    })
+  })
+}
+
+theOwnersAnswerReachesClaude[Test]() {
+  answered = (String tool, Decision decision) -> {
+    world = _questioned(False, "default", tool).asks(Settle(request = "q", decision))
+    (world.told.last(), world.inShort().last(), world.state().turn)
+  }
+  told = (Answer answer) -> Some(WasAnswered(question = QuestionId("q"), answer))
+  input = _question("Bash").input
+  Test.assertEqual(
+    (told(Allow(input)), Some("permission answered"), TurnStateWorking),
+    answered("Bash", Allowed)
+  )
+  Test.assertEqual(
+    (told(Deny(message = "The owner denied this.")), Some("plan answered"), TurnStateWorking),
+    answered("ExitPlanMode", Denied(message = ""))
+  )
+  chosen = Samples.json("{\"command\": \"rm -f db/*\", \"answers\": {\"Which?\": \"This\"}}")
+  Test.assertEqual(
+    (told(Allow(input = chosen)), Some("question answered"), TurnStateWorking),
+    answered("AskUserQuestion", Chosen(answers = Map.fromArray([("Which?", "This")])))
+  )
+  gone = Worlds.working().asks(Settle(request = "q", decision = Allowed))
+  Test.assertEqual([Missing("That request is no longer waiting")], gone.refusals)
+}
+
+aQuestionThatIsWithdrawnWaitsNoMore[Test]() {
+  world = _questioned(False, "default", "Bash").hears([Withdrawn(QuestionId("q"))])
+  Test.assertEqual((1, TurnStateWorking), (world.told.length(), world.state().turn))
+}
+
+aQuestionWhoseToolHasItsResultWaitsNoMore[Test]() {
+  result = Prompted(Samples.prompt([Samples.result("t", "ok")], Message.owner))
+  world = _questioned(False, "default", "Bash").hears([result])
+  Test.assertEqual((1, TurnStateWorking), (world.told.length(), world.state().turn))
+}
+
+// Going back
+
+Array<Kept> _talk = [("one", "first"), ("two", "second"), ("three", "third")].flatMap(
+  ((question, reply)) -> [
+    Kept(
+      uuid = question,
+      at = None,
+      message = FromUser(Samples.prompt([Text(question)], Message.owner))
+    ),
+    Kept(uuid = reply, at = None, message = FromClaude(Samples.reply(reply, reply, [Text(reply)])))
+  ]
+)
+
+goingBackEndsAtClaudesLastWordsBeforeTheMessage[Test]() {
+  session = Session(...Workspace.fresh, id = Some("s"))
+  start = Worlds.world(Worlds.setup, session, [], False)
+  world = World(...start, saved = Map.fromArray([(ConversationId("s"), _talk)]))
+  Test.assertEqual([Asked.beforeCompaction], world.asks(GoBack("unknown")).refusals)
+
+  busy = world.sends("four")
+  Test.assertEqual(
+    [NotNow("Claude is working: stop it first, then go back")],
+    busy.asks(GoBack("two")).refusals
+  )
+  back = busy.hears([Worlds.ended(Claude.Done)]).asks(GoBack("two"))
+  Test.assertEqual(["owner: one", "Claude: first"], back.inShort())
+  Test.assertEqual(1, back.news.count((news) -> news == HistoryChanged))
+  Test.assertEqual((1, "copy of s"), (back.closed, back.state().sessionId))
+  Test.assertEqual(Some(6), back.saved.get(ConversationId("s")).map((all) -> all.length()))
+  Test.assertEqual(
+    Some(Some(ConversationId("copy of s"))),
+    back.sends("another way").openings.last().map((opening) -> opening.resume)
+  )
+
+  empty = back.asks(GoBack("copy of one"))
+  Test.assertEqual(([], ""), (empty.inShort(), empty.state().sessionId))
+  Test.assertEqual(Some(None), empty.sends("anew").openings.last().map((opening) -> opening.resume))
+}
+
+// Over a restart of deskd
+
+Session _cut = Session(...Workspace.fresh, id = Some("s"), isRunning = True)
+
+World _restarted(Bool isHeld, Option<Mark> found) {
+  start = Worlds.world(Worlds.setup, _cut, [], isHeld)
+  opened = Ok(Opened(account = Some(Worlds.subscription), models = [], found))
+  World(...start, opened, saved = Map.fromArray([(ConversationId("s"), _talk)]))
+}
+
+aCutTurnIsToldToCarryOn[Test]() {
+  world = _restarted(False, None).through([GoOn])
+  Test.assertEqual([Asked.carryOn], world.texts())
+  Test.assertEqual(
+    ["interrupted: deskd stopped during this turn.", "owner: ${Asked.carryOn}"],
+    world.inShort().slice(6, 9)
+  )
+  // The gate refuses it as any other message.
+  refused = World(..._restarted(False, None), host = Err("not signed in")).through([GoOn])
+  Test.assertEqual([], refused.texts())
+  Test.assertEqual(Some(False), _lastRunning(refused))
+}
+
+// What was stored last of whether its turn runs.
+Option<Bool> _lastRunning(World world) {
+  world.news
+    .filterMap((news) -> match news {
+      SessionIs(session) -> Some(session.isRunning),
+      else -> None
+    })
+    .last()
+}
+
+aSessionThatWasHeldGoesOnByItself[Test]() {
+  queue = [Queued(id = MessageId("q"), text = "queued", images = [])]
+  held = _restarted(True, Some(Mark(3)))
+  start = World(...held, tab = ClaudeTab.new(Worlds.setup, _cut, queue, Queue.noDraft, True))
+  opened = start.through([GoOn])
+  Test.assertEqual(([], TurnStateStarting), (opened.texts(), opened.state().turn))
+  // The turn is heard again, a part of it known from the file.
+  again = opened.hears([
+    Worlds.began(Some("none"), "claude-opus-5-6"),
+    Replied(Samples.reply("third", "third", [Text("third")])),
+    Worlds.claude("m4", [Text("fourth")]),
+    CaughtUp(open = Some([]))
+  ])
+  Test.assertEqual(["owner: three", "Claude: third", "Claude: fourth"], again.inShort().slice(4, 9))
+  Test.assertEqual((TurnStateWorking, []), (again.state().turn, again.texts()))
+  ended = again.hears([Worlds.ended(Claude.Done)])
+  Test.assert(ended.news.contains(TurnFinished))
+  Test.assertEqual(["queued"], ended.texts())
+}
+
+aTurnThatEndedWhileDeskdWasAwayIsToldOf[Test]() {
+  world = _restarted(True, Some(Mark(2)))
+    .through([GoOn])
+    .hears(
+      [Worlds.claude("m4", [Text("fourth")]), Worlds.ended(Claude.Done), CaughtUp(open = Some([]))]
+    )
+  Test.assertEqual((TurnStateIdle, []), (world.state().turn, world.texts()))
+  Test.assert(world.news.contains(TurnFinished))
+  Test.assertEqual(Some(False), _lastRunning(world))
+}
+
+aTurnThatHadEndedBeforeIsNotToldOfAgain[Test]() {
+  idle = Session(..._cut, isRunning = False)
+  opened = Ok(Opened(account = Some(Worlds.subscription), models = [], found = Some(Mark(2))))
+  start = World(...Worlds.world(Worlds.setup, idle, [], True), opened)
+  writes = Writing(parent = None, written = Claude.MessageBegan(message = "m"))
+  again =
+    start.through([Shown]).hears([writes, Worlds.ended(Claude.Done), CaughtUp(open = Some([]))])
+  Test.assert(!again.news.contains(TurnFinished))
+  Test.assertEqual(TurnStateIdle, again.state().turn)
+  next = again.sends("more").hears([Worlds.ended(Claude.Done)])
+  Test.assert(next.news.contains(TurnFinished))
+}
+
+// Of two questions that were heard again.
+aQuestionWaitsUnlessClaudeCodeSaysThatItDoesNot[Test]() {
+  asks = (String id) -> Claude.Asked(Question(
+    id = QuestionId(id),
+    tool = "Bash",
+    input = JsonNull,
+    toolUse = ToolUseId("use ${id}"),
+    title = None
+  ))
+  after = (Option<Array<String>> open) -> _restarted(True, Some(Mark(3)))
+    .through([GoOn])
+    .hears([asks("one"), asks("two"), CaughtUp(open = open.map((ids) -> ids.map(QuestionId)))])
+  waiting = (Option<Array<String>> open) -> after(open).tab.openQuestions()
+  Test.assertEqual([], waiting(Some([])))
+  Test.assertEqual([QuestionId("two")], waiting(Some(["two"])))
+  Test.assertEqual([QuestionId("one"), QuestionId("two")], waiting(None))
+  Test.assertEqual(TurnStateWaitingForYou, after(None).state().turn)
+  told = (Option<Array<String>> open) -> after(open).news
+    .filter((news) -> match news {
+      Noted(line) -> line.contains("does not say which questions wait"),
+      else -> False
+    })
+    .length()
+  Test.assertEqual((0, 1), (told(Some([])), told(None)))
+}
+
+whatClaudeCodeComplainsOfIsLoggedAlsoWhenItsSessionIsRefused[Test]() {
+  opened = Ok(Opened(account = None, models = [], found = None))
+  refused = World(...Worlds.fresh(), opened).sends("hello")
+  world = refused.hears([Complained("a key is set\n")])
+  Test.assertEqual(1, world.refusals.length())
+  Test.assert(world.news.any((news) -> match news {
+    Noted(line) -> line.endsWith("stderr: a key is set"),
+    else -> False
+  }))
+}
+
+aSessionAtRestIsStartedAgainByTheNextMessage[Test]() {
+  rested = Worlds.working().hears([Worlds.ended(Claude.Done)]).through([Rest])
+  Test.assertEqual((1, False), (rested.closed, rested.tab.isOpen()))
+  Test.assertEqual(
+    [None, Some(ConversationId("s"))],
+    rested.sends("again").openings.map((opening) -> opening.resume)
+  )
+}
+
+aRefusedTurnIsNotLeftRunning[Test]() {
+  account = Some(Account(...Worlds.subscription, provider = Some("bedrock")))
+  world = World(...Worlds.fresh(), opened = Ok(Opened(account, models = [], found = None)))
+  Test.assertNotEqual(Some(True), _lastRunning(world.sends("Go")))
+}
+
+whatWasLostIsToldAndTheTurnGoesOn[Test]() {
+  lost = Worlds.working().hears([Lost(lines = 3)])
+  Test.assertEqual(
+    Some("notice: 3 lines of what Claude Code said were lost."),
+    lost.inShort().last()
+  )
+  Test.assertEqual((TurnStateWorking, 0), (lost.state().turn, lost.closed))
+  garbled = Worlds.working().hears([Garbled(why = "no JSON")])
+  Test.assertEqual(
+    Some("notice: A line of Claude Code's could not be read: no JSON"),
+    garbled.inShort().last()
+  )
+  ended = lost.hears([Worlds.ended(Claude.Done)])
+  Test.assertEqual(TurnStateIdle, ended.state().turn)
+}
+
+aTurnInDoubtIsSettledByTheSessionItself[Test]() {
+  idle =
+    Unknown(kind = "system session_state_changed", whole = Samples.json("{\"state\": \"idle\"}"))
+  finished = (World world) -> world.news.count((news) -> news == TurnFinished)
+  // Nothing is in doubt, and what ends the turn is its end.
+  Test.assertEqual(TurnStateWorking, Worlds.working().hears([idle]).state().turn)
+  lost = Worlds.working().sends("next").hears([Lost(lines = 1)])
+  settled = lost.hears([idle])
+  Test.assertEqual((1, ["go", "next"]), (finished(settled), settled.texts()))
+  // Another turn begins, so the one before has ended.
+  again = Worlds.working().hears([Lost(lines = 1), Worlds.began(Some("none"), "claude-opus-5-6")])
+  Test.assertEqual((1, TurnStateWorking), (finished(again), again.state().turn))
+}
+
+aHistoryIsReadWithoutStartingASession[Test]() {
+  world = _restarted(True, None)
+  Test.assertEqual(6, world.items().length())
+  asked = world.asks(ListPrompts)
+  Test.assertEqual(([Asked.Prompts(["three", "two", "one"])], []), (asked.answers, asked.openings))
+}

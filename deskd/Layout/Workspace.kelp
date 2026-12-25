@@ -1,0 +1,447 @@
+/// The projects with their tabs, and which of the tabs are on screen. Every change leaves it whole:
+/// each tab in one project and at most once on screen, and one tab focused as long as any is shown.
+
+import Border.Tab (TabId)
+import Layout.Tree (BranchId, Edge, Tree)
+import Refusal (Refusal)
+import Std.Array
+import Std.Map (Map)
+import Std.Set (Set)
+import Std.String
+
+type ProjectId(String)
+
+/// The conversation of a tab, and what it runs on. What nobody chose is `None`.
+type Session(
+  Option<String> id,
+  Option<String> model,
+  Option<String> effort,
+  Option<String> permissionMode,
+  /// A turn runs. When deskd starts and finds one so, its own stop cut the turn.
+  Bool isRunning
+)
+
+Session fresh =
+  Session(id = None, model = None, effort = None, permissionMode = None, isRunning = False)
+
+type Kind =
+  | Claude(Session)
+  | Agent(String agent, Session session)
+  /// The command that runs instead of an interactive shell.
+  | Shell(Option<String> command)
+
+type Tab(
+  TabId id,
+  String name,
+  /// The name that the owner gave it.
+  Option<String> ownName,
+  Kind kind,
+  /// What a program that opened the tab labelled it with.
+  Map<String, String> labels,
+  /// What a program adds to the session's instructions.
+  Option<String> instructions,
+  /// Another folder than the project's.
+  Option<String> folder
+)
+
+type Folding = Auto as "auto" | Open as "open" | Closed as "closed"
+
+type Project(
+  ProjectId id,
+  String folder,
+  String name,
+  Array<Tab> tabs,
+  /// The tab focused last, where a jump to the project lands.
+  Option<TabId> focused,
+  Folding folding
+)
+
+type Window(Option<Tree> root, Option<TabId> focused, Option<TabId> zoomed)
+
+type Sidebar(
+  Option<Float> width,
+  /// Out of sight until the pointer is at the window's edge.
+  Bool isUnpinned,
+  /// The machines whose projects it does not list.
+  Array<String> foldedMachines
+)
+
+type Workspace(Array<Project> projects, Window window, Sidebar sidebar)
+
+/// Where a tab comes when it is opened.
+type Placement =
+  /// As any tab that is shown.
+  | Alone
+  | Beside(TabId tab, Edge edge)
+  /// In the sidebar only.
+  | OffScreen
+
+instance Empty<Workspace> {
+  empty() {
+    Workspace(
+      projects = [],
+      window = Window(root = None, focused = None, zoomed = None),
+      sidebar = Sidebar(width = None, isUnpinned = False, foldedMachines = [])
+    )
+  }
+}
+
+// What is there
+
+Array<Tab> tabs(Workspace workspace) {
+  workspace.projects.flatMap((project) -> project.tabs)
+}
+
+Option<Tab> tab(Workspace workspace, TabId id) {
+  workspace.tabs().find((tab) -> tab.id == id)
+}
+
+Option<Project> project(Workspace workspace, ProjectId id) {
+  workspace.projects.find((project) -> project.id == id)
+}
+
+Option<Project> projectOf(Workspace workspace, TabId id) {
+  workspace.projects.find((project) -> project.tabs.any((tab) -> tab.id == id))
+}
+
+/// The tabs on screen, from the first to the last.
+Array<TabId> shown(Workspace workspace) {
+  workspace.window._shown()
+}
+
+Array<TabId> _shown(Window window) {
+  window.root.fold([], (_, root) -> root.tabs())
+}
+
+/// The session of a tab that has one.
+Option<Session> session(Tab tab) {
+  match tab.kind {
+    Claude(session) | Agent(session, ...) -> Some(session),
+    Shell(...) -> None
+  }
+}
+
+/// The text of a label, empty when the tab has none of that name.
+String label(Tab tab, String name) {
+  tab.labels.get(name).getOr("")
+}
+
+Project _theProject[Fail<Refusal>](Workspace workspace, ProjectId id) {
+  workspace.project(id).orFail(NotFound("project"))
+}
+
+Project _theProjectOf[Fail<Refusal>](Workspace workspace, TabId id) {
+  workspace.projectOf(id).orFail(NotFound("tab"))
+}
+
+_demandShowable[Fail<Refusal>](Workspace workspace, TabId id, String what) {
+  if !Tree.isRemote(id) && workspace.tab(id) == None { fail(NotFound(what)) }
+}
+
+// Whose tab it is, on any machine. A tab takes the place of one of the same project.
+Option<String> _groupOf(Workspace workspace, TabId id) {
+  match Tree.remoteProject(id) {
+    None -> workspace
+      .projectOf(id)
+      .map((project) -> {
+        ProjectId(text) = project.id
+        text
+      }),
+    else remote -> remote
+  }
+}
+
+// Projects
+
+Workspace addProject(Workspace workspace, ProjectId id, String folder, String name) {
+  added = Project(id, folder, name, tabs = [], focused = None, folding = Auto)
+  Workspace(...workspace, projects = workspace.projects ++ [added])
+}
+
+Workspace renameProject[Fail<Refusal>](Workspace workspace, ProjectId id, String name) {
+  project = workspace._theProject(id)
+  if name == "" { workspace } else { workspace._put(Project(...project, name)) }
+}
+
+Workspace foldProject[Fail<Refusal>](Workspace workspace, ProjectId id, Folding folding) {
+  workspace._put(Project(...workspace._theProject(id), folding))
+}
+
+Workspace reorderProjects[Fail<Refusal>](Workspace workspace, Array<ProjectId> ids) {
+  projects = _inOrder(workspace.projects, (project) -> project.id, ids).orFail(
+    Invalid("The order must name every project exactly once")
+  )
+  Workspace(...workspace, projects)
+}
+
+Workspace removeProject[Fail<Refusal>](Workspace workspace, ProjectId id) {
+  hidden = workspace.hideProject(id)
+  Workspace(...hidden, projects = hidden.projects.filter((project) -> project.id != id))
+}
+
+/// Focuses the project: its last focused tab if that is on screen, or any other that is, or else its
+/// last focused tab comes on screen. Without tabs it has nothing to show.
+Workspace showProject[Fail<Refusal>](Workspace workspace, ProjectId id, BranchId branch) {
+  project = workspace._theProject(id)
+  shown = workspace.shown()
+  isShown = (TabId tab) -> shown.contains(tab)
+  first = project.tabs.find((tab) -> isShown(tab.id)).map((tab) -> tab.id)
+  target = match (project.focused, first) {
+    (Some(last), Some(other)) -> Some(if isShown(last) { last } else { other }),
+    (last, None) -> last,
+    (None, other) -> other
+  }
+  target.fold(workspace, (before, tab) -> before._reveal(tab, branch))
+}
+
+/// All its tabs leave the screen, and go on.
+Workspace hideProject[Fail<Refusal>](Workspace workspace, ProjectId id) {
+  workspace._takeOff(workspace._theProject(id).tabs.map((tab) -> tab.id))
+}
+
+// Tabs
+
+Workspace openTab[Fail<Refusal>](
+  Workspace workspace,
+  ProjectId id,
+  Tab tab,
+  Placement placement,
+  BranchId branch
+) {
+  project = workspace._theProject(id)
+  focused = Some(project.focused.getOr(tab.id))
+  added = workspace._put(Project(...project, tabs = project.tabs ++ [tab], focused))
+  match placement {
+    OffScreen -> added,
+    Alone -> added._reveal(tab.id, branch),
+    Beside(tab = beside, edge) -> {
+      workspace._demandShowable(beside, "tab to split beside")
+      match added.window.root {
+        Some(root) if root.tabs().contains(beside) ->
+          added._show(root.insert(tab.id, beside, edge, branch), tab.id),
+        else -> added._reveal(tab.id, branch)
+      }
+    }
+  }
+}
+
+/// The next tab of its project takes its place as the last focused, or the one before.
+Workspace closeTab[Fail<Refusal>](Workspace workspace, TabId id) {
+  before = workspace._theProjectOf(id)
+  at = before.tabs.findIndex((tab) -> tab.id == id).getOr(0)
+  left = before.tabs.filter((tab) -> tab.id != id)
+  next = match left.get(at) {
+    None -> left.last(),
+    else found -> found
+  }
+  hidden = workspace._takeOff([id])
+  project = hidden.project(before.id).getOr(before)
+  focused = if project.focused == Some(id) { next.map((tab) -> tab.id) } else { project.focused }
+  hidden._put(Project(...project, tabs = left, focused))
+}
+
+/// Changes what is known of a tab, whose id stays.
+Workspace changeTab[Fail<Refusal>](Workspace workspace, TabId id, Tab fn(Tab) change) {
+  project = workspace._theProjectOf(id)
+  tabs = project.tabs.map((tab) -> if tab.id == id { Tab(...change(tab), id) } else { tab })
+  workspace._put(Project(...project, tabs))
+}
+
+/// An empty name gives the tab its own again.
+Workspace renameTab[Fail<Refusal>](Workspace workspace, TabId id, String name) {
+  ownName = if name == "" { None } else { Some(name) }
+  workspace.changeTab(id, (tab) -> Tab(...tab, ownName))
+}
+
+/// A label with an empty text goes away, and those that are not named stay.
+Workspace setLabels[Fail<Refusal>](Workspace workspace, TabId id, Map<String, String> labels) {
+  workspace.changeTab(id, (tab) -> Tab(...tab, labels = withoutEmpty(tab.labels ++ labels)))
+}
+
+Map<String, String> withoutEmpty(Map<String, String> labels) {
+  labels.filter((_, text) -> text != "")
+}
+
+Workspace reorderTabs[Fail<Refusal>](Workspace workspace, ProjectId id, Array<TabId> ids) {
+  project = workspace._theProject(id)
+  tabs = _inOrder(project.tabs, (tab) -> tab.id, ids).orFail(
+    Invalid("The order must name every tab of the project exactly once")
+  )
+  workspace._put(Project(...project, tabs))
+}
+
+// The screen
+
+/// The tab comes on screen if it is not there, and is focused.
+Workspace focusTab[Fail<Refusal>](Workspace workspace, TabId id, BranchId branch) {
+  workspace._demandShowable(id, "tab")
+  workspace._reveal(id, branch)
+}
+
+/// The tab fills the window. Again, and the split comes back.
+Workspace zoomTab[Fail<Refusal>](Workspace workspace, TabId id, BranchId branch) {
+  shown = workspace.focusTab(id, branch)
+  zoomed = if workspace.window.zoomed == Some(id) { None } else { Some(id) }
+  Workspace(...shown, window = Window(...shown.window, zoomed))
+}
+
+/// The tab leaves the screen, and goes on.
+Workspace hideTab[Fail<Refusal>](Workspace workspace, TabId id) {
+  hidden = workspace.unsplit(id)
+  if !workspace.shown().contains(id) { fail(Invalid("The tab is not on screen")) }
+  hidden
+}
+
+/// The same, also for a tab that is not on screen.
+Workspace unsplit[Fail<Refusal>](Workspace workspace, TabId id) {
+  workspace._demandShowable(id, "tab")
+  workspace._takeOff([id])
+}
+
+/// The tab comes beside another of any project, which comes on screen first if it is not there.
+Workspace splitInto[Fail<Refusal>](
+  Workspace workspace,
+  TabId id,
+  TabId beside,
+  Edge edge,
+  BranchId branch
+) {
+  workspace._demandShowable(id, "tab")
+  if id == beside { fail(Invalid("A tab cannot be split beside itself")) }
+  workspace._demandShowable(beside, "tab to split beside")
+  BranchId(name) = branch
+  shown = if workspace.shown().contains(beside) {
+    workspace
+  } else {
+    workspace._takeOff([id])._reveal(beside, BranchId(name ++ ":shown"))
+  }
+  rest = shown.window.root.flatMap((root) -> root.without([id]))
+  shown._show(rest.fold(Leaf(id), (_, tree) -> tree.insert(id, beside, edge, branch)), id)
+}
+
+/// Moves a divider.
+Workspace resize[Fail<Refusal>](Workspace workspace, BranchId id, Float ratio) {
+  match workspace.window.root {
+    Some(root) if root.branches().contains(id) -> Workspace(
+      ...workspace,
+      window = Window(...workspace.window, root = Some(root.resize(id, ratio)))
+    ),
+    else -> fail(NotFound("divider"))
+  }
+}
+
+Float _narrowest = 160.0
+
+Float _widest = 480.0
+
+Workspace setSidebar[Fail<Refusal>](Workspace workspace, Sidebar sidebar) {
+  if !sidebar.width.all(Tree.isFinite) { fail(Invalid("The sidebar width must be a number")) }
+  named = sidebar.foldedMachines.filter((machine) -> machine != "")
+  Workspace(
+    ...workspace,
+    sidebar = Sidebar(
+      ...sidebar,
+      width = sidebar.width.map((width) -> width.max(_narrowest).min(_widest)),
+      foldedMachines = Set.fromArray(named).toArray()
+    )
+  )
+}
+
+// How the parts move
+
+Workspace _put(Workspace workspace, Project project) {
+  projects = workspace.projects.map((other) -> if other.id == project.id { project } else { other })
+  Workspace(...workspace, projects)
+}
+
+// The items as the ids say, when these name each of them once.
+Option<Array<a>> _inOrder[Hash<id>](Array<a> items, id fn(a) idOf, Array<id> ids) {
+  byId = Map.fromArray(items.map((item) -> (idOf(item), item)))
+  isWhole = ids.length() == items.length() && Set.fromArray(ids).length() == ids.length()
+  if isWhole { ids.traverse((id) -> byId.get(id)) } else { None }
+}
+
+// The focus moves to a tab on screen, which its project remembers.
+Workspace _focus(Workspace workspace, TabId id) {
+  moved = Workspace(...workspace, window = Window(...workspace.window, focused = Some(id)))
+  moved
+    .projectOf(id)
+    .fold(moved, (before, project) -> before._put(Project(...project, focused = Some(id))))
+}
+
+// A new split, whose new tab gets the focus.
+Workspace _show(Workspace workspace, Tree root, TabId focused) {
+  window = Window(root = Some(root), focused = Some(focused), zoomed = None)
+  _focus(Workspace(...workspace, window), focused)
+}
+
+// A tab of the focused tab's project takes that one's place, and one of another project opens to the
+// right of it.
+Workspace _reveal(Workspace workspace, TabId id, BranchId branch) {
+  Window(root, focused, zoomed) = workspace.window
+  match (root, focused) {
+    (Some(tree), Some(current)) -> if tree.tabs().contains(id) {
+      workspace._focus(id)
+    } else if workspace._groupOf(current) == workspace._groupOf(id) {
+      window = Window(
+        root = Some(tree.replace(current, id)),
+        focused = Some(id),
+        zoomed = if zoomed == Some(current) { Some(id) } else { zoomed }
+      )
+      _focus(Workspace(...workspace, window), id)
+    } else {
+      workspace._show(tree.insert(id, current, Right, branch), id)
+    },
+    else -> workspace._show(Leaf(id), id)
+  }
+}
+
+// The focus goes to a neighbour, and the zoom ends with its tab.
+Workspace _takeOff(Workspace workspace, Array<TabId> gone) {
+  window = gone.fold(workspace.window, (before, id) -> before._without(id))
+  left = Workspace(...workspace, window)
+  window.focused.fold(left, (before, id) -> before._focus(id))
+}
+
+Window _without(Window window, TabId id) {
+  match window.root {
+    Some(root) if root.tabs().contains(id) -> Window(
+      root = root.without([id]),
+      focused = if window.focused == Some(id) { root.neighbour(id) } else { window.focused },
+      zoomed = if window.zoomed == Some(id) { None } else { window.zoomed }
+    ),
+    else -> window
+  }
+}
+
+/// As it was stored, without what does not fit together: a tab on screen that is not there, or a
+/// focus on one that is not shown.
+Workspace mended(Workspace workspace) {
+  remote = workspace.shown().filter(Tree.isRemote)
+  known = Set.fromArray(workspace.tabs().map((tab) -> tab.id) ++ remote)
+  root = workspace.window.root.flatMap((tree) -> tree.only(known))
+  shown = root.fold([], (_, tree) -> tree.tabs())
+  isShown = (TabId id) -> shown.contains(id)
+  focused = match workspace.window.focused {
+    Some(id) if isShown(id) -> Some(id),
+    else -> shown.get(0)
+  }
+  zoomed = match workspace.window.zoomed {
+    Some(id) if isShown(id) -> Some(id),
+    else -> None
+  }
+  projects = workspace.projects.map((project) -> {
+    ids = project.tabs.map((tab) -> tab.id)
+    match project.focused {
+      Some(id) if ids.contains(id) -> project,
+      else -> Project(
+        ...project,
+        focused = match ids.find(isShown) {
+          None -> ids.get(0),
+          else found -> found
+        }
+      )
+    }
+  })
+  Workspace(...workspace, projects, window = Window(root, focused, zoomed))
+}

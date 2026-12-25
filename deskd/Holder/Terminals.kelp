@@ -1,0 +1,180 @@
+/// `Border.Terminals` over a desk-shells.
+
+import Border.Tab (TabId)
+import Border.Terminals (Shell, Size, TerminalSaid, Terminals)
+import Desk.V1.Holder as Wire (AttachRequest, HeldShell, ListHeldRequest, OpenShell, ReleaseRequest, TerminalSize)
+import Holder.Reach (Reach, Starter)
+import Journal (Journal)
+import Lib.Rpc (RpcError)
+import Std.Chan (Chan)
+import Std.Int
+import Std.Map (Map)
+import Std.Task
+import Std.Time (Clock)
+import Std.UInt32
+
+// The way to one shell. What is asked of it waits here in its order, also while it is not there yet.
+type _Line(
+  Int number,
+  Chan<AttachRequest> asks,
+  // Closed when the call is over.
+  Chan<()> over
+)
+
+type _Lines(Int last, Map<TabId, _Line> open)
+
+/// Tells all that the shells show. When the action ends the shells stay held, and what was typed last
+/// still arrives, in a second at most.
+a run[Go, Async, Clock, Journal, Starter, r](
+  Reach reach,
+  fn[Go, Async, Clock, Journal, Starter, r](TabId, TerminalSaid) tell,
+  a fn[Terminals, Go, Async, Clock, Journal, Starter, r]() action
+) {
+  none = _Lines(last = 0, open = Empty.empty())
+  (result, _) = runState(none, () -> Task.scope(() -> finally(_leaveAll, () -> match action() {
+    Terminals.held() -> Ok(_held(reach)),
+    Terminals.attach(tab, shell) -> {
+      line = _line(tab)
+      line.asks.send(AttachRequest(what = Some(Wire.Open(open = _opening(tab, shell)))))
+      Task.start(() -> _follow(reach, tab, line, tell))
+    },
+    Terminals.write(TabId(tab), input) -> _open(TabId(tab)).forEach((line) ->
+      line.asks.send(AttachRequest(what = Some(Wire.Input(input))))
+    ),
+    Terminals.resize(tab, Size(columns, rows)) -> {
+      size = TerminalSize(columns = _uint32(columns), rows = _uint32(rows))
+      _open(tab).forEach((line) -> line.asks.send(AttachRequest(what = Some(Wire.Size(size)))))
+    },
+    Terminals.close(tab) -> {
+      // After the call, so that a tab closed while its shell opens leaves none.
+      line = _taken(tab)
+      line.forEach((open) -> open.asks.close())
+      Task.start(() -> {
+        line.forEach((open) -> { _ = open.over.receive() })
+        _release(reach, tab)
+      })
+    }
+  })))
+  result
+}
+
+_leaveAll[State<_Lines>, Async]() {
+  lines = State.modify((_Lines(last, open)) -> (open, _Lines(last, open = Empty.empty())))
+  lines.forEach((line) -> line.asks.close())
+}
+
+_Line _line[State<_Lines>, Async](TabId tab) {
+  asks = Chan.make(1024)
+  over = Chan.make(0)
+  State.modify((_Lines(last, open)) -> {
+    line = _Line(number = last + 1, asks, over)
+    (line, _Lines(last = last + 1, open = open.insert(tab, line)))
+  })
+}
+
+Option<_Line> _open[State<_Lines>](TabId tab) {
+  State.get().open.get(tab)
+}
+
+Option<_Line> _taken[State<_Lines>](TabId tab) {
+  State.modify((_Lines(last, open)) -> (open.get(tab), _Lines(last, open = open.remove(tab))))
+}
+
+Array<TabId> _held[Go, Async](Reach reach) {
+  answer = try(() ->
+    if reach.isThere() {
+      reach.ask(Wire.holderListHeld, ListHeldRequest).tabIds.map(TabId)
+    } else {
+      []
+    }
+  )
+  answer.toOption().getOr([])
+}
+
+_release[Go, Async, Journal](Reach reach, TabId tab) {
+  TabId(tabId) = tab
+  Result<RpcError, Wire.ReleaseResponse> released =
+    try(() -> reach.ask(Wire.holderRelease, ReleaseRequest(tabId)))
+  match released {
+    Ok(_) -> (),
+    Err(error) -> Journal.write("shell tab ${tabId}: not ended: ${error.message}")
+  }
+}
+
+OpenShell _opening(TabId tab, Shell shell) {
+  TabId(tabId) = tab
+  OpenShell(
+    tabId,
+    shell = shell.program,
+    command = shell.command.getOr(""),
+    cwd = shell.folder,
+    env = shell.environment
+  )
+}
+
+UInt32 _uint32(Int number) {
+  UInt32.fromInt(number).getOr(0)
+}
+
+// Until the shell is let go of or lost. The call ends by the end of what is asked, and not with its
+// task, so that what was typed last arrives.
+_follow[Go, Async, Clock, Journal, Starter, State<_Lines>, r](
+  Reach reach,
+  TabId tab,
+  _Line line,
+  fn[Clock, Starter, Journal, r](TabId, TerminalSaid) tell
+) {
+  isCurrent = () -> _open(tab).any((open) -> open.number == line.number)
+  // The state is whether the shell has ended.
+  _ = runState(False, () -> {
+    hear = (TerminalSaid said) -> if isCurrent() {
+      match said {
+        Exited(_) -> if !State.modify((Bool before) -> (before, True)) { tell(tab, said) },
+        else -> tell(tab, said)
+      }
+    }
+    Result<RpcError, ()> ended = try(() -> {
+      connection = reach.found()
+      isLeft = Chan.make(0)
+      Task.uncancelled(() -> Task.race(
+        () -> connection.exchange(
+          Wire.holderAttach,
+          Reach.options,
+          (send) -> {
+            line.asks.forEach(send)
+            isLeft.close()
+          },
+          (answer) -> answer.what.forEach((news) -> _said(news).forEach(hear))
+        ),
+        // It is cut when it does not end.
+        () -> {
+          _ = isLeft.receive()
+          Task.sleep(Time.seconds(1))
+        }
+      ))
+    })
+    if isCurrent() && !State.get() {
+      TabId(name) = tab
+      why = match ended {
+        Ok(_) -> "desk-shells ended it",
+        Err(error) -> error.message
+      }
+      Journal.write("shell tab ${name}: lost: ${why}")
+      hear(Exited(-1))
+    }
+  })
+  line.over.close()
+}
+
+Array<TerminalSaid> _said(Wire.AttachResponseWhat news) {
+  match news {
+    Wire.Held(held = HeldShell(shown, foreground, exited, exitCode)) -> {
+      front = if foreground == "" { [] } else { [Foreground(foreground)] }
+      end = if exited { [Exited(Int.fromInt32(exitCode))] } else { [] }
+      [Shown(shown)] ++ front ++ end
+    },
+    Wire.Output(output) -> [Output(output)],
+    Wire.Foreground(foreground) -> [Foreground(foreground)],
+    Wire.Exited(exited) -> [Exited(Int.fromInt32(exited))]
+  }
+}

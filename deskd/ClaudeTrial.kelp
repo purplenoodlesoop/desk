@@ -1,0 +1,223 @@
+/// Tries the exchange with the real Claude Code, and says what is otherwise than deskd takes it to be:
+/// `nix run .#claude-trial`, which runs both halves in a new folder. In the first a deskd starts a
+/// session and stops while a question waits, and in the second another one answers it.
+///
+/// It says one thing to the cheapest model, in the mode that asks, and denies what is asked.
+
+import Border.Claude as Border (Claude, ClaudeError, ConversationId, Heard, Opened, Opening, QuestionId, Said, Session)
+import Border.Message (Prompt, Reply)
+import Border.Tab (TabId)
+import Claude.Sessions
+import Gate.Account
+import Gate.Environment
+import Gate.Verdict (Verdict)
+import Holder.Reach (Starter)
+import Ids
+import Journal (Journal)
+import Lib.Rpc (RpcError)
+import Std.Chan (Chan)
+import Std.File (FileError)
+import Std.Map (Map)
+import Std.Process
+import Std.Random (Random)
+import Std.String
+import Std.Task
+import Std.Time (Clock)
+
+main[Go, Async]() {
+  match Process.arguments() {
+    ["ask", claude, folder, words] -> _with(folder, (heard) -> _asks(heard, claude, folder, words)),
+    ["answer", claude, folder] -> _with(folder, (heard) -> _answers(heard, claude, folder)),
+    // Nothing is said: whether the session is there, for a trial by hand.
+    ["open", claude, folder] ->
+      _with(folder, (_) -> Process.print("found: ${_open(claude, folder, None).found}")),
+    ["say", claude, folder, words] -> _with(folder, (heard) -> _says(heard, claude, folder, words)),
+    else -> Process.printError("usage: claude-trial ask|say <claude> <folder> <words>, or answer")
+  }
+}
+
+type _Trying = [Claude, Go, Async, Clock, Random, Fail<ClaudeError>, Fail<FileError>]
+
+Session _session = OfTab(TabId("trial"))
+
+_with[Go, Async](String folder, fn[_Trying](Chan<Heard>) action) {
+  with Time.runClock()
+  with Random.run()
+  with Journal.toErrors()
+  heard = Chan.make(100_000)
+  nobody = () -> match _over(folder, heard, action) {
+    Starter.start() -> Journal.write("no desk-shells answers")
+  }
+  nobody()
+}
+
+_over[Go, Async, Clock, Random, Journal, Starter](
+  String folder,
+  Chan<Heard> heard,
+  fn[_Trying](Chan<Heard>) action
+) {
+  Result<RpcError, ()> reached = try(() -> {
+    with reach = Reach.to("${folder}/home/sessions.sock")
+    with Sessions.run(reach, (_, one) -> heard.send(one))
+    Result<FileError, ()> read = try(() -> {
+      Result<ClaudeError, ()> tried = try(() -> action(heard))
+      match tried {
+        Ok(_) -> (),
+        Err(error) -> Process.print("FAILED ${error}")
+      }
+    })
+    match read {
+      Ok(_) -> (),
+      Err(error) -> Process.print("FAILED ${error.errorMessage()}")
+    }
+  })
+  match reached {
+    Ok(_) -> (),
+    Err(error) -> Process.print("FAILED ${error.message}")
+  }
+}
+
+Opened _open[_Trying](String claude, String folder, Option<ConversationId> resume) {
+  own = Map.fromArray(["HOME", "PATH", "USER", "TMPDIR", "SHELL"].filterMap((name) ->
+    Process.variable(name).map((value) -> (name, value))
+  ))
+  opened = Claude.open(
+    _session,
+    Opening(
+      program = claude,
+      folder = "${folder}/project",
+      environment = Environment.clean(own),
+      resume,
+      mode = Some(Border.Default),
+      model = Some("haiku"),
+      effort = Some(Border.Low),
+      instructions = None
+    )
+  ).orRaise()
+  match Account.judge(opened.account) {
+    Admitted -> Process.print("the gate admits the account; ${opened.models.length()} models"),
+    Verdict.Refused(why) -> {
+      Claude.close(_session)
+      fail(Border.Refused(why))
+    }
+  }
+  opened
+}
+
+_asks[_Trying](Chan<Heard> heard, String claude, String folder, String words) {
+  opened = _open(claude, folder, None)
+  _expect("a new session is found nowhere", opened.found == None)
+  uuid = Ids.uuid()
+  Claude.say(
+    _session,
+    Border.Saying(uuid, text = words, pictures = [], turn = Border.Next)
+  ).orRaise()
+  all = _until(heard, [], (said) -> match said {
+    Border.Asked(_) -> True,
+    else -> False
+  })
+  _report(all)
+  _questions(all).forEach((QuestionId(id)) -> File.write("${folder}/question", id))
+  File.write("${folder}/uuids", String.join([uuid] ++ _uuids(all), "\n"))
+}
+
+_answers[_Trying](Chan<Heard> heard, String claude, String folder) {
+  opened = _open(claude, folder, None)
+  _expect("the session was held", opened.found != None)
+  before = _until(heard, [], (said) -> match said {
+    Border.CaughtUp(...) -> True,
+    else -> False
+  })
+  asked = File.read("${folder}/question")
+  _expect("the question is heard again by its name", _questions(before) == [QuestionId(asked)])
+  _expect(
+    "the last of before is where it was said to be",
+    before.last().map((one) -> one.mark) == opened.found
+  )
+  Claude.answer(
+    _session,
+    QuestionId(asked),
+    Border.Deny(message = "The owner denied this.")
+  ).orRaise()
+  _finish(heard, folder, before)
+}
+
+_says[_Trying](Chan<Heard> heard, String claude, String folder, String words) {
+  opened = _open(claude, folder, None)
+  if opened.found != None {
+    _ = _until(heard, [], (said) -> match said {
+      Border.CaughtUp(...) -> True,
+      else -> False
+    })
+  }
+  Claude.say(
+    _session,
+    Border.Saying(uuid = Ids.uuid(), text = words, pictures = [], turn = Border.Next)
+  ).orRaise()
+  _finish(heard, folder, [])
+}
+
+// To the end of the turn, all of which was then heard.
+_finish[_Trying](Chan<Heard> heard, String folder, Array<Heard> before) {
+  after = _until(heard, [], (said) -> match said {
+    Border.TurnEnded(_) -> True,
+    else -> False
+  })
+  _report(after)
+  File.write("${folder}/uuids", String.join(_uuids(before ++ after), "\n"))
+  after
+    .last()
+    .forEach((one) -> {
+      Process.print("${one.said}")
+      Claude.done(_session, one.mark)
+    })
+  use = Claude.contextUse(_session).orRaise()
+  _expect("the context is told", use.used > 0 && use.most > 0)
+  _expect("the limits are told", Claude.limits(_session).orRaise() != None)
+  Process.print("servers: ${Claude.servers(_session).orRaise().length()}")
+}
+
+_expect[Go](String what, Bool isSo) {
+  Process.print("${if isSo { "ok    " } else { "WRONG " }} ${what}")
+}
+
+Array<Heard> _until[Go, Async](Chan<Heard> heard, Array<Heard> before, Bool fn(Said) isLast) {
+  match Chan.select([heard.onReceive((one) -> one), Chan.onTimeout(Time.minutes(3), () -> None)]) {
+    Some(one) -> {
+      all = before ++ [one]
+      if isLast(one.said) { all } else { _until(heard, all, isLast) }
+    },
+    None -> {
+      Process.print("WRONG  nothing more came")
+      before
+    }
+  }
+}
+
+Array<QuestionId> _questions(Array<Heard> all) {
+  all.filterMap((one) -> match one.said {
+    Border.Asked(question) -> Some(question.id),
+    else -> None
+  })
+}
+
+Array<String> _uuids(Array<Heard> all) {
+  all.filterMap((one) -> match one.said {
+    Border.Replied(Reply(uuid, parent, ...)) -> Some("${uuid} reply ${parent != None}"),
+    Border.Prompted(Prompt(uuid, parent, ...)) ->
+      Some("${uuid.getOr("none")} prompt ${parent != None}"),
+    Border.Compacted(uuid, ...) -> Some("${uuid} compacted False"),
+    else -> None
+  })
+}
+
+// What was heard, by kinds.
+_report[Go](Array<Heard> all) {
+  names = all.map((one) -> match one.said {
+    Border.Unknown(kind, ...) -> "unknown ${kind}",
+    Border.Garbled(why) -> "GARBLED ${why}",
+    else said -> "${said}".split("(").get(0).getOr("")
+  })
+  counted = Map.groupBy(names, (name) -> name).toArray()
+  Process.print("heard: ${counted.map(((name, same)) -> "${name} ${same.length()}")}")
+}

@@ -1,0 +1,509 @@
+// A stand-in speaks for Claude Code: it answers what it is asked, and says what the test wants.
+
+import Border.Claude as Border (Answer, Claude, ClaudeError, ConversationId, Heard, Mark, Opened, Opening, Picture, QuestionId, Said, Saying, Session)
+import Border.Tab (TabId)
+import Claude.Sessions
+import Claude.Ways (Ways)
+import Conversation.Fields
+import Holder.Lines as Holding (End)
+import Holder.Programs as Held (News)
+import Holder.Talk as Talking (Asked, Talk)
+import Std.Array
+import Std.Bytes (Bytes)
+import Std.Chan (Chan)
+import Std.Json (Json, JsonError)
+import Std.Map (Map)
+import Std.String
+import Std.Task
+import Std.Time (Clock)
+
+type Stand(
+  /// Of the process that runs now.
+  Option<Talk> talk,
+  Int last,
+  /// What it had said when deskd came, and those of its questions that are open.
+  Array<String> before,
+  /// None when it does not speak of them.
+  Option<Array<String>> open,
+  /// Whether it says that it has the settings.
+  Bool confirms,
+  /// What it is asked, by the subtype, and its answers.
+  Map<String, String> answers,
+  /// All that deskd wrote to it.
+  Array<Json> written,
+  Array<Int> done,
+  Int started,
+  Int released,
+  Array<Heard> heard
+)
+
+Stand stand = Stand(
+  talk = None,
+  last = 0,
+  before = [],
+  open = Some([]),
+  confirms = True,
+  answers = Empty.empty(),
+  written = [],
+  done = [],
+  started = 0,
+  released = 0,
+  heard = []
+)
+
+type Testing = [Test, Go, Async, Clock, Ways, State<Stand>]
+
+Session tab = OfTab(TabId("a"))
+
+Opening opening = Opening(
+  program = "/opt/claude",
+  folder = "/p",
+  environment = Empty.empty(),
+  resume = None,
+  mode = None,
+  model = None,
+  effort = None,
+  instructions = None
+)
+
+withStand[Test, Go, Async](Stand stand, fn[Claude, Testing]() action) {
+  Time.runClock(() -> _standing(stand, action))
+}
+
+_standing[Test, Go, Async, Clock](Stand stand, fn[Claude, Testing]() action) {
+  _ = runState(stand, () -> Task.scope(() -> match _speaking(action) {
+    Ways.held() -> if State.get().before == [] { [] } else { [TabId("a")] },
+    Ways.to(_, _) -> {
+      talk = Talk(asks = Chan.make(64), news = Chan.make(1024))
+      isFound = State.get().before != []
+      State.update((one) -> Stand(...one, talk = Some(talk), last = 0, started = one.started + 1))
+      before = State.get().before
+      talk.news.send(Ok(Held.Joined(isFound, last = before.length(), dropped = 0)))
+      before.forEach(says)
+      Task.start(() -> {
+        talk.asks.forEach(_isAsked)
+        talk.news.close()
+      })
+      talk
+    },
+    // The next process answers its first request as usual.
+    Ways.release(_) -> State.update((one) -> Stand(
+      ...one,
+      released = one.released + 1,
+      before = [],
+      answers = Map.remove(one.answers, "initialize")
+    ))
+  }))
+}
+
+_speaking[Testing](fn[Claude, Testing]() action) {
+  Sessions.speaking(
+    (_, heard) -> State.update((one) -> Stand(...one, heard = one.heard ++ [heard])),
+    action
+  )
+}
+
+_tells[Go, Async, State<Stand>](Holding.Said said) {
+  number = State.modify((Stand one) -> (one.last + 1, Stand(...one, last = one.last + 1)))
+  State.get().talk.forEach((talk) -> talk.news.send(Ok(Held.Heard(number, said))))
+}
+
+/// Claude Code writes this line.
+says[Go, Async, State<Stand>](String line) {
+  _tells(Holding.Line(Bytes.fromString(line)))
+}
+
+ends[Go, Async, State<Stand>](End end) {
+  // The next one may be there as soon as the end is heard.
+  talk = State.get().talk
+  _tells(Holding.Over(end))
+  talk.forEach((one) -> one.news.close())
+}
+
+_isAsked[Go, Async, State<Stand>](Asked asked) {
+  match asked {
+    Talking.IsDone(number) -> State.update((one) -> Stand(...one, done = one.done ++ [number])),
+    Talking.Write(bytes) -> {
+      Result<JsonError, Json> read = try(() -> Json.decode(String.fromBytes(bytes).getOr("")))
+      json = read.toOption().getOr(JsonNull)
+      State.update((one) -> Stand(...one, written = one.written ++ [json]))
+      if Fields.text(json, "type") == Some("control_request") { _answers(json) }
+    }
+  }
+}
+
+_answers[Go, Async, State<Stand>](Json request) {
+  subtype = subtypeOf(request)
+  id = Fields.text(request, "request_id").getOr("")
+  one = State.get()
+  pending =
+    one.open.fold("", (_, open) -> ",\"pending_permission_requests\":[${String.join(open, ",")}]")
+  success = (String answer) -> says(
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":" ++
+      "\"${id}\",\"response\":${answer}${pending}}}"
+  )
+  match one.answers.get(subtype) {
+    Some("ends") -> ends(WithStatus(1)),
+    Some("silence") -> (),
+    Some(answer) if answer.startsWith("no: ") -> says(
+      "{\"type\":\"control_response\",\"response\":{\"subtype\":\"error\",\"request_id\":" ++
+        "\"${id}\",\"error\":\"${answer.slice(4, answer.length())}\"}}"
+    ),
+    Some(answer) -> success(answer),
+    None -> if subtype == "initialize" {
+      success(
+        "{\"settings_applied\":${if one.confirms { "true" } else { "false" }}," ++
+          "\"account\":{\"apiProvider\":\"firstParty\",\"subscriptionType\":\"max\"}," ++
+          "\"models\":[{\"value\":\"opus\",\"displayName\":\"Opus\",\"description\":\"Big\"," ++
+          "\"supportedEffortLevels\":[\"low\",\"high\",\"new\"]}]}"
+      )
+    } else {
+      success("{}")
+    }
+  }
+}
+
+String subtypeOf(Json request) {
+  Fields.field(request, "request").flatMap((asked) -> Fields.text(asked, "subtype")).getOr("")
+}
+
+Opened opened[Claude, Go, Async, Clock, Ways, State<Stand>]() {
+  match Claude.open(tab, opening) {
+    Ok(one) -> one,
+    Err(error) -> unreachable("it did not open: ${error}")
+  }
+}
+
+/// Everything heard once this many things were.
+Array<Heard> heard[Go, Async, State<Stand>](Int count) {
+  match Task.timeout(Time.seconds(10), () -> _await(() -> State.get().heard.length() >= count)) {
+    Some(_) -> State.get().heard,
+    None -> unreachable("only this was heard: ${State.get().heard}")
+  }
+}
+
+_await[Async, r](Bool fn[r]() isSo) {
+  if !isSo() {
+    Task.sleep(Time.milliseconds(2))
+    _await(isSo)
+  }
+}
+
+String question(String id) {
+  "{\"type\":\"control_request\",\"request_id\":\"${id}\",\"request\":{\"subtype\":" ++
+    "\"can_use_tool\",\"tool_name\":\"Bash\",\"input\":{},\"tool_use_id\":\"use-${id}\"}}"
+}
+
+String suggestion(String text) {
+  "{\"type\":\"prompt_suggestion\",\"session_id\":\"c\",\"suggestion\":\"${text}\"}"
+}
+
+/// In a few words each.
+Array<String> inShort(Array<Heard> all) {
+  all.map((one) -> {
+    Mark(number) = one.mark
+    "${number} ${match one.said {
+      Border.Asked(asked) -> {
+        QuestionId(id) = asked.id
+        "asked ${id}"
+      },
+      Border.Withdrawn(QuestionId(id)) -> "withdrawn ${id}",
+      Border.Suggested(text) -> text,
+      Border.CaughtUp(open = Some(_)) -> "caught up",
+      Border.CaughtUp(open = None) -> "caught up, but for the questions",
+      Border.Garbled(...) -> "garbled",
+      Border.Ended(why) -> why,
+      else other -> "${other}"
+    }}"
+  })
+}
+
+aNewSessionTellsItsAccountAndModels[Test, Go, Async]() {
+  with withStand(stand)
+  one = opened()
+  Test.assertEqual(None, one.found)
+  Test.assertEqual(Some(Some("firstParty")), one.account.map((account) -> account.provider))
+  Test.assertEqual(
+    [
+      Border.Model(
+        value = "opus",
+        name = "Opus",
+        description = "Big",
+        efforts = [Border.Low, Border.High]
+      )
+    ],
+    one.models
+  )
+  Test.assertEqual(["initialize"], State.get().written.map(subtypeOf))
+}
+
+aSessionWithoutItsSettingsIsEnded[Test, Go, Async]() {
+  with withStand(Stand(...stand, confirms = False))
+  Test.assert(match Claude.open(tab, opening) {
+    Err(Border.Refused(why)) -> why.contains("did not confirm the settings"),
+    else -> False
+  })
+  Test.assertEqual(1, State.get().released)
+  Test.assert(Claude.say(tab, _saying("Hi")) != Ok(()))
+}
+
+aSessionThatNeverAnswersIsEndedAfterElevenMinutes[Test, Go, Async]() {
+  silent = Stand(...stand, answers = Map.fromArray([("initialize", "silence")]))
+  (_, waited) = runState([], () -> match _standing(silent, () -> {
+    Test.assert(match Claude.open(tab, opening) {
+      Err(Border.Refused(why)) -> why.contains("did not answer initialize"),
+      else -> False
+    })
+    Test.assertEqual(1, State.get().released)
+    Test.assert(Claude.say(tab, _saying("Hi")) != Ok(()))
+  }) {
+    Clock.now() -> Time.fromUnix(0),
+    Clock.sleep(duration) -> State.update((all) -> all ++ [duration])
+  })
+  Test.assertEqual([Time.minutes(11)], waited)
+}
+
+aSessionThatEndsAtOnceSaysWhy[Test, Go, Async]() {
+  with withStand(Stand(...stand, answers = Map.fromArray([("initialize", "ends")])))
+  Test.assert(match Claude.open(tab, opening) {
+    Err(Border.Gone(...)) -> True,
+    else -> False
+  })
+  Test.assertEqual(["1 Claude Code process exited with code 1"], inShort(heard(1)))
+  Test.assertEqual(1, State.get().started)
+}
+
+Saying _saying(String text) {
+  Saying(uuid = "u", text, pictures = [], turn = Border.Next)
+}
+
+everyRequestHasTheFormOfTheSdk[Test, Go, Async]() {
+  answers = Map.fromArray([
+    ("set_permission_mode", "{\"mode\":\"manual\"}"),
+    ("get_context_usage", "{\"totalTokens\":7,\"maxTokens\":100,\"model\":\"m\"}"),
+    ("mcp_status", "{\"mcpServers\":[{\"name\":\"s\",\"status\":\"failed\",\"error\":\"e\"}]}"),
+    (
+      "get_usage",
+      "{\"rate_limits\":{\"seven_day\":{\"utilization\":40,\"resets_at\":null}," ++
+        "\"five_hour\":null,\"model_scoped\":[{\"display_name\":\"Opus\",\"utilization\":1.5," ++
+        "\"resets_at\":\"2027-01-15T08:00:00Z\"}]}}"
+    ),
+    ("stop_task", "no: No such task")
+  ])
+  with withStand(Stand(...stand, answers))
+  _ = opened()
+  Test.assertEqual(Ok(()), Claude.interrupt(tab))
+  Test.assertEqual(Ok(()), Claude.setModel(tab, Some("opus")))
+  Test.assertEqual(Ok(()), Claude.setModel(tab, None))
+  Test.assertEqual(Ok("default"), Claude.setMode(tab, Border.Plan))
+  Test.assertEqual(Ok(()), Claude.setEffort(tab, Some(Border.Max)))
+  Test.assertEqual(Ok(()), Claude.setEffort(tab, None))
+  Test.assertEqual(Ok(Border.ContextUse(used = 7, most = 100, model = "m")), Claude.contextUse(tab))
+  Test.assertEqual(
+    Ok([Border.McpServer(name = "s", status = "failed", error = Some("e"))]),
+    Claude.servers(tab)
+  )
+  Test.assertEqual(Ok(()), Claude.reconnect(tab, "s"))
+  Test.assertEqual(Ok(()), Claude.toggle(tab, "s", False))
+  Test.assertEqual(
+    Ok(Some([
+      Border.Limit(kind = Border.Named("seven_day"), percent = Some(40.0), resetsAt = None),
+      Border.Limit(
+        kind = Border.OfModel("Opus"),
+        percent = Some(1.5),
+        resetsAt = Time.parse("2027-01-15T08:00:00Z")
+      )
+    ])),
+    Claude.limits(tab)
+  )
+  Test.assertEqual(
+    Err(Border.Refused(why = "No such task")),
+    Claude.stopTask(tab, Border.TaskId("b"))
+  )
+  Test.assertEqual(
+    [
+      "{\"subtype\":\"interrupt\"}",
+      "{\"subtype\":\"set_model\",\"model\":\"opus\"}",
+      "{\"subtype\":\"set_model\"}",
+      "{\"subtype\":\"set_permission_mode\",\"mode\":\"plan\"}",
+      "{\"subtype\":\"apply_flag_settings\",\"settings\":{\"effortLevel\":\"max\"}}",
+      "{\"subtype\":\"apply_flag_settings\",\"settings\":{\"effortLevel\":null}}",
+      "{\"subtype\":\"get_context_usage\",\"detail\":\"summary\"}",
+      "{\"subtype\":\"mcp_status\"}",
+      "{\"subtype\":\"mcp_reconnect\",\"serverName\":\"s\"}",
+      "{\"subtype\":\"mcp_toggle\",\"serverName\":\"s\",\"enabled\":false}",
+      "{\"subtype\":\"get_usage\",\"skip_behaviors\":true}",
+      "{\"subtype\":\"stop_task\",\"task_id\":\"b\"}"
+    ],
+    State.get().written
+      .slice(1, 13)
+      .map((json) -> Json.encode(Fields.field(json, "request").getOr(JsonNull)))
+  )
+}
+
+aQuestionIsAnsweredOnce[Test, Go, Async]() {
+  with withStand(stand)
+  _ = opened()
+  says(question("q"))
+  // Claude Code may send it again.
+  says(question("q"))
+  says(suggestion("on"))
+  Test.assertEqual(["2 asked q", "4 on"], inShort(heard(2)))
+  no = Border.Deny(message = "No.")
+  Test.assertEqual(Ok(()), Claude.answer(tab, QuestionId("q"), no))
+  Test.assertEqual(
+    Err(Border.Refused(why = "That request is no longer waiting")),
+    Claude.answer(tab, QuestionId("q"), no)
+  )
+}
+
+aWithdrawnQuestionTakesNoAnswer[Test, Go, Async]() {
+  with withStand(stand)
+  _ = opened()
+  says(question("q"))
+  says("{\"type\":\"control_cancel_request\",\"request_id\":\"q\"}")
+  Test.assertEqual(["2 asked q", "3 withdrawn q"], inShort(heard(2)))
+  Test.assert(Claude.answer(tab, QuestionId("q"), Border.Deny(message = "")) != Ok(()))
+}
+
+// The turn does not end before the hook is answered.
+theHookIsAnsweredAndTellsTheEffort[Test, Go, Async]() {
+  with withStand(stand)
+  _ = opened()
+  says(
+    "{\"type\":\"control_request\",\"request_id\":\"h\",\"request\":{\"subtype\":" ++
+      "\"hook_callback\",\"callback_id\":\"hook_0\",\"input\":{\"effort\":{\"level\":\"high\"}}}}"
+  )
+  Test.assertEqual([Border.EffortSeen("high")], heard(1).map((one) -> one.said))
+  _await(() -> State.get().written.length() == 2)
+  Test.assertEqual(
+    Some(
+      "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":" ++
+        "\"h\",\"response\":{}}}"
+    ),
+    State.get().written.last().map(Json.encode)
+  )
+}
+
+aLineThatCannotBeReadIsPassedOver[Test, Go, Async]() {
+  with withStand(stand)
+  _ = opened()
+  says("Warning: something")
+  says("[1]")
+  says(suggestion("on"))
+  // An answer to nobody.
+  says(
+    "{\"type\":\"control_response\",\"response\":{\"subtype\":\"success\",\"request_id\":\"x\"}}"
+  )
+  says(suggestion("and on"))
+  Test.assertEqual(
+    ["2 garbled", "4 on", "6 and on"],
+    inShort(heard(4)).filter((text) -> !text.contains("Unknown"))
+  )
+  Test.assertEqual(Ok(()), Claude.interrupt(tab))
+}
+
+theEndIsHeardAndFreesWhoWaits[Test, Go, Async]() {
+  with withStand(Stand(...stand, answers = Map.fromArray([("interrupt", "ends")])))
+  _ = opened()
+  Test.assert(match Claude.interrupt(tab) {
+    Err(Border.Gone(...)) -> True,
+    else -> False
+  })
+  Test.assertEqual(["2 Claude Code process exited with code 1"], inShort(heard(1)))
+  // The next one for the tab is a new one.
+  Test.assertEqual(1, State.get().released)
+  Test.assert(Claude.say(tab, _saying("Hi")) != Ok(()))
+  Test.assertEqual(None, opened().found)
+}
+
+aSessionThatWasHeldTellsWhatWasBeforeAndWhichQuestionsAreOpen[Test, Go, Async]() {
+  with withStand(Stand(
+    ...stand,
+    before = [suggestion("one"), question("old"), question("open"), suggestion("two")],
+    open = Some([question("open")])
+  ))
+  Test.assertEqual(Ok([TabId("a")]), Claude.held())
+  Test.assertEqual(Some(Mark(4)), opened().found)
+  says(question("open"))
+  says(question("new"))
+  Test.assertEqual(
+    ["1 one", "4 two", "4 asked open", "4 caught up", "7 asked new"],
+    inShort(heard(5))
+  )
+  // What was open before is answered as any other.
+  Test.assertEqual(Ok(()), Claude.answer(tab, QuestionId("open"), Border.Allow(input = JsonNull)))
+  Test.assert(Claude.answer(tab, QuestionId("old"), Border.Allow(input = JsonNull)) != Ok(()))
+  Claude.done(tab, Mark(7))
+  _await(() -> State.get().done == [7])
+}
+
+aSessionThatHasNoQuestionOpenSaysSo[Test, Go, Async]() {
+  with withStand(Stand(...stand, before = [suggestion("one"), question("old")]))
+  _ = opened()
+  Test.assertEqual(["1 one", "2 caught up"], inShort(heard(2)))
+  Test.assert(Claude.answer(tab, QuestionId("old"), Border.Allow(input = JsonNull)) != Ok(()))
+}
+
+aSessionThatDoesNotSpeakOfItsQuestionsLeavesThemOpen[Test, Go, Async]() {
+  returned =
+    "{\"type\":\"user\",\"message\":{\"role\":\"user\",\"content\":[{\"type\":" ++
+    "\"tool_result\",\"tool_use_id\":\"use-done\",\"content\":\"ok\"}]}}"
+  withdrawn = "{\"type\":\"control_cancel_request\",\"request_id\":\"gone\"}"
+  before = [question("done"), returned, question("gone"), withdrawn, question("open")]
+  with withStand(Stand(...stand, before, open = None))
+  _ = opened()
+  _ = heard(3)
+  Test.assertEqual(
+    ["5 asked open", "5 caught up, but for the questions"],
+    inShort(State.get().heard).filter((one) -> one.startsWith("5"))
+  )
+  Test.assert(
+    !inShort(State.get().heard).any((one) -> one.contains("done") && one.contains("asked"))
+  )
+  Test.assertEqual(Ok(()), Claude.answer(tab, QuestionId("open"), Border.Allow(input = JsonNull)))
+}
+
+// It ended before deskd came, or just when it was asked: either way there is no answer, and its end
+// comes. What it said is in its file, and its question is nobody's any more.
+aSessionThatEndedMeanwhileIsOpenedAnew[Test, Go, Async]() {
+  before = [suggestion("one"), question("open")]
+  with withStand(Stand(...stand, before, answers = Map.fromArray([("initialize", "ends")])))
+  Test.assertEqual(None, opened().found)
+  Test.assertEqual((2, 1), (State.get().started, State.get().released))
+  says(suggestion("new"))
+  Test.assertEqual(["2 new"], inShort(heard(1)))
+  no = Border.Deny(message = "")
+  Test.assertEqual(
+    Err(Border.Refused(why = "That request is no longer waiting")),
+    Claude.answer(tab, QuestionId("open"), no)
+  )
+}
+
+aSessionThatEndsWithAQuestionOpenTakesNoAnswer[Test, Go, Async]() {
+  with withStand(stand)
+  _ = opened()
+  says(question("q"))
+  ends(WithoutStatus(why = "killed"))
+  Test.assertEqual(
+    ["2 asked q", "3 Claude Code process did not end by itself: killed"],
+    inShort(heard(2))
+  )
+  Test.assert(Claude.answer(tab, QuestionId("q"), Border.Deny(message = "")) != Ok(()))
+  Test.assertEqual(None, opened().found)
+}
+
+aClosedSessionIsNotHeard[Test, Go, Async]() {
+  with withStand(stand)
+  _ = opened()
+  talk = State.get().talk
+  Claude.close(tab)
+  Test.assertEqual(1, State.get().released)
+  talk.forEach((one) -> {
+    line = Bytes.fromString(suggestion("late"))
+    one.news.send(Ok(Held.Heard(number = 9, said = Holding.Line(line))))
+    one.news.close()
+  })
+  Task.sleep(Time.milliseconds(30))
+  Test.assertEqual([], State.get().heard)
+}

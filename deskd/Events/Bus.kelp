@@ -1,0 +1,68 @@
+/// Tells everybody who listens what happens, in its order.
+
+import Desk.V1.Events as Wire (Event, Kind)
+import Events.Ring (Ring)
+import Std.Array
+import Std.Chan (Chan)
+import Std.Map (Map)
+import Std.Time
+
+effect Bus {
+  publish(Kind kind),
+  /// The number of the last event.
+  Int last(),
+  /// What comes after the event with this number, and up to which number that is.
+  (Array<Event>, Int) after(Int number),
+  /// The channel gets something whenever there is news. Gives the name to leave with.
+  Int enter(Chan<()> bell),
+  leave(Int name)
+}
+
+type _Bells(Map<Int, Chan<()>> bells, Int next)
+
+a run[Async, r](Ring ring, a fn[Bus, Async, r]() action) {
+  ((result, _), _) = runState(_Bells(bells = Empty.empty(), next = 0), () -> runState(ring, () ->
+    match action() {
+      Bus.publish(kind) -> {
+        State.update((Ring before) -> before.publish(kind))
+        _ringAll()
+      },
+      Bus.last() -> _ring().last(),
+      Bus.after(number) -> _ring().after(number),
+      Bus.enter(bell) -> State.modify((_Bells(bells, next)) ->
+        (next, _Bells(bells = bells.insert(next, bell), next = next + 1))
+      ),
+      Bus.leave(name) ->
+        State.update((_Bells(bells, next)) -> _Bells(bells = bells.remove(name), next))
+    }
+  ))
+  result
+}
+
+Ring _ring[State<Ring>]() {
+  State.get()
+}
+
+// A bell that rings already needs no more.
+_ringAll[State<_Bells>, Async]() {
+  _Bells(bells, ...) = State.get()
+  bells
+    .values()
+    .forEach((bell) ->
+      Chan.select([bell.onSend((), (_) -> ()), Chan.onTimeout(Time.seconds(0), () -> ())])
+    )
+}
+
+/// Gives each event after the one with this number, as it comes, until the task ends.
+follow[Bus, Async, r](Int number, fn[Bus, Async, r](Event) tell) {
+  bell = Chan.make(1)
+  with _ = using(() -> Bus.enter(bell), Bus.leave)
+  _follow(bell, number, tell)
+}
+
+_follow[Bus, Async, r](Chan<()> bell, Int number, fn[Bus, Async, r](Event) tell) {
+  (events, last) = Bus.after(number)
+  events.forEach(tell)
+  if events.isEmpty() { _ = bell.receive() }
+  _follow(bell, last, tell)
+}

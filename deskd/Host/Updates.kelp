@@ -1,0 +1,137 @@
+/// Keeps Claude Code and the agents that update themselves current, once a day and never while that
+/// would touch the owner's work. The host updates what it installed itself.
+
+import Agents.Registry (Known)
+import Gate.Environment (Environment)
+import Host.Programs (Ran, Run)
+import Journal (Journal)
+import Lib.Command (Commands)
+import Lib.Unix
+import Paths
+import Std.Array
+import Std.Bytes
+import Std.File (FileError)
+import Std.String
+import Std.Time (Clock, Duration, Instant)
+
+type Updatable(String name, String path, Array<String> arguments)
+
+/// Claude Code, and each agent that says how it updates.
+Array<Updatable> updatable(Option<String> claude, Array<Known> agents) {
+  own =
+    claude.fold([], (_, path) -> [Updatable(name = "Claude Code", path, arguments = ["update"])])
+  own ++
+    agents.filterMap((agent) -> match (agent.spec.update, agent.path) {
+      (Some(arguments), Some(path)) -> Some(Updatable(name = agent.spec.name, path, arguments)),
+      else -> None
+    })
+}
+
+/// At most once a day, and the first time soon after the start. After one that failed too the next is
+/// a day later.
+Bool isDue(Option<Instant> last, Instant now, Bool isReady) {
+  isReady && last.all((time) -> time.add(Time.hours(24)) <= now)
+}
+
+/// Looks every ten minutes whether it is time, for ever. `ready` says whether nothing is at work.
+b run[Go, Async, Commands, Journal, Clock, r](
+  Environment environment,
+  Bool fn[r]() ready,
+  Array<Updatable> fn[r]() updatables
+) {
+  Clock.sleep(Time.minutes(1))
+  _run(environment, None, ready, updatables)
+}
+
+b _run[Go, Async, Commands, Journal, Clock, r](
+  Environment environment,
+  Option<Instant> last,
+  Bool fn[r]() ready,
+  Array<Updatable> fn[r]() updatables
+) {
+  now = Clock.now()
+  isNow = isDue(last, now, ready())
+  if isNow { updatables().forEach((one) -> _update(environment, one)) }
+  Clock.sleep(Time.minutes(10))
+  _run(environment, if isNow { Some(now) } else { last }, ready, updatables)
+}
+
+_update[Go, Async, Commands, Journal](Environment environment, Updatable one) {
+  say = (String what) -> Journal.write("agent update: ${one.name} ${what}")
+  ran = (Array<String> arguments) -> Programs.run(
+    Run(...Programs.usual, program = one.path, arguments, environment, patience = Time.minutes(5))
+  )
+  real = Paths.leadsTo(one.path).getOr(one.path)
+  if real.startsWith("/nix/store/") || !Unix.mayWrite(real) {
+    say("skipped, ${real} cannot update itself (its host updates it)")
+  } else {
+    version = () -> _firstLine(ran(["--version"]).output)
+    before = version()
+    match ran(one.arguments) {
+      Ran(failure = Some(why), output) -> {
+        said = _firstLine(output)
+        say("failed (tried again tomorrow): ${if said == "" { why } else { said }}")
+      },
+      Ran(failure = None, ...) -> {
+        after = version()
+        say(if before == after { "already ${after}" } else { "${before} → ${after}" })
+      }
+    }
+  }
+}
+
+String _firstLine(String text) {
+  text.trim().split("\n").get(0).getOr("").trim()
+}
+
+theDailyUpdateRunsOnceADayWhenNothingIsAtWork[Test]() {
+  now = Time.fromUnix(1_797_202_800)
+  before = (Int hours) -> Some(now.add(Time.hours(-hours)))
+  Test.assertEqual(
+    [True, False, True, False],
+    [None, before(23), before(24), before(0)].map((last) -> isDue(last, now, True))
+  )
+  Test.assert(!isDue(None, now, False))
+}
+
+whatSaysHowItUpdatesIsKeptCurrent[Test]() {
+  agents = Registry.defaults.map((spec) -> Known(spec, path = Some("/bin/${spec.id}")))
+  names = (Array<Updatable> all) -> all.map((one) -> one.name)
+  Test.assertEqual(["Claude Code", "Kiro"], names(updatable(Some("/bin/claude"), agents)))
+  Test.assertEqual([], updatable(None, agents.map((agent) -> Known(...agent, path = None))))
+}
+
+anUpdateTellsTheVersionsBeforeAndAfter[Test, Go, Async]() {
+  Result<FileError, ()> done = try(() -> File.temporary((folder) -> {
+    tool = Updatable(name = "Tool", path = "${folder}/tool", arguments = ["update"])
+    File.write(tool.path, "")
+    // Any other path is not this account's to write.
+    foreign = Updatable(...tool, name = "Foreign", path = "/bin/sh")
+    (lines, version) = runState("1.0", () -> runState([], () -> _playing(() -> {
+      _update(Empty.empty(), tool)
+      _update(Empty.empty(), tool)
+      _update(Empty.empty(), foreign)
+    })))
+    ((_, said), last) = (lines, version)
+    Test.assertEqual("2.0", last)
+    Test.assertEqual(
+      ["agent update: Tool 1.0 (Tool) → 2.0 (Tool)", "agent update: Tool already 2.0 (Tool)"],
+      said.slice(0, 2)
+    )
+    Test.assert(said.get(2).any((line) -> line.startsWith("agent update: Foreign skipped, ")))
+  }))
+  Test.assertEqual(Ok(()), done)
+}
+
+// A tool whose version is the state.
+_playing[State<String>, State<Array<String>>, r](fn[Commands, Journal, r]() action) {
+  match action() {
+    Commands.run(command) -> {
+      if command.arguments == ["update"] { State.update((String _) -> "2.0") }
+      String version = State.get()
+      output = Bytes.fromString("${version} (Tool)\nmore")
+      Ok(Command.Output(status = 0, output, errors = Empty.empty()))
+    },
+    Journal.write(line) -> State.update((Array<String> lines) -> lines ++ [line])
+  }
+}

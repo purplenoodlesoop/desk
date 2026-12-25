@@ -1,0 +1,81 @@
+import Border.Claude (BackgroundTask, TaskChange, TaskId, TaskProgress, TaskStart, TaskUse)
+import Border.Message (ToolUseId)
+import Conversation.Runs (Run)
+import Desk.V1.Claude as Wire (RunKind, RunStatus)
+import Std.Array
+import Std.Time (Instant)
+
+Instant _now = Time.fromUnix(0)
+
+BackgroundTask _agentTask = BackgroundTask(
+  id = TaskId("task_1"),
+  kind = "local_agent",
+  description = "Review header",
+  agent = Some("general-purpose"),
+  parent = None,
+  isAmbient = False
+)
+
+TaskStart _agentStart = TaskStart(
+  id = TaskId("task_1"),
+  toolUse = Some(ToolUseId("toolu_1")),
+  kind = Some("local_agent"),
+  description = "Review header",
+  agent = Some("general-purpose"),
+  parent = None,
+  isInBackground = Some(True),
+  isAmbient = False
+)
+
+// How Claude Code tells of one subagent: by the use of its tool, by its own id, and by both.
+Array<Run> _told(Array<Run> runs, Int way) {
+  call = (description = "Review header", agent = "general-purpose", isInBackground = True)
+  match way {
+    0 -> Runs.agentCalled(runs, ToolUseId("toolu_1"), call, _now),
+    1 -> Runs.inBackground(runs, [_agentTask], _now),
+    else -> Runs.started(runs, _agentStart, "", _now)
+  }
+}
+
+aSubagentIsOneRunInWhateverOrderItIsToldOf[Test]() {
+  orders = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]]
+  orders.forEach((order) -> {
+    progress = TaskProgress(
+      id = TaskId("task_1"),
+      description = "Review header",
+      agent = None,
+      use = TaskUse(tokens = 900, toolUses = 7),
+      lastTool = None,
+      summary = None
+    )
+    runs = Runs.listed(Runs.progressed(order.fold([], _told), progress))
+    Test.assertEqual(
+      [(TaskId("task_1"), 7, RunStatusRunning)],
+      runs.map((run) -> (run.id, run.toolUses, run.status))
+    )
+  })
+}
+
+aCommandThatASubagentWaitsForIsNoRunOfItsOwn[Test]() {
+  command = TaskStart(
+    ..._agentStart,
+    id = TaskId("bash_1"),
+    toolUse = None,
+    kind = Some("local_bash"),
+    agent = None,
+    parent = Some(TaskId("task_1")),
+    isInBackground = Some(False)
+  )
+  runs = Runs.started([0, 1, 2].fold([], _told), command, "flutter test", _now)
+  kinds = (Array<Run> all) -> Runs.listed(all).map((run) -> run.kind)
+  Test.assertEqual([RunKindAgent], kinds(runs))
+  moved = TaskChange(
+    id = TaskId("bash_1"),
+    status = None,
+    description = None,
+    endedAt = None,
+    error = None,
+    isInBackground = Some(True)
+  )
+  Test.assertEqual([RunKindAgent, RunKindShell], kinds(Runs.changed(runs, moved, _now)))
+}

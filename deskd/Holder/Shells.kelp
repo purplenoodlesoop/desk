@@ -1,0 +1,227 @@
+/// The shells of tabs, each in a terminal of its own. One goes on until it ends or is released,
+/// whoever listens.
+
+import Border.Tail (Tail)
+import Holder.Endless
+import Holder.Text (Rest)
+import Lib.Program (ProcessId, Program, Running, Screen, Signal, Size, Unfinished, Variables)
+import Std.Bytes (Bytes)
+import Std.Chan (Chan)
+import Std.Map (Map)
+import Std.String
+import Std.Task
+import Std.Time
+
+type Shell(
+  /// The path of the shell, which starts as a login shell.
+  String program,
+  /// Run instead of asking for commands.
+  Option<String> command,
+  String folder,
+  Map<String, String> environment
+)
+
+type News =
+  /// First of all: what it has shown so far, and the program in the foreground.
+  | Joined(Bytes shown, String foreground, Option<Int> ended)
+  | Output(Bytes)
+  | Foreground(String)
+  | Ended(Int)
+
+/// The way to one shell.
+opaque type Held(Chan<_Event> events, Chan<_Typed> typed, Chan<()> release)
+
+type _Event = _Showed(Bytes) | _InFront(String) | _Ended(Int) | _Listens(Chan<News>)
+
+type _Typed = _Keys(Bytes) | _Resized(Size)
+
+effect Shells {
+  Array<String> tabs(),
+  /// The shell of the tab, which starts when there is none.
+  Held shell(String tab, Shell shell),
+  /// Hangs up. Nobody hears of the shell any more, and the tab has none.
+  release(String tab)
+}
+
+/// The shells live as long as the action, and all are hung up when it ends.
+a run[Go, Async, r](a fn[Shells, r]() action) {
+  (result, _) = runState(Empty.empty(), () -> Task.scope(() -> match action() {
+    Shells.tabs() -> Map.keys(State.get()),
+    Shells.shell(tab, shell) -> {
+      fresh = Held(events = Chan.make(16), typed = Chan.make(1024), release = Chan.make(1))
+      held = State.modify((Map<String, Held> all) -> match all.get(tab) {
+        Some(found) -> ((found, False), all),
+        None -> ((fresh, True), all.insert(tab, fresh))
+      })
+      match held {
+        (new, True) -> {
+          Task.start(() -> _hold(new, shell))
+          new
+        },
+        (found, False) -> found
+      }
+    },
+    Shells.release(tab) -> State.modify((Map<String, Held> all) ->
+      (all.get(tab), all.remove(tab))
+    ).forEach((held) -> {
+      held.release.close()
+      held.events.close()
+      held.typed.close()
+    })
+  }))
+  result
+}
+
+/// Everything that the shell shows from now on goes to the channel, after a `Joined`. Close it to hear
+/// no more. It is closed when the shell is released.
+listen[Async](Held held, Chan<News> listener) {
+  if !held.events.offer(_Listens(listener)) { listener.close() }
+}
+
+write[Async](Held held, Bytes keys) {
+  held.typed.send(_Keys(keys))
+}
+
+/// A size without columns or rows is passed over.
+resize[Async](Held held, Size size) {
+  if size.columns > 0 && size.rows > 0 { held.typed.send(_Resized(size)) }
+}
+
+_hold[Go, Async](Held held, Shell shell) {
+  Task.scope(() -> {
+    Task.start(() -> _runs(held, shell))
+    first = _Shown(tail = Empty.empty(), foreground = shell._name(), ended = None)
+    listeners = _tell(held.events, first, [])
+    listeners.forEach((listener) -> listener.close())
+  })
+}
+
+// What a shell has shown, and how it is.
+type _Shown(Tail tail, String foreground, Option<Int> ended)
+
+// Gives who listened to the end.
+Array<Chan<News>> _tell[Async](Chan<_Event> events, _Shown shown, Array<Chan<News>> listeners) {
+  match events.receive() {
+    None -> listeners,
+    Some(_Listens(slow)) -> {
+      _Shown(tail, foreground, ended) = shown
+      // A deskd that takes nothing must not hold up the shell, or another one.
+      listener = Endless.before(slow)
+      listener.send(Joined(shown = tail.contents(), foreground, ended))
+      _tell(events, shown, listeners ++ [listener])
+    },
+    Some(_Showed(bytes)) -> {
+      left = listeners.filter((listener) -> listener.offer(Output(bytes)))
+      _tell(events, _Shown(...shown, tail = shown.tail.append(bytes)), left)
+    },
+    Some(_InFront(foreground)) -> if foreground == shown.foreground {
+      _tell(events, shown, listeners)
+    } else {
+      left = listeners.filter((listener) -> listener.offer(Foreground(foreground)))
+      _tell(events, _Shown(...shown, foreground), left)
+    },
+    Some(_Ended(status)) -> {
+      left = listeners.filter((listener) -> listener.offer(Ended(status)))
+      _tell(events, _Shown(...shown, ended = Some(status)), left)
+    }
+  }
+}
+
+Size _firstSize = Size(columns = 120, rows = 32)
+
+_runs[Go, Async](Held held, Shell shell) {
+  arguments = match shell.command {
+    Some(command) -> ["-l", "-c", command],
+    None -> ["-l"]
+  }
+  terminal = Map.fromArray([
+    ("TERM", "xterm-256color"),
+    ("COLORTERM", "truecolor"),
+    ("TERM_PROGRAM", "desk"),
+    ("PWD", shell.folder)
+  ])
+  program = Program(
+    program = shell.program,
+    arguments,
+    variables = Only(shell.environment ++ terminal),
+    folder = Some(shell.folder)
+  )
+  ended = try(() -> {
+    with running = program.inTerminal(_firstSize)
+    _attend(held, shell, running)
+  })
+  // One that did not start is a shell that ended with 1. One that a signal ended has no status, which
+  // reads as 0.
+  held.events.send(_Ended(match ended {
+    Ok(status) -> status,
+    Err(Program.CommandKilled(...)) -> 0,
+    Err(_) -> 1
+  }))
+}
+
+// Until the shell has ended.
+Int _attend[Go, Async, Fail<Unfinished>](Held held, Shell shell, Running<Screen> running) {
+  isRead = Chan.make(0)
+  ending = () -> {
+    status = running.ended()
+    // What it wrote last may still come, and what it left behind may keep the terminal open.
+    last = Chan.onTimeout(Time.milliseconds(200), () -> ())
+    Chan.select([isRead.onReceive((Option<()> _) -> ()), last])
+    status
+  }
+  (status, _) = runState(True, () -> Task.race(ending, () -> {
+    Task.scope(() -> {
+      Task.start(() -> {
+        _read(held, running, Empty.empty())
+        isRead.close()
+      })
+      Task.start(() -> held.typed.forEach((typed) -> _type(running, typed)))
+      Task.start(() -> _watch(held, shell, running, None))
+      Task.start(() -> {
+        _ = held.release.receive()
+        running.signal(HungUp)
+      })
+    })
+    Task.forever()
+  }))
+  status
+}
+
+// The state says whether anything went through the terminal since the last look at who is in front.
+type _Watched = [Go, Async, State<Bool>]
+
+_read[_Watched](Held held, Running<Screen> running, Rest rest) {
+  match running.output() {
+    Some(bytes) -> {
+      State.update((_) -> True)
+      (characters, next) = Text.whole(rest, bytes)
+      if !characters.isEmpty() { held.events.send(_Showed(characters)) }
+      _read(held, running, next)
+    },
+    None -> if !rest.end().isEmpty() { held.events.send(_Showed(rest.end())) }
+  }
+}
+
+_type[_Watched](Running<Screen> running, _Typed typed) {
+  State.update((_) -> True)
+  match typed {
+    _Keys(keys) -> { _ = running.write(keys) },
+    _Resized(size) -> running.resize(size)
+  }
+}
+
+// Looks every second. The name is asked for only when it can be another one: the process in front is
+// new, or something was typed or shown.
+_watch[_Watched](Held held, Shell shell, Running<Screen> running, Option<ProcessId> before) {
+  front = running.foreground()
+  hasMoved = State.modify((Bool moved) -> (moved, front != before))
+  if hasMoved || front != before {
+    held.events.send(_InFront(front.flatMap(Program.nameOf).getOr(shell._name())))
+  }
+  Task.sleep(Time.seconds(1))
+  _watch(held, shell, running, front)
+}
+
+String _name(Shell shell) {
+  shell.program.split("/").last().getOr("")
+}

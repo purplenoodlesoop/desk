@@ -1,0 +1,172 @@
+/// How much of the plan's limits is used, as Claude Code tells it with each turn and when it is asked.
+
+import Border.Claude (Limit, LimitKind, RateLimit)
+import Gate.Limit (Stop)
+import Status.Spend
+import Stamp
+import Std.Array
+import Std.Map (Map)
+import Std.String
+import Std.Time (Instant)
+
+type Level = Free | Near | Reached
+
+/// The time from one reset of a limit to the next.
+type Period(
+  String label,
+  /// From 0 to 1.
+  Float used,
+  Option<Instant> resetsAt,
+  Level level
+)
+
+type Usage(
+  /// By Claude Code's name for the limit: `seven_day`.
+  Map<String, Period> periods,
+  /// The limits past which nothing may be sent.
+  Map<String, Stop> stops
+)
+
+instance Empty<Usage> {
+  empty() { Usage(periods = Empty.empty(), stops = Empty.empty()) }
+}
+
+/// The name of the limit by which tabs share the week.
+String weekly = "seven_day"
+
+String _labelOf(String kind) {
+  match kind {
+    "five_hour" -> "5-hour limit",
+    "seven_day" -> "Weekly limit",
+    "seven_day_opus" -> "Weekly Opus limit",
+    "seven_day_sonnet" -> "Weekly Sonnet limit",
+    "seven_day_oauth_apps" -> "Weekly apps limit",
+    "seven_day_overage_included" -> "Weekly included limit",
+    "overage" -> "Extra usage",
+    else -> kind.replace("_", " ")
+  }
+}
+
+/// What a turn told of a limit.
+Usage tell(Usage usage, RateLimit limit, Instant now) {
+  kind = limit.kind.getOr("unknown")
+  before = usage.periods.get(kind).flatMap((period) -> period._still(limit.resetsAt, now))
+  period = Period(
+    label = _labelOf(kind),
+    used = _or(limit.used, before.map((one) -> one.used)).getOr(0.0),
+    resetsAt = _or(limit.resetsAt, before.flatMap((one) -> one.resetsAt)),
+    level = match limit.status {
+      "allowed" -> Free,
+      "allowed_warning" -> Near,
+      else -> Reached
+    }
+  )
+  Usage(
+    periods = usage.periods.insert(kind, period._at(now)),
+    stops =
+      Limit.judge(limit).fold(usage.stops.remove(kind), (stops, stop) -> stops.insert(kind, stop))
+  )
+}
+
+Option<a> _or(Option<a> first, Option<a> second) {
+  match first {
+    None -> second,
+    else -> first
+  }
+}
+
+// What was known of the limit, as long as it is the same period. Claude Code often leaves out how much
+// is used, and then what it said last stands. Two reports of one reset differ by seconds.
+Option<Period> _still(Period period, Option<Instant> resetsAt, Instant now) {
+  isOver = period.resetsAt.any((end) -> end <= now)
+  isNext = match (period.resetsAt, resetsAt) {
+    (Some(end), Some(next)) -> next > end.add(Time.minutes(1)),
+    else -> False
+  }
+  if isOver || isNext { None } else { Some(period) }
+}
+
+// Unused, once its reset has passed.
+Period _at(Period period, Instant now) {
+  period._still(None, now).getOr(Period(...period, used = 0.0, resetsAt = None, level = Free))
+}
+
+Array<String> _reportedKinds =
+  ["five_hour", "seven_day", "seven_day_oauth_apps", "seven_day_opus", "seven_day_sonnet"]
+
+/// Claude Code's answer when it is asked for all limits. One may be reset ahead of its time, so
+/// a stop ends as soon as its limit is told to have some left. One that is not told of ends when all
+/// that are have.
+Usage report(Usage usage, Array<Limit> limits, Instant now) {
+  named = limits.filterMap((limit) -> match limit.kind {
+    Named(kind) if _reportedKinds.contains(kind) -> Some((kind, _labelOf(kind), limit)),
+    Named(_) -> None,
+    OfModel(name) -> Some(("model:${name}", "Weekly ${name} limit", limit))
+  })
+  periods = named.fold(usage.periods, (all, (kind, label, limit)) ->
+    all.insert(kind, _reported(all.get(kind), label, limit, now))
+  )
+  free = Map.fromArray(named.map(((kind, _, limit)) -> (kind, _hasSomeLeft(limit))))
+  areAllFree = !named.isEmpty() && named.all(((_, _, limit)) -> _hasSomeLeft(limit))
+  Usage(periods, stops = usage.stops.filter((kind, _) -> !free.get(kind).getOr(areAllFree)))
+}
+
+Bool _hasSomeLeft(Limit limit) {
+  limit.percent.any((percent) -> percent < 100.0)
+}
+
+Period _reported(Option<Period> known, String label, Limit limit, Instant now) {
+  before = known.flatMap((period) -> period._still(limit.resetsAt, now))
+  told = limit.percent.map((percent) -> percent / 100.0)
+  used = _or(told, before.map((one) -> one.used)).getOr(0.0)
+  level = match before {
+    Some(one) if one.level != Reached || told == None -> one.level,
+    else -> Free
+  }
+  period = Period(
+    label,
+    used,
+    resetsAt = _or(limit.resetsAt, before.flatMap((one) -> one.resetsAt)),
+    level = if used >= 1.0 { Reached } else { level }
+  )
+  period._at(now)
+}
+
+/// Whether nothing may be sent now, and until the last of the limits that say so has reset.
+Option<Stop> stopped(Usage usage, Instant now) {
+  usage
+    ._standing(now)
+    .values()
+    .fold(None, (last, stop) -> match last {
+      None -> Some(stop),
+      Some(other) -> Some(Stop(until = match (other.until, stop.until) {
+        (Some(one), Some(next)) -> Some(one.max(next)),
+        else -> None
+      }))
+    })
+}
+
+Map<String, Stop> _standing(Usage usage, Instant now) {
+  usage.stops.filter((_, stop) -> stop.until.all((end) -> end > now))
+}
+
+/// Without what has ended by now.
+Usage settled(Usage usage, Instant now) {
+  Usage(periods = usage.periods.map((period) -> period._at(now)), stops = usage._standing(now))
+}
+
+/// When the next limit resets.
+Option<Instant> nextReset(Usage usage) {
+  ends =
+    usage.periods.values().filterMap((period) -> period.resetsAt) ++
+    usage.stops.values().filterMap((stop) -> stop.until)
+  ends.minimum((end) -> end)
+}
+
+/// The name of this week, and how much of its limit is used.
+(Option<String>, Float) week(Usage usage) {
+  match usage.periods.get(weekly) {
+    None -> (None, 0.0),
+    Some(period) -> (period.resetsAt.map(Stamp.of), period.used)
+  }
+}

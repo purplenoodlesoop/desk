@@ -1,0 +1,408 @@
+/// Messages that were sent into a turn that ran. Such a one is an attachment in the file of its
+/// conversation, and counts as a message once Claude has taken it.
+
+import Claude.Rows (Row)
+import Claude.Thread (Thread)
+import Conversation.Fields
+import Std.Array
+import Std.Json (Json)
+import Std.Map (Map)
+import Std.Set (Set)
+import Std.String
+
+/// The rows of the thread and what waits after it, with a message in the place of each attachment that
+/// was taken.
+Array<Row> taken(Array<Json> file, Array<Row> rows, Thread thread) {
+  late = _trailing(rows, thread)
+  all = thread.rows ++ late
+  names = Set.fromArray(late.map((row) -> row.uuid))
+  known = _known(all, _deliveries(file))
+  followed = _followed(all)
+  there = Set.fromArray(all.map((row) -> row.uuid))
+  Map<Int, Row> none = Empty.empty()
+  (_, messages) = all
+    .indexed()
+    .filter(((_, row)) -> Rows.queued(row) != None)
+    .fold((there, none), ((before, found), (place, row)) -> {
+      isTaken = known.get(place).getOr(followed.contains(place) || names.contains(row.uuid))
+      match if isTaken { _asMessage(row, before) } else { None } {
+        Some(one) -> (before.insert(one.uuid), found.insert(place, one)),
+        None -> (before, found)
+      }
+    })
+  all.indexed().map(((place, row)) -> messages.get(place).getOr(row))
+}
+
+// Who sent it
+
+/// Of news about a task only what is known to be harmless is told.
+Option<Json> origin(Json origin) {
+  match Fields.text(origin, "kind") {
+    Some("task-notification") -> Some(_news(Fields.field(origin, "runId"))),
+    Some(_) -> Some(origin),
+    None -> None
+  }
+}
+
+Json _news(Option<Json> run) {
+  id = run
+    .flatMap(Fields.asText)
+    .fold([], (_, name) ->
+      if _isName(name, "_.:-", 128) { [("runId", JsonString(name))] } else { [] }
+    )
+  Fields.object([("kind", JsonString("task-notification"))] ++ id)
+}
+
+// Of letters, digits and these, and not longer than that.
+Bool _isName(String text, String others, Int most) {
+  known = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789${others}".toArray()
+  !text.isEmpty() && text.length() <= most && text.toArray().all((one) -> known.contains(one))
+}
+
+/// From somebody who speaks to Claude beside the owner.
+Bool isAddressed(Option<Json> origin) {
+  kinds = ["channel", "observer", "observer-activity", "slack-ping", "voice-call", "peer"]
+  origin.flatMap((one) -> Fields.text(one, "kind")).any((kind) -> kinds.contains(kind))
+}
+
+// Those that wait at the end
+
+// All attachments after the last message, but for those that lead to another branch.
+Array<Row> _trailing(Array<Row> rows, Thread thread) {
+  Map<String, Array<Row>> none = Empty.empty()
+  after = rows
+    .filter((row) -> !Rows.isSpoken(row))
+    .fold(none, (before, row) -> {
+      moved = thread.all.get(row.uuid).flatMap((one) -> one.before)
+      names = Set.fromArray([row.before, moved].filterMap((name) -> name))
+      names
+        .toArray()
+        .fold(before, (known, name) ->
+          known.update(name, (others) -> Some(others.getOr([]) ++ [row]))
+        )
+    })
+  branch = Set.fromArray(thread.rows.map((row) -> row.uuid))
+  byName = Map.fromArray(rows.map((row) -> (row.uuid, row)))
+  Set<String> nobody = Empty.empty()
+  elsewhere = rows
+    .filter((row) -> Rows.isSpoken(row) && Rows.isOwn(row) && !branch.contains(row.uuid))
+    .fold(nobody, (known, row) -> _leading(byName, row.before, branch, known))
+  _walk(after, [thread.last], thread.last.uuid, branch, []).filter((row) ->
+    Rows.queued(row) != None && !elsewhere.contains(row.uuid)
+  )
+}
+
+// Adds the rows on the way back to the branch.
+Set<String> _leading(
+  Map<String, Row> rows,
+  Option<String> name,
+  Set<String> branch,
+  Set<String> known
+) {
+  match name.flatMap((one) -> rows.get(one)) {
+    Some(row) if !branch.contains(row.uuid) && !known.contains(row.uuid) ->
+      _leading(rows, row.before, branch, known.insert(row.uuid)),
+    else -> known
+  }
+}
+
+// All rows after these, each before what follows it, the earliest first.
+Array<Row> _walk(
+  Map<String, Array<Row>> after,
+  Array<Row> waiting,
+  String start,
+  Set<String> seen,
+  Array<Row> passed
+) {
+  match waiting {
+    [] -> passed,
+    [row, ...others] -> {
+      isStart = row.uuid == start
+      if !isStart && seen.contains(row.uuid) {
+        _walk(after, others, start, seen, passed)
+      } else {
+        known = seen.insert(row.uuid)
+        next = after
+          .get(row.uuid)
+          .getOr([])
+          .sort((one) -> Fields.text(one.json, "timestamp").getOr(""))
+          .filter((one) -> !known.contains(one.uuid))
+        _walk(after, next ++ others, start, known, if isStart { passed } else { passed ++ [row] })
+      }
+    }
+  }
+}
+
+// What the file says of those that were taken
+
+type _Name = _Delivery(String) | _Sent(String)
+
+type _Deliveries(
+  // How many of each name were taken.
+  Map<_Name, Int> counts,
+  // The attachments of the deliveries that were.
+  Set<String> rows
+)
+
+_Deliveries _deliveries(Array<Json> file) {
+  Map<_Name, Int> none = Empty.empty()
+  counts = file
+    .filterMap(_takenName)
+    .fold(none, (before, name) -> before.update(name, (count) -> Some(count.getOr(0) + 1)))
+  attached = file.filterMap(_attachment)
+  // One delivery may have been written several times, and the last ones are those that were taken.
+  copies =
+    Map.groupBy(Rows.byName(attached).values().filter((row) -> _delivery(row) != None), (row) ->
+      _delivery(row).getOr("")
+    )
+  rows = copies
+    .toArray()
+    .flatMap(((id, same)) -> {
+      count = counts.get(_Delivery(id)).getOr(0)
+      same.slice((same.length() - count).max(0), same.length()).map((row) -> row.uuid)
+    })
+  // Nothing is known of a message whose copies differ.
+  sent = attached
+    .filter((row) -> _delivery(row) == None)
+    .filterMap((row) -> Rows.sentAs(row).map((name) -> (name, Rows.queued(row))))
+  firsts = Map.fromArray(sent.reverse())
+  mixed = Set.fromArray(sent.filterMap(((name, content)) ->
+    if firsts.get(name) == Some(content) { None } else { Some(_Sent(name)) }
+  ))
+  _Deliveries(
+    counts = counts.filter((name, _) -> !mixed.contains(name)),
+    rows = Set.fromArray(rows)
+  )
+}
+
+Option<_Name> _takenName(Json json) {
+  isTaken =
+    Fields.text(json, "type") == Some("queue-operation") &&
+    Fields.text(json, "operation") == Some("remove") &&
+    Fields.text(json, "reason") == Some("absorbed_mid_turn")
+  match (isTaken, Fields.text(json, "deliveryId"), Fields.text(json, "commandUuid")) {
+    (True, Some(id), _) if id != "" -> Some(_Delivery(id)),
+    (True, _, Some(uuid)) -> Some(_Sent(uuid)),
+    else -> None
+  }
+}
+
+Option<Row> _attachment(Json json) {
+  match (Fields.text(json, "type"), Fields.text(json, "uuid")) {
+    (Some("attachment"), Some(uuid)) -> {
+      row = Row(json, kind = "attachment", uuid, before = None)
+      if Rows.queued(row) == None { None } else { Some(row) }
+    },
+    else -> None
+  }
+}
+
+Option<String> _delivery(Row row) {
+  match Rows.queued(row).flatMap((command) -> Fields.text(command, "delivery_id")) {
+    Some("") -> None,
+    else id -> id
+  }
+}
+
+// Whether the message in a place was taken, where the file says so.
+Map<Int, Bool> _known(Array<Row> rows, _Deliveries deliveries) {
+  named = rows
+    .indexed()
+    .filterMap(((place, row)) -> {
+      name = match _delivery(row) {
+        Some(id) -> Some(_Delivery(id)),
+        None -> Rows.sentAs(row).map(_Sent)
+      }
+      name.flatMap((one) -> deliveries.counts.get(one).map((count) -> (place, row, one, count)))
+    })
+  Map.fromArray(named.map(((place, row, name, count)) -> match name {
+    _Delivery(_) -> (place, deliveries.rows.contains(row.uuid)),
+    _Sent(_) -> {
+      later = named.filter(((other, _, same, _)) -> same == name && other > place)
+      (place, later.length() < count)
+    }
+  }))
+}
+
+// Where the file does not say it
+
+// The places after which Claude went on before anybody said something else.
+Set<Int> _followed(Array<Row> rows) {
+  commands = _localCommands(rows)
+  Set<Int> none = Empty.empty()
+  (_, places) = rows
+    .indexed()
+    .reverse()
+    .fold((False, none), ((isAnswered, before), (place, row)) -> {
+      next = if row.kind == "assistant" || _isPartOfTurn(row) {
+        True
+      } else if _isPrompt(row) && !commands.contains(place) {
+        False
+      } else {
+        isAnswered
+      }
+      (next, if isAnswered { before.insert(place) } else { before })
+    })
+  places
+}
+
+Bool _isPrompt(Row row) {
+  isTold = !Fields.isTrue(row.json, "isMeta") && !Fields.isTrue(row.json, "isCompactSummary")
+  row.kind == "user" && isTold
+}
+
+// The result of a tool, or what Claude Code writes for a turn that was cut.
+Bool _isPartOfTurn(Row row) {
+  isCut = (String text) -> _cuts.any((start) -> text.startsWith(start))
+  content = Rows.message(row).flatMap((said) -> Fields.field(said, "content"))
+  isPart = match content {
+    Some(JsonString(text)) -> isCut(text),
+    Some(JsonArray(blocks)) -> {
+      hasResult = blocks.any((block) -> Fields.text(block, "type") == Some("tool_result"))
+      areCut = blocks.all((block) -> match Fields.text(block, "type") {
+        Some("text") -> Fields.text(block, "text").any(isCut),
+        Some("tool_result") if Fields.isTrue(block, "is_error") ->
+          Fields.text(block, "content").any(isCut),
+        else -> False
+      })
+      (hasResult && row.before != None) || (!blocks.isEmpty() && areCut)
+    },
+    else -> False
+  }
+  row.kind == "user" && isPart
+}
+
+Array<String> _cuts = [
+  "[Request interrupted by user]",
+  "[Request interrupted: the session ended before this agent finished. Nobody asked it to stop.]",
+  "[This turn ended before it finished.]",
+  "[Agent call interrupted: the process running this conversation stopped before this agent " ++
+    "finished, so it returned no result. Nobody asked it to stop.]",
+  "[Request interrupted by user for tool use]",
+  "[Tool call did not complete: the turn was ended to deliver the message that follows. Nothing " ++
+    "refused it; re-run it if still needed.]",
+  "[Tool call interrupted: the session ended before this call's result was recorded, so its outcome " ++
+    "is unknown. Check whether it took effect before relying on it or running it again.]",
+  "[Tool call result not in this copy: this session was copied from another session before that " ++
+    "session recorded this call's result. The call may have finished there, may still be running " ++
+    "there, or may never have run. Check whether it took effect before relying on it or running it " ++
+    "again.]",
+  "The user doesn't want to take this action right now. STOP what you are doing and wait for the user " ++
+    "to tell you how to proceed.",
+  "[Tool call skipped: the turn was stopped before this call ran, by the check whose denial is on " ++
+    "another call in this batch. Nothing refused this call and it had no effects; re-run it if still " ++
+    "needed.]",
+  "[Tool call skipped: the turn ended to deliver the message that follows before this call ran. " ++
+    "Nothing refused it; re-run it if still needed.]"
+]
+
+// The places of commands such as /cost and of what they printed, which Claude does not answer.
+Set<Int> _localCommands(Array<Row> rows) {
+  all = rows.indexed()
+  Set.fromArray(all.flatMap(((place, row)) ->
+    if row.kind == "user" && Fields.isTrue(row.json, "isMeta") && _mark(row) == Some(_Caveat) {
+      _command(all.slice(place + 1, all.length()), False, [])
+    } else {
+      []
+    }
+  ))
+}
+
+type _Mark = _Command | _Printed | _Caveat
+
+// The command after a caveat, and all that it printed.
+Array<Int> _command(Array<(Int, Row)> rows, Bool hasCommand, Array<Int> before) {
+  match rows {
+    [] -> before,
+    [(place, row), ...others] -> if row.kind == "assistant" {
+      before
+    } else if row.kind != "user" || Fields.isTrue(row.json, "isMeta") {
+      _command(others, hasCommand, before)
+    } else {
+      match _mark(row) {
+        Some(_Command) if !hasCommand -> _command(others, True, before ++ [place]),
+        Some(_Printed) if hasCommand -> _command(others, True, before ++ [place]),
+        else -> before
+      }
+    }
+  }
+}
+
+Option<_Mark> _mark(Row row) {
+  text = match Rows.message(row).flatMap((said) -> Fields.field(said, "content")) {
+    Some(JsonString(whole)) -> Some(whole),
+    Some(JsonArray(blocks)) -> blocks
+      .filter((block) -> Fields.text(block, "type") == Some("text"))
+      .last()
+      .flatMap((block) -> Fields.text(block, "text")),
+    else -> None
+  }
+  marks = [
+    ("<command-name>", _Command),
+    ("<local-command-stdout>", _Printed),
+    ("<local-command-stderr>", _Printed),
+    ("<local-command-caveat>", _Caveat)
+  ]
+  if Fields.field(row.json, "promptSource") == None {
+    text.flatMap((one) ->
+      marks.find(((start, _)) -> one.startsWith(start)).map(((_, mark)) -> mark)
+    )
+  } else {
+    None
+  }
+}
+
+// The message
+
+// None when it is none that is shown, or one that stands in the conversation already.
+Option<Row> _asMessage(Row row, Set<String> names) {
+  command = Rows.queued(row).getOr(JsonNull)
+  sender =
+    Fields.field(command, "origin").flatMap((one) -> Fields.text(one, "kind").map((_) -> one))
+  isHidden = Fields.isTrue(command, "isMeta")
+  isForwarded = Fields.field(command, "forwardedIntent").getOr(JsonNull) != JsonNull
+  uuid = Rows.sentAs(row).getOr(row.uuid)
+  isThere = uuid != row.uuid && names.contains(uuid)
+  if (isHidden && !isAddressed(sender)) || isForwarded || isThere {
+    None
+  } else {
+    _prompt(command, sender).map((prompt) -> {
+      from = _from(command, sender).fold([], (_, one) -> [("origin", one)])
+      kept = ["timestamp", "isSidechain", "teamName"].filterMap((name) ->
+        Fields.field(row.json, name).map((value) -> (name, value))
+      )
+      message = Fields.object([("role", JsonString("user")), ("content", prompt)])
+      json = Fields.object([("isMeta", JsonBool(isHidden)), ("message", message)] ++ from ++ kept)
+      Row(json, kind = "user", uuid, before = row.before)
+    })
+  }
+}
+
+Option<Json> _from(Json command, Option<Json> sender) {
+  run = Fields.field(command, "runId")
+  match sender.flatMap(origin) {
+    None if Fields.text(command, "commandMode") == Some("task-notification") -> Some(_news(run)),
+    Some(one) if one == _news(None) -> Some(_news(run)),
+    else one -> one
+  }
+}
+
+// What was sent. That of a plugin is told to be one.
+Option<Json> _prompt(Json command, Option<Json> sender) {
+  isPlugin =
+    sender.any((one) -> Fields.text(one, "kind") == Some("plugin") && !Fields.isTrue(one, "asUser"))
+  match Fields.field(command, "prompt") {
+    Some(JsonString(text)) if isPlugin -> {
+      name = sender.flatMap((one) -> Fields.text(one, "name")).getOr("")
+      known = if _isName(name, "_.@:-", 40) { name } else { "unnamed" }
+      Some(JsonString(
+        "The ${known} plugin sent a message while you were working:\n${text}\n\nThis is how Claude " ++
+          "Code surfaces prompts a plugin submits mid-turn — within the running turn, often " ++
+          "alongside the next tool result. Address the message above as you continue this turn."
+      ))
+    },
+    Some(JsonString(text)) -> Some(JsonString(text)),
+    Some(JsonArray(blocks)) -> Some(JsonArray(blocks)),
+    else -> None
+  }
+}

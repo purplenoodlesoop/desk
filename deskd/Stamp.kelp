@@ -1,0 +1,16 @@
+/// A moment as text, always with its milliseconds: `2026-12-19T22:00:00.000Z`.
+
+import Std.String
+import Std.Time (Instant)
+
+String of(Instant moment) {
+  second = Time.fromUnix(moment.toUnix())
+  rest = "${second.elapsed(moment).toMilliseconds()}".padStart(3, '0')
+  "${second.format().stripSuffix("Z").getOr("")}.${rest}Z"
+}
+
+aMomentHasItsMilliseconds[Test]() {
+  moment = Time.fromUnix(1_797_717_600)
+  Test.assertEqual("2026-12-19T22:00:00.000Z", of(moment))
+  Test.assertEqual("2026-12-19T22:00:00.007Z", of(moment.add(Time.milliseconds(7))))
+}

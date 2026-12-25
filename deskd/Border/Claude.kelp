@@ -1,0 +1,325 @@
+/// Sessions of the installed Claude Code: what is asked of them, and what they say.
+///
+/// `Claude.Sessions.run` handles the effect for real, and is given the function that hears all that
+/// the sessions say. A tab's session outlives deskd. It is held by another process, which keeps what
+/// was said since the last `done`.
+
+import Border.Message (Prompt, Reply, ToolUseId)
+import Border.Tab (TabId)
+import Std.Bytes (Bytes)
+import Std.Json (Json)
+import Std.Map (Map)
+import Std.Time (Duration, Instant)
+
+type Session =
+  | OfTab(TabId)
+  /// Asks Claude Code something about itself. It ends with deskd and leaves no conversation on disk.
+  | Probe(String)
+
+/// Names a conversation in Claude Code's own files.
+type ConversationId(String)
+
+type Mode =
+  | Default as "default"
+  | AcceptEdits as "acceptEdits"
+  | BypassPermissions as "bypassPermissions"
+  | Plan as "plan"
+  | DontAsk as "dontAsk"
+  | Auto as "auto"
+
+type Effort = Low as "low" | Medium as "medium" | High as "high" | XHigh as "xhigh" | Max as "max"
+
+/// What a session is started with. None leaves the choice to Claude Code.
+type Opening(
+  /// The path of `claude`.
+  String program,
+  String folder,
+  /// All of its variables, already cleaned of whatever could bring in a key.
+  Map<String, String> environment,
+  Option<ConversationId> resume,
+  Option<Mode> mode,
+  Option<String> model,
+  Option<Effort> effort,
+  /// Added to Claude Code's own instructions.
+  Option<String> instructions
+)
+
+/// What is known of a session before anything is said to it. Nothing may be said until the account is
+/// judged.
+type Opened(
+  /// None when Claude Code did not tell it.
+  Option<Account> account,
+  Array<Model> models,
+  /// None for a session that starts now, and the opening is what it runs with. One that was held since
+  /// an earlier deskd goes on as it is, and what it said since the last `done` is heard again: up to
+  /// this mark, the last before deskd asked for it, it is news of before.
+  Option<Mark> found
+)
+
+type Account(
+  Option<String> email,
+  Option<String> organization,
+  Option<String> subscription as "subscriptionType",
+  Option<String> tokenSource,
+  Option<String> apiKeySource,
+  /// `firstParty` is Anthropic itself.
+  Option<String> provider as "apiProvider"
+)
+
+type Model(String value, String name, String description, Array<Effort> efforts)
+
+/// A message to Claude, which is known by the uuid from then on, in what is heard and on disk.
+type Saying(String uuid, String text, Array<Picture> pictures, Turn turn)
+
+type Picture(String mediaType, Bytes bytes)
+
+type Turn =
+  /// Into the turn that runs.
+  | Now
+  /// As a turn of its own, after the one that runs.
+  | Next
+
+type ClaudeError =
+  /// The session is not there: it did not start, or it ended.
+  | Gone(String why)
+  /// Claude Code answered with a no.
+  | Refused(String why)
+  /// The process that holds sessions does not answer.
+  | Unheld(String why)
+
+effect Claude {
+  /// The tabs whose sessions are held. Empty when no process holds any.
+  Result<ClaudeError, Array<TabId>> held(),
+  /// Starts a session, or finds it when it is held.
+  Result<ClaudeError, Opened> open(Session session, Opening opening),
+  Result<ClaudeError, ()> say(Session session, Saying saying),
+  Result<ClaudeError, ()> answer(Session session, QuestionId question, Answer answer),
+  /// Ends the turn that runs.
+  Result<ClaudeError, ()> interrupt(Session session),
+  /// None is Claude Code's own choice.
+  Result<ClaudeError, ()> setModel(Session session, Option<String> model),
+  /// Gives the mode it now has, which may be another one.
+  Result<ClaudeError, String> setMode(Session session, Mode mode),
+  Result<ClaudeError, ()> setEffort(Session session, Option<Effort> effort),
+  Result<ClaudeError, ContextUse> contextUse(Session session),
+  Result<ClaudeError, Array<McpServer>> servers(Session session),
+  Result<ClaudeError, ()> reconnect(Session session, String server),
+  Result<ClaudeError, ()> toggle(Session session, String server, Bool isEnabled),
+  Result<ClaudeError, ()> stopTask(Session session, TaskId task),
+  /// None when the account has no limits to tell of.
+  Result<ClaudeError, Option<Array<Limit>>> limits(Session session),
+  /// What was heard up to the mark is not needed again. Say it when a turn has ended: a deskd that
+  /// starts in the middle of one then hears the whole turn and knows all of it.
+  done(Session session, Mark mark),
+  /// Ends the session. Nothing more is heard of it.
+  close(Session session)
+}
+
+type ContextUse(Int used, Int most, String model)
+
+type McpServer(
+  String name,
+  /// `connected`, `failed`, `needs-auth`, `disabled`, `pending`.
+  String status,
+  Option<String> error
+)
+
+/// How much of a limit is used, in percent, and when it starts anew.
+type Limit(LimitKind kind, Option<Float> percent, Option<Instant> resetsAt)
+
+type LimitKind =
+  /// `five_hour`, `seven_day`.
+  | Named(String)
+  /// The week of one model, by the name that people read.
+  | OfModel(String)
+
+// What is heard
+
+/// One thing said, in its place.
+type Heard(
+  Mark mark,
+  /// The conversation that it belongs to, where it names one.
+  Option<ConversationId> conversation,
+  Said said
+)
+
+/// Orders all that one session says.
+type Mark(Int)
+
+type Said =
+  /// Claude Code is ready for a turn. It says so again before each.
+  | Began(Beginning)
+  | Replied(Reply)
+  | Prompted(Prompt)
+  /// A reply while it is written. All of it comes as `Replied` too.
+  | Writing(Option<ToolUseId> parent, Written written)
+  | TurnEnded(TurnEnd)
+  /// One that is still open is heard again, with the same id, by a deskd that finds the session.
+  | Asked(Question)
+  /// The question needs no answer any more.
+  | Withdrawn(QuestionId)
+  | Working(Work work, Option<String> mode)
+  /// A call to the API failed and is made again.
+  | Retrying(Retry)
+  /// About how many tokens Claude has thought in this block.
+  | ThoughtTokens(Int)
+  | Compacted(String uuid, String trigger, Int tokensBefore)
+  | CommandsChanged(Array<String> names)
+  /// What a command such as `/cost` printed.
+  | CommandPrinted(String)
+  | Informed(Level level, String text)
+  /// All that runs in the background now.
+  | BackgroundChanged(Array<BackgroundTask>)
+  | TaskStarted(TaskStart)
+  | TaskProgressed(TaskProgress)
+  | TaskChanged(TaskChange)
+  | TaskEnded(TaskEnd)
+  | RateLimited(RateLimit)
+  /// What the user might say next.
+  | Suggested(String)
+  /// The effort that Claude works at.
+  | EffortSeen(String)
+  | SignInFailed(String why)
+  /// The conversation was cleared, and a new one goes on.
+  | Cleared(ConversationId next)
+  /// It wrote this to its standard error.
+  | Complained(String)
+  /// A line that cannot be read was passed over.
+  | Garbled(String why)
+  /// So many lines were lost, since nobody took them for too long.
+  | Lost(Int lines)
+  /// All of before has been heard, for a session that was found. Its mark is `Opened.found`.
+  /// Of the questions that were heard, only these wait still for an answer. None when Claude Code does
+  /// not say which: then all that were heard may wait.
+  | CaughtUp(Option<Array<QuestionId>> open)
+  /// Something that deskd does not know, by the names of its type and subtype.
+  | Unknown(String kind, Json whole)
+  /// The process ended, by itself or by a fault. Nothing more is heard.
+  | Ended(String why)
+
+type Beginning(
+  /// Where the session's key comes from. Only `none` is the subscription.
+  Option<String> apiKeySource,
+  String model,
+  String mode,
+  Option<String> effort,
+  Array<String> commands,
+  Array<McpServer> servers
+)
+
+type Written =
+  | MessageBegan(String message)
+  | BlockBegan(Int index, WrittenBlock block)
+  | TextCame(Int index, String text)
+  | ThinkingCame(String text)
+  | InputCame(String json)
+  /// The tokens of this message so far.
+  | TokensCounted(Int)
+
+type WrittenBlock = WritesText | WritesThinking | WritesToolUse(String name) | WritesOther
+
+type TurnEnd(
+  TurnResult result,
+  Duration took,
+  /// What the session has cost so far, in dollars.
+  Option<Float> cost,
+  /// Turns that wait and follow by themselves.
+  Int queued
+)
+
+type TurnResult =
+  | Done
+  /// The turn came to its end, and this error is its answer.
+  | Failed(String text)
+  /// It was cut off, by Claude Code's word for it, `error_during_execution`.
+  | CutOff(String how, Array<String> errors)
+
+type QuestionId(String)
+
+/// Whether a tool may run. `AskUserQuestion` and `ExitPlanMode` come this way too.
+type Question(QuestionId id, String tool, Json input, ToolUseId toolUse, Option<String> title)
+
+type Answer =
+  /// The tool runs with this input, which may be another one than was asked about.
+  | Allow(Json input)
+  | Deny(String message)
+
+type Work = Compacting | Requesting | OtherWork
+
+type Retry(Int attempt, Int most, Duration pause, String error, Option<Int> status)
+
+type Level = Info | Notable(String name)
+
+type TaskId(String)
+
+type BackgroundTask(
+  TaskId id,
+  /// `local_bash`, `local_agent`.
+  String kind,
+  String description,
+  Option<String> agent,
+  Option<TaskId> parent,
+  /// Claude Code's own, not the session's work.
+  Bool isAmbient
+)
+
+type TaskStart(
+  TaskId id,
+  Option<ToolUseId> toolUse,
+  Option<String> kind,
+  String description,
+  Option<String> agent,
+  Option<TaskId> parent,
+  Option<Bool> isInBackground,
+  Bool isAmbient
+)
+
+type TaskProgress(
+  TaskId id,
+  String description,
+  Option<String> agent,
+  TaskUse use,
+  Option<String> lastTool,
+  Option<String> summary
+)
+
+type TaskUse(Int tokens, Int toolUses)
+
+type TaskChange(
+  TaskId id,
+  /// `pending`, `running`, `paused`, `completed`, `failed`, `killed`.
+  Option<String> status,
+  Option<String> description,
+  Option<Instant> endedAt,
+  Option<String> error,
+  Option<Bool> isInBackground
+)
+
+type TaskEnd(
+  String uuid,
+  TaskId id,
+  Option<String> run,
+  Option<ToolUseId> toolUse,
+  /// `completed`, `failed`, `stopped`.
+  String status,
+  String outputFile,
+  String summary,
+  /// The summary is a whole report and not a line.
+  Bool isReport,
+  Option<TaskUse> use,
+  Bool isAmbient,
+  /// Not for the conversation.
+  Bool isSilent
+)
+
+type RateLimit(
+  /// `allowed`, `allowed_warning`, `rejected`.
+  String status,
+  Option<String> kind,
+  Option<Instant> resetsAt,
+  Option<Instant> overageResetsAt,
+  /// How much is used, 1 for all.
+  Option<Float> used,
+  /// It goes on beyond the plan, for money.
+  Bool isOverage
+)

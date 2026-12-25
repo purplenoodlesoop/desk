@@ -1,0 +1,74 @@
+import Border.Claude (McpServer, Question, QuestionId)
+import Border.Message (ToolUseId)
+import Conversation.Describe
+import Conversation.Queue
+import Conversation.Samples
+import Conversation.Transcript
+import Desk.V1.Claude as Wire (Content, McpStatus)
+import Std.Array
+import Std.String
+import Std.Time
+import Tabs.Questions
+import Tabs.Snapshot
+
+aToolIsToldInOneLineByWhatSaysMost[Test]() {
+  line = (String input) -> Describe.summary(Samples.json(input))
+  Test.assertEqual("ls", line("{\"description\": \"List\", \"command\": \"ls\\nrm\"}"))
+  Test.assertEqual("/a", line("{\"pattern\": \"x\", \"file_path\": \"/a\"}"))
+  Test.assertEqual("other", line("{\"count\": 5, \"any\": \"other\"}"))
+  Test.assertEqual("", line("{\"count\": 5}"))
+  Test.assertEqual("${"a".repeat(160)}…", line("{\"command\": \"${"a".repeat(200)}\"}"))
+}
+
+aLongResultIsCut[Test]() {
+  use = Samples.reply("a", "m", [Samples.use("t", "Bash", "{\"command\": \"cat\"}")])
+  (_, asked) = Transcript.replied(Empty.empty(), use, Time.fromUnix(0))
+  long = Samples.prompt([Samples.result("t", "a".repeat(256 * 1024 + 5))], Message.owner)
+  (_, done) = asked.prompted("u", long, Time.fromUnix(0))
+  result = done.call(ToolUseId("t")).map((call) -> call.result).getOr("")
+  Test.assertEqual(256 * 1024 + 2, result.length())
+  Test.assert(result.endsWith("a\n…"))
+}
+
+theOwnersChoicesAreShownAsClaudeAsksThem[Test]() {
+  content = (String input) -> Questions.shown(Question(
+    id = QuestionId("q"),
+    tool = "AskUserQuestion",
+    input = Samples.json(input),
+    toolUse = ToolUseId("t"),
+    title = None
+  ))
+  asked = "{\"questions\": [{\"question\": \"Which?\", \"options\": [{\"label\": \"This\"}]}]}"
+  questions = (String input) -> match content(input) {
+    ContentQuestion(question) -> question.questions.map((one) ->
+      (one.question, one.header, one.multiSelect, one.options.map((option) -> option.label))
+    ),
+    else -> []
+  }
+  Test.assertEqual([("Which?", "", False, ["This"])], questions(asked))
+  Test.assertEqual([], questions("{\"questions\": [{\"header\": \"no question\"}]}"))
+}
+
+everyStateOfAServerIsKnown[Test]() {
+  status = (String text) ->
+    Snapshot.server(McpServer(name = "s", status = text, error = None)).status
+  Test.assertEqual(
+    [
+      McpStatusConnected,
+      McpStatusFailed,
+      McpStatusNeedsSignIn,
+      McpStatusDisabled,
+      McpStatusPending,
+      McpStatusUnspecified
+    ],
+    ["connected", "failed", "needs-auth", "disabled", "pending", "new"].map(status)
+  )
+}
+
+fourTypesOfPicturesAreTaken[Test]() {
+  types = ["image/jpeg", "image/png", "image/gif", "image/webp", "image/tiff", "IMAGE/PNG", ""]
+  Test.assertEqual(
+    ["image/jpeg", "image/png", "image/gif", "image/webp"],
+    types.filter(Queue.isPicture)
+  )
+}

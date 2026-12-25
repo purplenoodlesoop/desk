@@ -1,0 +1,56 @@
+/// What a shell writes, as whole characters: one that arrives in two parts waits for its end, and what
+/// is no UTF-8 becomes `�`.
+
+import Std.Array
+import Std.Bytes (Bytes)
+import Std.String
+
+/// The beginning of a character that has not come whole.
+opaque type Rest(Bytes bytes)
+
+/// The characters that are whole now.
+(Bytes, Rest) whole(Rest rest, Bytes bytes) {
+  all = rest.bytes ++ bytes
+  length = all.length()
+  cut = [length - 1, length - 2, length - 3]
+    .find((start) -> _sizeAt(all, start) > length - start)
+    .getOr(length)
+  (_mended(all.slice(0, cut)), Rest(bytes = all.slice(cut, length)))
+}
+
+/// What is left when nothing more comes.
+Bytes end(Rest rest) {
+  _mended(rest.bytes)
+}
+
+instance Empty<Rest> {
+  empty() { Rest(bytes = Bytes.fromArray([])) }
+}
+
+Bytes _mended(Bytes bytes) {
+  if String.fromBytes(bytes) != None { bytes } else { _mend(bytes, 0, []) }
+}
+
+Bytes _mend(Bytes bytes, Int start, Array<Bytes> before) {
+  if start >= bytes.length() {
+    before.fold(Bytes.fromArray([]), (all, part) -> all ++ part)
+  } else {
+    one = bytes.slice(start, start + _sizeAt(bytes, start).max(1))
+    if String.fromBytes(one) != None {
+      _mend(bytes, start + one.length(), before ++ [one])
+    } else {
+      _mend(bytes, start + 1, before ++ [Bytes.fromString("�")])
+    }
+  }
+}
+
+// How many bytes the character has that begins here, 0 when none begins here.
+Int _sizeAt(Bytes bytes, Int start) {
+  match bytes.get(start) {
+    Some(byte) if byte >= 0xF0 && byte < 0xF8 -> 4,
+    Some(byte) if byte >= 0xE0 && byte < 0xF0 -> 3,
+    Some(byte) if byte >= 0xC0 && byte < 0xE0 -> 2,
+    Some(byte) if byte < 0x80 -> 1,
+    else -> 0
+  }
+}

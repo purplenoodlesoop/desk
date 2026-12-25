@@ -1,0 +1,15 @@
+/// What deskd and desk-shells write down of what they do, one line at a time.
+
+import Std.Process
+import Std.Time (Clock)
+
+effect Journal {
+  write(String line)
+}
+
+/// To standard error, each line after its time.
+a toErrors[Go, Clock, r](a fn[Journal, Clock, r]() action) {
+  match action() {
+    Journal.write(line) -> Process.printError("${Clock.now().format()} ${line}")
+  }
+}

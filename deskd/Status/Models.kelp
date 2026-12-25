@@ -1,0 +1,41 @@
+/// The models that a Claude tab is offered: those of Claude Code's list, and those that it does not
+/// list yet. A new release works by its id before the list names it.
+
+import Border.Claude (Effort, Model)
+import Std.Array
+import Std.Set
+
+/// The list, then the usual model of new tabs, then those that were typed in before, each once.
+Array<Model> offered(Array<Model> listed, Array<String> typed, String usual) {
+  isListed = (String id) -> listed.any((model) -> model.value == id)
+  more = Set.fromArray(([usual] ++ typed).filter((id) -> !isListed(id))).toArray()
+  listed ++
+    more.map((id) ->
+      Model(value = id, name = id, description = "", efforts = [Low, Medium, High, XHigh, Max])
+    )
+}
+
+/// With another one that was typed in, the last one first, and 20 at most.
+Array<String> remember(Array<String> typed, String id) {
+  if id == "" { typed } else { ([id] ++ typed.filter((one) -> one != id)).slice(0, 20) }
+}
+
+Model _listed(String id) {
+  Model(value = id, name = id, description = "", efforts = [])
+}
+
+aTabIsOfferedEachModelOnce[Test]() {
+  ids = (Array<Model> all) -> all.map((model) -> model.value)
+  Test.assertEqual(
+    ["opus", "usual", "next"],
+    ids(offered([_listed("opus")], ["next", "opus", "usual"], "usual"))
+  )
+  Test.assertEqual(["usual"], ids(offered([_listed("usual")], [], "usual")))
+}
+
+theLastTwentyModelsThatWereTypedAreRemembered[Test]() {
+  typed = Array.range(0, 25).fold([], (all, number) -> remember(all, "m${number}"))
+  Test.assertEqual((20, Some("m24")), (typed.length(), typed.get(0)))
+  Test.assertEqual(["m7", "m8"], remember(["m8", "m7"], "m7"))
+  Test.assertEqual(["m8"], remember(["m8"], ""))
+}

@@ -1,0 +1,43 @@
+/// Names that nothing else has.
+
+import Std.Array
+import Std.Random (Random)
+import Std.String
+
+/// A random UUID, version 4: `7b0a3f6e-1c2d-4e5f-8a9b-0c1d2e3f4a5b`.
+String uuid[Random]() {
+  digits = Array.range(0, 32).map((place) -> {
+    drawn = Random.between(0, 16)
+    _hex.slice(_shaped(place, drawn), _shaped(place, drawn) + 1)
+  })
+  parts = [(0, 8), (8, 12), (12, 16), (16, 20), (20, 32)]
+  String.join(parts.map(((start, end)) -> String.join(digits.slice(start, end), "")), "-")
+}
+
+String _hex = "0123456789abcdef"
+
+// The version, and the two bits of the variant.
+Int _shaped(Int place, Int drawn) {
+  match place {
+    12 -> 4,
+    16 -> 8 + drawn % 4,
+    else -> drawn
+  }
+}
+
+/// Whether the text is a UUID in small letters. Claude Code takes no other name for a message.
+Bool isUuid(String text) {
+  isHex = (String part) ->
+    part.toArray().all((one) -> one >= '0' && one <= '9' || one >= 'a' && one <= 'f')
+  parts = text.split("-")
+  parts.map((part) -> part.length()) == [8, 4, 4, 4, 12] && parts.all(isHex)
+}
+
+aUuidHasItsShape[Test]() {
+  id = Random.runSeeded(7, uuid)
+  Test.assert(isUuid(id))
+  Test.assert(!isUuid(id.toUpper()) && !isUuid("${id}0") && !isUuid("tab-1"))
+  Test.assertEqual("4", id.slice(14, 15))
+  Test.assert(["8", "9", "a", "b"].contains(id.slice(19, 20)))
+  Test.assertNotEqual(id, Random.runSeeded(8, uuid))
+}

@@ -1,0 +1,112 @@
+/// Who speaks in the user's place: the owner, or Claude Code with news for Claude.
+
+import Border.Claude (TaskEnd)
+import Border.Message (Origin, ToolUseId)
+import Std.Array
+import Std.Char
+import Std.Int
+import Std.String
+
+/// News in a line, with all of it to open. Two with the same key are about the same thing.
+type Notice(Option<String> key, String summary, String text)
+
+type Speaker =
+  | Owner
+  | News(Notice)
+  /// What a compaction left of the conversation before.
+  | Summary
+  /// Only Claude is meant to read it.
+  | Hidden
+
+Speaker of(Message.Voice voice, String text) {
+  match voice.origin {
+    Some(origin) if origin.kind != "human" && !voice.isSummary -> News(_news(origin, text)),
+    else -> if voice.isSummary { Summary } else if voice.isHidden { Hidden } else { Owner }
+  }
+}
+
+Notice _news(Origin origin, String text) {
+  if origin.kind == "task-notification" {
+    Notice(key = _keyOf(origin.run), summary = _taskSummary(text), text)
+  } else {
+    body = origin.body.getOr(text)
+    isReport = origin.kind == "peer" && origin.isHandback
+    said = if isReport { origin.report.getOr(body) } else { body }
+    Notice(key = None, summary = _firstLine(said), text = said)
+  }
+}
+
+Option<String> _keyOf(Option<String> run) {
+  run.flatMap((id) -> if id == "" { None } else { Some("task:${id}") })
+}
+
+String _firstLine(String text) {
+  text.split("\n").map(String.trim).find((line) -> line != "").getOr("")
+}
+
+/// What a run in the background has come to, or nothing when that is not for the conversation.
+/// A subagent whose report arrives as a message of its own says only so here. `describe` gives what
+/// Claude said that the use of a tool was for.
+Option<Notice> ofTask(TaskEnd end, Option<String> fn(ToolUseId) describe) {
+  isHandedBack =
+    end.summary.trim().startsWith("This agent's report was delivered to you as a message from ")
+  described = end.toolUse.flatMap(describe).getOr("")
+  if end.isSilent || isHandedBack {
+    None
+  } else {
+    Some(Notice(
+      key = _keyOf(end.run),
+      summary = if end.isReport && described != "" { described } else { _firstLine(end.summary) },
+      text = end.summary
+    ))
+  }
+}
+
+// `<task-notification>...<summary>Tests passed</summary></task-notification>`
+String _taskSummary(String text) {
+  inner = text
+    .splitOnce("<summary")
+    .flatMap(((_, rest)) -> rest.splitOnce(">"))
+    .map(((_, rest)) -> rest.splitOnce("</summary>").map(((body, _)) -> body).getOr(rest))
+  _firstLine(_plain(inner.getOr(text)))
+}
+
+// The text without its tags.
+String _plain(String xml) {
+  parts = xml.split("<")
+  texts = parts
+    .slice(1, parts.length())
+    .map((part) -> {
+      isTag = part.get(0).any((first) -> first.isLetter() || ['/', '!', '?'].contains(first))
+      if isTag { part.splitOnce(">").map(((_, rest)) -> rest).getOr("") } else { "<" ++ part }
+    })
+  _unescaped(parts.get(0).getOr("") ++ String.join(texts, ""))
+}
+
+String _unescaped(String text) {
+  parts = text.split("&")
+  rest = parts
+    .slice(1, parts.length())
+    .map((part) ->
+      part
+        .splitOnce(";")
+        .flatMap(((name, after)) -> _entity(name).map((character) -> character ++ after))
+        .getOr("&" ++ part)
+    )
+  parts.get(0).getOr("") ++ String.join(rest, "")
+}
+
+Option<String> _entity(String name) {
+  match name {
+    "amp" -> Some("&"),
+    "lt" -> Some("<"),
+    "gt" -> Some(">"),
+    "quot" -> Some("\""),
+    "apos" -> Some("'"),
+    else -> name
+      .stripPrefix("#")
+      .flatMap(Int.parse)
+      .flatMap(Char.fromInt)
+      .map((character) -> String.fromArray([character]))
+  }
+}

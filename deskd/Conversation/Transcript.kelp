@@ -1,0 +1,413 @@
+/// The items of a conversation as the app shows them, made of what is said in it. Every function gives
+/// the items that are new or have changed, and the conversation after it.
+
+import Border.Conversations (Kept)
+import Border.Message (Block, Message, Prompt, Reply, ToolUseId)
+import Conversation.Counts
+import Conversation.Describe
+import Conversation.Fields
+import Conversation.Outcome
+import Conversation.Queue (PictureKey)
+import Conversation.Tasks (Task)
+import Conversation.Voice as Speaking (Notice, Speaker)
+import Desk.V1.Claude as Wire (Content, Item, ToolCall)
+import Lib.Hash
+import Lib.Hex
+import Std.Array
+import Std.Bytes (Bytes)
+import Std.Json (Json)
+import Std.Map (Map)
+import Std.Set (Set)
+import Std.String
+import Std.Time (Instant)
+
+type Transcript(
+  Map<String, Item> items,
+  /// What each use of a tool was given.
+  Map<ToolUseId, Json> inputs,
+  /// How many blocks of each message of Claude's have come.
+  Map<String, Int> blocks,
+  /// Whole messages that are in it already. A session that is found again says them again.
+  Set<String> known,
+  Array<Task> tasks,
+  /// The message that opened the last turn.
+  Option<String> opener
+)
+
+type Change = (Array<Item>, Transcript)
+
+instance Empty<Transcript> {
+  empty() {
+    Transcript(
+      items = Empty.empty(),
+      inputs = Empty.empty(),
+      blocks = Empty.empty(),
+      known = Empty.empty(),
+      tasks = [],
+      opener = None
+    )
+  }
+}
+
+Option<Item> item(Transcript transcript, String id) {
+  transcript.items.get(id)
+}
+
+Array<Item> all(Transcript transcript) {
+  transcript.items.values()
+}
+
+/// What the use of a tool was given, by the name of the field, empty when that is not known.
+String given(Transcript transcript, ToolUseId id, String name) {
+  transcript.inputs.get(id).flatMap((input) -> Fields.text(input, name)).getOr("")
+}
+
+/// The tool, when this is the use of one.
+Option<ToolCall> call(Transcript transcript, ToolUseId id) {
+  ToolUseId(name) = id
+  match transcript.item(name).flatMap((item) -> item.content) {
+    Some(ContentToolCall(toolCall)) -> Some(toolCall),
+    else -> None
+  }
+}
+
+String parentName(Option<ToolUseId> parent) {
+  parent.map((ToolUseId(name)) -> name).getOr("")
+}
+
+/// An item, new or in the place of the one with its id, which keeps its time and its pictures.
+Change put(
+  Transcript transcript,
+  String id,
+  Option<ToolUseId> parent,
+  Content content,
+  Array<PictureKey> pictures,
+  Instant at
+) {
+  before = transcript.item(id)
+  keys = if pictures.isEmpty() {
+    before.map((item) -> item.userImageKeys).getOr([])
+  } else {
+    pictures.map((PictureKey(key)) -> key)
+  }
+  item = Item(
+    id,
+    parentToolUseId = parentName(parent),
+    at = Some(before.flatMap((item) -> item.at).getOr(at)),
+    content = Some(content),
+    userImageCount = Counts.small(keys.length()),
+    userImageKeys = keys
+  )
+  ([item], transcript.restore([item]))
+}
+
+/// The items as they were kept, in their order.
+Transcript restore(Transcript transcript, Array<Item> items) {
+  Transcript(
+    ...transcript,
+    items = items.fold(transcript.items, (all, item) -> all.insert(item.id, item))
+  )
+}
+
+// One change after another.
+Change _each(Transcript transcript, Array<a> parts, Change fn(Transcript, a) change) {
+  parts.fold(([], transcript), ((items, before), part) -> {
+    (more, after) = change(before, part)
+    (items ++ more, after)
+  })
+}
+
+// What Claude says
+
+/// The id of a block of a message of Claude's.
+String blockId(String message, Int index) {
+  "${message}#${index}"
+}
+
+/// Claude begins to write a text, whose parts follow.
+Change writing(
+  Transcript transcript,
+  String message,
+  Int index,
+  Option<ToolUseId> parent,
+  Instant at
+) {
+  transcript.put(blockId(message, index), parent, AssistantText(assistantText = ""), [], at)
+}
+
+/// A message of Claude's, or a part of it.
+Change replied(Transcript transcript, Reply reply, Instant at) {
+  if transcript.known.contains(reply.uuid) {
+    ([], transcript)
+  } else {
+    message = reply.message.getOr(reply.uuid)
+    known = Transcript(...transcript, known = transcript.known.insert(reply.uuid))
+    known._each(reply.blocks, (before, block) -> before._block(message, reply.parent, block, at))
+  }
+}
+
+Change _block(
+  Transcript transcript,
+  String message,
+  Option<ToolUseId> parent,
+  Block block,
+  Instant at
+) {
+  index = transcript.blocks.get(message).getOr(0)
+  id = blockId(message, index)
+  next = Transcript(...transcript, blocks = transcript.blocks.insert(message, index + 1))
+  match block {
+    Text(text) -> next.put(id, parent, AssistantText(assistantText = text), [], at),
+    Message.Thinking(text) -> if text.trim() == "" {
+      ([], next)
+    } else {
+      next.put(id, parent, Wire.Thinking(thinking = text), [], at)
+    },
+    ToolUse(id = use, name, input) -> {
+      used = Transcript(
+        ...next,
+        inputs = next.inputs.insert(use, input),
+        tasks = Tasks.used(next.tasks, name, input)
+      )
+      ToolUseId(toolUseId) = use
+      toolCall = ToolCall(
+        toolUseId,
+        name,
+        summary = Describe.summary(input),
+        inputJson = _clipped(Fields.pretty(input)),
+        result = "",
+        isError = False,
+        done = False,
+        diff = if Describe.editsFiles(name) { Describe.asked(name, input) } else { "" },
+        agent = None,
+        trimmed = False
+      )
+      used.put(toolUseId, parent, ContentToolCall(toolCall), [], at)
+    },
+    ToolResult(...) | Image(...) -> ([], next),
+    // It has no place of its own.
+    OtherBlock(...) -> ([], transcript)
+  }
+}
+
+Int _longest = 256 * 1024
+
+String _clipped(String text) {
+  if text.length() > _longest { "${text.slice(0, _longest)}\n…" } else { text }
+}
+
+// What is said to Claude
+
+/// All that is text in them, with a line for each.
+String textOf(Array<Block> blocks) {
+  texts = blocks.filterMap((block) -> match block {
+    Text(text) -> Some(text),
+    else -> None
+  })
+  String.join(texts, "\n")
+}
+
+/// The pictures that it carries, by their keys.
+Array<(PictureKey, String, Bytes)> pictures(Array<Block> blocks) {
+  blocks.filterMap((block) -> match block {
+    Image(mediaType, bytes) -> Some((keyOf(bytes), mediaType, bytes)),
+    else -> None
+  })
+}
+
+PictureKey keyOf(Bytes bytes) {
+  PictureKey(Hex.encode(Hash.sha256(bytes)))
+}
+
+/// What the owner says, before Claude Code has it.
+Change said(
+  Transcript transcript,
+  String uuid,
+  String text,
+  Array<PictureKey> pictures,
+  Instant at
+) {
+  Transcript(...transcript, opener = Some(uuid)).put(
+    uuid,
+    None,
+    UserText(userText = text),
+    pictures,
+    at
+  )
+}
+
+/// A message in the user's place: the owner's, news of Claude Code's, or the results of tools.
+Change prompted(Transcript transcript, String uuid, Prompt prompt, Instant at) {
+  (results, after) = transcript._each(prompt.blocks, (before, block) -> match block {
+    ToolResult(id, text, isError) -> before._result(id, text, isError, prompt.outcome, at),
+    else -> ([], before)
+  })
+  text = textOf(prompt.blocks)
+  keys = pictures(prompt.blocks).map(((key, _, _)) -> key)
+  if text == "" && keys == [] {
+    (results, after)
+  } else {
+    (spoken, last) = after._spoken(uuid, prompt, text, keys, at)
+    (results ++ spoken, last)
+  }
+}
+
+Change _result(
+  Transcript transcript,
+  ToolUseId id,
+  String text,
+  Bool isError,
+  Option<Json> outcome,
+  Instant at
+) {
+  match transcript.call(id) {
+    None -> ([], transcript),
+    Some(call) -> {
+      input = transcript.inputs.get(id)
+      result = _clipped(text)
+      use = if Outcome.startsAgent(call.name) { Outcome.agentUse(outcome, result) } else { None }
+      file = input.map(Describe.summary).getOr("")
+      toolCall = ToolCall(
+        ...call,
+        result,
+        isError,
+        done = True,
+        diff = outcome.flatMap((told) -> Describe.done(told, file)).getOr(call.diff),
+        agent = match use {
+          None -> call.agent,
+          Some(told) -> Some(Wire.AgentUsage(
+            toolUses = Counts.small(told.toolUses),
+            tokens = Counts.large(told.tokens),
+            durationMs = Counts.large(told.milliseconds),
+            background = told.isInBackground
+          ))
+        }
+      )
+      (ToolUseId(name), tasks) = (id, Tasks.returned(transcript.tasks, call.name, input, outcome))
+      parent = transcript.item(name).map((item) -> item.parentToolUseId).getOr("")
+      Transcript(...transcript, tasks).put(
+        name,
+        Some(ToolUseId(parent)),
+        ContentToolCall(toolCall),
+        [],
+        at
+      )
+    }
+  }
+}
+
+Change _spoken(
+  Transcript transcript,
+  String uuid,
+  Prompt prompt,
+  String text,
+  Array<PictureKey> keys,
+  Instant at
+) {
+  put = (Content content, Array<PictureKey> pictures) ->
+    transcript.put(uuid, prompt.parent, content, pictures, at)
+  match Speaking.of(prompt.voice, text) {
+    Owner -> put(UserText(userText = text), keys),
+    News(notice) -> {
+      // News open a turn as the owner's words do.
+      opened = if prompt.parent == None {
+        Transcript(...transcript, opener = Some(uuid))
+      } else {
+        transcript
+      }
+      opened.noticed(uuid, prompt.parent, notice, at)
+    },
+    Summary -> put(Compaction(compaction = ""), []),
+    Hidden -> ([], transcript)
+  }
+}
+
+Change noticed(
+  Transcript transcript,
+  String id,
+  Option<ToolUseId> parent,
+  Notice notice,
+  Instant at
+) {
+  text = if notice.text == notice.summary { "" } else { _clipped(notice.text) }
+  content = ContentClaudeNotice(claudeNotice = Wire.ClaudeNotice(summary = notice.summary, text))
+  transcript.put(notice.key.getOr(id), parent, content, [], at)
+}
+
+/// How long Claude worked on the turn.
+Change worked(Transcript transcript, String id, Int milliseconds, Instant at) {
+  transcript.put(id, None, WorkedMs(workedMs = Counts.large(milliseconds)), [], at)
+}
+
+// From before
+
+/// Whether the message opens a turn, and is not a part of one.
+Bool opensTurn(Prompt prompt) {
+  text = textOf(prompt.blocks)
+  isSaid = text != "" || !pictures(prompt.blocks).isEmpty()
+  prompt.parent == None &&
+    isSaid &&
+    match Speaking.of(prompt.voice, text) {
+      Owner | News(_) -> True,
+      Summary | Hidden -> False
+    }
+}
+
+type _Turn(String opener, Instant start, Instant end)
+
+/// The conversation as Claude Code has kept it, where a message without a time is of `now`. It keeps no
+/// lengths of turns: one lasted from the message that opened it to the last reply in it. The last one
+/// has none yet when it still goes on.
+Transcript withHistory(Transcript transcript, Array<Kept> messages, Bool isGoingOn, Instant now) {
+  Option<_Turn> none = None
+  (last, turn) = messages.fold((transcript, none), ((before, turn), kept) -> {
+    at = kept.at.getOr(now)
+    match kept.message {
+      FromClaude(reply) -> {
+        (_, after) = before.replied(Reply(...reply, uuid = kept.uuid), at)
+        isOfTurn = reply.parent == None
+        (after, if isOfTurn { turn.map((one) -> _Turn(...one, end = at)) } else { turn })
+      },
+      FromUser(prompt) -> {
+        // The file has the data of results, and the old deskd never saw it there.
+        told = Prompt(...prompt, outcome = None)
+        if opensTurn(told) {
+          opened = Transcript(...before._closed(turn), opener = Some(kept.uuid))
+          (_, after) = opened.prompted(kept.uuid, told, at)
+          (after, Some(_Turn(opener = kept.uuid, start = at, end = at)))
+        } else {
+          (_, after) = before.prompted(kept.uuid, told, at)
+          (after, turn)
+        }
+      }
+    }
+  })
+  if isGoingOn { last } else { last._closed(turn) }
+}
+
+Transcript _closed(Transcript transcript, Option<_Turn> turn) {
+  match turn {
+    Some(_Turn(opener, start, end)) if end > start -> {
+      took = Time.toMilliseconds(start.elapsed(end))
+      (_, after) = transcript.worked(workedId(opener), took, end)
+      after
+    },
+    else -> transcript
+  }
+}
+
+/// The id of the line that says how long the turn took which this message opened.
+String workedId(String opener) {
+  "worked:${opener}"
+}
+
+/// What the owner has said, the last first.
+Array<String> prompts(Transcript transcript) {
+  transcript
+    .all()
+    .filterMap((item) -> match item.content {
+      Some(UserText(userText = text)) if text != "" && item.parentToolUseId == "" -> Some(text),
+      else -> None
+    })
+    .reverse()
+}

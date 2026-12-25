@@ -1,0 +1,100 @@
+/// Claude's list of what it is about to do, as it writes it with its tools.
+
+import Conversation.Fields
+import Desk.V1.Claude as Wire (TaskItem, TaskStatus)
+import Std.Array
+import Std.Json (FromJson, Json, JsonError)
+
+type Task(String id, TaskItem item)
+
+type _Progress = Pending as "pending" | InProgress as "in_progress" | Completed as "completed"
+
+type _Todo(String content, _Progress status, Option<String> activeForm)
+
+type _Todos(Array<_Todo> todos)
+
+type _Update(
+  String taskId,
+  Option<String> subject,
+  Option<String> status,
+  Option<String> activeForm
+)
+
+/// After Claude has used a tool.
+Array<Task> used(Array<Task> tasks, String tool, Json input) {
+  match tool {
+    "TodoWrite" -> _read(input).map(_listed).getOr(tasks),
+    "TaskUpdate" -> _read(input).map((update) -> _updated(tasks, update)).getOr(tasks),
+    else -> tasks
+  }
+}
+
+Array<Task> _listed(_Todos list) {
+  list.todos
+    .indexed()
+    .map(((index, todo)) -> Task(
+      id = "${index + 1}",
+      item = TaskItem(
+        content = todo.content,
+        status = _statusOf(todo.status),
+        activeForm = todo.activeForm.getOr("")
+      )
+    ))
+}
+
+Array<Task> _updated(Array<Task> tasks, _Update update) {
+  isDeleted = update.status == Some("deleted")
+  Option<_Progress> progress = update.status.flatMap(Textual.parse)
+  if progress == None && update.status != None && !isDeleted {
+    tasks
+  } else {
+    others = (Task task) -> task.id != update.taskId
+    if isDeleted {
+      tasks.filter(others)
+    } else {
+      tasks.map((task) ->
+        if others(task) {
+          task
+        } else {
+          Task(
+            ...task,
+            item = TaskItem(
+              content = update.subject.getOr(task.item.content),
+              status = progress.map(_statusOf).getOr(task.item.status),
+              activeForm = update.activeForm.getOr(task.item.activeForm)
+            )
+          )
+        }
+      )
+    }
+  }
+}
+
+/// After a tool has given back its result. A new task has its number only from there.
+Array<Task> returned(Array<Task> tasks, String tool, Option<Json> input, Option<Json> outcome) {
+  match (tool, input.flatMap((given) -> Fields.text(given, "subject"))) {
+    ("TaskCreate", Some(content)) -> {
+      id = outcome
+        .flatMap((told) -> Fields.field(told, "task"))
+        .flatMap((task) -> Fields.text(task, "id"))
+        .getOr("${tasks.length() + 1}")
+      activeForm = input.flatMap((given) -> Fields.text(given, "activeForm")).getOr("")
+      item = TaskItem(content, status = TaskStatusPending, activeForm)
+      tasks.filter((task) -> task.id != id) ++ [Task(id, item)]
+    },
+    else -> tasks
+  }
+}
+
+TaskStatus _statusOf(_Progress progress) {
+  match progress {
+    Pending -> TaskStatusPending,
+    InProgress -> TaskStatusInProgress,
+    Completed -> TaskStatusCompleted
+  }
+}
+
+Option<a> _read[FromJson<a>](Json input) {
+  Result<JsonError, a> read = try(() -> Json.decode(Json.encode(input)))
+  read.toOption()
+}

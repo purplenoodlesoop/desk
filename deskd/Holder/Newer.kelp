@@ -1,0 +1,14 @@
+/// When a desk-shells gives way to a newer one.
+
+import Holder.Programs (Programs)
+import Holder.Shells (Shells)
+import Paths
+import Std.Time (Clock)
+
+/// Looks every minute, until the path leads to another place than the running one and nothing is held.
+awaited[Go, Clock, Shells, Programs](String installed, Option<String> running) {
+  Clock.sleep(Time.minutes(1))
+  isEmpty = Shells.tabs() == [] && Programs.names() == []
+  found = Paths.leadsTo(installed)
+  if !isEmpty || found == None || found == running { awaited(installed, running) }
+}

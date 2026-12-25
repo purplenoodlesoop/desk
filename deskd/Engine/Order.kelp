@@ -1,0 +1,70 @@
+/// What is done outside for the tabs: each thing by itself, or in the order in which it was wanted.
+
+import Agents.Judge (Judges)
+import Border.Agents (AgentId, Agents)
+import Border.Claude (Claude)
+import Border.Conversations (Conversations)
+import Border.Tab (TabId)
+import Engine.Desk (Deciding, Desk)
+import Host.Machine (Machine)
+import Host.Pictures (Pictures)
+import Journal (Journal)
+import Std.Chan (Chan)
+import Std.Map (Map)
+import Std.Task (Crash)
+
+/// What doing it needs beside deciding.
+type Outside = [Claude, Conversations, Agents, Judges, Pictures, Machine]
+
+/// What is said to the session of one tab is said in its order.
+type Order(
+  // Closed when the last thing in the line of the tab is done.
+  Map<TabId, Chan<()>> lines,
+  /// The agents that have begun.
+  Map<TabId, AgentId> agents
+)
+
+instance Empty<Order> {
+  empty() { Order(lines = Empty.empty(), agents = Empty.empty()) }
+}
+
+type Doing = [Deciding, Outside, State<Order>]
+
+/// By itself.
+start[Doing](fn[Doing]() action) {
+  Task.start(() -> _safely(action))
+}
+
+// A fault in one thing ends nothing else.
+_safely[Doing](fn[Doing]() action) {
+  match Task.attempt(action) {
+    Ok(_) -> (),
+    Err(Crash(message, location)) ->
+      Journal.write("background task failed: ${message} (${location})")
+  }
+}
+
+/// After all that was put in the line of the tab before.
+inLine[Doing](TabId id, fn[Doing]() action) {
+  done = Chan.make(0)
+  before = State.modify((Order order) ->
+    (order.lines.get(id), Order(...order, lines = order.lines.insert(id, done)))
+  )
+  Task.start(() -> finally(
+    () -> done.close(),
+    () -> {
+      before.forEach((line) -> { _ = line.receive() })
+      _safely(action)
+    }
+  ))
+}
+
+/// The number of the session that the tab has now.
+Int number[State<Desk>](TabId id) {
+  Desk.now().sessions.get(id).getOr(0)
+}
+
+/// From now on the tab has the session with this number.
+numberIs[State<Desk>](TabId id, Int number) {
+  State.update((desk) -> Desk(...desk, sessions = desk.sessions.insert(id, number)))
+}

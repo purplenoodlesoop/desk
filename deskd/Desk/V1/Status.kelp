@@ -1,0 +1,209 @@
+/// The messages and methods of `desk/v1/status.proto`, written by protoc-gen-kelp. Do not edit.
+
+import Lib.Protobuf (Described, ProtoFile, ProtobufError, Schema, Value)
+import Lib.Rpc (Unary)
+import Lib.Protobuf.Times
+import Lib.Protobuf.Timestamp
+import Std.Time
+
+type LimitStatus =
+  | LimitStatusUnspecified
+  | LimitStatusAllowed
+  | LimitStatusWarning
+  | LimitStatusReached
+  | UnknownLimitStatus(Int32)
+
+type UsageWindow(
+  String kind,
+  String label,
+  Float utilization,
+  Option<Time.Instant> resetsAt,
+  LimitStatus status
+)
+
+// `UsageWindow` as it is on the wire.
+
+type _WireUsageWindow(
+  String kind as "1",
+  String label as "2",
+  Float utilization as "3",
+  Option<Timestamp.Timestamp> resetsAt as "4",
+  LimitStatus status as "5"
+)
+
+_WireUsageWindow _toWireUsageWindow(UsageWindow message) {
+  _WireUsageWindow(
+    kind = message.kind,
+    label = message.label,
+    utilization = message.utilization,
+    resetsAt = message.resetsAt.map((value) -> Times.ofInstant(value)),
+    status = message.status
+  )
+}
+
+UsageWindow _ofWireUsageWindow[Fail<ProtobufError>](_WireUsageWindow wire) {
+  UsageWindow(
+    kind = wire.kind,
+    label = wire.label,
+    utilization = wire.utilization,
+    resetsAt = wire.resetsAt.map((value) -> Times.toInstant("UsageWindow.resets_at", value)),
+    status = wire.status
+  )
+}
+
+instance Protobuf.Message<UsageWindow> {
+  toBytes(message) { Protobuf.encode(message._toWireUsageWindow()) },
+  fromBytes(bytes) { _ofWireUsageWindow(Protobuf.decode(bytes)) }
+}
+
+instance Value<UsageWindow> {
+  toWire(message, encoding) { message._toWireUsageWindow().toWire(encoding) },
+  fromWire(wire, encoding, depth) { _ofWireUsageWindow(Value.fromWire(wire, encoding, depth)) },
+  kind(encoding) { Protobuf.messageKind() },
+  toFields(message, format) { message._toWireUsageWindow().toFields(format) },
+  fromFields(fields, format, depth) { _ofWireUsageWindow(Value.fromFields(fields, format, depth)) }
+}
+
+instance Described<UsageWindow> {
+  schema() { Schema(name = "desk.v1.UsageWindow", file = protoFile) }
+}
+
+type Usage(
+  Array<UsageWindow> windows,
+  Option<Time.Instant> sendsStoppedUntil,
+  Bool known,
+  String plan
+)
+
+// `Usage` as it is on the wire.
+
+type _WireUsage(
+  Array<UsageWindow> windows as "1",
+  Option<Timestamp.Timestamp> sendsStoppedUntil as "2",
+  Bool known as "3",
+  String plan as "4"
+)
+
+_WireUsage _toWireUsage(Usage message) {
+  _WireUsage(
+    windows = message.windows,
+    sendsStoppedUntil = message.sendsStoppedUntil.map((value) -> Times.ofInstant(value)),
+    known = message.known,
+    plan = message.plan
+  )
+}
+
+Usage _ofWireUsage[Fail<ProtobufError>](_WireUsage wire) {
+  Usage(
+    windows = wire.windows,
+    sendsStoppedUntil =
+      wire.sendsStoppedUntil.map((value) -> Times.toInstant("Usage.sends_stopped_until", value)),
+    known = wire.known,
+    plan = wire.plan
+  )
+}
+
+instance Protobuf.Message<Usage> {
+  toBytes(message) { Protobuf.encode(message._toWireUsage()) },
+  fromBytes(bytes) { _ofWireUsage(Protobuf.decode(bytes)) }
+}
+
+instance Value<Usage> {
+  toWire(message, encoding) { message._toWireUsage().toWire(encoding) },
+  fromWire(wire, encoding, depth) { _ofWireUsage(Value.fromWire(wire, encoding, depth)) },
+  kind(encoding) { Protobuf.messageKind() },
+  toFields(message, format) { message._toWireUsage().toFields(format) },
+  fromFields(fields, format, depth) { _ofWireUsage(Value.fromFields(fields, format, depth)) }
+}
+
+instance Described<Usage> {
+  schema() { Schema(name = "desk.v1.Usage", file = protoFile) }
+}
+
+type SignIn(Bool admitted, String reason, Option<Time.Instant> expiresAt, Bool expiringSoon)
+
+// `SignIn` as it is on the wire.
+
+type _WireSignIn(
+  Bool admitted as "1",
+  String reason as "2",
+  Option<Timestamp.Timestamp> expiresAt as "3",
+  Bool expiringSoon as "4"
+)
+
+_WireSignIn _toWireSignIn(SignIn message) {
+  _WireSignIn(
+    admitted = message.admitted,
+    reason = message.reason,
+    expiresAt = message.expiresAt.map((value) -> Times.ofInstant(value)),
+    expiringSoon = message.expiringSoon
+  )
+}
+
+SignIn _ofWireSignIn[Fail<ProtobufError>](_WireSignIn wire) {
+  SignIn(
+    admitted = wire.admitted,
+    reason = wire.reason,
+    expiresAt = wire.expiresAt.map((value) -> Times.toInstant("SignIn.expires_at", value)),
+    expiringSoon = wire.expiringSoon
+  )
+}
+
+instance Protobuf.Message<SignIn> {
+  toBytes(message) { Protobuf.encode(message._toWireSignIn()) },
+  fromBytes(bytes) { _ofWireSignIn(Protobuf.decode(bytes)) }
+}
+
+instance Value<SignIn> {
+  toWire(message, encoding) { message._toWireSignIn().toWire(encoding) },
+  fromWire(wire, encoding, depth) { _ofWireSignIn(Value.fromWire(wire, encoding, depth)) },
+  kind(encoding) { Protobuf.messageKind() },
+  toFields(message, format) { message._toWireSignIn().toFields(format) },
+  fromFields(fields, format, depth) { _ofWireSignIn(Value.fromFields(fields, format, depth)) }
+}
+
+instance Described<SignIn> {
+  schema() { Schema(name = "desk.v1.SignIn", file = protoFile) }
+}
+
+type StatusSnapshot(Option<Usage> usage as "1", Option<SignIn> signIn as "2")
+
+instance Described<StatusSnapshot> {
+  schema() { Schema(name = "desk.v1.StatusSnapshot", file = protoFile) }
+}
+
+type GetStatusRequest
+
+instance Described<GetStatusRequest> {
+  schema() { Schema(name = "desk.v1.GetStatusRequest", file = protoFile) }
+}
+
+type GetStatusResponse(Option<StatusSnapshot> status as "1", UInt64 sequence as "2")
+
+instance Described<GetStatusResponse> {
+  schema() { Schema(name = "desk.v1.GetStatusResponse", file = protoFile) }
+}
+
+Unary<GetStatusRequest, GetStatusResponse> statusGetStatus =
+  Unary(path = "/desk.v1.Status/GetStatus")
+
+/// `desk/v1/status.proto` as protoc compiled it, for the JSON form.
+ProtoFile protoFile = ProtoFile(
+  content = """
+    ChRkZXNrL3YxL3N0YXR1cy5wcm90bxIHZGVzay52MRofZ29vZ2xlL3Byb3RvYnVmL3RpbWVzdGFtcC5wcm90byLAAQoL
+    VXNhZ2VXaW5kb3cSEgoEa2luZBgBIAEoCVIEa2luZBIUCgVsYWJlbBgCIAEoCVIFbGFiZWwSIAoLdXRpbGl6YXRpb24Y
+    AyABKAFSC3V0aWxpemF0aW9uEjcKCXJlc2V0c19hdBgEIAEoCzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBSCHJl
+    c2V0c0F0EiwKBnN0YXR1cxgFIAEoDjIULmRlc2sudjEuTGltaXRTdGF0dXNSBnN0YXR1cyKtAQoFVXNhZ2USLgoHd2lu
+    ZG93cxgBIAMoCzIULmRlc2sudjEuVXNhZ2VXaW5kb3dSB3dpbmRvd3MSSgoTc2VuZHNfc3RvcHBlZF91bnRpbBgCIAEo
+    CzIaLmdvb2dsZS5wcm90b2J1Zi5UaW1lc3RhbXBSEXNlbmRzU3RvcHBlZFVudGlsEhQKBWtub3duGAMgASgIUgVrbm93
+    bhISCgRwbGFuGAQgASgJUgRwbGFuIpwBCgZTaWduSW4SGgoIYWRtaXR0ZWQYASABKAhSCGFkbWl0dGVkEhYKBnJlYXNv
+    bhgCIAEoCVIGcmVhc29uEjkKCmV4cGlyZXNfYXQYAyABKAsyGi5nb29nbGUucHJvdG9idWYuVGltZXN0YW1wUglleHBp
+    cmVzQXQSIwoNZXhwaXJpbmdfc29vbhgEIAEoCFIMZXhwaXJpbmdTb29uImAKDlN0YXR1c1NuYXBzaG90EiQKBXVzYWdl
+    GAEgASgLMg4uZGVzay52MS5Vc2FnZVIFdXNhZ2USKAoHc2lnbl9pbhgCIAEoCzIPLmRlc2sudjEuU2lnbkluUgZzaWdu
+    SW4iEgoQR2V0U3RhdHVzUmVxdWVzdCJgChFHZXRTdGF0dXNSZXNwb25zZRIvCgZzdGF0dXMYASABKAsyFy5kZXNrLnYx
+    LlN0YXR1c1NuYXBzaG90UgZzdGF0dXMSGgoIc2VxdWVuY2UYAiABKARSCHNlcXVlbmNlKnkKC0xpbWl0U3RhdHVzEhwK
+    GExJTUlUX1NUQVRVU19VTlNQRUNJRklFRBAAEhgKFExJTUlUX1NUQVRVU19BTExPV0VEEAESGAoUTElNSVRfU1RBVFVT
+    X1dBUk5JTkcQAhIYChRMSU1JVF9TVEFUVVNfUkVBQ0hFRBADYgZwcm90bzM=
+    """,
+  imports = [Timestamp.protoFile]
+)

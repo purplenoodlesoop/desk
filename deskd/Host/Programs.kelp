@@ -1,0 +1,110 @@
+/// Other programs that deskd runs and waits for.
+
+import Gate.Environment (Environment)
+import Lib.Command (Command, Commands, NoOutput, Output, Unfinished, Variables)
+import Lib.Unix
+import Std.Array
+import Std.Bytes
+import Std.Map
+import Std.Process
+import Std.String
+import Std.Task
+import Std.Time (Duration)
+
+/// What a program printed, and in a line why it failed, if it did.
+type Ran(String output, Option<String> failure)
+
+type Run(
+  String program,
+  Array<String> arguments,
+  /// All of its variables.
+  Environment environment,
+  Option<String> folder,
+  Duration patience,
+  Int limit
+)
+
+Run usual = Run(
+  program = "",
+  arguments = [],
+  environment = Empty.empty(),
+  folder = None,
+  patience = Time.seconds(30),
+  limit = 1024 * 1024
+)
+
+Ran run[Go, Async, Commands](Run run) {
+  command = Command(
+    ...Command.of(run.program, run.arguments),
+    variables = Only(run.environment),
+    folder = run.folder,
+    limit = run.limit
+  )
+  match Task.timeout(run.patience, () -> Commands.run(command)) {
+    None -> Ran(output = "", failure = Some("timed out")),
+    Some(Err(why)) -> Ran(output = "", failure = Some(_how(why))),
+    Some(Ok(output)) -> _ended(output)
+  }
+}
+
+String _how(NoOutput why) {
+  match why {
+    CommandUnfinished(CommandKilled(signal, ...)) -> signal.show(),
+    else -> Command.noOutputMessage(why)
+  }
+}
+
+Ran _ended(Output output) {
+  text = String.fromBytes(output.output).getOr("")
+  errors = String.fromBytes(output.errors).getOr("")
+  said = errors.trim().split("\n").get(0).getOr("").slice(0, 160)
+  how = "exit ${output.status}"
+  Ran(
+    output = text,
+    failure =
+      if output.status == 0 { None } else { Some(if said == "" { how } else { "${how}: ${said}" }) }
+  )
+}
+
+/// The program of this name in the first folder of PATH that has it.
+Option<String> find[Go](String name, Environment environment) {
+  folders = environment.get("PATH").getOr("").split(":").filter((one) -> one.startsWith("/"))
+  _first(folders.map((folder) -> "${folder}/${name}"))
+}
+
+Option<String> _first[Go](Array<String> paths) {
+  match paths {
+    [] -> None,
+    [path, ...rest] -> if Unix.mayExecute(path) { Some(path) } else { _first(rest) }
+  }
+}
+
+aProgramGetsNoVariableOfDeskdsOwn[Test, Go, Async]() {
+  own = "KELP_TEST_FILES"
+  Test.assertNotEqual(None, Process.variable(own))
+  ran = Command.run(() -> run(Run(
+    ...usual,
+    program = "/bin/sh",
+    arguments = ["-c", "echo \"$GIVEN $" ++ own ++ "\""],
+    environment = Map.fromArray([("GIVEN", "yes")])
+  )))
+  Test.assertEqual(Ran(output = "yes \n", failure = None), ran)
+}
+
+whyAProgramFailedIsOneLine[Test, Go, Async]() {
+  failure = (String script) ->
+    Command.run(() -> run(Run(...usual, program = "/bin/sh", arguments = ["-c", script]))).failure
+  Test.assertEqual(
+    Some("exit 3: no such option"),
+    failure("echo 'no such option\nmore' >&2; exit 3")
+  )
+  Test.assertEqual(Some("exit 1"), failure("exit 1"))
+  Test.assertEqual(Some("terminated"), failure("kill -TERM $$"))
+  slow = Command.run(() -> run(Run(
+    ...usual,
+    program = "/bin/sh",
+    arguments = ["-c", "while :; do :; done"],
+    patience = Time.milliseconds(50)
+  )))
+  Test.assertEqual(Some("timed out"), slow.failure)
+}

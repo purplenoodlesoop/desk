@@ -1,0 +1,223 @@
+/// The Claude tabs, and what they have in common: the sign-in, the limits of the plan, what each has
+/// used of the week, and the models.
+
+import Agents.Registry
+import Border.Claude (Limit, Model, RateLimit)
+import Border.Tab (TabId)
+import Conversation.Queue
+import Desk.V1.Events as Events (Kind)
+import Desk.V1.Status (StatusSnapshot)
+import Engine.Desk (Deciding, Desk, Work)
+import Engine.Shown
+import Engine.Telling
+import Events.Bus (Bus)
+import Gate.Limit as Limits
+import Gate.SignIn (SignIn)
+import Gate.Verdict (Verdict)
+import Journal (Journal)
+import Layout.Workspace (Project, Tab)
+import State.Store (Stored)
+import Status.Models
+import Status.Spend
+import Status.Usage
+import Stamp
+import Std.Array
+import Std.Map (Map)
+import Std.Time (Clock, Duration, Instant)
+import Tabs.ClaudeTab (Around, ClaudeTab, Input, Setup, Wish)
+
+/// The tab gets a session, which starts when it is needed. `isHeld` when it runs already.
+add[Deciding](Tab tab, Project project, Bool isHeld) {
+  match tab.kind {
+    Workspace.Claude(session) -> {
+      desk = Desk.now()
+      setup = Setup(
+        id = tab.id,
+        folder = tab.folder.getOr(project.folder),
+        instructions = tab.instructions,
+        isPrograms = tab.label("source") != "",
+        defaults = desk.given.defaults
+      )
+      queue = desk.stored.queues.get(tab.id).getOr([])
+      draft = desk.stored.drafts.get(tab.id).getOr(Queue.noDraft)
+      _put(tab.id, ClaudeTab.new(setup, session, queue, draft, isHeld))
+    },
+    else -> ()
+  }
+}
+
+_put[State<Desk>](TabId id, ClaudeTab tab) {
+  State.update((desk) -> Desk(...desk, claudes = desk.claudes.insert(id, tab)))
+}
+
+/// What follows from the input, if the tab is there.
+step[Deciding](TabId id, Input input) {
+  Desk.now().claudes
+    .get(id)
+    .forEach((tab) -> {
+      (wishes, after) = around(id, () -> tab.step(input))
+      _put(id, after)
+      wishes.forEach((wish) -> _follow(id, wish))
+    })
+}
+
+/// Tells a tab what it has to know beside its own.
+a around[State<Desk>, Clock, r](TabId id, a fn[Around, Clock, r]() action) {
+  match action() {
+    Around.stopped() -> Desk.now().usage.stopped(Clock.now()),
+    Around.weekShare() -> {
+      desk = Desk.now()
+      (week, used) = desk.usage.week()
+      Spend.share(desk.stored.spends, id, week, used)
+    }
+  }
+}
+
+_follow[Deciding](TabId id, Wish wish) {
+  match wish {
+    Tell(news) -> Telling.tell(id, news),
+    LimitIs(limit) -> _limitIs(limit),
+    Spent(total, isResumed) -> {
+      (known, _) = Desk.now().usage.week()
+      Desk.quietly(() -> Desk.save((stored) -> {
+        // A session that was held tells of its cost before the limits are known.
+        week = known.getOr(Spend.lastWeek(stored.spends).getOr(""))
+        Stored(...stored, spends = Spend.record(stored.spends, id, total, isResumed, week))
+      }))
+      _restate()
+    },
+    AccountSeen -> if !Desk.now().areLimitsAsked {
+      State.update((desk) -> Desk(...desk, areLimitsAsked = True))
+      Desk.do(AskLimits(rest = Time.seconds(5)))
+    },
+    else -> Desk.do(ForClaude(tab = id, wish))
+  }
+}
+
+_all[Deciding](Input input) {
+  Desk.now().claudes.keys().forEach((id) -> step(id, input))
+}
+
+// Each shows its share of the week, which moves with the limit and with what any of them spends.
+_restate[Deciding]() {
+  _all(Restate)
+}
+
+// The status
+
+StatusSnapshot status[State<Desk>, Clock]() {
+  desk = Desk.now()
+  Shown.status(desk.usage, desk.signIn, desk.plan, Clock.now())
+}
+
+tellStatus[Deciding]() {
+  Bus.publish(Events.Status(status = status()))
+  _restate()
+}
+
+/// The sign-in is this now.
+signInIs[Deciding](SignIn signIn) {
+  State.update((desk) -> Desk(
+    ...desk,
+    signIn,
+    plan = match signIn.plan {
+      None -> desk.plan,
+      else plan -> plan
+    }
+  ))
+  verdict = match signIn.verdict {
+    Admitted -> "admitted",
+    Refused(why) -> "refused (${why})"
+  }
+  ends = signIn.expiresAt.fold("", (_, end) -> ", expires ${Stamp.of(end)}")
+  Journal.write("sign-in: ${verdict}${ends}")
+  tellStatus()
+}
+
+// The limits
+
+/// Whether nothing may be sent now.
+Bool isStopped[State<Desk>, Clock]() {
+  Desk.now().usage.stopped(Clock.now()) != None
+}
+
+_limitIs[Deciding](RateLimit limit) {
+  used = limit.used.fold("undefined", (_, part) -> _plain(part))
+  overage = if limit.isOverage { "true" } else { "false" }
+  kind = limit.kind.getOr("unknown")
+  Journal.write("rate limit: ${kind} ${limit.status} utilization ${used} overage ${overage}")
+  _change((usage, now) -> usage.tell(limit, now))
+  if Limits.judge(limit) != None {
+    working = Desk.now().claudes.toArray().filter(((_, tab)) -> tab.isWorking())
+    working.forEach(((id, _)) -> step(id, Halt))
+  }
+}
+
+// `0.5`, and `1` where nothing comes behind the point.
+String _plain(Float number) {
+  text = "${number}"
+  text.stripSuffix(".0").getOr(text)
+}
+
+_change[Deciding](Usage.Usage fn(Usage.Usage, Instant) change) {
+  now = Clock.now()
+  State.update((desk) -> Desk(...desk, usage = change(desk.usage, now)))
+  tellStatus()
+  _awaitReset()
+}
+
+// One at a time: whatever changes, the reset that comes first is waited for.
+_awaitReset[State<Desk>, Clock, Async]() {
+  desk = Desk.now()
+  next = desk.usage.nextReset()
+  if next != desk.reset {
+    State.update((one) -> Desk(...one, reset = next))
+    next.forEach((reset) -> {
+      rest = Clock.now().elapsed(reset.add(Time.seconds(1))).max(Time.seconds(1))
+      Desk.do(AwaitReset(rest, reset))
+    })
+  }
+}
+
+/// The limit has reset, unless another reset is waited for by now.
+hasReset[Deciding](Instant reset) {
+  if Desk.now().reset == Some(reset) {
+    now = Clock.now()
+    State.update((desk) -> Desk(...desk, reset = None, usage = desk.usage.settled(now)))
+    tellStatus()
+    _all(Reopened)
+    _awaitReset()
+    Desk.do(AskLimits(rest = Time.seconds(0)))
+  }
+}
+
+/// Claude Code tells how much is used.
+limitsAre[Deciding](Array<Limit> limits) {
+  wasStopped = isStopped()
+  _change((usage, now) -> usage.report(limits, now))
+  if wasStopped && !isStopped() {
+    Journal.write("the limit was reset early: sends are open again")
+    _all(Reopened)
+  }
+}
+
+// The models
+
+/// What a Claude tab may run on, of these that Claude Code lists.
+Array<Model> offered[State<Desk>](Array<Model> listed) {
+  desk = Desk.now()
+  Models.offered(listed, desk.typed, desk.given.defaults.model.getOr("claude-opus-5-6"))
+}
+
+/// Keeps the list that a session or a probe has told.
+listed[State<Desk>](Array<Model> models) {
+  State.update((desk) -> Desk(...desk, listed = Some(models)))
+}
+
+/// Remembers a model that was chosen for a tab, for all others too. Gives the ids to be kept.
+Array<String> remember[State<Desk>](String model) {
+  State.modify((Desk desk) -> {
+    typed = Models.remember(desk.typed, model)
+    (typed, Desk(...desk, typed))
+  })
+}

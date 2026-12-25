@@ -1,0 +1,64 @@
+/// What is said in a conversation with Claude, the same in a session that runs and in one on disk.
+
+import Std.Bytes (Bytes)
+import Std.Json (Json)
+
+/// Names one use of a tool. A subagent's messages carry the one that started it.
+type ToolUseId(String)
+
+type Message = FromClaude(Reply) | FromUser(Prompt)
+
+/// Claude Code sends a message of Claude's in several of these, with the same `message`.
+type Reply(
+  String uuid,
+  /// None from Claude itself, and otherwise the use of a tool whose subagent says it.
+  Option<ToolUseId> parent,
+  /// The API's name for the message.
+  Option<String> message,
+  Option<String> model,
+  Array<Block> blocks,
+  /// Why the API gave no answer, in Claude Code's word for it: `authentication_failed`.
+  Option<String> error
+)
+
+/// What the user said, what a tool gave back, or what Claude Code put in the user's place.
+type Prompt(
+  Option<String> uuid,
+  Option<ToolUseId> parent,
+  Array<Block> blocks,
+  /// What the tool gave back as data, beside the text in the block.
+  Option<Json> outcome,
+  Voice voice
+)
+
+/// Marks of who speaks.
+type Voice(
+  Option<Origin> origin,
+  /// Claude Code wrote it for Claude to read, and a person is not shown it.
+  Bool isHidden,
+  /// It is the summary that a compaction left.
+  Bool isSummary
+)
+
+type Origin(
+  /// `human`, `task-notification`, `peer` or another word.
+  String kind,
+  Option<String> run,
+  Option<String> body,
+  Bool isHandback,
+  Option<String> report
+)
+
+type Block =
+  | Text(String)
+  | Thinking(String)
+  | ToolUse(ToolUseId id, String name, Json input)
+  /// The text of several parts is joined by lines, and a part that is no text is its kind in brackets,
+  /// `[image]`.
+  | ToolResult(ToolUseId id, String text, Bool isError)
+  | Image(String mediaType, Bytes bytes)
+  /// Any other, by its kind, so that those after it keep their places.
+  | OtherBlock(String kind)
+
+/// The owner's own words.
+Voice owner = Voice(origin = None, isHidden = False, isSummary = False)

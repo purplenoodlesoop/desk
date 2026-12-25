@@ -1,0 +1,111 @@
+/// What the host gives deskd in its variables.
+
+import Gate.Environment (Environment)
+import Lib.Ip (Endpoint, Ip)
+import Lib.Rpc.Server (Caller)
+import Std.Array
+import Std.Json (JsonError)
+import Std.Map (Map)
+import Std.Set (Set)
+import Std.String
+import Tabs.ClaudeTab (Defaults)
+
+/// Where other machines reach deskd, and which may.
+type Island(Endpoint endpoint, Set<Ip> peers)
+
+/// From DESK_LISTEN, `192.0.2.2:7740`, and DESK_PEERS, with commas between them.
+Option<Island> island(Option<String> listen, Option<String> peers) {
+  endpoint = listen.flatMap(Ip.parseEndpoint)
+  known = peers.getOr("").split(",").map(String.trim).filterMap(Ip.parse)
+  endpoint.flatMap((one) ->
+    if known.isEmpty() { None } else { Some(Island(endpoint = one, peers = Set.fromArray(known))) }
+  )
+}
+
+/// Whether deskd takes a connection to the island's address: only one of a machine that it knows.
+Bool admits(Island island, Caller caller) {
+  match caller {
+    Remote(from) -> island.peers.contains(from.ip),
+    Local -> False
+  }
+}
+
+/// The model and the effort of tabs without a choice. An empty text leaves it to Claude Code.
+Defaults defaults(Option<String> model, Option<String> effort) {
+  chosen = (String text) -> if text == "" { None } else { Some(text) }
+  Defaults(model = chosen(model.getOr("claude-opus-5-6")), effort = chosen(effort.getOr("high")))
+}
+
+/// What sessions get on top of the login shell's: `plain` is DESK_SESSION_ENV, and `secrets`
+/// DESK_SESSION_SECRETS, with the files that hold them. What the gate takes out does not come back
+/// in this way.
+Environment ofSessions[r](
+  Option<String> plain,
+  Option<String> secrets,
+  Option<String> fn[r](String) read,
+  fn[r](String) note
+) {
+  own = _texts("DESK_SESSION_ENV", plain, note)
+  files = _texts("DESK_SESSION_SECRETS", secrets, note)
+  held = files.toArray().filterMap(((name, file)) -> read(file).map((secret) -> (name, secret)))
+  Map.filter(own ++ Map.fromArray(held), (name, _) -> !Environment.isScrubbed(name))
+}
+
+Map<String, String> _texts[r](String name, Option<String> json, fn[r](String) note) {
+  Result<JsonError, Map<String, String>> read = try(() -> Json.decode(json.getOr("{}")))
+  match read {
+    Ok(texts) -> texts,
+    Err(_) -> {
+      note("deskd: ${name} is not a JSON object of text")
+      Empty.empty()
+    }
+  }
+}
+
+/// The folders where agents are looked for, `/a:/b`.
+Array<String> folders(String path) {
+  path.trim().split(":").filter((folder) -> folder.startsWith("/"))
+}
+
+theHostsVariablesReachSessionsAndNoKeyDoes[Test]() {
+  files = Map.fromArray([("/k", "board-secret"), ("/api", "sk-ant-x")])
+  given = (String plain, String secrets) ->
+    ofSessions(Some(plain), Some(secrets), (file) -> files.get(file), (_) -> ())
+  plain =
+    "{\"LOOP_CLONE\": \"/var/lib/loop\", \"ANTHROPIC_API_KEY\": \"no\", " ++
+    "\"CLAUDE_CODE_USE_BEDROCK\": \"1\"}"
+  secrets =
+    "{\"AGENTBOARD_KEY\": \"/k\", \"ANTHROPIC_AUTH_TOKEN\": \"/api\", \"MISSING\": \"/nowhere\"}"
+  Test.assertEqual(
+    Map.fromArray([("LOOP_CLONE", "/var/lib/loop"), ("AGENTBOARD_KEY", "board-secret")]),
+    given(plain, secrets)
+  )
+  Test.assertEqual(Empty.empty(), given("not json", "{}"))
+}
+
+deskdListensForOthersOnlyWhenItKnowsWhom[Test]() {
+  listen = Some("192.0.2.41:7740")
+  Test.assert(island(listen, Some("192.0.2.2, 192.0.2.22")).any((one) -> one.peers.length() == 2))
+  Test.assertEqual(None, island(listen, None))
+  Test.assertEqual(None, island(listen, Some(" ,")))
+  Test.assertEqual(None, island(Some("nowhere"), Some("192.0.2.2")))
+}
+
+aHostMayNameAnotherModelOrNone[Test]() {
+  Test.assertEqual(
+    Defaults(model = Some("claude-opus-5-6"), effort = Some("high")),
+    defaults(None, None)
+  )
+  Test.assertEqual(Defaults(model = None, effort = Some("max")), defaults(Some(""), Some("max")))
+}
+
+onlyTheMachinesThatAreNamedAreServed[Test]() {
+  known = island(Some("192.0.2.41:7740"), Some("192.0.2.2"))
+  isTaken = (String from) ->
+    known.any((one) -> Ip.parseEndpoint(from).any((endpoint) -> admits(one, Remote(endpoint))))
+  Test.assertEqual(
+    [True, False, False],
+    ["192.0.2.2:50000", "192.0.2.3:50000", "127.0.0.1:50000"].map(isTaken)
+  )
+  Test.assert(!known.any((one) -> admits(one, Local)))
+}

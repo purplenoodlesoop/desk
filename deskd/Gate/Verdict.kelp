@@ -1,0 +1,8 @@
+/// Whether a session may run, and why not.
+
+type Verdict = Admitted | Refused(String)
+
+/// Admitted by both. The reason is the first one's.
+Verdict and(Verdict first, Verdict second) {
+  if first == Admitted { second } else { first }
+}

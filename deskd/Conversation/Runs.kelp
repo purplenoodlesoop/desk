@@ -1,0 +1,359 @@
+/// What runs inside a session beside the conversation: subagents, and shells, monitors and workflows
+/// in the background.
+
+import Border.Claude (BackgroundTask, TaskChange, TaskEnd, TaskId, TaskProgress, TaskStart, TaskUse)
+import Border.Message (ToolUseId)
+import Conversation.Outcome (AgentUse, Launched)
+import Desk.V1.Claude as Wire (RunKind, RunStatus)
+import Std.Array
+import Std.String
+import Std.Time (Instant)
+
+/// Claude Code names a subagent by the use of the Agent tool, by its own id, or by both. Until it has
+/// told the id, the use of the tool stands for it. What is not known is empty.
+type Run(
+  TaskId id,
+  Option<ToolUseId> toolUse,
+  RunKind kind,
+  String description,
+  String agent,
+  String command,
+  Bool isInBackground,
+  RunStatus status,
+  Instant startedAt,
+  Option<Instant> endedAt,
+  Int tokens,
+  Int toolUses,
+  String lastTool,
+  String lastSummary,
+  String summary,
+  String error,
+  Option<TaskId> parent,
+  String outputFile
+)
+
+RunKind _kindOf(String kind) {
+  has = (Array<String> words) -> words.any((word) -> kind.contains(word))
+  if has(["agent", "teammate"]) {
+    RunKindAgent
+  } else if has(["bash", "shell"]) {
+    RunKindShell
+  } else if has(["monitor"]) {
+    RunKindMonitor
+  } else if has(["workflow"]) {
+    RunKindWorkflow
+  } else {
+    RunKindOther
+  }
+}
+
+Run _new(TaskId id, RunKind kind, Instant now) {
+  Run(
+    id,
+    toolUse = None,
+    kind,
+    description = "",
+    agent = "",
+    command = "",
+    isInBackground = False,
+    status = RunStatusRunning,
+    startedAt = now,
+    endedAt = None,
+    tokens = 0,
+    toolUses = 0,
+    lastTool = "",
+    lastSummary = "",
+    summary = "",
+    error = "",
+    parent = None,
+    outputFile = ""
+  )
+}
+
+String _or(String next, String current) {
+  if next == "" { current } else { next }
+}
+
+String _told(Option<String> next, String current) {
+  _or(next.getOr(""), current)
+}
+
+Option<a> _known(Option<a> next, Option<a> current) {
+  match next {
+    None -> current,
+    else -> next
+  }
+}
+
+Bool _isOf(Run run, TaskId id, Option<ToolUseId> toolUse) {
+  run.id == id || _uses(run, toolUse)
+}
+
+Bool _uses(Run run, Option<ToolUseId> toolUse) {
+  toolUse != None && run.toolUse == toolUse
+}
+
+Array<Run> _change(Array<Run> runs, Bool fn(Run) which, Run fn(Run) change) {
+  runs.map((run) -> if which(run) { change(run) } else { run })
+}
+
+// Two that were taken for different ones, by the id and by the use of a tool.
+Run _merged(Run one, Run other) {
+  isStandIn = (Run run) -> run.toolUse.any((ToolUseId(use)) -> TaskId(use) == run.id)
+  Run(
+    ...one,
+    id = if isStandIn(one) && !isStandIn(other) { other.id } else { one.id },
+    toolUse = _known(other.toolUse, one.toolUse),
+    kind = if one.kind == RunKindOther { other.kind } else { one.kind },
+    description = _or(other.description, one.description),
+    agent = _or(other.agent, one.agent),
+    command = _or(other.command, one.command),
+    isInBackground = one.isInBackground || other.isInBackground,
+    startedAt = one.startedAt.min(other.startedAt),
+    tokens = one.tokens.max(other.tokens),
+    toolUses = one.toolUses.max(other.toolUses),
+    lastTool = _or(other.lastTool, one.lastTool),
+    lastSummary = _or(other.lastSummary, one.lastSummary),
+    summary = _or(other.summary, one.summary),
+    error = _or(other.error, one.error),
+    parent = _known(other.parent, one.parent),
+    outputFile = _or(other.outputFile, one.outputFile)
+  )
+}
+
+// Changes the one of that id or use of a tool, in the place of the first, or adds it.
+Array<Run> _put(
+  Array<Run> runs,
+  TaskId id,
+  Option<ToolUseId> toolUse,
+  Run new,
+  Run fn(Run) change
+) {
+  isIt = (Run run) -> _isOf(run, id, toolUse)
+  match runs.filter(isIt) {
+    [] -> runs ++ [change(new)],
+    [first, ...rest] -> {
+      one = change(rest.fold(first, _merged))
+      at = runs.findIndex(isIt).getOr(0)
+      others = (Array<Run> part) -> part.filter((run) -> !isIt(run))
+      others(runs.slice(0, at)) ++ [one] ++ others(runs.slice(at + 1, runs.length()))
+    }
+  }
+}
+
+Run _ended(Run run, RunStatus status, Instant now) {
+  if run.status == RunStatusRunning {
+    Run(...run, status, endedAt = Some(run.endedAt.getOr(now)))
+  } else {
+    run
+  }
+}
+
+/// Claude Code tells that it has started. `command` is what the use of the tool said that it runs.
+Array<Run> started(Array<Run> runs, TaskStart start, String command, Instant now) {
+  kind = match (start.kind, start.agent) {
+    (Some(told), _) -> _kindOf(told),
+    (None, Some(_)) -> RunKindAgent,
+    (None, None) -> RunKindOther
+  }
+  if start.isAmbient {
+    runs
+  } else {
+    _put(runs, start.id, start.toolUse, _new(start.id, kind, now), (run) -> Run(
+      ...run,
+      id = start.id,
+      toolUse = _known(start.toolUse, run.toolUse),
+      kind = start.kind.map(_kindOf).getOr(run.kind),
+      description = _or(start.description, run.description),
+      agent = _told(start.agent, run.agent),
+      command = _or(command, run.command),
+      isInBackground = start.isInBackground.getOr(run.isInBackground),
+      parent = _known(start.parent, run.parent),
+      status = RunStatusRunning,
+      endedAt = None
+    ))
+  }
+}
+
+Array<Run> progressed(Array<Run> runs, TaskProgress progress) {
+  _change(
+    runs,
+    (run) -> run.id == progress.id,
+    (run) -> Run(
+      ...run,
+      description = _or(progress.description, run.description),
+      agent = _told(progress.agent, run.agent),
+      tokens = run.tokens.max(progress.use.tokens),
+      toolUses = run.toolUses.max(progress.use.toolUses),
+      lastTool = _told(progress.lastTool, run.lastTool),
+      // What it did last was with another tool.
+      lastSummary =
+        if progress.lastTool.all((tool) -> tool == run.lastTool) { run.lastSummary } else { "" },
+      summary = _told(progress.summary, run.summary)
+    )
+  )
+}
+
+Array<Run> changed(Array<Run> runs, TaskChange change, Instant now) {
+  _change(
+    runs,
+    (run) -> run.id == change.id,
+    (run) -> {
+      status = match change.status {
+        Some("pending" | "running" | "paused") -> RunStatusRunning,
+        Some("completed") -> RunStatusCompleted,
+        Some("failed") -> RunStatusFailed,
+        Some("killed") -> RunStatusStopped,
+        else -> run.status
+      }
+      end = _known(change.endedAt, run.endedAt).getOr(now)
+      Run(
+        ...run,
+        description = _told(change.description, run.description),
+        error = _told(change.error, run.error),
+        isInBackground = change.isInBackground.getOr(run.isInBackground),
+        status,
+        endedAt = if status == RunStatusRunning { None } else { Some(end) }
+      )
+    }
+  )
+}
+
+Array<Run> ended(Array<Run> runs, TaskEnd end, Instant now) {
+  status = match end.status {
+    "completed" -> RunStatusCompleted,
+    "failed" -> RunStatusFailed,
+    else -> RunStatusStopped
+  }
+  use = end.use.getOr(TaskUse(tokens = 0, toolUses = 0))
+  if end.isAmbient {
+    runs
+  } else {
+    _change(
+      runs,
+      (run) -> _isOf(run, end.id, end.toolUse),
+      (run) -> Run(
+        ..._ended(run, status, now),
+        status,
+        summary = _or(end.summary, run.summary),
+        outputFile = _or(end.outputFile, run.outputFile),
+        tokens = run.tokens.max(use.tokens),
+        toolUses = run.toolUses.max(use.toolUses)
+      )
+    )
+  }
+}
+
+/// All that runs in the background now. What is not among them has ended.
+Array<Run> inBackground(Array<Run> runs, Array<BackgroundTask> tasks, Instant now) {
+  active = tasks.filter((task) -> !task.isAmbient)
+  kept = runs.map((run) ->
+    if run.isInBackground && !active.any((task) -> task.id == run.id) {
+      _ended(run, RunStatusCompleted, now)
+    } else {
+      run
+    }
+  )
+  active.fold(kept, (all, task) -> {
+    new = Run(
+      ..._new(task.id, _kindOf(task.kind), now),
+      description = task.description,
+      agent = task.agent.getOr(""),
+      parent = task.parent
+    )
+    _put(all, task.id, None, new, (run) -> Run(...run, isInBackground = True))
+  })
+}
+
+/// Claude has called a subagent.
+Array<Run> agentCalled(
+  Array<Run> runs,
+  ToolUseId toolUse,
+  (String description, String agent, Bool isInBackground) call,
+  Instant now
+) {
+  if runs.any((run) -> _uses(run, Some(toolUse))) {
+    runs
+  } else {
+    ToolUseId(name) = toolUse
+    runs ++
+      [
+        Run(
+          ..._new(TaskId(name), RunKindAgent, now),
+          toolUse = Some(toolUse),
+          description = call.description,
+          agent = call.agent,
+          isInBackground = call.isInBackground
+        )
+      ]
+  }
+}
+
+/// The subagent that this use of a tool has started uses a tool itself.
+Array<Run> agentUses(Array<Run> runs, ToolUseId agent, String tool, String summary) {
+  _change(
+    runs,
+    (run) -> _uses(run, Some(agent)),
+    (run) -> Run(...run, lastTool = tool, lastSummary = summary)
+  )
+}
+
+/// The use of a tool has left a command that runs on.
+Array<Run> launched(
+  Array<Run> runs,
+  ToolUseId toolUse,
+  Launched launched,
+  String command,
+  Instant now
+) {
+  _put(runs, launched.task, Some(toolUse), _new(launched.task, RunKindShell, now), (run) -> Run(
+    ...run,
+    id = launched.task,
+    toolUse = Some(toolUse),
+    command = _or(command, run.command),
+    outputFile = _or(launched.outputFile, run.outputFile),
+    isInBackground = True
+  ))
+}
+
+/// The use of a tool has its result. `use` is what a subagent says that it used.
+Array<Run> returned(
+  Array<Run> runs,
+  ToolUseId toolUse,
+  Bool isError,
+  Option<AgentUse> use,
+  Instant now
+) {
+  status = if isError { RunStatusFailed } else { RunStatusCompleted }
+  _change(
+    runs,
+    (run) -> _uses(run, Some(toolUse)),
+    (run) -> match use {
+      None -> if run.isInBackground { run } else { _ended(run, status, now) },
+      Some(told) -> if told.isInBackground {
+        Run(...run, isInBackground = True)
+      } else {
+        Run(
+          ..._ended(run, status, now),
+          tokens = run.tokens.max(told.tokens),
+          toolUses = run.toolUses.max(told.toolUses)
+        )
+      }
+    }
+  )
+}
+
+/// The session has ended, and all of them with it.
+Array<Run> stopped(Array<Run> runs, Instant now) {
+  runs.map((run) -> _ended(run, RunStatusStopped, now))
+}
+
+Array<Run> running(Array<Run> runs) {
+  runs.filter((run) -> run.status == RunStatusRunning)
+}
+
+/// Those that are listed: every subagent, and what runs in the background. A command that a subagent
+/// waits for is a task of Claude Code's too, and is on the subagent's line already.
+Array<Run> listed(Array<Run> runs) {
+  runs.filter((run) -> run.kind == RunKindAgent || run.isInBackground)
+}

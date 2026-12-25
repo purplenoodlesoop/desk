@@ -1,0 +1,181 @@
+/// Agents that speak the Agent Client Protocol: what is asked of them, and what they say.
+///
+/// `Acp.Agents.run` handles the effect for real, and is given the function that hears all that the
+/// agents say. An agent ends with deskd.
+
+import Std.Bytes (Bytes)
+import Std.Json (Json)
+import Std.Map (Map)
+
+/// Names one running agent. Whoever starts it chooses the name, a new one each time, so that nothing
+/// of an earlier one is taken for its own.
+type AgentId(String)
+
+type Launch(
+  /// The path of the program.
+  String program,
+  Array<String> arguments,
+  String folder,
+  /// All of its variables.
+  Map<String, String> environment
+)
+
+type AgentSessionId(String)
+
+type AgentError =
+  /// The agent is not there: it did not start, or it ended.
+  | AgentGone(String why)
+  | SignInNeeded(String why)
+  | AgentRefused(Int code, String message, Option<Json> data)
+  /// It did not answer in time. Only `start` and `open` have a limit, of a minute.
+  | AgentSilent
+
+/// One line for people.
+String errorMessage(AgentError error) {
+  match error {
+    AgentGone(why) | SignInNeeded(why) | AgentRefused(message = why, ...) -> why,
+    AgentSilent -> "it did not answer in time"
+  }
+}
+
+effect Agents {
+  /// Starts the agent and tells it who asks.
+  Result<AgentError, Agent> start(AgentId agent, Launch launch),
+  /// A new session.
+  Result<AgentError, AgentSession> open(AgentId agent, String folder),
+  /// An earlier session. What was said in it is heard again before this returns.
+  Result<AgentError, AgentSession> load(AgentId agent, AgentSessionId session, String folder),
+  /// Returns when the turn has ended.
+  Result<AgentError, StopReason> prompt(AgentId agent, AgentSessionId session, Array<Part> parts),
+  /// Ends the turn that runs. `prompt` returns then.
+  Result<AgentError, ()> cancel(AgentId agent, AgentSessionId session),
+  Result<AgentError, Array<Choice>> choose(
+    AgentId agent,
+    AgentSessionId session,
+    String choice,
+    String value
+  ),
+  Result<AgentError, ()> delete(AgentId agent, AgentSessionId session),
+  Result<AgentError, ()> answer(AgentId agent, PermissionId question, PermissionAnswer answer),
+  /// Ends the agent. Nothing more is heard of it.
+  stop(AgentId agent)
+}
+
+type Agent(
+  /// Of its process, under which the commands that it runs are found.
+  Int process,
+  Bool canLoad,
+  Bool takesImages
+)
+
+type AgentSession(
+  AgentSessionId id,
+  Array<Choice> choices,
+  /// The whole answer, for what an agent tells beside the protocol.
+  Json whole
+)
+
+/// Something that the user may choose, such as the model.
+type Choice(
+  String id,
+  String name,
+  /// `model`, `thought_level`.
+  Option<String> category,
+  String current,
+  /// Those of groups too, in their order.
+  Array<ChoiceValue> values
+)
+
+/// `meta` is what an agent tells beside the protocol.
+type ChoiceValue(String value, String name, Option<Json> meta)
+
+type Part = PartText(String) | PartImage(String mediaType, Bytes bytes)
+
+type StopReason =
+  | EndTurn as "end_turn"
+  | MaxTokens as "max_tokens"
+  | MaxTurnRequests as "max_turn_requests"
+  | Refusal as "refusal"
+  | Cancelled as "cancelled"
+
+// What is heard
+
+type AgentSaid =
+  | Updated(AgentSessionId session, Update update)
+  | PermissionAsked(PermissionQuestion)
+  /// The question needs no answer any more.
+  | PermissionWithdrawn(PermissionId)
+  /// A notification beside the protocol, `_kiro.dev/metadata`.
+  | Notified(String method, Json params)
+  | AgentComplained(String)
+  /// A line that cannot be read was passed over.
+  | AgentGarbled(String why)
+  | AgentEnded(String why)
+
+type Update =
+  | UserChunk(Chunk)
+  | ReplyChunk(Chunk)
+  | ThoughtChunk(Chunk)
+  /// A new use of a tool, or news of one: what is None has not changed.
+  | ToolTold(ToolNews)
+  | Planned(Array<PlanEntry>)
+  | ChoicesChanged(Array<Choice>)
+  | ContextUsed(Int used, Int most)
+  | AgentCommands(Array<String> names)
+  | Titled(String)
+  | Noticed(String title, Option<String> description)
+  /// One that deskd does not show, by its name.
+  | OtherUpdate(String kind)
+
+/// The text of a link is its address, and of an image nothing.
+type Chunk(Option<String> message, String text)
+
+type ToolNews(
+  String id,
+  Option<String> title,
+  Option<String> name,
+  Option<String> kind,
+  Option<ToolStatus> status,
+  Option<Array<ToolContent>> content,
+  Option<Json> input,
+  Option<Json> output
+)
+
+type ToolStatus =
+  | ToolPending as "pending"
+  | ToolRunning as "in_progress"
+  | ToolCompleted as "completed"
+  | ToolFailed as "failed"
+
+type ToolContent =
+  | ContentText(String)
+  | ContentDiff(String path, Option<String> before, String after)
+  | OtherContent(String kind)
+
+type PlanEntry(String content, PlanStatus status)
+
+type PlanStatus =
+  | PlanPending as "pending"
+  | PlanInProgress as "in_progress"
+  | PlanCompleted as "completed"
+
+type PermissionId(String)
+
+type PermissionQuestion(
+  PermissionId id,
+  AgentSessionId session,
+  ToolNews tool,
+  Array<PermissionOption> options,
+  /// What the agent tells beside the protocol.
+  Option<Json> meta
+)
+
+type PermissionOption(String id, String name, OptionKind kind)
+
+type OptionKind =
+  | AllowOnce as "allow_once"
+  | AllowAlways as "allow_always"
+  | RejectOnce as "reject_once"
+  | RejectAlways as "reject_always"
+
+type PermissionAnswer = Chosen(String option, Option<Json> meta) | NotChosen

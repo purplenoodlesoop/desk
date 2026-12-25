@@ -1,0 +1,60 @@
+/// desk-shells: holds the shells of deskd's tabs, so that they outlive deskd. As `desk-shells
+/// sessions` it holds the sessions of Claude Code, on a socket of their own: shells may still be held
+/// by a desk-shells that is older than that. deskd starts both where a child outlives its parent (a
+/// Mac). On NixOS each is a unit of its own, since stopping deskd's would end everything deskd started.
+
+import Holder.Newer
+import Holder.Programs (Programs)
+import Holder.Service
+import Holder.Shells (Shells)
+import Journal (Journal)
+import Lib.Unix
+import Paths
+import Std.File (FileError)
+import Std.Process
+import Std.Task
+import Std.Time (Clock)
+
+main[Go, Async]() {
+  with Time.runClock()
+  with Journal.toErrors()
+  paths = Paths.ours()
+  match Process.arguments() {
+    [] -> _serve(paths.home, paths.shellsSocket, "no shell"),
+    ["sessions"] -> _serve(paths.home, paths.sessionsSocket, "no session"),
+    else -> _refuse("it takes no argument but sessions")
+  }
+}
+
+_serve[Go, Async, Clock, Journal](String home, String socket, String nothing) {
+  with Shells.run()
+  with Programs.run()
+  served = try(() -> {
+    Result<FileError, ()> made = try(() -> File.createPrivateFolder(home))
+    match made {
+      Ok(_) -> (),
+      Err(error) -> _refuse(error.errorMessage())
+    }
+    with Service.serve(socket)
+    Journal.write("desk-shells listening on ${socket}")
+    finally(() -> Journal.write("desk-shells stopping"), () -> _untilNewer())
+    Journal.write("desk-shells: a newer one is installed and ${nothing} is open")
+  })
+  match served {
+    Ok(_) -> (),
+    Err(error) -> _refuse(error.message)
+  }
+}
+
+_refuse[Go, Journal](String why) {
+  Journal.write("desk-shells failed to start: ${why}")
+  Process.exit(1)
+}
+
+// Until another one is installed and nothing is held. Without a place to look at that is never.
+_untilNewer[Go, Async, Clock, Shells, Programs]() {
+  match Process.variable("DESK_INSTALLED") {
+    Some(link) -> Newer.awaited("${link}/lib/deskd", Paths.leadsTo("${Paths.package()}/lib/deskd")),
+    None -> Task.forever()
+  }
+}

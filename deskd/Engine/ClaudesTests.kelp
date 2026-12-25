@@ -1,0 +1,184 @@
+import Border.Claude as Border (Heard, Mark, Opened, RateLimit, TurnEnd)
+import Border.Tab (TabId)
+import Conversation.Queue (MessageId, Queued)
+import Engine.Claudes
+import Engine.Desk (Deciding, Desk, Given, Work)
+import Events.Bus
+import Events.Ring
+import Gate.SignIn
+import Journal (Journal)
+import Layout.Workspace (Project, ProjectId, Tab, Workspace)
+import State.Store (Store, Stored)
+import Status.Spend
+import Std.Array
+import Std.Chan
+import Std.Map
+import Std.Random
+import Std.String
+import Std.Time (Clock, Duration, Instant)
+import Tabs.ClaudeTab (Defaults, Host)
+import Tabs.ClaudeTabWorld as Worlds
+
+// One that hears of the limits, and one with a message in its queue.
+TabId _hearer = TabId("hearer")
+
+TabId _waiter = TabId("waiter")
+
+Instant _start = Time.fromUnix(1_797_206_400)
+
+Desk _desk[Async]() {
+  tab = (TabId id) -> Tab(
+    id,
+    name = "Claude",
+    ownName = None,
+    kind = Workspace.Claude(Workspace.fresh),
+    labels = Empty.empty(),
+    instructions = None,
+    folder = None
+  )
+  project = Project(
+    id = ProjectId("p"),
+    folder = "/p",
+    name = "p",
+    tabs = [tab(_hearer), tab(_waiter)],
+    focused = None,
+    folding = Workspace.Auto
+  )
+  Workspace none = Empty.empty()
+  waiting = [Queued(id = MessageId("q"), text = "queued", images = [])]
+  stored = Stored(
+    workspace = Workspace(...none, projects = [project]),
+    drafts = Empty.empty(),
+    queues = Map.fromArray([(_waiter, waiting)]),
+    spends = Empty.empty()
+  )
+  given = Given(
+    home = "/desk",
+    owner = "/home",
+    shell = "/bin/sh",
+    environment = Empty.empty(),
+    defaults = Defaults(model = None, effort = None)
+  )
+  Desk.new(given, stored, Empty.empty(), [])
+}
+
+a _deciding[Async, r](a fn[Deciding, r]() action) {
+  (result, _) = runState(_desk(), () -> _start.runClockFrom(() ->
+    Random.runSeeded(1, () -> Bus.run(Ring.new(0, Ring.usual), () -> _stored(action)))
+  ))
+  result
+}
+
+a _stored[r](a fn[Store, Journal, r]() action) {
+  match action() {
+    Store.load() -> unreachable("it is loaded"),
+    Store.save(_) -> Ok(()),
+    Store.conversations() -> Ok(Empty.empty()),
+    Store.conversation(_) -> Ok([]),
+    Store.keep(_, _) -> Ok(()),
+    Store.keepOnly(_) -> Ok(()),
+    Store.pictures() -> Ok(Empty.empty()),
+    Journal.write(_) -> ()
+  }
+}
+
+// What is to be done outside now, the oldest first.
+Array<Work> _works[State<Desk>, Async]() {
+  next = Chan.select(
+    [Desk.now().works.onReceive((work) -> work), Chan.onTimeout(Time.seconds(0), () -> None)]
+  )
+  next.fold([], (_, work) -> [work] ++ _works())
+}
+
+_opens[Deciding](TabId id) {
+  outcome =
+    ClaudeTab.Opens(Ok(Opened(account = Some(Worlds.subscription), models = [], found = None)))
+  [
+    ClaudeTab.Shown,
+    ClaudeTab.ReadyTo(host = Ok(Worlds.host)),
+    ClaudeTab.Of(number = 1, outcome)
+  ].forEach((input) -> Claudes.step(id, input))
+}
+
+_isReached[Deciding](String kind, Instant resetsAt) {
+  limit = RateLimit(
+    status = "rejected",
+    kind = Some(kind),
+    resetsAt = Some(resetsAt),
+    overageResetsAt = None,
+    used = Some(1.0),
+    isOverage = False
+  )
+  heard = Heard(mark = Mark(1), conversation = None, said = Border.RateLimited(limit))
+  Claudes.step(_hearer, ClaudeTab.Of(number = 1, outcome = ClaudeTab.Hears(heard)))
+}
+
+Array<String> _said(Array<Work> works) {
+  works.filterMap((work) -> match work {
+    ForClaude(wish = ClaudeTab.Say(text, ...), ...) -> Some(text),
+    else -> None
+  })
+}
+
+Array<(Duration, Instant)> _awaited(Array<Work> works) {
+  works.filterMap((work) -> match work {
+    AwaitReset(rest, reset) -> Some((rest, reset)),
+    else -> None
+  })
+}
+
+whatWaitsIsSentWhenTheLastLimitHasReset[Test, Async]() {
+  (first, last) = (_start.add(Time.hours(1)), _start.add(Time.hours(3)))
+  _deciding(() -> {
+    workspace = Desk.workspace()
+    workspace.projects.forEach((project) ->
+      project.tabs.forEach((tab) -> Claudes.add(tab, project, False))
+    )
+    _opens(_hearer)
+    _isReached("five_hour", first)
+    _isReached("seven_day", last)
+    _opens(_waiter)
+    works = _works()
+    // One reset is waited for at a time, the one that comes first.
+    second = Time.seconds(1)
+    Test.assertEqual([], _said(works))
+    Test.assertEqual([(_start.elapsed(first.add(second)), first)], _awaited(works))
+    // Another one than is waited for says nothing.
+    Claudes.hasReset(last)
+    Test.assertEqual([], _works())
+    Clock.sleep(_start.elapsed(first.add(second)))
+    Claudes.hasReset(first)
+    then = _works()
+    Test.assertEqual(
+      ([], [(first.add(second).elapsed(last.add(second)), last)]),
+      (_said(then), _awaited(then))
+    )
+    Clock.sleep(first.add(second).elapsed(last.add(second)))
+    Claudes.hasReset(last)
+    after = _works()
+    Test.assertEqual((["queued"], []), (_said(after), _awaited(after)))
+    // The limits are asked for anew.
+    Test.assert(after.contains(AskLimits(rest = Time.seconds(0))))
+  })
+}
+
+aCostThatIsToldBeforeTheLimitsAreKnownIsOfTheWeekThatWasCounted[Test, Async]() {
+  week = "2026-12-19T22:00:00.000Z"
+  before =
+    Spend.record(Spend.record(Empty.empty(), _waiter, 1.0, False, week), _hearer, 1.0, False, week)
+  after = _deciding(() -> {
+    State.update((desk) -> Desk(...desk, stored = Stored(...desk.stored, spends = before)))
+    workspace = Desk.workspace()
+    workspace.projects.forEach((project) ->
+      project.tabs.forEach((tab) -> Claudes.add(tab, project, False))
+    )
+    _opens(_hearer)
+    end = TurnEnd(result = Border.Done, took = Time.seconds(1), cost = Some(1.0), queued = 0)
+    heard = Heard(mark = Mark(1), conversation = None, said = Border.TurnEnded(end))
+    Claudes.step(_hearer, ClaudeTab.Of(number = 1, outcome = ClaudeTab.Hears(heard)))
+    Desk.now().stored.spends
+  })
+  [_waiter, _hearer].forEach((tab) ->
+    Test.assertEqual(0.1, Spend.share(after, tab, Some(week), 0.2))
+  )
+}

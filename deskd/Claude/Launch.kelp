@@ -1,0 +1,90 @@
+/// How Claude Code is started: its arguments, its variables and the first request. They are those that
+/// the Agent SDK 0.3.346 made of desk's options, but for the two variables by which it names itself.
+
+import Border.Claude (ConversationId, Effort, Mode, Opening, Session)
+import Conversation.Fields
+import Lib.Program (Program, Variables)
+import Std.Json (Json)
+import Std.Map (Map)
+import Std.String
+
+Program program(Session session, Opening opening) {
+  Program(
+    program = opening.program,
+    arguments = arguments(session, opening),
+    variables = Only(environment(opening.environment)),
+    folder = Some(opening.folder)
+  )
+}
+
+Array<String> arguments(Session session, Opening opening) {
+  keeping = match session {
+    OfTab(_) -> [],
+    Probe(_) -> ["--no-session-persistence"]
+  }
+  [
+    ["--output-format", "stream-json", "--verbose", "--input-format", "stream-json"],
+    ["--thinking=adaptive", "--thinking-display=summarized"],
+    _given("--effort", opening.effort.map(Textual.toText)),
+    _given("--model", opening.model),
+    ["--permission-prompt-tool=stdio"],
+    _given("--resume", opening.resume.map((ConversationId(id)) -> id)),
+    ["--setting-sources=user,project,local"],
+    _given("--permission-mode", opening.mode.map(Textual.toText)),
+    // It only lets the owner choose that mode later.
+    ["--allow-dangerously-skip-permissions", "--include-partial-messages", "--await-initialize"],
+    keeping,
+    ["--initialize-fields=settings"]
+  ].flatMap((part) -> part)
+}
+
+Array<String> _given(String option, Option<String> value) {
+  match value {
+    Some("") | None -> [],
+    Some(text) -> ["${option}=${text}"]
+  }
+}
+
+/// These variables with those that say who asks.
+Map<String, String> environment(Map<String, String> given) {
+  isDebugging = given
+    .get("DEBUG_CLAUDE_AGENT_SDK")
+    .any((value) -> ["1", "true", "yes", "on"].contains(value.toLower().trim()))
+  reports = ["BUN_ENABLE_CRASH_REPORTING", "BUN_CRASH_REPORT_URL"]
+  hasReports = reports.any((name) -> given.get(name).getOr("") != "")
+  readsState = given.keys().any((name) -> name.toUpper() == "CLAUDE_CODE_SDK_READS_SESSION_STATE")
+  [
+    given.filter((name, _) -> name != "NODE_OPTIONS" && name != "DEBUG"),
+    if readsState { Empty.empty() } else { _one("CLAUDE_CODE_SDK_READS_SESSION_STATE", "1") },
+    if hasReports { Empty.empty() } else { _one("BUN_ENABLE_CRASH_REPORTING", "0") },
+    if isDebugging { _one("DEBUG", "1") } else { Empty.empty() },
+    _one("CLAUDE_AGENT_SDK_CLIENT_APP", "desk/0.1.0")
+  ].fold(Empty.empty(), (before, some) -> before ++ some)
+}
+
+Map<String, String> _one(String name, String value) {
+  Map.fromArray([(name, value)])
+}
+
+/// The hook that tells the effort at the end of a turn.
+String effortHook = "hook_0"
+
+/// The first request. Its answer has the account and the models.
+Json initialize(Option<String> instructions) {
+  hook = Fields.object([("hookCallbackIds", JsonArray([JsonString(effortHook)]))])
+  appended = instructions.fold([], (_, text) -> [("appendSystemPrompt", JsonString(text))])
+  Fields.object(
+    [
+      ("subtype", JsonString("initialize")),
+      ("hooks", Fields.object([("Stop", JsonArray([hook]))]))
+    ] ++
+      appended ++
+      [
+        ("promptSuggestions", JsonBool(True)),
+        ("agentProgressSummaries", JsonBool(True)),
+        ("forwardSubagentText", JsonBool(True)),
+        // Never the sign-in of the Console, which is paid by use.
+        ("settings", Fields.object([("forceLoginMethod", JsonString("claudeai"))]))
+      ]
+  )
+}

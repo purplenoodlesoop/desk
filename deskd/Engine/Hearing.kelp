@@ -1,0 +1,51 @@
+/// What is heard from outside, and which tab it is for.
+
+import Agents.Judge as Judging (Heard)
+import Border.Agents (AgentId, AgentSaid)
+import Border.Claude as Border (Session)
+import Border.Tab (TabId)
+import Border.Terminals (TerminalSaid)
+import Engine.AgentTabs
+import Engine.Claudes
+import Engine.Desk (Deciding, Desk)
+import Engine.Shells
+import Std.Int
+import Std.Map
+import Std.String
+import Tabs.AgentTab
+import Tabs.ClaudeTab
+
+/// Of a session of Claude Code. Nobody listens to one that is only asked for the limits or the models.
+claude[Deciding](Session session, Border.Heard heard) {
+  match session {
+    OfTab(id) -> Desk.alone(() -> {
+      number = Desk.now().sessions.get(id).getOr(0)
+      Claudes.step(id, ClaudeTab.Of(number, outcome = ClaudeTab.Hears(heard)))
+    }),
+    Probe(_) -> ()
+  }
+}
+
+/// Of an agent, which is a tab's or judges for one.
+agent[Deciding, State<Heard>](AgentId id, AgentSaid said) {
+  AgentId(name) = id
+  if Judging.isJudge(id) {
+    match said {
+      Updated(session, update = Agents.ReplyChunk(chunk)) -> Judging.heard(id, session, chunk.text),
+      PermissionAsked(question) -> Desk.do(Desk.RefuseJudge(judge = id, question = question.id)),
+      else -> ()
+    }
+  } else {
+    match name.split(" ") {
+      [tab, number, ...] -> Desk.alone(() -> AgentTabs.step(
+        TabId(tab),
+        AgentTab.Of(number = Int.parse(number).getOr(0), outcome = AgentTab.Hears(said))
+      )),
+      else -> ()
+    }
+  }
+}
+
+shell[Deciding](TabId id, TerminalSaid said) {
+  Desk.alone(() -> Shells.hear(id, said))
+}

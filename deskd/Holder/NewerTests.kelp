@@ -1,0 +1,65 @@
+// The minutes pass at once, and in each of them something else is so.
+
+import Holder.Newer
+import Holder.Programs (Programs)
+import Holder.Shells (Shells)
+import Holder.Tools
+import Lib.Program (Program, Variables)
+import Paths
+import Std.File (FileError)
+import Std.Test
+import Std.Time (Clock)
+
+type Minute(Array<String> tabs, Array<String> sessions, String installed)
+
+_links[Test, Go, Async](String folder, String to) {
+  link = Program(
+    program = "/bin/sh",
+    arguments = ["-c", "mkdir -p \"$1\" && ln -sfn \"$1\" installed", "sh", to],
+    variables = Only(Tools.variables()),
+    folder = Some(folder)
+  )
+  Test.assertEqual(Ok(0), try(() -> link.overPipes((running) -> running.ended())))
+}
+
+// After how many minutes it gives way.
+Int _after[Test, Go, Async](Array<Minute> minutes) {
+  Result<FileError, Int> found = try(() -> {
+    with folder = File.temporary()
+    (_, count) = runState(0, () -> {
+      now = () -> match minutes.get(State.get() - 1) {
+        Some(minute) -> minute,
+        None -> unreachable("it stays for ever")
+      }
+      match Newer.awaited("${folder}/installed", Paths.leadsTo(folder).map((own) -> "${own}/a")) {
+        Clock.now() -> Time.fromUnix(0),
+        Clock.sleep(duration) -> {
+          Test.assertEqual(Time.minutes(1), duration)
+          State.update((count) -> count + 1)
+          if now().installed != "" { _links(folder, now().installed) }
+        },
+        Shells.tabs() -> now().tabs,
+        Shells.shell(_, _) -> unreachable("no shell is asked for"),
+        Shells.release(_) -> (),
+        Programs.names() -> now().sessions,
+        Programs.program(_, _, _) -> unreachable("no program is asked for"),
+        Programs.release(_) -> ()
+      }
+    })
+    count
+  })
+  found.toOption().getOr(-1)
+}
+
+itStaysWhileItHoldsSomethingOrIsTheNewest[Test, Go, Async]() {
+  Test.assertEqual(
+    5,
+    _after([
+      Minute(tabs = [], sessions = [], installed = ""),
+      Minute(tabs = [], sessions = [], installed = "a"),
+      Minute(tabs = ["one"], sessions = [], installed = "b"),
+      Minute(tabs = [], sessions = ["two"], installed = "b"),
+      Minute(tabs = [], sessions = [], installed = "b")
+    ])
+  )
+}

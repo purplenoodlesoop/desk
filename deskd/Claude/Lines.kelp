@@ -1,0 +1,449 @@
+/// The lines exchanged with Claude Code, one JSON value each: what it says, what each side asks of the
+/// other by a number, and the answers.
+///
+/// It says more than deskd knows of, and more with each version. What is not known is `Unknown`, and a
+/// line that is no JSON is `Garbled`: neither is a failure.
+
+import Border.Claude (Answer, BackgroundTask, Beginning, ConversationId, Level, McpServer, Question, QuestionId, RateLimit, Retry, Said, Saying, TaskChange, TaskEnd, TaskId, TaskProgress, TaskStart, TaskUse, Turn, TurnEnd, TurnResult, Work, Written, WrittenBlock)
+import Border.Message (ToolUseId)
+import Claude.Launch
+import Claude.Messages
+import Conversation.Fields
+import Lib.Base64
+import Std.Array
+import Std.Bytes (Bytes)
+import Std.Float
+import Std.Json (Json, JsonError)
+import Std.String
+import Std.Time (Instant)
+
+/// Names one request among those of its side.
+type RequestId(String)
+
+type Incoming =
+  | Says(Option<ConversationId> conversation, Said said)
+  | Answers(RequestId request, Result<String, Json> answer, Option<Array<Question>> open)
+  | AsksForTool(Question)
+  | TellsEffort(RequestId request, Option<String> effort)
+  /// It asks for something that desk has no part in, and this is the answer. None leaves it to another
+  /// host.
+  | AsksInVain(Option<Json> answer)
+  | Withdraws(RequestId)
+  | MeansNothing
+
+Incoming read(Bytes line) {
+  text = String.fromBytes(line).getOr("")
+  Result<JsonError, Json> read = try(() -> Json.decode(text))
+  match read {
+    Ok(json) -> _meaning(json),
+    Err(error) -> Says(conversation = None, said = Garbled(why = error.errorMessage()))
+  }
+}
+
+Incoming _meaning(Json json) {
+  match _word(json, "type") {
+    "control_response" -> _answer(Fields.field(json, "response").getOr(JsonNull)),
+    "control_request" -> _request(json),
+    "control_cancel_request" -> Withdraws(_id(json)),
+    "keep_alive" | "transcript_mirror" -> MeansNothing,
+    else kind -> Says(
+      conversation = if kind == "conversation_reset" {
+        None
+      } else {
+        Fields.text(json, "session_id").map(ConversationId)
+      },
+      said = _said(kind, json).getOr(_unknown(json))
+    )
+  }
+}
+
+String _word(Json json, String name) {
+  Fields.text(json, name).getOr("")
+}
+
+RequestId _id(Json json) {
+  RequestId(_word(json, "request_id"))
+}
+
+Said _unknown(Json json) {
+  kind = _word(json, "type")
+  Unknown(
+    kind = match Fields.text(json, "subtype") {
+      Some(subtype) -> "${kind}/${subtype}",
+      None -> kind
+    },
+    whole = json
+  )
+}
+
+// What it answers and asks
+
+Incoming _answer(Json response) {
+  answer = if _word(response, "subtype") == "success" {
+    Ok(Fields.field(response, "response").getOr(JsonNull))
+  } else {
+    Err(_word(response, "error"))
+  }
+  // None when it does not speak of them, which is not the same as that none waits.
+  open = match Fields.field(response, "pending_permission_requests") {
+    Some(JsonArray(questions)) -> Some(questions.filterMap(_question)),
+    else -> None
+  }
+  Answers(request = _id(response), answer, open)
+}
+
+// None when it asks for something else than a tool.
+Option<Question> _question(Json line) {
+  RequestId(id) = _id(line)
+  asked = Fields.field(line, "request").getOr(JsonNull)
+  if _word(asked, "subtype") == "can_use_tool" {
+    Some(Question(
+      id = QuestionId(id),
+      tool = _word(asked, "tool_name"),
+      input = Fields.field(asked, "input").getOr(Fields.object([])),
+      toolUse = ToolUseId(_word(asked, "tool_use_id")),
+      title = Fields.text(asked, "title")
+    ))
+  } else {
+    None
+  }
+}
+
+Incoming _request(Json line) {
+  id = _id(line)
+  asked = Fields.field(line, "request").getOr(JsonNull)
+  refused = (String why) -> AsksInVain(answer = Some(_refusal(id, why, [])))
+  match _word(asked, "subtype") {
+    "can_use_tool" -> _question(line).fold(MeansNothing, (_, question) -> AsksForTool(question)),
+    "hook_callback" -> {
+      hook = _word(asked, "callback_id")
+      if hook == Launch.effortHook {
+        effort = Fields.field(asked, "input").flatMap((input) -> Fields.field(input, "effort"))
+        TellsEffort(request = id, effort = effort.flatMap((one) -> Fields.text(one, "level")))
+      } else {
+        refused("No hook callback found for ID: ${hook}")
+      }
+    },
+    "elicitation" ->
+      AsksInVain(answer = Some(response(id, Fields.object([("action", JsonString("decline"))])))),
+    "mcp_message" -> refused("SDK MCP server not found: ${_word(asked, "server_name")}"),
+    "oauth_token_refresh" -> refused("getOAuthToken callback is not provided."),
+    "host_auth_token_refresh" -> refused("getHostAuthToken callback is not provided."),
+    "remote_control_work_secret" -> refused("refreshWorkSecret callback is not provided."),
+    // Another host may answer these.
+    "request_user_dialog"
+      | "remote_tool_call"
+      | "remote_plumbing_call"
+      | "remote_tools_probe"
+      | "remote_tools_reannounce" -> AsksInVain(answer = None),
+    else subtype -> AsksInVain(answer = Some(_refusal(
+      id,
+      "Unsupported control request subtype: ${subtype}",
+      [("error_code", JsonString("unsupported_request"))]
+    )))
+  }
+}
+
+// What it says
+
+Option<Said> _said(String kind, Json json) {
+  match kind {
+    "system" -> _system(json),
+    "assistant" -> Some(Replied(Messages.reply(json))),
+    "user" -> Some(Prompted(Messages.prompt(json))),
+    "stream_event" -> Fields.field(json, "event")
+      .flatMap(_written)
+      .map((written) -> Writing(parent = Messages.parent(json), written)),
+    "result" -> Some(TurnEnded(_turnEnd(json))),
+    "prompt_suggestion" -> Fields.text(json, "suggestion").map(Suggested),
+    "rate_limit_event" -> Fields.field(json, "rate_limit_info").map(_rateLimit),
+    "auth_status" -> Fields.text(json, "error").map((why) -> SignInFailed(why)),
+    "conversation_reset" ->
+      Fields.text(json, "new_conversation_id").map((id) -> Cleared(next = ConversationId(id))),
+    else -> None
+  }
+}
+
+Option<Said> _system(Json json) {
+  match _word(json, "subtype") {
+    "init" -> Some(Began(Beginning(
+      apiKeySource = Fields.text(json, "apiKeySource"),
+      model = _word(json, "model"),
+      mode = _word(json, "permissionMode"),
+      effort = Fields.text(json, "effort"),
+      commands = Fields.items(json, "slash_commands").filterMap(Fields.asText),
+      servers = Fields.items(json, "mcp_servers").map(server)
+    ))),
+    "compact_boundary" -> Fields.field(json, "compact_metadata").map((how) -> Compacted(
+      uuid = _word(json, "uuid"),
+      trigger = _word(how, "trigger"),
+      tokensBefore = Fields.number(how, "pre_tokens").getOr(0)
+    )),
+    "api_retry" -> Some(Retrying(Retry(
+      attempt = Fields.number(json, "attempt").getOr(0),
+      most = Fields.number(json, "max_retries").getOr(0),
+      pause = Time.milliseconds(Fields.number(json, "retry_delay_ms").getOr(0)),
+      error = _word(json, "error"),
+      status = Fields.number(json, "error_status")
+    ))),
+    "status" -> Some(Working(
+      work = match _word(json, "status") {
+        "compacting" -> Compacting,
+        "requesting" -> Requesting,
+        else -> OtherWork
+      },
+      mode = Fields.text(json, "permissionMode")
+    )),
+    "commands_changed" -> {
+      commands = Fields.items(json, "commands")
+      Some(CommandsChanged(names = commands.filterMap((command) -> Fields.text(command, "name"))))
+    },
+    "local_command_output" -> Fields.text(json, "content").map(CommandPrinted),
+    "informational" -> Some(Informed(
+      level = match _word(json, "level") {
+        "info" -> Info,
+        else name -> Notable(name)
+      },
+      text = _word(json, "content")
+    )),
+    "background_tasks_changed" ->
+      Some(BackgroundChanged(Fields.items(json, "tasks").map(_backgroundTask))),
+    "task_started" -> Some(TaskStarted(TaskStart(
+      id = _task(json),
+      toolUse = Fields.text(json, "tool_use_id").map(ToolUseId),
+      kind = Fields.text(json, "task_type"),
+      description = _word(json, "description"),
+      agent = Fields.text(json, "subagent_type"),
+      parent = Fields.text(json, "parent_task_id").map(TaskId),
+      isInBackground = _claim(json, "is_backgrounded"),
+      isAmbient = Fields.isTrue(json, "ambient")
+    ))),
+    "task_progress" -> Some(TaskProgressed(TaskProgress(
+      id = _task(json),
+      description = _word(json, "description"),
+      agent = Fields.text(json, "subagent_type"),
+      use = _use(json).getOr(TaskUse(tokens = 0, toolUses = 0)),
+      lastTool = Fields.text(json, "last_tool_name"),
+      summary = Fields.text(json, "summary")
+    ))),
+    "task_updated" -> Fields.field(json, "patch").map((patch) -> TaskChanged(TaskChange(
+      id = _task(json),
+      status = Fields.text(patch, "status"),
+      description = Fields.text(patch, "description"),
+      endedAt = Fields.number(patch, "end_time").map(_instant),
+      error = Fields.text(patch, "error"),
+      isInBackground = _claim(patch, "is_backgrounded")
+    ))),
+    "task_notification" -> Some(TaskEnded(TaskEnd(
+      uuid = _word(json, "uuid"),
+      id = _task(json),
+      run = Fields.text(json, "run_id"),
+      toolUse = Fields.text(json, "tool_use_id").map(ToolUseId),
+      status = _word(json, "status"),
+      outputFile = _word(json, "output_file"),
+      summary = _word(json, "summary"),
+      isReport = Fields.isTrue(json, "summary_is_report"),
+      use = _use(json),
+      isAmbient = Fields.isTrue(json, "ambient"),
+      isSilent = Fields.isTrue(json, "skip_transcript")
+    ))),
+    "thinking_tokens" -> Fields.number(json, "estimated_tokens").map(ThoughtTokens),
+    else -> None
+  }
+}
+
+TaskId _task(Json json) {
+  TaskId(_word(json, "task_id"))
+}
+
+BackgroundTask _backgroundTask(Json task) {
+  BackgroundTask(
+    id = _task(task),
+    kind = _word(task, "task_type"),
+    description = _word(task, "description"),
+    agent = Fields.text(task, "subagent_type"),
+    parent = Fields.text(task, "parent_task_id").map(TaskId),
+    isAmbient = Fields.isTrue(task, "ambient")
+  )
+}
+
+Option<TaskUse> _use(Json json) {
+  Fields.field(json, "usage").map((usage) -> TaskUse(
+    tokens = Fields.number(usage, "total_tokens").getOr(0),
+    toolUses = Fields.number(usage, "tool_uses").getOr(0)
+  ))
+}
+
+Option<Bool> _claim(Json json, String name) {
+  match Fields.field(json, name) {
+    Some(JsonBool(claim)) -> Some(claim),
+    else -> None
+  }
+}
+
+/// A server of the Model Context Protocol, as every list of them has it.
+McpServer server(Json json) {
+  McpServer(
+    name = _word(json, "name"),
+    status = _word(json, "status"),
+    error = Fields.text(json, "error")
+  )
+}
+
+Option<Written> _written(Json event) {
+  index = Fields.number(event, "index").getOr(0)
+  match _word(event, "type") {
+    "message_start" -> Fields.field(event, "message")
+      .flatMap((message) -> Fields.text(message, "id"))
+      .map((id) -> MessageBegan(message = id)),
+    "content_block_start" -> Fields.field(event, "content_block").map((block) -> BlockBegan(
+      index,
+      block = match _word(block, "type") {
+        "text" -> WritesText,
+        "thinking" -> WritesThinking,
+        "tool_use" -> WritesToolUse(name = _word(block, "name")),
+        else -> WritesOther
+      }
+    )),
+    "content_block_delta" -> Fields.field(event, "delta").flatMap((delta) ->
+      match _word(delta, "type") {
+        "text_delta" -> Some(TextCame(index, text = _word(delta, "text"))),
+        "thinking_delta" -> Some(ThinkingCame(text = _word(delta, "thinking"))),
+        "input_json_delta" -> Some(InputCame(json = _word(delta, "partial_json"))),
+        else -> None
+      }
+    ),
+    "message_delta" -> Fields.field(event, "usage")
+      .flatMap((usage) -> Fields.number(usage, "output_tokens"))
+      .map(TokensCounted),
+    else -> None
+  }
+}
+
+TurnEnd _turnEnd(Json json) {
+  subtype = _word(json, "subtype")
+  isWhole = subtype == "success"
+  TurnEnd(
+    result = if !isWhole {
+      errors = Fields.items(json, "errors").filterMap(Fields.asText)
+      CutOff(how = subtype, errors = errors.filter((error) -> error != ""))
+    } else if Fields.isTrue(json, "is_error") {
+      Failed(text = _word(json, "result"))
+    } else {
+      Done
+    },
+    took = Time.milliseconds(Fields.number(json, "duration_ms").getOr(0)),
+    cost = fraction(json, "total_cost_usd"),
+    queued = if isWhole { Fields.number(json, "queued_turn_count").getOr(0) } else { 0 }
+  )
+}
+
+/// None also when it is no number.
+Option<Float> fraction(Json json, String name) {
+  match Fields.field(json, name) {
+    Some(JsonInt(value)) -> Some(Float.fromInt(value)),
+    Some(JsonFloat(value)) -> Some(value),
+    else -> None
+  }
+}
+
+Said _rateLimit(Json info) {
+  RateLimited(RateLimit(
+    status = _word(info, "status"),
+    kind = Fields.text(info, "rateLimitType"),
+    resetsAt = Fields.number(info, "resetsAt").map(_instant),
+    overageResetsAt = Fields.number(info, "overageResetsAt").map(_instant),
+    used = fraction(info, "utilization"),
+    isOverage = Fields.isTrue(info, "isUsingOverage") || Fields.isTrue(info, "overageInUse")
+  ))
+}
+
+// Some times are in seconds and others in milliseconds, which are many more.
+Instant _instant(Int number) {
+  milliseconds = if number < 1_000_000_000_000 { number * 1000 } else { number }
+  Time.fromUnix(0).add(Time.milliseconds(milliseconds))
+}
+
+// What deskd says
+
+/// The line of a value.
+Bytes line(Json json) {
+  Bytes.fromString(Json.encode(json) ++ "\n")
+}
+
+Json request(RequestId id, Json asked) {
+  RequestId(name) = id
+  Fields.object(
+    [("request_id", JsonString(name)), ("type", JsonString("control_request")), ("request", asked)]
+  )
+}
+
+Json response(RequestId id, Json answer) {
+  RequestId(name) = id
+  _responding(
+    [("subtype", JsonString("success")), ("request_id", JsonString(name)), ("response", answer)]
+  )
+}
+
+Json _refusal(RequestId id, String why, Array<(String, Json)> more) {
+  RequestId(name) = id
+  _responding(
+    [
+      ("subtype", JsonString("error")),
+      ("request_id", JsonString(name)),
+      ("error", JsonString(why))
+    ] ++
+      more
+  )
+}
+
+Json _responding(Array<(String, Json)> fields) {
+  Fields.object([("type", JsonString("control_response")), ("response", Fields.object(fields))])
+}
+
+/// The answer to the question about this use of a tool.
+Json answer(QuestionId question, ToolUseId toolUse, Answer answer) {
+  QuestionId(id) = question
+  ToolUseId(use) = toolUse
+  decision = match answer {
+    Allow(input) -> [("behavior", JsonString("allow")), ("updatedInput", input)],
+    Deny(message) -> [("behavior", JsonString("deny")), ("message", JsonString(message))]
+  }
+  response(RequestId(id), Fields.object(decision ++ [("toolUseID", JsonString(use))]))
+}
+
+Json message(Saying saying) {
+  pictures = saying.pictures.map((picture) -> Fields.object([
+    ("type", JsonString("image")),
+    (
+      "source",
+      Fields.object([
+        ("type", JsonString("base64")),
+        ("media_type", JsonString(picture.mediaType)),
+        ("data", JsonString(Base64.encode(picture.bytes)))
+      ])
+    )
+  ]))
+  texts = if saying.text == "" {
+    []
+  } else {
+    [Fields.object([("type", JsonString("text")), ("text", JsonString(saying.text))])]
+  }
+  Fields.object([
+    ("type", JsonString("user")),
+    ("uuid", JsonString(saying.uuid)),
+    (
+      "priority",
+      JsonString(match saying.turn {
+        Now -> "now",
+        Next -> "next"
+      })
+    ),
+    ("origin", Fields.object([("kind", JsonString("human"))])),
+    ("parent_tool_use_id", JsonNull),
+    (
+      "message",
+      Fields.object([("role", JsonString("user")), ("content", JsonArray(pictures ++ texts))])
+    )
+  ])
+}

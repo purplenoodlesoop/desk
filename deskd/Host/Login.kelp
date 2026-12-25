@@ -1,0 +1,104 @@
+/// The variables of the owner's login shell, so that sessions and their hooks see what they would see
+/// in a terminal.
+
+import Gate.Environment (Environment)
+import Host.Programs (Ran, Run)
+import Lib.Command (Command, Commands, NoOutput, Output, Unfinished)
+import Lib.Unix (UserId)
+import Std.Array
+import Std.Bytes (Bytes)
+import Std.File (FileError)
+import Std.Int
+import Std.Map (Map)
+import Std.Process
+import Std.String
+import Std.Time
+
+String _marker = "__DESK_LOGIN_ENVIRONMENT__"
+
+/// The variables in what the shell printed, behind whatever its own files print.
+Option<Environment> parse(String output) {
+  output.splitOnce("${_marker}\0").map(((_, rest)) -> _variables(rest))
+}
+
+Environment _variables(String printed) {
+  Map.fromArray(
+    printed
+      .split("\0")
+      .filterMap((entry) -> {
+        pair = entry.splitOnce("=")
+        if pair.any(((name, _)) -> name != "") { pair } else { None }
+      })
+  )
+}
+
+/// The shell of whoever runs deskd.
+String shell[Go](Option<Environment> environment) {
+  told = match environment {
+    Some(known) -> known.get("SHELL"),
+    None -> Process.variable("SHELL")
+  }
+  told.getOr(_ofAccount().getOr("/bin/zsh"))
+}
+
+// By the list of accounts. A Mac has nobody in it.
+Option<String> _ofAccount[Go]() {
+  UserId(id) = Unix.effectiveUser()
+  Result<FileError, String> accounts = try(() -> File.read("/etc/passwd"))
+  accounts
+    .toOption()
+    .getOr("")
+    .lines()
+    .filterMap((line) -> match line.split(":") {
+      [_, _, number, _, _, _, program] if number == "${id}" && program != "" -> Some(program),
+      else -> None
+    })
+    .get(0)
+}
+
+/// None when the shell does not tell them.
+Option<Environment> read[Go, Async, Commands]() {
+  ran = Programs.run(Run(
+    ...Programs.usual,
+    // The shell begins with what deskd has, as a terminal's does.
+    environment = own(),
+    program = shell(None),
+    arguments = ["-l", "-i", "-c", "printf '%s\\0' ${_marker}; exec /usr/bin/env -0"],
+    patience = Time.seconds(15),
+    limit = 16 * 1024 * 1024
+  ))
+  if ran.failure == None { parse(ran.output) } else { None }
+}
+
+/// deskd's own variables.
+Environment own[Commands]() {
+  // By its path, since deskd's PATH need not have its folder. A build has it nowhere but in PATH.
+  asked = Commands.run(Command.of("/usr/bin/env", ["-0"]))
+  given = if asked.toOption() == None { Commands.run(Command.of("env", ["-0"])) } else { asked }
+  given
+    .toOption()
+    .fold(Empty.empty(), (_, ran) -> _variables(String.fromBytes(ran.output).getOr("")))
+}
+
+theVariablesStandBehindWhateverTheShellPrints[Test]() {
+  printed = "Welcome!\n${_marker}\0PATH=/bin\0EMPTY=\0=odd\0nothing\0A=b=c\nd\0"
+  Test.assertEqual(
+    Some(Map.fromArray([("PATH", "/bin"), ("EMPTY", ""), ("A", "b=c\nd")])),
+    parse(printed)
+  )
+  Test.assertEqual(None, parse("PATH=/bin\0"))
+}
+
+ourVariablesAreReadWhereverTheProgramForItIs[Test]() {
+  output = Output(status = 0, output = Bytes.fromString("A=b\0"), errors = Bytes.fromString(""))
+  missing = (String program) ->
+    Err(CommandUnfinished(CommandNotStarted(program, message = "not there")))
+  there = (String place) -> match own() {
+    Commands.run(command) ->
+      if command.program == place { Ok(output) } else { missing(command.program) }
+  }
+  Test.assertEqual(
+    [Map.fromArray([("A", "b")]), Map.fromArray([("A", "b")]), Empty.empty()],
+    ["/usr/bin/env", "env", "/elsewhere/env"].map(there)
+  )
+}

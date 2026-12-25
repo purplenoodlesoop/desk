@@ -1,0 +1,121 @@
+/// Files that come from other machines, and long texts that were pasted.
+
+import Ids
+import Refusal (Refusal)
+import Stamp
+import Std.Array
+import Std.Bytes (Bytes)
+import Std.File (FileError)
+import Std.Random (Random)
+import Std.String
+import Std.Time (Clock)
+
+/// The parts of a file, as they come. The first has its name.
+effect Sending {
+  part(String name, Bytes bytes)
+}
+
+type _Keeping = [Go, Random, Fail<FileError>, Fail<Refusal>]
+
+/// Keeps a file that is sent, under its own name in a folder of its own, so that two of one name never
+/// meet. Gives its path. One that is cut off on the way leaves nothing.
+String receive[Go, Random, Fail<FileError>, Fail<Refusal>, r](
+  String folder,
+  fn[Sending, Go, Random, Fail<FileError>, Fail<Refusal>, r]() send
+) {
+  none = _Begun(own = "", path = "", isWhole = False)
+  (path, _) = runState(none, () -> finally(_dropUnlessWhole, () -> {
+    match send() {
+      Sending.part(name, bytes) -> {
+        if _path() == "" { _begin(folder, name) }
+        File.appendPrivate(_path(), bytes)
+      }
+    }
+    if _path() == "" { fail(_nameless) }
+    State.update((begun) -> _Begun(...begun, isWhole = True))
+    _path()
+  }))
+  path
+}
+
+String _path[State<_Begun>]() {
+  State.get().path
+}
+
+type _Begun(String own, String path, Bool isWhole)
+
+Refusal _nameless = Invalid("A file starts with its name")
+
+_begin[_Keeping, State<_Begun>](String folder, String name) {
+  if name == "" { fail(_nameless) }
+  own = "${folder}/${_short()}"
+  File.createPrivateFolder(own)
+  State.update((begun) -> _Begun(...begun, own, path = "${own}/${plainName(name)}"))
+}
+
+_dropUnlessWhole[Go, State<_Begun>]() {
+  _Begun(own, path, isWhole) = State.get()
+  if own != "" && !isWhole {
+    _ = try(() -> File.remove(path))
+    _ = try(() -> File.remove(own))
+  }
+}
+
+/// The file's own name, and nothing else of what it was called: never a way out of its folder.
+String plainName(String name) {
+  parts = name.replace("\\", "/").split("/").filter((part) -> part != "")
+  last = parts.last().getOr("").replace("\0", "")
+  if last == "" || last == "." || last == ".." { "file" } else { last }
+}
+
+/// Keeps a text in a file, and gives its path.
+String keepPaste[Go, Clock, Random, Fail<FileError>](String folder, String text) {
+  File.createPrivateFolder(folder)
+  path = "${folder}/${_moment()}-${_short()}.txt"
+  File.writePrivate(path, Bytes.fromString(text))
+  path
+}
+
+String _short[Random]() {
+  Ids.uuid().slice(0, 8)
+}
+
+// `2026-12-19T22-00-00.000Z`
+String _moment[Clock]() {
+  Stamp.of(Clock.now()).replace(":", "-")
+}
+
+aFileKeepsItsOwnNameAndStaysInItsFolder[Test, Go]() {
+  Test.assertEqual("b.txt", plainName("a\\..\\b.txt"))
+  Test.assertEqual("passwd", plainName("../../etc/passwd"))
+  Test.assertEqual("file", plainName(".."))
+  Test.assertEqual("file", plainName("\0"))
+}
+
+aFileIsKeptAsItComesAndOneThatIsCutLeavesNothing[Test, Go]() {
+  Result<Refusal, ()> done = try(() -> mapError(_broken, () -> File.temporary((folder) -> {
+    with Random.runSeeded(1)
+    parts = [Bytes.fromArray([0, 255]), Bytes.fromArray([10])]
+    sent = (String name) -> receive(folder, () -> {
+      Sending.part(name, Empty.empty())
+      parts.forEach((bytes) -> Sending.part("", bytes))
+    })
+    path = sent("видео ролик.mp4")
+    Test.assertEqual(Bytes.fromArray([0, 255, 10]), File.readBytes(path))
+    Test.assertEqual("видео ролик.mp4", path.split("/").last().getOr(""))
+    Test.assertNotEqual(path, sent("видео ролик.mp4"))
+    before = File.list(folder)
+    cut = try(() -> receive(folder, () -> {
+      Sending.part("big.mp4", Bytes.fromArray([1]))
+      fail(NotNow("the connection went"))
+    }))
+    Test.assertEqual(Err(NotNow("the connection went")), cut)
+    Test.assertEqual(Err(_nameless), try(() -> sent("")))
+    Test.assertEqual(before, File.list(folder))
+  })))
+  Test.assertEqual(Ok(()), done)
+}
+
+Refusal _broken(FileError error) {
+  Broken(File.errorMessage(error))
+}

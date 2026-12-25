@@ -1,0 +1,330 @@
+/// All that deskd knows while it runs, and how its parts decide: one at a time, and each decision
+/// whole. A decision waits for nothing outside. What has to be done there it puts in a line, in its
+/// order, and `Engine.Doing` does it.
+
+import Agents.Registry (Known)
+import Border.Agents (AgentId, PermissionId)
+import Border.Claude (Model)
+import Border.Tab (TabId)
+import Desk.V1.Events as Events (Kind)
+import Desk.V1.Workspace as WireWorkspace (Activity, WorkspaceSnapshot)
+import Engine.Attention (Mark, Signals, View)
+import Engine.Shown
+import Events.Bus (Bus)
+import Gate.Environment (Environment)
+import Gate.SignIn (SignIn)
+import Journal (Journal)
+import Layout.Workspace (Project, Session, Tab, Workspace)
+import Lib.Sqlite
+import Refusal (Refusal)
+import State.Store (Store, Stored)
+import Status.Usage (Usage)
+import Std.Array
+import Std.Chan (Chan)
+import Std.Map (Map)
+import Std.Random (Random)
+import Std.Set (Set)
+import Std.Task
+import Std.Time (Clock, Duration, Instant)
+import Tabs.AgentTab (AgentTab)
+import Tabs.Asked as Asking (Answer, CallId)
+import Tabs.ClaudeTab (ClaudeTab, Defaults)
+import Tabs.ShellTab (ShellTab)
+
+/// What the host has settled before deskd starts.
+type Given(
+  /// The folder where deskd keeps what is its own.
+  String home,
+  /// The owner's.
+  String owner,
+  /// The path of the shell in shell tabs.
+  String shell,
+  /// All variables of sessions and shells, without any that the gate takes out.
+  Environment environment,
+  /// The model and the effort of Claude tabs without a choice.
+  Defaults defaults
+)
+
+type Desk(
+  Given given,
+  Stored stored,
+  Map<TabId, ClaudeTab> claudes,
+  Map<TabId, AgentTab> agentTabs,
+  Map<TabId, ShellTab> shells,
+  Array<Known> agents,
+  /// Models that were typed in, which Claude Code need not list.
+  Array<String> typed,
+  /// The agents' tabs whose conversations deskd keeps.
+  Set<TabId> kept,
+  Map<TabId, Signals> signals,
+  Map<TabId, Activity> activities,
+  /// Since when the sessions of programs have been idle.
+  Map<TabId, Instant> idleSince,
+  View view,
+  Usage usage,
+  SignIn signIn,
+  /// Stays when a later look does not tell it.
+  Option<String> plan,
+  /// The models that Claude Code listed last.
+  Option<Array<Model>> listed,
+  /// The reset of a limit that is waited for.
+  Option<Instant> reset,
+  /// The first account has been seen, and with it the limits are asked for.
+  Bool areLimitsAsked,
+  Bool isStopping,
+  /// The number of the session that each tab has outside now.
+  Map<TabId, Int> sessions,
+  /// Whoever waits for an answer of a tab.
+  Map<CallId, Caller> callers,
+  Int calls,
+  /// Whoever has the one thing in it decides.
+  Chan<()> turn,
+  Chan<Work> works,
+  /// Closed when the sign-in has been looked at, and when the agents have been looked for. A session
+  /// that is to start before that waits, and is not refused for deskd's own sake.
+  Chan<()> signInKnown,
+  Chan<()> agentsKnown,
+  /// Whoever has the one thing in it asks Claude Code for its models.
+  Chan<()> listing
+)
+
+/// Somebody who waits. The answer comes with the number of the last event.
+type Caller(TabId tab, Chan<(Result<Refusal, Answer>, Int)> answers)
+
+/// What is to be done outside. The outcome comes back as an input.
+type Work =
+  | ForClaude(TabId tab, ClaudeTab.Wish wish)
+  | ForAgent(TabId tab, AgentTab.Wish wish)
+  /// A judge only reads what it is given, and may do nothing itself.
+  | RefuseJudge(AgentId judge, PermissionId question)
+  /// Asks for the limits, after a while.
+  | AskLimits(Duration rest)
+  /// The limit resets after this long.
+  | AwaitReset(Duration rest, Instant reset)
+
+/// What a decision needs.
+type Deciding = [State<Desk>, Store, Bus, Journal, Clock, Random, Async]
+
+/// As the database has it. No tab has a session yet.
+Desk new[Async](Given given, Stored stored, Set<TabId> kept, Array<String> typed) {
+  (turn, listing) = (Chan.make(1), Chan.make(1))
+  turn.send(())
+  listing.send(())
+  Desk(
+    given,
+    stored,
+    claudes = Empty.empty(),
+    agentTabs = Empty.empty(),
+    shells = Empty.empty(),
+    agents = [],
+    typed,
+    kept,
+    signals = Empty.empty(),
+    activities = Empty.empty(),
+    idleSince = Empty.empty(),
+    view = Attention.nothing,
+    usage = Empty.empty(),
+    signIn = SignIn.unknown,
+    plan = None,
+    listed = None,
+    reset = None,
+    areLimitsAsked = False,
+    isStopping = False,
+    sessions = Empty.empty(),
+    callers = Empty.empty(),
+    calls = 0,
+    turn,
+    works = Chan.make(4096),
+    signInKnown = Chan.make(0),
+    agentsKnown = Chan.make(0),
+    listing
+  )
+}
+
+/// Decides something while nobody else does. It is not cut in the middle.
+a alone[State<Desk>, Async, r](a fn[State<Desk>, Async, r]() decide) {
+  turn = now().turn
+  Task.uncancelled(() -> {
+    with _ = using(() -> { _ = turn.receive() }, (_) -> turn.send(()))
+    decide()
+  })
+}
+
+/// All of it, as it is.
+Desk now[State<Desk>]() {
+  State.get()
+}
+
+/// Puts it in the line.
+do[State<Desk>, Async](Work work) {
+  now().works.send(work)
+}
+
+/// Runs what nobody waits for. When it fails, that is in the log.
+quietly[Journal, r](fn[Fail<Refusal>, Journal, r]() action) {
+  match try(action) {
+    Ok(_) -> (),
+    Err(why) -> Journal.write("background task failed: ${Refusal.errorMessage(why)}")
+  }
+}
+
+// What is stored, and the workspace
+
+/// Keeps what is stored, in the memory and in the database.
+save[State<Desk>, Store, Fail<Refusal>](Stored fn(Stored) change) {
+  stored = State.modify((Desk desk) -> {
+    stored = change(desk.stored)
+    (stored, Desk(...desk, stored))
+  })
+  orBroken(Store.save(stored))
+}
+
+/// The value, or that the database could not do it.
+a orBroken[Fail<Refusal>](Result<Sqlite.SqliteError, a> result) {
+  match result {
+    Ok(value) -> value,
+    Err(error) -> fail(Broken(Sqlite.errorMessage(error)))
+  }
+}
+
+Workspace workspace[State<Desk>]() {
+  now().stored.workspace
+}
+
+/// Changes the workspace, keeps it, and tells of it.
+change[State<Desk>, Store, Bus, Fail<Refusal>](Workspace fn[Fail<Refusal>](Workspace) change) {
+  _rearrange(change)
+  tellWorkspace()
+}
+
+_rearrange[State<Desk>, Store, Fail<Refusal>](Workspace fn[Fail<Refusal>](Workspace) change) {
+  next = change(workspace())
+  save((stored) -> Stored(...stored, workspace = next))
+}
+
+/// Changes a tab that may be gone. Nobody is told.
+changeTab[State<Desk>, Store, Journal](TabId id, Tab fn(Tab) change) {
+  if workspace().tab(id) != None {
+    quietly(() -> _rearrange((before) -> before.changeTab(id, change)))
+  }
+}
+
+/// The tab, which has to be there.
+Tab tab[State<Desk>, Fail<Refusal>](TabId id) {
+  workspace().tab(id).orFail(NotFound("tab"))
+}
+
+WorkspaceSnapshot snapshot[State<Desk>]() {
+  desk = now()
+  marks = desk.signals.map(Attention.mark)
+  Shown.workspace(
+    desk.stored.workspace,
+    Shown.Tabs(marks, activities = desk.activities, kept = desk.kept, agents = desk.agents)
+  )
+}
+
+tellWorkspace[State<Desk>, Bus]() {
+  Bus.publish(Events.Workspace(workspace = snapshot()))
+}
+
+// What a tab shows beside the workspace
+
+/// The tab does this now. Sessions that end because deskd does have not ended their turns, and
+/// a program that listens must not hear so.
+noteActivity[State<Desk>, Bus](TabId id, Activity activity) {
+  desk = now()
+  if !desk.isStopping && desk.activities.get(id).getOr(ActivityIdle) != activity {
+    State.update((one) -> Desk(...one, activities = one.activities.insert(id, activity)))
+    tellWorkspace()
+  }
+}
+
+/// Changes whether the tab needs the owner, and tells them when it does now.
+signal[State<Desk>, Bus](TabId id, Signals fn(Signals) change) {
+  (before, after) = State.modify((Desk desk) -> {
+    before = desk.signals.get(id).getOr(Attention.quiet)
+    after = change(before)
+    signals = if before == after { desk.signals } else { desk.signals.insert(id, after) }
+    ((before, after), Desk(...desk, signals))
+  })
+  if before != after {
+    tellWorkspace()
+    mark = after.mark()
+    isNews = Attention.isNews(before.mark(), mark, now().view)
+    match (workspace().tab(id), workspace().projectOf(id)) {
+      (Some(tab), Some(project)) if isNews -> _notify(tab, project, mark),
+      else -> ()
+    }
+  }
+}
+
+_notify[State<Desk>, Bus](Tab tab, Project project, Mark mark) {
+  TabId(tabId) = tab.id
+  who = match tab.kind {
+    Workspace.Agent(agent, ...) -> Shown.agentName(now().agents, agent),
+    else -> "Claude"
+  }
+  what = match mark {
+    NeedsYou(...) -> "needs you",
+    else -> "finished"
+  }
+  Bus.publish(KindNotify(notify = Events.Notify(
+    tabId,
+    title = Shown.name(tab),
+    body = "${who} ${what} in ${project.name}"
+  )))
+}
+
+/// The tab's own name is this now, which shows unless the owner gave it another.
+setName[State<Desk>, Store, Bus, Journal](TabId id, String name) {
+  if workspace().tab(id).any((tab) -> tab.name != name) {
+    changeTab(id, (tab) -> Tab(...tab, name))
+    tellWorkspace()
+  }
+}
+
+/// Keeps what a session is and runs on.
+keepSession[State<Desk>, Store, Bus, Journal](TabId id, Session session) {
+  before = workspace().tab(id).flatMap((tab) -> tab.session())
+  if !now().isStopping {
+    changeTab(id, (tab) -> Tab(
+      ...tab,
+      kind = match tab.kind {
+        Workspace.Claude(_) -> Workspace.Claude(session),
+        Workspace.Agent(agent, ...) -> Workspace.Agent(agent, session),
+        Workspace.Shell(command) -> Workspace.Shell(command)
+      }
+    ))
+    isAnother = session.id != None && before.any((one) -> one.id != session.id)
+    if isAnother { tellWorkspace() }
+  }
+}
+
+// Who waits for an answer
+
+/// A number for somebody who asks the tab, and where the answer comes.
+(CallId, Caller) enter[State<Desk>, Async](TabId tab) {
+  caller = Caller(tab, answers = Chan.make(1))
+  id = State.modify((Desk desk) -> {
+    id = CallId(desk.calls + 1)
+    (id, Desk(...desk, calls = desk.calls + 1, callers = desk.callers.insert(id, caller)))
+  })
+  (id, caller)
+}
+
+/// Nobody waits under this number any more.
+leave[State<Desk>](CallId id) {
+  State.update((desk) -> Desk(...desk, callers = desk.callers.remove(id)))
+}
+
+/// Gives the answer to whoever waits for it, if they still do.
+answer[State<Desk>, Bus, Async](CallId id, Result<Refusal, Answer> answer) {
+  now().callers.get(id).forEach((caller) -> caller.answers.send((answer, Bus.last())))
+  leave(id)
+}
+
+/// The tab is gone, and answers nobody any more.
+refuseAll[State<Desk>, Bus, Async](TabId tab) {
+  waiting = now().callers.toArray().filter(((_, caller)) -> caller.tab == tab)
+  waiting.forEach(((id, _)) -> answer(id, Err(NotFound("tab"))))
+}

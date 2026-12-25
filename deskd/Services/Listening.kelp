@@ -1,0 +1,38 @@
+/// The address on which other machines reach deskd.
+
+import Host.Given (Island)
+import Journal (Journal)
+import Lib.Ip
+import Lib.Rpc (RpcError)
+import Lib.Rpc.Server (Limits, Listen, Route)
+import Std.Array
+import Std.Set
+import Std.String
+import Std.Task
+import Std.Time (Clock)
+
+/// Serves there for ever, the machines that deskd knows alone. The address may not be there yet when
+/// deskd starts, since the network comes up after it, so it is tried until it is.
+b listen[Go, Async, Clock, Journal, r](
+  Island island,
+  String protocol,
+  Limits limits,
+  Array<Route<[Clock, Journal, r]>> routes
+) {
+  address = island.endpoint.show()
+  known = Limits(...limits, admits = (caller) -> Given.admits(island, caller))
+  Result<RpcError, b> served = try(() -> {
+    with _ = Server.serve(Plain(island.endpoint), known, routes)
+    names = String.join(island.peers.toArray().map(Ip.format), ", ")
+    Journal.write("deskd also listening on ${address} (${protocol}) for ${names}")
+    Task.forever()
+  })
+  match served {
+    Ok(never) -> never,
+    Err(error) -> {
+      Journal.write("deskd could not listen on ${address} yet: ${error.message}")
+      Clock.sleep(Time.seconds(15))
+      listen(island, protocol, limits, routes)
+    }
+  }
+}

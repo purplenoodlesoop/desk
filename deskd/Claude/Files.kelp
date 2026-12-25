@@ -1,0 +1,307 @@
+/// `Border.Conversations` over the files of Claude Code: one for each conversation, in a folder for each
+/// project.
+
+import Border.Claude (ConversationId)
+import Border.Conversations (Conversations, Kept, Listed, Unreadable)
+import Claude.Fork (Copy, NoFork)
+import Claude.Listing (Ends)
+import Claude.Rows
+import Claude.Spoken
+import Conversation.Fields
+import Ids
+import Lib.Command (Command, CommandError, Commands, Variables)
+import Std.Array (Descending)
+import Std.Bits (Bits)
+import Std.Bytes (Bytes)
+import Std.Char
+import Std.File (FileError)
+import Std.Int
+import Std.Json (Json)
+import Std.Map (Map)
+import Std.Process
+import Std.Random (Random)
+import Std.String
+import Std.Task
+import Std.Time (Clock, Instant)
+
+type _Reading = [Go, Async, Commands]
+
+/// `claude` is the folder that Claude Code keeps its things in, `~/.claude` or what `CLAUDE_CONFIG_DIR`
+/// says.
+a run[Go, Async, Commands, Clock, Random, r](
+  String claude,
+  a fn[Conversations, Go, Async, Commands, Clock, Random, r]() action
+) {
+  projects = "${claude}/projects"
+  match action() {
+    Conversations.list(folder) -> try(() -> _list(projects, folder)),
+    Conversations.find(folder, id) -> try(() ->
+      _place(projects, folder, id).flatMap((path) -> _listed(path, id).map((one) -> one.listed))
+    ),
+    Conversations.messages(folder, id) -> try(() -> match _place(projects, folder, id) {
+      Some(path) -> Spoken.messages(Rows.read(_read(path))),
+      None -> []
+    }),
+    Conversations.fork(folder, id, upTo, title) ->
+      try(() -> _fork(projects, folder, id, upTo, title))
+  }
+}
+
+// Where they are
+
+/// The name of a project's folder: its path with a `-` for all but letters and digits. A long one ends in
+/// a number that is made of the whole path.
+String projectName(String path) {
+  units = path.toArray().filter((one) -> !_isAccent(one)).flatMap(_units)
+  name = String.fromArray(units.map((unit) -> match Char.fromInt(unit) {
+    Some(one) if one <= 'z' && (one.isLetter() || one.isDigit()) -> one,
+    else -> '-'
+  }))
+  if name.length() <= 200 {
+    name
+  } else {
+    // As JavaScript counts, with 32 bits.
+    sum = units.fold(0, (before, unit) -> _wrapped(before * 31 + unit))
+    "${name.slice(0, 200)}-${_inBase36(sum.abs())}"
+  }
+}
+
+/// The one folder for all projects that the owner may name with `CLAUDE_CODE_PROJECT_DIR_NAME`. Claude
+/// Code asks for it only where `CLAUDE_CONFIG_DIR` gives its own folder too, and does not take every
+/// name.
+Option<String> sharedFolder(Option<String> home, Option<String> given) {
+  name = given.getOr("")
+  plain = name.replace("_", "")
+  device =
+    ["con", "prn", "aux", "nul"].contains(name.toLower()) ||
+    name.length() == 4 &&
+      ["com", "lpt"].contains(name.toLower().slice(0, 3)) &&
+      Int.parse(name.slice(3, 4)) != None
+  isName = name != "" && name.length() <= 64 && projectName(plain) == plain && !device
+  if home.getOr("") != "" && isName { Some(name) } else { None }
+}
+
+String _folderOf[Go](String place) {
+  sharedFolder(
+    Process.variable("CLAUDE_CONFIG_DIR"),
+    Process.variable("CLAUDE_CODE_PROJECT_DIR_NAME")
+  ).getOr(projectName(place))
+}
+
+// A mark over the letter before it. Claude Code takes both as one letter, which a Mac may keep as two.
+Bool _isAccent(Char one) {
+  one >= '̀' && one <= 'ͯ'
+}
+
+// The numbers by which JavaScript keeps the character.
+Array<Int> _units(Char one) {
+  number = Int.fromChar(one)
+  if number < 0x10000 {
+    [number]
+  } else {
+    [0xD800 + (number - 0x10000) / 0x400, 0xDC00 + (number - 0x10000) % 0x400]
+  }
+}
+
+Int _wrapped(Int number) {
+  low = number.and(0xFFFFFFFF)
+  if low >= 0x80000000 { low - 0x100000000 } else { low }
+}
+
+String _inBase36(Int number) {
+  digits = "0123456789abcdefghijklmnopqrstuvwxyz"
+  last = digits.slice(number % 36, number % 36 + 1)
+  if number < 36 { last } else { _inBase36(number / 36) ++ last }
+}
+
+String _resolved[Go](String folder) {
+  try(() -> File.resolved(folder)).toOption().getOr(folder)
+}
+
+Array<String> _names[Go](String folder) {
+  try(() -> File.list(folder)).toOption().getOr([])
+}
+
+// The other places of the repository that the folder is of.
+Array<String> _worktrees[_Reading](String folder) {
+  arguments =
+    ["-c", "core.hooksPath=/dev/null", "-c", "core.fsmonitor=", "worktree", "list", "--porcelain"]
+  command = Command(
+    ...Command.of("git", arguments),
+    variables = Besides(Map.fromArray([("GIT_REFERENCE_BACKEND", "files")])),
+    folder = Some(folder)
+  )
+  Result<CommandError, Bytes> said = Task.timeout(Time.seconds(5), () ->
+    try(() -> command.outputOf())
+  ).getOr(Ok(Bytes.fromArray([])))
+  text = said.toOption().flatMap(String.fromBytes).getOr("")
+  text.split("\n").filterMap((line) -> line.stripPrefix("worktree "))
+}
+
+// The file of a conversation, in the folder of the project or of another worktree.
+Option<String> _place[_Reading](String projects, String folder, ConversationId id) {
+  ConversationId(name) = id
+  own = _resolved(folder)
+  fileIn = (String place) -> {
+    path = "${projects}/${_folderOf(place)}/${name}.jsonl"
+    info = try(() -> File.info(path)).toOption().flatMap((found) -> found)
+    if info.any((found) -> !found.isFolder && found.size > 0) { Some(path) } else { None }
+  }
+  if !Ids.isUuid(name.toLower()) {
+    None
+  } else {
+    match fileIn(own) {
+      Some(path) -> Some(path),
+      None -> _worktrees(own).filter((other) -> other != own).filterMap(fileIn).get(0)
+    }
+  }
+}
+
+a _troubled[Fail<Unreadable>, r](a fn[Fail<FileError>, r]() action) {
+  mapError((error) -> FileTrouble(why = error.errorMessage()), action)
+}
+
+Bytes _read[Go, Fail<Unreadable>](String path) {
+  _troubled(() -> File.readBytes(path))
+}
+
+// The list
+
+type _Found(Listed listed, Ends ends)
+
+Array<Listed> _list[_Reading](String projects, String folder) {
+  own = _resolved(folder)
+  worktrees = _worktrees(own)
+  places = if worktrees.length() <= 1 { [own] } else { [own] ++ worktrees }
+  folders = Map.fromArray(places.reverse().map((place) -> (_folderOf(place), place)))
+  found = folders
+    .toArray()
+    .flatMap(((name, place)) -> {
+      files = _names("${projects}/${name}").filterMap((file) -> file.stripSuffix(".jsonl"))
+      ids = files.filter((id) -> Ids.isUuid(id.toLower()))
+      Task.all(ids, 16, (id) -> _shown("${projects}/${name}", id, place, worktrees)).filterMap(
+        (one) -> one
+      )
+    })
+  // One that stands in two places counts where it is newer.
+  newest = found.sort((one) -> one.changedAt)
+  Map.fromArray(newest.map((one) -> (one.id, one)))
+    .values()
+    .sort((one) -> {
+      ConversationId(id) = one.id
+      (Descending(one.changedAt), Descending(id))
+    })
+}
+
+// None when it is not for the list of this place.
+Option<Listed> _shown[Go](String folder, String id, String place, Array<String> worktrees) {
+  _listed("${folder}/${id}.jsonl", ConversationId(id)).flatMap((one) ->
+    if _isHidden(folder, one) || _isOfAnother(one, place, worktrees) {
+      None
+    } else {
+      Some(one.listed)
+    }
+  )
+}
+
+Option<_Found> _listed[Go](String path, ConversationId id) {
+  read = try(() -> {
+    info = File.info(path)
+    info.flatMap((found) ->
+      if found.isFolder || found.size == 0 {
+        None
+      } else {
+        tailAt = (found.size - Listing.part).max(0)
+        Some((
+          _text(File.readPart(path, 0, Listing.part)),
+          _text(File.readPart(path, tailAt, Listing.part)),
+          found.modified
+        ))
+      }
+    )
+  })
+  read
+    .toOption()
+    .flatMap((found) -> found)
+    .flatMap(((head, tail, changedAt)) -> {
+      ends = Ends(head, tail)
+      own = _titleBeside(path)
+      Listing.title(ends, own).map((title) -> _Found(listed = Listed(id, title, changedAt), ends))
+    })
+}
+
+// A part of a file may begin or end in the middle of a character. The lines there are not whole either.
+String _text(Bytes bytes) {
+  match String.fromBytes(bytes) {
+    Some(text) -> text,
+    None -> {
+      all = bytes.toArray()
+      first = all.findIndex((byte) -> byte == 10).getOr(0)
+      last = all.length() - all.reverse().findIndex((byte) -> byte == 10).getOr(0)
+      String.fromBytes(bytes.slice(first, last)).getOr("")
+    }
+  }
+}
+
+// A title that the owner gave is kept in a file beside the conversation too.
+Option<String> _titleBeside[Go](String path) {
+  folder = path.stripSuffix(".jsonl").getOr(path)
+  text = try(() -> File.read("${folder}/custom-title.json")).toOption()
+  text.flatMap(Rows.object).flatMap((json) -> Fields.text(json, "customTitle")).map(Listing.clean)
+}
+
+// It goes on in another one, which is there.
+Bool _isHidden[Go](String folder, _Found found) {
+  Listing.goesOnIn(found.ends).any((next) -> {
+    text = try(() -> _text(File.readBytes("${folder}/${next}.jsonl"))).toOption()
+    text.any((all) -> all.contains("\"parentUuid\":"))
+  })
+}
+
+// Two paths may give one name. The conversation is of the one that it says.
+Bool _isOfAnother[Go](_Found found, String place, Array<String> worktrees) {
+  Listing.folder(found.ends).any((folder) -> {
+    isInside =
+      worktrees.length() > 1 &&
+      ([place] ++ worktrees).any((one) ->
+        folder.toLower() == one.toLower() || folder.toLower().startsWith(one.toLower() ++ "/")
+      )
+    isOther = (String path) ->
+      projectName(path).toLower() == projectName(place).toLower() &&
+      path.toLower() != place.toLower()
+    real = try(() -> File.resolved(folder)).toOption()
+    !isInside && isOther(folder) && real.any(isOther)
+  })
+}
+
+// The copy
+
+ConversationId _fork[_Reading, Clock, Random, Fail<Unreadable>](
+  String projects,
+  String folder,
+  ConversationId id,
+  String upTo,
+  Option<String> title
+) {
+  ConversationId(from) = id
+  path = _place(projects, folder, id).orFail(NoConversation(id))
+  file = Rows.read(_read(path))
+  to = Ids.uuid()
+  named = match title.map(String.trim) {
+    Some(text) if text != "" -> text,
+    else -> "${_listed(path, id).fold("Forked session", (_, one) -> one.listed.title)} (fork)"
+  }
+  copy = Copy(from, to, upTo, title = named, now = Clock.now())
+  rows = mapError(
+    (error) -> match error {
+      NothingSaid -> FileTrouble(why = "Session ${from} has no messages to fork"),
+      NoSuchMessage -> NoMessage(uuid = upTo)
+    },
+    () -> Fork.rows(file, copy)
+  )
+  text = String.join(rows.map((row) -> Json.encode(row) ++ "\n"), "")
+  parts = path.split("/")
+  place = String.join(parts.slice(0, parts.length() - 1), "/")
+  _troubled(() -> File.writePrivate("${place}/${to}.jsonl", Bytes.fromString(text)))
+  ConversationId(to)
+}

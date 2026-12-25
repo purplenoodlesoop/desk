@@ -1,0 +1,52 @@
+/// Finds words in what the owner and Claude have said, never in what tools or subagents did.
+
+import Std.Time
+import Border.Tab (TabId)
+import Desk.V1.Claude as Wire (Content, Item, SearchHit)
+import Std.Array (Descending)
+import Std.String
+
+/// The newest first, and a few of each tab, so that one long conversation leaves room for others.
+Array<SearchHit> find(String query, Array<(TabId, Array<Item>)> conversations) {
+  wanted = query.trim().toLower()
+  if wanted == "" {
+    []
+  } else {
+    hits = conversations.flatMap(((tab, items)) ->
+      items.filterMap((item) -> _hit(tab, item, wanted)).reverse().slice(0, 5)
+    )
+    hits.sort((hit) -> Descending(hit.at.map(Time.toUnix).getOr(0))).slice(0, 24)
+  }
+}
+
+Option<SearchHit> _hit(TabId tab, Item item, String wanted) {
+  spoken = match item.content {
+    Some(UserText(userText = text)) -> Some((text, True)),
+    Some(AssistantText(assistantText = text)) -> Some((text, False)),
+    else -> None
+  }
+  match spoken {
+    Some((text, isOwner)) if item.parentToolUseId == "" -> text
+      .toLower()
+      .splitOnce(wanted)
+      .map(((before, _)) -> {
+        TabId(tabId) = tab
+        SearchHit(
+          tabId,
+          itemId = item.id,
+          snippet = snippet(text, before.length(), wanted.length()),
+          at = item.at,
+          owner = isOwner
+        )
+      }),
+    else -> None
+  }
+}
+
+/// The words around so many characters of the text, on one line, with a mark where it is cut.
+String snippet(String text, Int at, Int length) {
+  start = Ord.max(0, at - 60)
+  end = Ord.min(text.length(), at + length + 60)
+  line = String.join(text.slice(start, end).words(), " ")
+  "${if start > 0 { "…" } else { "" }}${line}${if end < text.length() { "…" } else { "" }}"
+}

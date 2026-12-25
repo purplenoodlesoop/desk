@@ -1,0 +1,76 @@
+/// The last events, numbered, so that whoever was away for a while hears what they missed. Numbers go
+/// up also over a restart, since the app drops an event that is not above the last that it has.
+
+import Conversation.Counts
+import Desk.V1.Events as Wire (Event, Kind)
+import Std.Bytes
+import Std.SortedMap (SortedMap)
+import Std.String
+import Std.Time (Instant)
+
+type Limits(Int events, Int bytes)
+
+opaque type Ring(SortedMap<Int, Event> events, Int bytes, Int last, Limits limits)
+
+/// 20,000 events, or 32 MiB.
+Limits usual = Limits(events = 20_000, bytes = 32 * 1024 * 1024)
+
+/// A deskd that starts now begins above all numbers of the one before.
+Int start(Instant now) {
+  Time.toNanoseconds(Time.fromUnix(0).elapsed(now)) / 1_000_000 * 1000
+}
+
+Ring new(Int start, Limits limits) {
+  Ring(events = Empty.empty(), bytes = 0, last = start, limits)
+}
+
+/// The number of the last event.
+Int last(Ring ring) {
+  ring.last
+}
+
+Int _sizeOf(Option<Kind> kind) {
+  match kind {
+    Some(KindShellOutput(shellOutput = output)) -> output.data.length() + 64,
+    Some(KindTextDelta(textDelta = delta)) -> delta.text.length() * 2 + 64,
+    else -> 1024
+  }
+}
+
+Ring publish(Ring ring, Kind kind) {
+  number = ring.last + 1
+  event = Event(sequence = Counts.large(number), kind = Some(kind))
+  Ring(
+    ...ring,
+    events = ring.events.insert(number, event),
+    bytes = ring.bytes + _sizeOf(event.kind),
+    last = number
+  )._evicted()
+}
+
+Ring _evicted(Ring ring) {
+  count = ring.events.length()
+  isFull = count > ring.limits.events || (ring.bytes > ring.limits.bytes && count > 1)
+  match ring.events.first() {
+    Some((number, event)) if isFull -> Ring(
+      ...ring,
+      events = ring.events.remove(number),
+      bytes = ring.bytes - _sizeOf(event.kind)
+    )._evicted(),
+    else -> ring
+  }
+}
+
+/// What comes after the event with this number, and the number up to which that is. Whoever missed
+/// some, or has numbers of another deskd, is told to read everything again.
+(Array<Event>, Int) after(Ring ring, Int number) {
+  oldest = ring.events.first().map(((first, _)) -> first).getOr(ring.last + 1)
+  isLost = number > ring.last || number + 1 < oldest
+  if isLost {
+    resync =
+      Event(sequence = Counts.large(ring.last), kind = Some(KindResync(resync = Wire.Resync)))
+    ([resync], ring.last)
+  } else {
+    (ring.events.slice(number + 1, ring.last + 1).values(), ring.last)
+  }
+}

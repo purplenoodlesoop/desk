@@ -1,0 +1,124 @@
+/// Does what agents' tabs want done outside.
+
+import Agents.Judge as Judging (Judges)
+import Agents.Starting
+import Border.Agents (AgentError, AgentId, Agents, Part)
+import Border.Claude (Picture)
+import Border.Tab (TabId)
+import Conversation.Queue (Attachment)
+import Engine.AgentTabs
+import Engine.Desk (Deciding, Desk)
+import Engine.ForClaude
+import Engine.Order (Doing, Order)
+import Host.Machine (Machine)
+import Host.Pictures (Pictures)
+import Journal (Journal)
+import Std.Array
+import Std.Chan
+import Std.Map
+import Std.Time (Clock)
+import Tabs.AgentTab (Input, Outcome, Wish)
+import Tabs.Asked as Asking
+
+_tell[Deciding](TabId id, Input input) {
+  Desk.alone(() -> AgentTabs.step(id, input))
+}
+
+/// The outcome comes back to the tab.
+perform[Doing](TabId id, Wish wish) {
+  tell = (Input input) -> _tell(id, input)
+  number = Order.number(id)
+  of = (Outcome outcome) -> tell(Of(number, outcome))
+  match wish {
+    Prepare -> Order.start(() -> {
+      _ = Desk.now().agentsKnown.receive()
+      tell(ReadyTo(environment = Machine.forAgents()))
+    }),
+    AgentTab.Begin(number = new, plan) -> {
+      Order.numberIs(id, new)
+      Order.inLine(id, () -> {
+        begun = try(() -> Starting.begin(plan))
+        begun
+          .toOption()
+          .forEach((one) -> State.update((order) ->
+            Order.Order(...order, agents = order.agents.insert(id, one.agent))
+          ))
+        tell(Of(number = new, outcome = Begins(begun)))
+      })
+    },
+    Prompt(session, instructions, text, images) -> Order.start(() -> {
+      parts = _parts(instructions, text, images)
+      of(TurnIsOver(_withAgent(id, (agent) -> Agents.prompt(agent, session, parts))))
+    }),
+    EndTurn(call, session) -> Order.start(() ->
+      of(TurnIsEnding(call, result = _withAgent(id, (agent) -> Agents.cancel(agent, session))))
+    ),
+    Choose(session, choice, value) -> Order.start(() ->
+      of(IsChosen(_withAgent(id, (agent) -> Agents.choose(agent, session, choice, value))))
+    ),
+    Reply(question, answer) -> Order.start(() ->
+      match _withAgent(id, (agent) -> Agents.answer(agent, question, answer)) {
+        Ok(_) -> (),
+        Err(error) -> _note(id, "answer failed: ${error.errorMessage()}")
+      }
+    ),
+    AgentTab.Judge(question, agent, action) ->
+      Order.start(() -> of(IsJudged(question, verdict = Judges.decide(agent, action)))),
+    AgentTab.Look -> Order.start(() -> _look(id, number)),
+    AgentTab.End(processes) -> processes.forEach((process) -> Machine.end(process)),
+    // One that is still starting ends at once too.
+    AgentTab.Stop -> {
+      names = [
+        AgentId("${Asking.tabName(id)} ${number}"),
+        AgentId("${Asking.tabName(id)} ${number} again")
+      ]
+      Order.start(() -> names.forEach((agent) -> Agents.stop(agent)))
+      Order.inLine(id, () -> names.forEach((agent) -> Agents.stop(agent)))
+    },
+    After(rest, input) -> Order.start(() -> {
+      Clock.sleep(rest)
+      tell(input)
+    }),
+    // `Engine.AgentTabs` has done these.
+    Tell(_) | Keep(_) -> ()
+  }
+}
+
+_note[Journal](TabId id, String what) {
+  Journal.write("agent tab ${Asking.tabName(id)}: ${what}")
+}
+
+Result<AgentError, a> _withAgent[Agents, State<Order>](
+  TabId id,
+  Result<AgentError, a> fn[Agents](AgentId) ask
+) {
+  match State.get().agents.get(id) {
+    Some(agent) -> ask(agent),
+    None -> Err(AgentGone(why = "the agent is not here"))
+  }
+}
+
+// An agent takes no instructions of its own: they lead the first message of a session.
+Array<Part> _parts[Pictures](Option<String> instructions, String text, Array<Attachment> images) {
+  first = instructions.map((given) ->
+    PartText("Instructions for this whole session, from the program that opened it:\n\n${given}")
+  )
+  shown = images.map((image) -> {
+    Picture(mediaType, bytes) = ForClaude.picture(image)
+    PartImage(mediaType, bytes)
+  })
+  first.fold([], (_, part) -> [part]) ++ shown ++ (if text == "" { [] } else { [PartText(text)] })
+}
+
+// The commands that run under the agent, as long as it is there.
+_look[Doing](TabId id, Int number) {
+  Clock.sleep(Time.seconds(2))
+  match Machine.processes() {
+    Ok(processes) -> _tell(id, Of(number, outcome = ProcessesAre(processes))),
+    Err(why) -> {
+      _note(id, "commands not read: ${why}")
+      isThere = Desk.now().agentTabs.get(id).any((tab) -> tab.isOpen())
+      if isThere && Order.number(id) == number { _look(id, number) }
+    }
+  }
+}

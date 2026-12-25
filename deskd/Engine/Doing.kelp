@@ -1,0 +1,34 @@
+/// Does outside what the decisions want done, and tells them the outcome.
+
+import Engine.Claudes
+import Engine.Desk (Deciding, Desk, Work)
+import Border.Agents (Agents)
+import Engine.ForAgent
+import Engine.ForClaude
+import Engine.Order (Doing, Order, Outside)
+import Std.Chan
+import Std.Task
+import Std.Time (Clock)
+
+/// Does all that is in the line, until its task ends.
+all[Deciding, Outside]() {
+  Order none = Empty.empty()
+  _ = runState(none, () -> Task.scope(() -> Desk.now().works.forEach(_begin)))
+}
+
+_begin[Doing](Work work) {
+  match work {
+    ForClaude(tab, wish) -> ForClaude.perform(tab, wish),
+    ForAgent(tab, wish) -> ForAgent.perform(tab, wish),
+    RefuseJudge(judge, question) ->
+      Order.start(() -> { _ = Agents.answer(judge, question, Agents.NotChosen) }),
+    AskLimits(rest) -> Order.start(() -> {
+      Clock.sleep(rest)
+      ForClaude.askLimits()
+    }),
+    AwaitReset(rest, reset) -> Order.start(() -> {
+      Clock.sleep(rest)
+      Desk.alone(() -> Claudes.hasReset(reset))
+    })
+  }
+}

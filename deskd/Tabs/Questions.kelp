@@ -1,0 +1,103 @@
+/// The questions of a session that wait for the owner: whether a tool may run, what Claude wants to
+/// know, and whether its plan is good.
+
+import Border.Claude (Question, QuestionId)
+import Conversation.Describe
+import Conversation.Fields
+import Desk.V1.Claude as Wire (Content)
+import Std.Array
+import Std.Json (Json, JsonError)
+import Std.Map (Map)
+
+type _Option(String label, Option<String> description)
+
+type _Asked(
+  String question,
+  Option<String> header,
+  Option<Bool> multiSelect,
+  Option<Array<_Option>> options
+)
+
+type _Questions(Array<_Asked> questions)
+
+/// The question as the conversation shows it.
+Content shown(Question question) {
+  QuestionId(requestId) = question.id
+  match question.tool {
+    "AskUserQuestion" -> ContentQuestion(question = Wire.QuestionRequest(
+      requestId,
+      questions = _questions(question.input),
+      answered = False,
+      answers = Empty.empty()
+    )),
+    "ExitPlanMode" -> Plan(plan = Wire.PlanRequest(
+      requestId,
+      plan = Fields.text(question.input, "plan").getOr(""),
+      answered = False,
+      approved = False
+    )),
+    else tool -> Permission(permission = Wire.PermissionRequest(
+      requestId,
+      toolName = tool,
+      inputJson = Fields.pretty(question.input),
+      summary = question.title.getOr(Describe.summary(question.input)),
+      answered = False,
+      allowed = False
+    ))
+  }
+}
+
+Array<Wire.Question> _questions(Json input) {
+  Result<JsonError, _Questions> read = try(() -> Json.decode(Json.encode(input)))
+  read
+    .toOption()
+    .fold([], (_, asked) -> asked.questions)
+    .map((asked) -> Wire.Question(
+      header = asked.header.getOr(""),
+      question = asked.question,
+      options = asked.options
+        .getOr([])
+        .map((option) ->
+          Wire.QuestionOption(label = option.label, description = option.description.getOr(""))
+        ),
+      multiSelect = asked.multiSelect.getOr(False)
+    ))
+}
+
+/// The same with its answer, None when it is no question.
+Option<Content> answered(Content content, Bool isAllowed, Map<String, String> answers) {
+  match content {
+    Permission(permission) -> Some(Permission(
+      permission = Wire.PermissionRequest(...permission, answered = True, allowed = isAllowed)
+    )),
+    ContentQuestion(question) ->
+      Some(ContentQuestion(question = Wire.QuestionRequest(...question, answered = True, answers))),
+    Plan(plan) ->
+      Some(Plan(plan = Wire.PlanRequest(...plan, answered = True, approved = isAllowed))),
+    else -> None
+  }
+}
+
+/// What Claude is told when there is nobody who could answer.
+String nobodyHere(String tool) {
+  match tool {
+    "AskUserQuestion" ->
+      "Nobody watches this session to answer. Decide it yourself, or put it to the owner the way " ++
+      "your instructions say.",
+    "ExitPlanMode" ->
+      "Nobody watches this session to approve a plan. Carry on by your instructions.",
+    else ->
+      "This did not run: Claude Code asks before it even with permissions bypassed, and " ++
+      "nobody watches this session to answer. Do it another way, for instance by naming the exact " ++
+      "files instead of a pattern or a variable, or leave it out."
+  }
+}
+
+/// The input of a question to the owner, with what was chosen.
+Json with(Json input, Map<String, String> answers) {
+  match input {
+    JsonObject(fields) ->
+      JsonObject(fields.insert("answers", JsonObject(answers.map((answer) -> JsonString(answer))))),
+    else -> input
+  }
+}

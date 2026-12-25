@@ -1,0 +1,148 @@
+// Conversations in a folder of the test's own.
+
+import Border.Claude (ConversationId)
+import Border.Conversations (Conversations, Kept, Listed, Unreadable)
+import Border.Message (Block, Message)
+import Claude.Files
+import Lib.Command (Commands, NoOutput, Output)
+import Lib.Unix
+import Std.Bytes (Bytes)
+import Std.File (FileError)
+import Std.Random (Random)
+import Std.String
+import Std.Time (Clock)
+
+type Trying = [Conversations, Go, Async, Commands, Clock, Random, Fail<FileError>]
+
+ConversationId _id = ConversationId("00000000-0000-4000-8000-000000000001")
+
+String _row(String kind, String uuid, String before, String text) {
+  previous = if before == "" { "null" } else { "\"${before}\"" }
+  "{\"type\":\"${kind}\",\"uuid\":\"${uuid}\",\"parentUuid\":${previous}," ++
+    "\"timestamp\":\"2026-12-01T10:00:00.000Z\",\"message\":{\"role\":\"${kind}\"," ++
+    "\"content\":[{\"type\":\"text\",\"text\":\"${text}\"}]}}\n"
+}
+
+String _said =
+  _row("user", "a", "", "Hello") ++
+  _row("assistant", "b", "a", "Hi") ++
+  _row("user", "c", "b", "More") ++
+  _row("assistant", "d", "c", "Done")
+
+// The action gets the folder of Claude Code and that of a project, whose repository has these other places.
+_trying[Test, Go, Async](Array<String> others, fn[Trying, Test]((String, String)) action) {
+  tried = try(() -> {
+    with folder = File.temporary()
+    home = "${File.resolved(folder)}/claude"
+    project = "${File.resolved(folder)}/my project"
+    File.createFolder(project)
+    listing = String.join(([project] ++ others).map((path) -> "worktree ${path}\nHEAD 1\n"), "\n")
+    match Random.runSeeded(1, () ->
+      Time.runClock(() -> Files.run(home, () -> action((home, project))))
+    ) {
+      Commands.run(_) ->
+        Ok(Output(status = 0, output = Bytes.fromString(listing), errors = Bytes.fromString("")))
+    }
+  })
+  Test.assertEqual(Ok(()), tried)
+}
+
+String _keep[Go, Fail<FileError>](String home, String project, String text) {
+  folder = "${home}/projects/${Files.projectName(project)}"
+  File.createFolder(folder)
+  path = "${folder}/00000000-0000-4000-8000-000000000001.jsonl"
+  File.write(path, text)
+  path
+}
+
+Array<String> _texts(Result<Unreadable, Array<Kept>> read) {
+  read
+    .toOption()
+    .getOr([])
+    .map((kept) -> match kept.message {
+      FromUser(prompt) -> "user ${prompt.blocks}",
+      FromClaude(reply) -> "claude ${reply.blocks}"
+    })
+}
+
+aConversationIsReadAndFound[Test, Go, Async]() {
+  with (home, project) = _trying([])
+  _ = _keep(home, project, _said)
+  Test.assertEqual(
+    [
+      "user ${[Text("Hello")]}",
+      "claude ${[Text("Hi")]}",
+      "user ${[Text("More")]}",
+      "claude ${[Text("Done")]}"
+    ],
+    _texts(Conversations.messages(project, _id))
+  )
+  Test.assertEqual(
+    Ok(Some("Hello")),
+    Conversations.find(project, _id).map((found) -> found.map((one) -> one.title))
+  )
+  other = ConversationId("00000000-0000-4000-8000-000000000002")
+  Test.assertEqual(Ok(None), Conversations.find(project, other))
+  Test.assertEqual(Ok([]), Conversations.messages(project, other))
+  // A name that is no name of a conversation is not looked for.
+  Test.assertEqual(Ok(None), Conversations.find(project, ConversationId("../x")))
+  Test.assertEqual(Ok([]), Conversations.list("/no/such"))
+}
+
+goingBackLeavesTheOriginalAsItIs[Test, Go, Async]() {
+  with (home, project) = _trying([])
+  path = _keep(home, project, _said)
+  match Conversations.fork(project, _id, "b", Some("Hello")) {
+    Err(why) -> unreachable("${why}"),
+    Ok(copy) -> {
+      Test.assert(copy != _id)
+      Test.assertEqual(
+        ["user ${[Text("Hello")]}", "claude ${[Text("Hi")]}"],
+        _texts(Conversations.messages(project, copy))
+      )
+      ConversationId(name) = copy
+      made = "${home}/projects/${Files.projectName(project)}/${name}.jsonl"
+      Test.assertEqual(Unix.private, Unix.mode(made))
+      Test.assertEqual(
+        Ok(Some("Hello")),
+        Conversations.find(project, copy).map((found) -> found.map((one) -> one.title))
+      )
+    }
+  }
+  Test.assertEqual(_said, File.read(path))
+  Test.assertEqual(Err(NoMessage(uuid = "x")), Conversations.fork(project, _id, "x", None))
+  none = ConversationId("00000000-0000-4000-8000-000000000002")
+  Test.assertEqual(Err(NoConversation(id = none)), Conversations.fork(project, none, "b", None))
+}
+
+aConversationOfAnotherWorktreeIsFoundToo[Test, Go, Async]() {
+  with (home, project) = _trying(["/elsewhere/tree"])
+  _ = _keep(home, "/elsewhere/tree", _said)
+  Test.assertEqual(4, _texts(Conversations.messages(project, _id)).length())
+  Test.assertEqual(
+    Ok(["Hello"]),
+    Conversations.list(project).map((all) -> all.map((one) -> one.title))
+  )
+}
+
+// Found by the Agent SDK under these names.
+aProjectIsCalledByItsPath[Test]() {
+  Test.assertEqual("-private-tmp-a-b-------", Files.projectName("/private/tmp/a b/Привет"))
+  // A Mac may keep the letter and its mark apart, and JavaScript counts a picture as two.
+  Test.assertEqual("-private-tmp--", Files.projectName("/private/tmp/й"))
+  Test.assertEqual("-private-tmp---x", Files.projectName("/private/tmp/😀x"))
+  long = Files.projectName("/private/tmp/${"long-folder/".repeat(20)}end")
+  Test.assertEqual(207, long.length())
+  Test.assert(long.endsWith("-long-fo-ff2o3s"))
+}
+
+allProjectsMayHaveOneFolder[Test]() {
+  ["all", "My_projects-2", "com", "com10", "a".repeat(64)].forEach((name) ->
+    Test.assertEqual(Some(name), Files.sharedFolder(Some("/c"), Some(name)))
+  )
+  ["", "a b", "../up", "é", "a".repeat(65), "NUL", "com1", "Lpt9"].forEach((name) ->
+    Test.assertEqual(None, Files.sharedFolder(Some("/c"), Some(name)))
+  )
+  Test.assertEqual(None, Files.sharedFolder(None, Some("all")))
+  Test.assertEqual(None, Files.sharedFolder(Some(""), Some("all")))
+}

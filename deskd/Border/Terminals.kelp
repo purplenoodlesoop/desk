@@ -1,0 +1,46 @@
+/// The shells of tabs. They run in a process of their own, desk-shells, and outlive deskd.
+///
+/// `Holder.Terminals.run` handles the effect for real, and is given the function that hears all that
+/// the shells show.
+
+import Border.Tab (TabId)
+import Std.Bytes (Bytes)
+import Std.Map (Map)
+
+type Shell(
+  /// The path of the shell, which starts as a login shell.
+  String program,
+  /// Run instead of asking for commands.
+  Option<String> command,
+  String folder,
+  /// All of its variables, besides those that name the terminal.
+  Map<String, String> environment
+)
+
+/// In characters. Neither is 0.
+type Size(Int columns, Int rows)
+
+/// desk-shells does not answer.
+type Unheld(String why)
+
+effect Terminals {
+  /// The tabs that a shell is held for. Empty when no desk-shells runs; this starts none.
+  Result<Unheld, Array<TabId>> held(),
+  /// Starts the shell, or finds it when it is held. What it has shown so far is heard as `Shown`
+  /// before anything else of it. What is written right after this arrives, in order.
+  attach(TabId tab, Shell shell),
+  write(TabId tab, Bytes bytes),
+  resize(TabId tab, Size size),
+  /// Ends the shell. Nothing more is heard of it.
+  close(TabId tab)
+}
+
+type TerminalSaid =
+  /// All that is kept of what it showed, the last 2 MiB (`Border.Tail`).
+  | Shown(Bytes)
+  /// It showed this too.
+  | Output(Bytes)
+  /// The program in the foreground is another one now.
+  | Foreground(String)
+  /// The status that the shell ended with, or -1 when desk-shells lost it.
+  | Exited(Int)

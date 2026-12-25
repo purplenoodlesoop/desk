@@ -1,0 +1,374 @@
+/// `Border.Agents` over the programs of agents, each of which speaks the Agent Client Protocol over its
+/// input and output.
+
+import Acp.Lines (Failure, Incoming)
+import Border.Agents as Border (Agent, AgentError, AgentId, AgentSaid, AgentSession, AgentSessionId, Agents, Choice, Launch, Part, PermissionAnswer, PermissionId)
+import Conversation.Fields
+import Holder.Reading
+import Limit
+import Lib.Program (Pipes, ProcessId, Program, Running, Signal, Unfinished, Variables)
+import Std.Bytes (Bytes)
+import Std.Chan (Chan)
+import Std.Json (Json)
+import Std.Map (Map)
+import Std.Set (Set)
+import Std.String
+import Std.Task
+import Std.Time (Clock, Duration)
+
+type _Answer = Result<AgentError, Json>
+
+type _Open(
+  // Another one each time that an agent of the name is started.
+  Int number,
+  Chan<Bytes> input,
+  // Closed when the agent is to end.
+  Chan<()> stop,
+  // The requests that wait, by their numbers, which begin with 0.
+  Int next,
+  Map<Int, Chan<_Answer>> waiting,
+  Set<PermissionId> questions
+)
+
+type _Running(Int last, Map<AgentId, _Open> open)
+
+type _Speaking = [Go, Async, Clock, State<_Running>]
+
+/// Tells all that the agents say. They end with the action.
+a run[Go, Async, Clock, r](
+  fn[Go, Async, Clock, r](AgentId, AgentSaid) tell,
+  a fn[Agents, Go, Async, Clock, r]() action
+) {
+  (result, _) = runState(_Running(last = 0, open = Empty.empty()), () -> Task.scope(() ->
+    finally(_stopAll, () -> match action() {
+      Agents.start(agent, launch) -> _start(agent, launch, tell),
+      Agents.open(agent, folder) -> _patiently(agent, "session/new", _place(folder)).flatMap(
+        (answer) -> match Fields.text(answer, "sessionId") {
+          Some(id) -> Ok(_session(AgentSessionId(id), answer)),
+          None -> Err(_unclear("session/new"))
+        }
+      ),
+      Agents.load(agent, session, folder) -> {
+        AgentSessionId(id) = session
+        _ask(agent, "session/load", [("sessionId", JsonString(id))] ++ _place(folder)).map(
+          (answer) -> _session(session, answer)
+        )
+      },
+      Agents.prompt(agent, session, parts) -> {
+        fields = _of(session) ++ [("prompt", JsonArray(parts.map(Lines.part)))]
+        _ask(agent, "session/prompt", fields).flatMap((answer) -> match Lines.stopReason(answer) {
+          Some(reason) -> Ok(reason),
+          None -> Err(_unclear("session/prompt"))
+        })
+      },
+      Agents.cancel(agent, session) -> {
+        json = Lines.notification("session/cancel", Fields.object(_of(session)))
+        _write(agent, json)
+      },
+      Agents.choose(agent, session, choice, value) -> _ask(
+        agent,
+        "session/set_config_option",
+        _of(session) ++ [("configId", JsonString(choice)), ("value", JsonString(value))]
+      ).map(Lines.choices),
+      Agents.delete(agent, session) -> match _ask(agent, "session/delete", _of(session)) {
+        // It is not there, which was wanted.
+        Ok(_) | Err(AgentRefused(code = -32002, ...)) -> Ok(()),
+        Err(error) -> Err(error)
+      },
+      Agents.answer(agent, question, answer) -> _reply(agent, question, answer),
+      Agents.stop(agent) -> _end(agent)
+    })
+  ))
+  result
+}
+
+// What is asked
+
+Array<(String, Json)> _place(String folder) {
+  [("cwd", JsonString(folder)), ("mcpServers", JsonArray([]))]
+}
+
+Array<(String, Json)> _of(AgentSessionId session) {
+  AgentSessionId(id) = session
+  [("sessionId", JsonString(id))]
+}
+
+AgentSession _session(AgentSessionId id, Json whole) {
+  AgentSession(id, choices = Lines.choices(whole), whole)
+}
+
+AgentError _unclear(String method) {
+  AgentRefused(code = -32600, message = "Invalid answer to ${method}", data = None)
+}
+
+AgentError _gone(String why) {
+  AgentGone(why)
+}
+
+String _closed = "ACP connection closed"
+
+Option<_Open> _find[State<_Running>](AgentId agent) {
+  State.get().open.get(agent)
+}
+
+_change[State<_Running>](AgentId agent, _Open fn(_Open) change) {
+  State.update((all) -> _Running(...all, open = all.open.update(agent, (open) -> open.map(change))))
+}
+
+Result<AgentError, ()> _write[Async, State<_Running>](AgentId agent, Json json) {
+  isSent = _find(agent).any((open) -> open.input.offer(Lines.line(json)))
+  if isSent { Ok(()) } else { Err(_gone(_closed)) }
+}
+
+// The number of the request, and where its answer comes.
+Option<(Int, Chan<_Answer>)> _send[Async, State<_Running>](
+  AgentId agent,
+  String method,
+  Array<(String, Json)> fields
+) {
+  reply = Chan.make(1)
+  number = State.modify((_Running all) -> match all.open.get(agent) {
+    None -> (None, all),
+    Some(open) -> {
+      waiting = open.waiting.insert(open.next, reply)
+      changed = _Open(...open, next = open.next + 1, waiting)
+      (Some(open.next), _Running(...all, open = all.open.insert(agent, changed)))
+    }
+  })
+  number.map((id) -> {
+    _ = _write(agent, Lines.request(id, method, Fields.object(fields)))
+    (id, reply)
+  })
+}
+
+_Answer _ask[Async, State<_Running>](AgentId agent, String method, Array<(String, Json)> fields) {
+  match _send(agent, method, fields) {
+    None -> Err(_gone(_closed)),
+    Some((_, reply)) -> reply.receive().getOr(Err(_gone(_closed)))
+  }
+}
+
+Duration _patience = Time.minutes(1)
+
+// For what an agent does while it starts. It is told when nobody waits any more.
+_Answer _patiently[Async, Clock, State<_Running>](
+  AgentId agent,
+  String method,
+  Array<(String, Json)> fields
+) {
+  match _send(agent, method, fields) {
+    None -> Err(_gone(_closed)),
+    Some((number, reply)) -> match Limit.within(_patience, () -> reply.receive()) {
+      Some(answer) -> answer.getOr(Err(_gone(_closed))),
+      None -> {
+        about = Fields.object([("requestId", JsonInt(number))])
+        _ = _write(agent, Lines.notification("$/cancel_request", about))
+        Err(AgentSilent)
+      }
+    }
+  }
+}
+
+Result<AgentError, ()> _reply[Async, State<_Running>](
+  AgentId agent,
+  PermissionId question,
+  PermissionAnswer answer
+) {
+  isOpen = _find(agent).any((open) -> open.questions.contains(question))
+  _change(agent, (open) -> _Open(...open, questions = open.questions.remove(question)))
+  if isOpen {
+    _write(agent, Lines.answer(question, answer))
+  } else {
+    Err(AgentRefused(code = -32600, message = "That request is no longer waiting", data = None))
+  }
+}
+
+// How an agent begins and ends
+
+Result<AgentError, Agent> _start[_Speaking, r](
+  AgentId agent,
+  Launch launch,
+  fn[Go, Async, Clock, r](AgentId, AgentSaid) tell
+) {
+  _end(agent)
+  (input, stop) = (Chan.make(1024), Chan.make(0))
+  number = State.modify((_Running all) -> {
+    open = _Open(
+      number = all.last + 1,
+      input,
+      stop,
+      next = 0,
+      waiting = Empty.empty(),
+      questions = Empty.empty()
+    )
+    (open.number, _Running(last = open.number, open = all.open.insert(agent, open)))
+  })
+  begun = Chan.make(1)
+  Task.start(() -> {
+    _find(agent).forEach((open) -> _runs(agent, open, launch, begun, tell))
+    begun.close()
+  })
+  match begun.receive() {
+    None -> Err(_gone(_closed)),
+    Some(Err(why)) -> Err(_gone(why)),
+    Some(Ok(ProcessId(process))) -> _patiently(agent, "initialize", Lines.hello).map((answer) -> {
+      able = Fields.field(answer, "agentCapabilities").getOr(JsonNull)
+      prompts = Fields.field(able, "promptCapabilities").getOr(JsonNull)
+      Agent(
+        process,
+        canLoad = Fields.isTrue(able, "loadSession"),
+        takesImages = Fields.isTrue(prompts, "image")
+      )
+    })
+  }
+}
+
+// Takes the agent out, or only the one of this number, and ends all that waits for it. Whether it was
+// there.
+Bool _take[State<_Running>, Async](AgentId agent, Option<Int> number) {
+  taken = State.modify((_Running all) -> match all.open.get(agent) {
+    Some(open) if number.all((one) -> one == open.number) ->
+      (Some(open), _Running(...all, open = all.open.remove(agent))),
+    else -> (None, all)
+  })
+  taken.forEach((open) -> {
+    open.waiting.forEach((reply) -> reply.close())
+    open.input.close()
+    open.stop.close()
+  })
+  taken.any((_) -> True)
+}
+
+_end[State<_Running>, Async](AgentId agent) {
+  _ = _take(agent, None)
+}
+
+_stopAll[State<_Running>, Async]() {
+  Map.keys(State.get().open).forEach(_end)
+}
+
+// Until the program has ended. `begun` gets its process, or why there is none.
+_runs[_Speaking, r](
+  AgentId agent,
+  _Open open,
+  Launch launch,
+  Chan<Result<String, ProcessId>> begun,
+  fn[Go, Async, Clock, r](AgentId, AgentSaid) tell
+) {
+  program = Program(
+    program = launch.program,
+    arguments = launch.arguments,
+    variables = Only(launch.environment),
+    folder = Some(launch.folder)
+  )
+  ended = try(() -> {
+    with running = program.overPipes()
+    begun.send(Ok(running.process()))
+    say = (AgentSaid said) ->
+      if _find(agent).any((one) -> one.number == open.number) { tell(agent, said) }
+    _attend(agent, open, running, say)
+  })
+  why = match ended {
+    Ok(reason) -> reason,
+    Err(error) -> Program.errorMessage(error)
+  }
+  if ended.toOption() == None { begun.send(Err(why)) }
+  if _take(agent, Some(open.number)) { tell(agent, AgentEnded(why)) }
+}
+
+type _End = _Status(String) | _NoMoreLines
+
+// Why it ended.
+String _attend[_Speaking, Fail<Unfinished>, r](
+  AgentId agent,
+  _Open open,
+  Running<Pipes> running,
+  fn[State<_Running>, Go, Async, Clock, r](AgentSaid) say
+) {
+  ends = Chan.make(2)
+  Task.race(
+    () -> {
+      // Either comes first, and the other one a moment later.
+      first = ends.receive()
+      second = Chan.select(
+        [ends.onReceive((end) -> end), Chan.onTimeout(Time.milliseconds(200), () -> None)]
+      )
+      match (first, second) {
+        (Some(_Status(why)), _) | (_, Some(_Status(why))) -> why,
+        else -> "closed the connection"
+      }
+    },
+    () -> Task.scope(() -> {
+      Task.start(() -> open.input.forEach((bytes) -> { _ = running.write(bytes) }))
+      Task.start(() -> Reading.complaints(running, (bytes) -> {
+        text = String.fromBytes(bytes).getOr("").trim()
+        say(AgentComplained(text.slice(0, 500)))
+      }))
+      Task.start(() -> {
+        Reading.lines(running, (line) -> _hear(agent, line, say))
+        ends.send(_NoMoreLines)
+      })
+      Task.start(() -> ends.send(_Status(match try(() -> running.ended()) {
+        Ok(status) -> "exited with code ${status}",
+        Err(Program.CommandKilled(signal, ...)) -> "stopped by ${_nameOf(signal)}",
+        Err(error) -> Program.errorMessage(error)
+      })))
+      // What it left running is not asked to end, but for one that does not end itself.
+      _ = open.stop.receive()
+      Program.terminate(running.process())
+      Clock.sleep(Time.seconds(5))
+      running.signal(Killed)
+      "did not end when it was asked to"
+    })
+  )
+}
+
+String _nameOf(Signal signal) {
+  match signal {
+    HungUp -> "SIGHUP",
+    Interrupted -> "SIGINT",
+    Terminated -> "SIGTERM",
+    Killed -> "SIGKILL",
+    Aborted -> "SIGABRT",
+    SegmentationFault -> "SIGSEGV",
+    BrokenPipe -> "SIGPIPE",
+    OtherSignal(number) -> "signal ${number}"
+  }
+}
+
+// What is heard
+
+_hear[_Speaking, r](
+  AgentId agent,
+  Bytes line,
+  fn[State<_Running>, Go, Async, Clock, r](AgentSaid) say
+) {
+  match Lines.read(line) {
+    Says(PermissionAsked(question)) -> {
+      _change(agent, (open) -> _Open(...open, questions = open.questions.insert(question.id)))
+      say(PermissionAsked(question))
+    },
+    Says(said) -> say(said),
+    Answers(request, answer) -> _answered(agent, request, match answer {
+      Ok(result) -> Ok(result),
+      Err(Failure(code = -32000, message, ...)) -> Err(SignInNeeded(why = message)),
+      Err(Failure(code, message, data)) -> Err(AgentRefused(code, message, data))
+    }),
+    Withdraws(question) -> {
+      // The agent waits for an answer all the same.
+      isOpen = _reply(agent, question, NotChosen) == Ok(())
+      if isOpen { say(PermissionWithdrawn(question)) }
+    },
+    Wrong(answer, why) -> {
+      _ = _write(agent, answer)
+      why.forEach((reason) -> say(AgentGarbled(why = reason)))
+    },
+    MeansNothing -> ()
+  }
+}
+
+_answered[Async, State<_Running>](AgentId agent, Int request, _Answer answer) {
+  waiting = _find(agent).flatMap((open) -> open.waiting.get(request))
+  _change(agent, (open) -> _Open(...open, waiting = open.waiting.remove(request)))
+  waiting.forEach((reply) -> reply.send(answer))
+}

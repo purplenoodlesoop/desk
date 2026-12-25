@@ -1,0 +1,189 @@
+// How shells and programs end, and what is asked of them that means nothing.
+
+import Desk.V1.Holder as Wire (AttachProgramRequest, AttachRequest, TerminalSize)
+import Holder.Lines (End, Said)
+import Holder.Programs (Programs)
+import Holder.Service
+import Holder.Shells (Shell, Shells)
+import Holder.Tools
+import Lib.Program (Program, Size, Variables)
+import Lib.Rpc (Address, RpcError)
+import Lib.Rpc.Client (Destination, Options, Security, Target)
+import Std.Bytes (Bytes)
+import Std.Chan (Chan)
+import Std.File (FileError)
+import Std.Int
+import Std.Map (Map)
+import Std.String
+import Std.Task
+import Std.Time (Clock, Duration)
+
+Shell _shell(String command) {
+  Shell(
+    program = "/bin/sh",
+    command = Some(command),
+    folder = "/",
+    environment = Map.fromArray([("PWD", "/elsewhere"), ("KEPT", "yes")])
+  )
+}
+
+// All that it shows, and its status.
+(String, Int) _lives[Go, Async](Shell shell, fn[Go, Async](Shells.Held) action) {
+  with Shells.run()
+  held = Shells.shell("a", shell)
+  listener = Chan.make(0)
+  Shells.listen(held, listener)
+  action(held)
+  end = _sure(Task.timeout(Time.seconds(20), () -> _shown(listener, "")))
+  Shells.release("a")
+  end
+}
+
+a _sure(Option<a> found) {
+  match found {
+    Some(value) -> value,
+    None -> unreachable("it took too long")
+  }
+}
+
+(String, Int) _shown[Async](Chan<Shells.News> listener, String before) {
+  text = (Bytes bytes) -> String.fromBytes(bytes).getOr("")
+  match listener.receive() {
+    Some(Shells.Joined(shown, ended = Some(status), ...)) -> (text(shown), status),
+    Some(Shells.Joined(shown, ...)) -> _shown(listener, text(shown)),
+    Some(Shells.Output(bytes)) -> _shown(listener, before ++ text(bytes)),
+    Some(Shells.Foreground(_)) -> _shown(listener, before),
+    Some(Shells.Ended(status)) -> (before, status),
+    None -> unreachable("it was let go of after ${before}")
+  }
+}
+
+aShellThatASignalEndedHasStatusZeroAndOneThatCannotStartOne[Test, Go, Async]() {
+  Test.assertEqual(("", 0), _lives(_shell("kill -9 $$"), (_) -> ()))
+  Test.assertEqual(("", 1), _lives(Shell(..._shell("exit 0"), program = "/no/such"), (_) -> ()))
+}
+
+aShellHasItsTerminalAndItsVariables[Test, Go, Async]() {
+  (shown, _) = _lives(_shell("echo $TERM $COLORTERM $TERM_PROGRAM $PWD $KEPT"), (_) -> ())
+  Test.assertEqual("xterm-256color truecolor desk / yes", shown.trim())
+}
+
+aSizeWithoutColumnsOrRowsIsPassedOver[Test, Go, Async]() {
+  asked = Shell(..._shell("read x; stty size; read x; stty size"), environment = Tools.variables())
+  (shown, _) = _lives(asked, (held) -> {
+    [(0, 9), (9, 0)].forEach(((columns, rows)) -> held.resize(Size(columns, rows)))
+    held.write(Bytes.fromString("\n"))
+    Task.sleep(Time.milliseconds(500))
+    held.resize(Size(columns = 90, rows = 20))
+    held.write(Bytes.fromString("\n"))
+  })
+  Test.assert(shown.contains("32 120"))
+  Test.assert(shown.contains("20 90"))
+}
+
+aCallThatDoesNotBeginWithItsShellIsLetGo[Test, Go, Async]() {
+  Result<FileError, Result<RpcError, ()>> tried = try(() -> {
+    with folder = File.temporary()
+    try(() -> {
+      with Time.runClock()
+      with Shells.run()
+      with Programs.run()
+      with Service.serve("${folder}/s.sock")
+      with connection = Target(to = At(Socket("${folder}/s.sock")), security = Plaintext).connect()
+      options = Options(...Client.usual, deadline = Some(Time.seconds(10)))
+      size = TerminalSize(columns = 9, rows = 9)
+      connection.exchange(
+        Wire.holderAttach,
+        options,
+        (send) -> {
+          send(AttachRequest(what = Some(Wire.Size(size))))
+          Task.forever()
+        },
+        (_) -> unreachable("nothing is there to be told")
+      )
+      connection.exchange(
+        Wire.holderAttachProgram,
+        options,
+        (send) -> {
+          send(AttachProgramRequest(ask = Some(Wire.Done(done = 1))))
+          Task.forever()
+        },
+        (_) -> unreachable("nothing is there to be told")
+      )
+      Test.assertEqual([], Shells.tabs())
+      Test.assertEqual([], Programs.names())
+    })
+  })
+  Test.assertEqual(Ok(Ok(())), tried)
+}
+
+type _Trying = [Go, Async, Clock, Programs, State<Array<Duration>>]
+
+// Releases a program that says "ready" when it can be. It has written into the file `did` what the time
+// that `passes` waits for, and the durations that were waited for are given.
+Array<Duration> _released[Test, Go, Async](String script, fn[Go, Async](String, Duration) passes) {
+  Result<FileError, Array<Duration>> tried = try(() -> {
+    with folder = File.temporary()
+    program = Program(
+      program = "/bin/sh",
+      arguments = ["-c", script],
+      variables = Only(Tools.variables()),
+      folder = Some(folder)
+    )
+    (_, waited) = runState([], () -> match _isReleased(program) {
+      Clock.now() -> Time.fromUnix(0),
+      Clock.sleep(duration) -> {
+        State.update((all) -> all ++ [duration])
+        passes(folder, duration)
+      }
+    })
+    waited
+  })
+  tried.toOption().getOr([])
+}
+
+_isReleased[Test, Go, Async, Clock](Program program) {
+  with Programs.run()
+  (held, _) = Programs.program("a", program, [])
+  listener = Chan.make(0)
+  Programs.listen(held, listener, False)
+  line = _sure(Task.timeout(Time.seconds(10), () -> _firstLine(listener)))
+  Programs.release("a")
+  Test.assertEqual([], Programs.names())
+  process = _sure(line.flatMap(Int.parse))
+  gone = Task.timeout(Time.seconds(10), () -> Tools.isGone("${process}"))
+  Test.assertEqual(Some(()), gone)
+}
+
+Option<String> _firstLine[Async](Chan<Programs.News> listener) {
+  match listener.receive() {
+    Some(Programs.Heard(said = Line(text), ...)) -> String.fromBytes(text),
+    Some(_) -> _firstLine(listener),
+    None -> None
+  }
+}
+
+_did[Go, Async](String folder, String what) {
+  Result<FileError, String> read = try(() -> File.read("${folder}/did"))
+  if !read.toOption().getOr("").contains(what) {
+    Task.sleep(Time.milliseconds(10))
+    _did(folder, what)
+  }
+}
+
+aReleasedProgramIsAskedAfterTwoSecondsAndKilledAfterFiveMore[Test, Go, Async]() {
+  stubborn =
+    "trap 'echo asked >> did' TERM; echo $$; while read x; do :; done; " ++
+    "echo closed >> did; while :; do sleep 0.05; done"
+  Test.assertEqual(
+    [Time.seconds(2), Time.seconds(5)],
+    _released(stubborn, (folder, duration) ->
+      _did(folder, if duration == Time.seconds(2) { "closed" } else { "asked" })
+    )
+  )
+}
+
+aReleasedProgramThatEndsWithItsInputIsNotAsked[Test, Go, Async]() {
+  obliging = "trap 'echo asked >> did' TERM; echo $$; while read x; do :; done"
+  Test.assertEqual([Time.seconds(2)], _released(obliging, (_, _) -> Task.forever()))
+}

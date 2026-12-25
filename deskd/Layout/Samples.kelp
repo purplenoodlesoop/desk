@@ -1,0 +1,131 @@
+/// Workspaces for tests: what may be done to one, and in which order.
+
+import Border.Tab (TabId)
+import Layout.Tree (BranchId, Edge)
+import Layout.Workspace (Folding, Kind, Placement, ProjectId, Sidebar, Tab, Workspace)
+import Refusal (Refusal)
+import Std.Array
+import Std.Int
+import Std.Map (Map)
+import Std.Test (Arbitrary, Generator)
+
+/// A number picks one of what is there.
+type Op =
+  | AddProject
+  | RemoveProject(Int)
+  | ShowProject(Int)
+  | HideProject(Int)
+  | OpenTab(Int project, Bool isClaude, Option<Int> beside, Edge edge)
+  | CloseTab(Int)
+  | FocusTab(Int)
+  | ZoomTab(Int)
+  | SplitInto(Int tab, Int beside, Edge edge)
+  | Unsplit(Int)
+  | HideTab(Int)
+  | Resize(Int branch, Float ratio)
+  | ReorderTabs(Int project, Array<Int> keys)
+  | RenameTab(Int tab, String name)
+  | SetSidebar(Option<Float> width, Bool isUnpinned, Array<Int> folded)
+  | FoldProject(Int project, Folding folding)
+
+/// What a program or the owner may do in a while, mostly opening.
+Generator<Array<Op>> story() {
+  Generator<Op> any = Arbitrary.generator()
+  Generator<Op> opens = _numbers().flatMap((project) -> _numbers().flatMap((beside) -> Test.oneOf(
+    Right,
+    [Below, Left, Above]
+  ).map((edge) -> OpenTab(
+    project,
+    isClaude = beside % 2 == 0,
+    beside = if beside % 3 == 0 { None } else { Some(beside) },
+    edge
+  ))))
+  one = Test.between(0, 10).flatMap((kind) ->
+    if kind < 3 { opens } else if kind == 3 { Applicative.pure(AddProject) } else { any }
+  )
+  one.arrayOf()
+}
+
+Generator<Int> _numbers() {
+  Test.between(0, 50)
+}
+
+/// Tabs of other machines that the window may show.
+Array<TabId> remote =
+  [TabId("@forge/p1/r1"), TabId("@forge/p1/r2"), TabId("@forge/p2/r3"), TabId("@work Mac/p1/r4")]
+
+Tab tab(String id) {
+  Tab(
+    id = TabId(id),
+    name = id,
+    ownName = None,
+    kind = Claude(Workspace.fresh),
+    labels = Empty.empty(),
+    instructions = None,
+    folder = None
+  )
+}
+
+/// The workspace after all of this.
+Workspace after(Array<Op> ops) {
+  ops.indexed().fold(Empty.empty(), (workspace, (index, op)) -> step(workspace, op, index))
+}
+
+/// The workspace after this, or as it was when that is refused. `number` makes the new ids.
+Workspace step(Workspace workspace, Op op, Int number) {
+  try(() -> done(workspace, op, number)).toOption().getOr(workspace)
+}
+
+Workspace done[Fail<Refusal>](Workspace workspace, Op op, Int number) {
+  branch = BranchId("branch${number}")
+  projects = workspace.projects.map((project) -> project.id)
+  project = (Int pick) -> _at(projects, pick).orFail(NotFound("project"))
+  tabs = workspace.tabs().map((tab) -> tab.id) ++ remote
+  tabOf = (Int pick) -> _at(tabs, pick).orFail(NotFound("tab"))
+  match op {
+    AddProject -> workspace.addProject(
+      ProjectId("project${number}"),
+      "/work/project${number}",
+      "project${number}"
+    ),
+    RemoveProject(pick) -> workspace.removeProject(project(pick)),
+    ShowProject(pick) -> workspace.showProject(project(pick), branch),
+    HideProject(pick) -> workspace.hideProject(project(pick)),
+    OpenTab(project = owner, isClaude, beside, edge) -> {
+      new = tab("tab${number}")
+      workspace.openTab(
+        project(owner),
+        if isClaude { new } else { Tab(...new, kind = Shell(command = None)) },
+        beside.fold(Alone, (_, pick) -> Beside(tab = tabOf(pick), edge)),
+        branch
+      )
+    },
+    CloseTab(pick) -> workspace.closeTab(tabOf(pick)),
+    FocusTab(pick) -> workspace.focusTab(tabOf(pick), branch),
+    ZoomTab(pick) -> workspace.zoomTab(tabOf(pick), branch),
+    SplitInto(tab = pick, beside, edge) ->
+      workspace.splitInto(tabOf(pick), tabOf(beside), edge, branch),
+    Unsplit(pick) -> workspace.unsplit(tabOf(pick)),
+    HideTab(pick) -> workspace.hideTab(tabOf(pick)),
+    Resize(branch = pick, ratio) -> {
+      branches = workspace.window.root.fold([], (_, root) -> root.branches())
+      workspace.resize(_at(branches, pick).orFail(NotFound("divider")), ratio)
+    },
+    ReorderTabs(project = pick, keys) -> {
+      owner = _at(workspace.projects, pick).orFail(NotFound("project"))
+      order = owner.tabs.indexed().sort(((index, _)) -> keys.get(index).getOr(index))
+      workspace.reorderTabs(owner.id, order.map(((_, one)) -> one.id))
+    },
+    RenameTab(tab = pick, name) -> workspace.renameTab(tabOf(pick), name),
+    SetSidebar(width, isUnpinned, folded) -> {
+      foldedMachines = folded.map((pick) -> _at(["forge", "work Mac", ""], pick).getOr(""))
+      workspace.setSidebar(Sidebar(width, isUnpinned, foldedMachines))
+    },
+    FoldProject(project = pick, folding) -> workspace.foldProject(project(pick), folding)
+  }
+}
+
+// Any number picks one, unless there is none.
+Option<a> _at(Array<a> items, Int pick) {
+  Int.remainder(pick, items.length()).flatMap((index) -> items.get(index.abs()))
+}
