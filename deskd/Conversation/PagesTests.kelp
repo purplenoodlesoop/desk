@@ -1,0 +1,136 @@
+import Border.Tab (TabId)
+import Conversation.Pages (Page)
+import Conversation.Search
+import Conversation.Samples
+import Desk.V1.Claude as Wire (Content, Item, ToolCall)
+import Std.Array
+import Std.String
+import Std.Test (Generator)
+import Std.Time
+
+ToolCall _call(String result) {
+  ToolCall(
+    toolUseId = "",
+    name = "Bash",
+    summary = "s",
+    inputJson = "",
+    result,
+    isError = False,
+    done = True,
+    diff = "",
+    agent = None,
+    trimmed = False
+  )
+}
+
+Item _item(Int id, Int kind, Int size) {
+  text = "x".repeat(size)
+  match kind {
+    0 -> Samples.item("${id}", "", UserText(userText = text)),
+    1 -> Samples.item("${id}", "", AssistantText(assistantText = text)),
+    2 -> Samples.item("${id}", "", ContentToolCall(toolCall = _call(text))),
+    else -> Samples.item("${id}", "some-agent", UserText(userText = text))
+  }
+}
+
+Generator<Array<Item>> _conversations() {
+  kinds = Test.between(0, 4).flatMap((kind) ->
+    Test.oneOf(0, [10, 2000, 90_000]).map((size) -> (kind, size))
+  )
+  // Several of what is drawn, since a page is long.
+  kinds
+    .arrayOf()
+    .map((drawn) ->
+      [drawn, drawn, drawn, drawn]
+        .flatMap((part) -> part)
+        .indexed()
+        .map(((index, (kind, size))) -> _item(index, kind, size))
+    )
+}
+
+thePagesOfAConversationAreAllOfItInWholeTurns[Test]() {
+  Test.forAllOf(_conversations(), (items) -> Test.assertEqual(items, _loaded(items, [])))
+  Test.assertEqual(None, Pages.page([_item(1, 0, 1)], Some("gone"), False))
+}
+
+Array<Item> _loaded[Test](Array<Item> items, Array<Item> loaded) {
+  match Pages.page(items, loaded.get(0).map((item) -> item.id), False) {
+    None -> unreachable("the first item is there"),
+    Some(Page(items = page, isMoreBefore)) -> if isMoreBefore {
+      opener = page.get(0)
+      Test.assert(opener.any((item) ->
+        item.parentToolUseId == "" &&
+        match item.content {
+          Some(UserText(...)) -> True,
+          else -> False
+        }
+      ))
+      _loaded(items, page ++ loaded)
+    } else {
+      page ++ loaded
+    }
+  }
+}
+
+aBriefPageLeavesOutWhatIsFoldedShutAndLarge[Test]() {
+  items = [_item(1, 0, 5000), _item(2, 2, 5000), _item(3, 2, 10), _item(4, 1, 5000)]
+  trimmed = ToolCall(..._call(""), trimmed = True)
+  Test.assertEqual(
+    Some(Page(
+      items = [
+        _item(1, 0, 5000),
+        Samples.item("2", "", ContentToolCall(toolCall = trimmed)),
+        _item(3, 2, 10),
+        _item(4, 1, 5000)
+      ],
+      isMoreBefore = False
+    )),
+    Pages.page(items, None, True)
+  )
+}
+
+// Search
+
+Item _said(String id, String parent, Content content, Int second) {
+  Item(...Samples.item(id, parent, content), at = Some(Time.fromUnix(second)))
+}
+
+Item _reply(String id, String text, Int second) {
+  _said(id, "", AssistantText(assistantText = text), second)
+}
+
+aWordIsFoundWhereItWasSaidTheNewestFirst[Test]() {
+  tool = ToolCall(..._call(""), summary = "ratio")
+  hits = Search.find("Ratio", [
+    (
+      TabId("a"),
+      [
+        _said("1", "", UserText(userText = "the ratio type"), 1),
+        _said("2", "toolu_1", AssistantText(assistantText = "a ratio inside"), 5)
+      ]
+    ),
+    (
+      TabId("b"),
+      [_reply("3", "Ratio stays", 3), _said("4", "", ContentToolCall(toolCall = tool), 9)]
+    )
+  ])
+  Test.assertEqual(
+    [("b", "3", False), ("a", "1", True)],
+    hits.map((hit) -> (hit.tabId, hit.itemId, hit.owner))
+  )
+  Test.assertEqual([], Search.find("  ", [(TabId("a"), [_reply("1", "x", 1)])]))
+}
+
+aLongConversationLeavesRoomForOthers[Test]() {
+  many = Array.range(0, 30).map((index) -> _reply("m${index}", "word", 10 + index))
+  hits = Search.find("word", [(TabId("long"), many), (TabId("short"), [_reply("s", "word", 1)])])
+  Test.assertEqual(["m29", "m28", "m27", "m26", "m25", "s"], hits.map((hit) -> hit.itemId))
+}
+
+aSnippetIsOneLineAroundTheWord[Test]() {
+  text = "${"a ".repeat(100)}needle\n\nhere${" b".repeat(100)}"
+  snippet = Search.snippet(text, 200, 6)
+  Test.assert(snippet.startsWith("…a a") && snippet.endsWith("b b…"))
+  Test.assert(snippet.contains("a needle here b"))
+  Test.assertEqual("short needle", Search.snippet("short needle", 6, 6))
+}

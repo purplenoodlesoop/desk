@@ -1,7 +1,7 @@
 import Std.UInt32
 import Border.Tab (TabId)
 import Conversation.Queue (Attachment, Draft, MessageId, PictureKey, Queue, Queued)
-import Desk.V1.Claude (Content, Item)
+import Desk.V1.Claude as Wire (Content, Item)
 import Layout.Samples
 import Lib.Sqlite (SqliteError)
 import Parity

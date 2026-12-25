@@ -1,0 +1,92 @@
+/// What a tool was given or gave back, whose shape is not known in advance.
+
+import Std.Array
+import Std.Float
+import Std.Json (Json)
+import Std.String
+
+Option<Json> field(Json json, String name) {
+  match json {
+    JsonObject(fields) -> fields.get(name),
+    else -> None
+  }
+}
+
+/// None also when it is no text.
+Option<String> text(Json json, String name) {
+  field(json, name).flatMap(asText)
+}
+
+Option<String> asText(Json json) {
+  match json {
+    JsonString(content) -> Some(content),
+    else -> None
+  }
+}
+
+/// None also when it is no number.
+Option<Int> number(Json json, String name) {
+  match field(json, name) {
+    Some(JsonInt(value)) -> Some(value),
+    Some(JsonFloat(value)) -> value.round().truncate(),
+    else -> None
+  }
+}
+
+Bool isTrue(Json json, String name) {
+  field(json, name) == Some(JsonBool(True))
+}
+
+/// The items, none when it is no array.
+Array<Json> items(Json json, String name) {
+  match field(json, name) {
+    Some(JsonArray(all)) -> all,
+    else -> []
+  }
+}
+
+/// The JSON over several lines, for people.
+String pretty(Json json) {
+  _indented(json, "")
+}
+
+String _indented(Json json, String margin) {
+  inner = margin ++ "  "
+  (open, close, parts) = match json {
+    JsonArray(all) -> ("[", "]", all.map((item) -> _indented(item, inner))),
+    JsonObject(fields) -> (
+      "{",
+      "}",
+      fields.toArray().map(((name, value)) -> "${Json.encode(name)}: ${_indented(value, inner)}")
+    ),
+    else -> ("", "", [])
+  }
+  if open == "" {
+    Json.encode(json)
+  } else if parts == [] {
+    open ++ close
+  } else {
+    "${open}\n${inner}${String.join(parts, ",\n" ++ inner)}\n${margin}${close}"
+  }
+}
+
+aValueIsWrittenOverLines[Test]() {
+  written = "{\"command\":\"ls <b>\",\"none\":[],\"many\":[1,{\"is\":true}]}"
+  Result<Json.JsonError, Json> read = try(() -> Json.decode(written))
+  Test.assertEqual(
+    """
+      {
+        "command": "ls <b>",
+        "none": [],
+        "many": [
+          1,
+          {
+            "is": true
+          }
+        ]
+      }
+      """,
+    pretty(read.toOption().getOr(JsonNull))
+  )
+  Test.assertEqual("\"a\"", pretty(JsonString("a")))
+}

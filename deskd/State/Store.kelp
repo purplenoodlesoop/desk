@@ -3,7 +3,7 @@
 
 import Border.Tab (TabId)
 import Conversation.Queue (Attachment, Draft, MessageId, PictureKey, Queue, Queued)
-import Desk.V1.Claude (Item)
+import Desk.V1.Claude as Wire (Item)
 import Layout.Tree (Axis, BranchId, Split, Tree)
 import Layout.Workspace (Kind, Project, ProjectId, Session, Sidebar, Tab, Window, Workspace)
 import Lib.Protobuf (ProtobufError)

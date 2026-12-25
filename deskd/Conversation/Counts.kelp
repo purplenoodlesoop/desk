@@ -1,0 +1,14 @@
+/// Numbers as the contract has them.
+
+import Std.UInt32
+import Std.UInt64
+
+/// 0 for less than none.
+UInt32 small(Int number) {
+  UInt32.fromInt(number.max(0)).getOr(Bounded.maximum())
+}
+
+/// 0 for less than none.
+UInt64 large(Int number) {
+  UInt64.fromInt(number).getOr(0)
+}
