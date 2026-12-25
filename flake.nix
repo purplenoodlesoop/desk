@@ -1,12 +1,21 @@
 {
   description = "desk — a lean macOS workstation for Claude Code";
 
+  # Kelp and Go's standard library come compiled from here.
+  nixConfig = {
+    extra-substituters = [ "https://kelp.cachix.org" ];
+    extra-trusted-public-keys = [
+      "kelp.cachix.org-1:GgImd5oMm+wrKKQp8CZoYwxRtiYiahs4z9EBu0Wxf9M="
+    ];
+  };
+
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
     core-flake = {
       url = "github:purplenoodlesoop/core-flake";
       inputs.nixpkgs.follows = "nixpkgs";
     };
+    kelp.url = "github:purplenoodlesoop/kelp/v0.1.0";
   };
 
   outputs =
@@ -19,6 +28,7 @@
         tasks
         ./nix/proto.nix
         ./nix/backend.nix
+        ./nix/deskd.nix
         ./nix/app.nix
         ./nix/macos.nix
         ./nix/android.nix

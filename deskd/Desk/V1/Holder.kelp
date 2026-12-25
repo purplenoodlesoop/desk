@@ -1,0 +1,113 @@
+/// The messages and methods of `desk/v1/holder.proto`, written by protoc-gen-kelp. Do not edit.
+
+import Lib.Protobuf (Described, ProtoFile, Schema)
+import Lib.Rpc (BidiStreaming, Unary)
+import Std.Bytes (Bytes)
+import Std.Map (Map)
+
+type ListHeldRequest
+
+instance Described<ListHeldRequest> {
+  schema() { Schema(name = "desk.v1.ListHeldRequest", file = protoFile) }
+}
+
+type ListHeldResponse(Array<String> tabIds as "1")
+
+instance Described<ListHeldResponse> {
+  schema() { Schema(name = "desk.v1.ListHeldResponse", file = protoFile) }
+}
+
+type What = Open(OpenShell open as "1") | Input(Bytes input as "2") | Size(TerminalSize size as "3")
+
+type AttachRequest(Option<What> what)
+
+instance Described<AttachRequest> {
+  schema() { Schema(name = "desk.v1.AttachRequest", file = protoFile) }
+}
+
+type OpenShell(
+  String tabId as "1",
+  String shell as "2",
+  /// Run instead of an interactive shell when not empty.
+  String command as "3",
+  String cwd as "4",
+  Map<String, String> env as "5"
+)
+
+instance Described<OpenShell> {
+  schema() { Schema(name = "desk.v1.OpenShell", file = protoFile) }
+}
+
+type TerminalSize(UInt32 columns as "1", UInt32 rows as "2")
+
+instance Described<TerminalSize> {
+  schema() { Schema(name = "desk.v1.TerminalSize", file = protoFile) }
+}
+
+type AttachResponseWhat =
+  | Held(HeldShell held as "1")
+  | Output(Bytes output as "2")
+  /// The program in the foreground, when it changes.
+  | Foreground(String foreground as "3")
+  | Exited(Int32 exited as "4")
+
+type AttachResponse(Option<AttachResponseWhat> what)
+
+instance Described<AttachResponse> {
+  schema() { Schema(name = "desk.v1.AttachResponse", file = protoFile) }
+}
+
+type HeldShell(
+  Bytes shown as "1",
+  String foreground as "2",
+  Bool exited as "3",
+  Int32 exitCode as "4"
+)
+
+instance Described<HeldShell> {
+  schema() { Schema(name = "desk.v1.HeldShell", file = protoFile) }
+}
+
+type ReleaseRequest(String tabId as "1")
+
+instance Described<ReleaseRequest> {
+  schema() { Schema(name = "desk.v1.ReleaseRequest", file = protoFile) }
+}
+
+type ReleaseResponse
+
+instance Described<ReleaseResponse> {
+  schema() { Schema(name = "desk.v1.ReleaseResponse", file = protoFile) }
+}
+
+/// The tabs a shell is held for.
+Unary<ListHeldRequest, ListHeldResponse> holderListHeld = Unary(path = "/desk.v1.Holder/ListHeld")
+
+/// One tab's shell for as long as the caller listens: the first request
+/// opens it, or finds it if it is held; the first response is what it has
+/// shown so far. The shell stays when the call ends.
+BidiStreaming<AttachRequest, AttachResponse> holderAttach =
+  BidiStreaming(path = "/desk.v1.Holder/Attach")
+
+/// Ends a tab's shell.
+Unary<ReleaseRequest, ReleaseResponse> holderRelease = Unary(path = "/desk.v1.Holder/Release")
+
+/// `desk/v1/holder.proto` as protoc compiled it, for the JSON form.
+ProtoFile protoFile = ProtoFile(
+  content = """
+    ChRkZXNrL3YxL2hvbGRlci5wcm90bxIHZGVzay52MSIRCg9MaXN0SGVsZFJlcXVlc3QiKwoQTGlzdEhlbGRSZXNwb25z
+    ZRIXCgd0YWJfaWRzGAEgAygJUgZ0YWJJZHMihgEKDUF0dGFjaFJlcXVlc3QSKAoEb3BlbhgBIAEoCzISLmRlc2sudjEu
+    T3BlblNoZWxsSABSBG9wZW4SFgoFaW5wdXQYAiABKAxIAFIFaW5wdXQSKwoEc2l6ZRgDIAEoCzIVLmRlc2sudjEuVGVy
+    bWluYWxTaXplSABSBHNpemVCBgoEd2hhdCLLAQoJT3BlblNoZWxsEhUKBnRhYl9pZBgBIAEoCVIFdGFiSWQSFAoFc2hl
+    bGwYAiABKAlSBXNoZWxsEhgKB2NvbW1hbmQYAyABKAlSB2NvbW1hbmQSEAoDY3dkGAQgASgJUgNjd2QSLQoDZW52GAUg
+    AygLMhsuZGVzay52MS5PcGVuU2hlbGwuRW52RW50cnlSA2Vudho2CghFbnZFbnRyeRIQCgNrZXkYASABKAlSA2tleRIU
+    CgV2YWx1ZRgCIAEoCVIFdmFsdWU6AjgBIjwKDFRlcm1pbmFsU2l6ZRIYCgdjb2x1bW5zGAEgASgNUgdjb2x1bW5zEhIK
+    BHJvd3MYAiABKA1SBHJvd3MimAEKDkF0dGFjaFJlc3BvbnNlEigKBGhlbGQYASABKAsyEi5kZXNrLnYxLkhlbGRTaGVs
+    bEgAUgRoZWxkEhgKBm91dHB1dBgCIAEoDEgAUgZvdXRwdXQSIAoKZm9yZWdyb3VuZBgDIAEoCUgAUgpmb3JlZ3JvdW5k
+    EhgKBmV4aXRlZBgEIAEoBUgAUgZleGl0ZWRCBgoEd2hhdCJ2CglIZWxkU2hlbGwSFAoFc2hvd24YASABKAxSBXNob3du
+    Eh4KCmZvcmVncm91bmQYAiABKAlSCmZvcmVncm91bmQSFgoGZXhpdGVkGAMgASgIUgZleGl0ZWQSGwoJZXhpdF9jb2Rl
+    GAQgASgFUghleGl0Q29kZSInCg5SZWxlYXNlUmVxdWVzdBIVCgZ0YWJfaWQYASABKAlSBXRhYklkIhEKD1JlbGVhc2VS
+    ZXNwb25zZWIGcHJvdG8z
+    """,
+  imports = []
+)
