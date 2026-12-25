@@ -150,10 +150,18 @@ _begins[_Living](Stage stage) {
   // What the app reads when it has connected. Whether it was told too depends on the moment.
   _reads(stage, "Workspace/Get", _nothing, "workspace", "workspace")
   _reads(stage, "Status/GetStatus", _nothing, "status", "status")
-  Map.keys(before.sessions).forEach((tab) -> {
-    of = Fields.object([("tabId", JsonString(tab))])
-    _reads(stage, "Claude/History", of, "state", "claudeState")
-  })
+  Map.keys(before.sessions).forEach((tab) -> _looksAt(stage, tab, True))
+}
+
+// The app reads a tab that it shows. What it reads counts as told, as far as it is news.
+_looksAt[_Living](Stage stage, String tab, Bool withItems) {
+  of = [("tabId", JsonString(tab))]
+  page = _asks(stage, "Claude/History", Fields.object(of))
+  items = if withItems { Fields.items(page, "items") } else { [] }
+  read =
+    items.map((item) -> News(kind = "item", value = Fields.object(of ++ [("item", item)]))) ++
+    Fields.field(page, "state").fold([], (_, value) -> [News(kind = "claudeState", value)])
+  State.update((_Now now) -> _Now(...now, news = now.news ++ read))
 }
 
 _reads[_Living](Stage stage, String method, Json input, String field, String kind) {
@@ -316,6 +324,9 @@ Array<String> _does[_Living](Stage stage, Step step) {
   done = Clock.now()
   State.update((_Now now) -> _Now(...now, heard = done))
   _quiet()
+  if step.call == "Tabs/Open" && _at(answer, "tabId") != "" {
+    _looksAt(stage, _at(answer, "tabId"), False)
+  }
   _keepsQuestion()
   _Now now = State.get()
   told = Telling.lines(now.news)

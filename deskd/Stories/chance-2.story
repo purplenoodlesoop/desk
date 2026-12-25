@@ -34,6 +34,7 @@ Tabs/Hide {"tabId":"none"}
   ! not_found: No such tab
 Tabs/Open t13=tabId {"projectId":"$project","newClaude":{},"placement":{"alone":{}},"model":"opus"}
   = {"tabId":"$t13"}
+  $t13 = {"tabId":"$t13","turn":"TURN_STATE_IDLE","model":"opus","effort":"high","permissionMode":"auto","draft":{}}
   workspace.projects[$project].focusedTab = "$t13"
   workspace.projects[$project].tabs = [{"id":"$t13","projectId":"$project","name":"Claude","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE"}]
   workspace.window.focusedTab = "$t13"
@@ -49,7 +50,11 @@ Claude/Send queued=queuedId {"tabId":"$t13","text":"on another","priority":"PRIO
   $t13 item m34#0 = {"id":"m34#0","at":"<time>","assistantText":"Another one."}
   $t13 item worked:id 4 = {"id":"worked:id 4","at":"<time>","workedMs":"<a while>"}
   $t13 notify {"tabId":"$t13","title":"Claude","body":"Claude finished in work"}
-  $t13 = {"tabId":"$t13","sessionId":"id 5","turn":"TURN_STATE_IDLE","model":"opus","effort":"high","permissionMode":"auto","context":{"usedTokens":"1234","maxTokens":"200000"},"mcpServers":[{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}],"draft":{},"slashCommands":["compact","cost"],"weekShare":0.4}
+  $t13.context = {"usedTokens":"1234","maxTokens":"200000"}
+  $t13.mcpServers = [{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}]
+  $t13.sessionId = "id 5"
+  $t13.slashCommands = ["compact","cost"]
+  $t13.weekShare = 0.4
   workspace.projects[$project].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$t13].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$t13].attentionSince = "<time>"
@@ -61,6 +66,7 @@ Tabs/Zoom {"tabId":"$t13"}
   workspace.window.zoomedTab = "$t13"
 Tabs/Open t21=tabId {"projectId":"$project","newClaude":{},"placement":{"alone":{}},"permissionMode":"plan"}
   = {"tabId":"$t21"}
+  $t21 = {"tabId":"$t21","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"plan","draft":{}}
   workspace.projects[$project].focusedTab = "$t21"
   workspace.projects[$project].tabs = ["$t13","$t21"]
   workspace.projects[$project].tabs[$t21] = {"id":"$t21","projectId":"$project","name":"Claude","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE"}
@@ -76,7 +82,11 @@ Claude/Send queued=queuedId {"tabId":"$t21","text":"forget it","priority":"PRIOR
   $t21 item worked:id 7 = {"id":"worked:id 7","at":"<time>","workedMs":"<a while>"}
   $t21 notify {"tabId":"$t21","title":"Claude","body":"Claude finished in work"}
   $t13.weekShare = 0.2
-  $t21 = {"tabId":"$t21","sessionId":"id 8","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"plan","context":{"usedTokens":"1234","maxTokens":"200000"},"mcpServers":[{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}],"draft":{},"slashCommands":["compact","cost"],"weekShare":0.2}
+  $t21.context = {"usedTokens":"1234","maxTokens":"200000"}
+  $t21.mcpServers = [{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}]
+  $t21.sessionId = "id 8"
+  $t21.slashCommands = ["compact","cost"]
+  $t21.weekShare = 0.2
   workspace.projects[$project].tabs[$t21].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$t21].attentionSince = "<time>"
   workspace.projects[$project].tabs[$t21].name = "forget it"
@@ -156,6 +166,7 @@ Tabs/Close {"tabId":"none","duringTurnConfirmed":false}
   ! not_found: No such tab
 Tabs/Open t43=tabId {"projectId":"$project","newClaude":{},"placement":{"beside":{"tabId":"$t21","edge":"EDGE_RIGHT"}},"labels":{"source":"board","hidden":""}}
   = {"tabId":"$t43"}
+  $t43 = {"tabId":"$t43","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}
   workspace.projects[$project].focusedTab = "$t43"
   workspace.projects[$project].tabs = ["$t13","$t21","$t33","$t43"]
   workspace.projects[$project].tabs[$t43] = {"id":"$t43","projectId":"$project","name":"Claude","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE","labels":{"source":"board"}}
@@ -184,7 +195,6 @@ Tabs/Open t50=tabId {"projectId":"$project","newClaude":{},"placement":{"beside"
   $t13.weekShare = 0.1
   $t21.weekShare = 0.1
   $t33.weekShare = 0.1
-  $t43 = {"tabId":"$t43","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}
   $t50 = {"tabId":"$t50","sessionId":"id 20","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","context":{"usedTokens":"1234","maxTokens":"200000"},"mcpServers":[{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}],"draft":{},"slashCommands":["compact","cost"],"weekShare":0.1}
   workspace.projects[$project].focusedTab = "$t50"
   workspace.projects[$project].tabs = ["$t13","$t21","$t33","$t43","$t50"]

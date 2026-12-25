@@ -233,7 +233,11 @@ Result<AgentError, Agent> _start[_Speaking, r](
     begun = Chan.make(1)
     open = _joins(agent, name, _program(launch))
     Task.start(() -> {
-      _listen(_Hearing(agent, number = open.number, begun = Some(begun), after = 0, old = None), open.talk, tell)
+      _listen(
+        _Hearing(agent, number = open.number, begun = Some(begun), after = 0, old = None),
+        open.talk,
+        tell
+      )
       begun.close()
     })
     match begun.receive() {

@@ -37,12 +37,13 @@ Tabs/Open {"projectId":"$project","attachClaude":{"sessionId":"11111111-1111-411
   ! not_found: No such session in this folder
 Tabs/Open a=tabId {"projectId":"$project","newClaude":{},"placement":{"alone":{}}}
   = {"tabId":"$a"}
+  $a = {"tabId":"$a","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}
   workspace.projects[$project].focusedTab = "$a"
   workspace.projects[$project].tabs = [{"id":"$a","projectId":"$project","name":"Claude","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE"}]
   workspace.window.focusedTab = "$a"
   workspace.window.root = {"leaf":"$a"}
 Claude/History {"tabId":"$a"}
-  = {"state":{"tabId":"$a","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}}
+  = {"state":"as told"}
 Claude/History {"tabId":"none"}
   ! not_found: Not a Claude tab
 Claude/Send until=a:idle {"tabId":"$a","text":"hello","priority":"PRIORITY_NEXT"}
@@ -51,7 +52,11 @@ Claude/Send until=a:idle {"tabId":"$a","text":"hello","priority":"PRIORITY_NEXT"
   $a item m1#0 goes on: "Good morning"
   $a item worked:id 4 = {"id":"worked:id 4","at":"<time>","workedMs":"<a while>"}
   $a notify {"tabId":"$a","title":"Claude","body":"Claude finished in The work"}
-  $a = {"tabId":"$a","sessionId":"id 5","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","context":{"usedTokens":"1234","maxTokens":"200000"},"mcpServers":[{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}],"draft":{},"slashCommands":["compact","cost"],"weekShare":0.4}
+  $a.context = {"usedTokens":"1234","maxTokens":"200000"}
+  $a.mcpServers = [{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}]
+  $a.sessionId = "id 5"
+  $a.slashCommands = ["compact","cost"]
+  $a.weekShare = 0.4
   workspace.projects[$project].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$a].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$a].attentionSince = "<time>"

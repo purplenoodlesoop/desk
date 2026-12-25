@@ -33,6 +33,7 @@ Tabs/Hide {"tabId":"$t3"}
   ! not_found: No such tab
 Tabs/Open t6=tabId {"projectId":"$project","newClaude":{},"placement":{"offscreen":{}},"permissionMode":"plan"}
   = {"tabId":"$t6"}
+  $t6 = {"tabId":"$t6","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"plan","draft":{}}
   workspace.projects[$project].tabs = ["$t2","$t6"]
   workspace.projects[$project].tabs[$t6] = {"id":"$t6","projectId":"$project","name":"Claude","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE"}
 Claude/SetEffort {"tabId":"$t3","effort":"odd"}
@@ -47,7 +48,6 @@ Claude/Send queued=queuedId {"tabId":"$t2","text":"tell the others","priority":"
   $t2 item m40#0 = {"id":"m40#0","at":"<time>","assistantText":"Told."}
   $t2 item worked:id 8 = {"id":"worked:id 8","at":"<time>","workedMs":"<a while>"}
   $t2.slashCommands = ["compact","cost"]
-  $t6 = {"tabId":"$t6","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"plan","draft":{}}
 Tabs/SetLabels {"tabId":"$t6","labels":{"hidden":"yes"}}
   workspace.projects[$project].tabs[$t6].labels = {"hidden":"yes"}
 mark

@@ -12,12 +12,14 @@ Workspace/AddProject project=projectId {"folder":"$work"}
   workspace.projects = [{"id":"$project","folder":"$work","name":"work","attention":"ATTENTION_NONE","folding":"FOLDING_AUTO"}]
 Tabs/Open plain=tabId {"projectId":"$project","newClaude":{},"placement":{"alone":{}}}
   = {"tabId":"$plain"}
+  $plain = {"tabId":"$plain","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}
   workspace.projects[$project].focusedTab = "$plain"
   workspace.projects[$project].tabs = [{"id":"$plain","projectId":"$project","name":"Claude","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE"}]
   workspace.window.focusedTab = "$plain"
   workspace.window.root = {"leaf":"$plain"}
 Tabs/Open timer=tabId {"projectId":"$project","newClaude":{},"placement":{"alone":{}}}
   = {"tabId":"$timer"}
+  $timer = {"tabId":"$timer","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}
   workspace.projects[$project].focusedTab = "$timer"
   workspace.projects[$project].tabs = ["$plain","$timer"]
   workspace.projects[$project].tabs[$timer] = {"id":"$timer","projectId":"$project","name":"Claude","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE"}
@@ -25,6 +27,7 @@ Tabs/Open timer=tabId {"projectId":"$project","newClaude":{},"placement":{"alone
   workspace.window.root.leaf = "$timer"
 Tabs/Open talker=tabId {"projectId":"$project","newClaude":{},"placement":{"alone":{}}}
   = {"tabId":"$talker"}
+  $talker = {"tabId":"$talker","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}
   workspace.projects[$project].focusedTab = "$talker"
   workspace.projects[$project].tabs = ["$plain","$timer","$talker"]
   workspace.projects[$project].tabs[$talker] = {"id":"$talker","projectId":"$project","name":"Claude","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE"}
@@ -32,6 +35,7 @@ Tabs/Open talker=tabId {"projectId":"$project","newClaude":{},"placement":{"alon
   workspace.window.root.leaf = "$talker"
 Tabs/Open behind=tabId {"projectId":"$project","newClaude":{},"placement":{"alone":{}}}
   = {"tabId":"$behind"}
+  $behind = {"tabId":"$behind","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}
   workspace.projects[$project].focusedTab = "$behind"
   workspace.projects[$project].tabs = ["$plain","$timer","$talker","$behind"]
   workspace.projects[$project].tabs[$behind] = {"id":"$behind","projectId":"$project","name":"Claude","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE"}
@@ -39,6 +43,7 @@ Tabs/Open behind=tabId {"projectId":"$project","newClaude":{},"placement":{"alon
   workspace.window.root.leaf = "$behind"
 Tabs/Open cut=tabId {"projectId":"$project","newClaude":{},"placement":{"alone":{}}}
   = {"tabId":"$cut"}
+  $cut = {"tabId":"$cut","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}
   workspace.projects[$project].focusedTab = "$cut"
   workspace.projects[$project].tabs = ["$plain","$timer","$talker","$behind","$cut"]
   workspace.projects[$project].tabs[$cut] = {"id":"$cut","projectId":"$project","name":"Claude","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE"}
@@ -56,11 +61,12 @@ Claude/Send until=plain:idle {"tabId":"$plain","text":"look around","priority":"
   $plain item m4#0 = {"id":"m4#0","at":"<time>","assistantText":"Done looking."}
   $plain item worked:id 8 = {"id":"worked:id 8","at":"<time>","workedMs":"<a while>"}
   $plain notify {"tabId":"$plain","title":"Claude","body":"Claude finished in work"}
-  $behind = {"tabId":"$behind","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}
-  $cut = {"tabId":"$cut","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}
-  $plain = {"tabId":"$plain","sessionId":"id 9","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","context":{"usedTokens":"1234","maxTokens":"200000"},"mcpServers":[{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}],"tasks":[{"content":"Read","status":"TASK_STATUS_COMPLETED","activeForm":"Reading"},{"content":"Write","status":"TASK_STATUS_IN_PROGRESS","activeForm":"Writing"}],"draft":{},"slashCommands":["compact","cost"],"weekShare":0.4}
-  $talker = {"tabId":"$talker","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}
-  $timer = {"tabId":"$timer","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}
+  $plain.context = {"usedTokens":"1234","maxTokens":"200000"}
+  $plain.mcpServers = [{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}]
+  $plain.sessionId = "id 9"
+  $plain.slashCommands = ["compact","cost"]
+  $plain.tasks = [{"content":"Read","status":"TASK_STATUS_COMPLETED","activeForm":"Reading"},{"content":"Write","status":"TASK_STATUS_IN_PROGRESS","activeForm":"Writing"}]
+  $plain.weekShare = 0.4
   workspace.projects[$project].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$plain].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$plain].attentionSince = "<time>"
@@ -182,6 +188,7 @@ running
 stop
 start
   resync {}
+  $cut item id 21 = {"id":"id 21","at":"<time>","userText":"[Request interrupted by user]"}
   $cut.slashCommands is gone
   $plain.context is gone
   $plain.mcpServers is gone

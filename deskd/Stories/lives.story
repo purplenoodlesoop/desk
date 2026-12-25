@@ -9,12 +9,14 @@ Workspace/AddProject project=projectId {"folder":"$work"}
   workspace.projects = [{"id":"$project","folder":"$work","name":"work","attention":"ATTENTION_NONE","folding":"FOLDING_AUTO"}]
 Tabs/Open a=tabId {"projectId":"$project","newClaude":{},"placement":{"alone":{}},"labels":{"source":"board"},"instructions":"Be short.","effort":"low"}
   = {"tabId":"$a"}
+  $a = {"tabId":"$a","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"low","permissionMode":"auto","draft":{}}
   workspace.projects[$project].focusedTab = "$a"
   workspace.projects[$project].tabs = [{"id":"$a","projectId":"$project","name":"Claude","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE","labels":{"source":"board"}}]
   workspace.window.focusedTab = "$a"
   workspace.window.root = {"leaf":"$a"}
 Tabs/Open quiet=tabId {"projectId":"$project","newClaude":{},"placement":{"alone":{}}}
   = {"tabId":"$quiet"}
+  $quiet = {"tabId":"$quiet","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}
   workspace.projects[$project].focusedTab = "$quiet"
   workspace.projects[$project].tabs = ["$a","$quiet"]
   workspace.projects[$project].tabs[$quiet] = {"id":"$quiet","projectId":"$project","name":"Claude","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE"}
@@ -32,8 +34,12 @@ Claude/Send until=a:idle {"tabId":"$a","text":"look around","priority":"PRIORITY
   $a item m4#0 = {"id":"m4#0","at":"<time>","assistantText":"Done looking."}
   $a item worked:id 5 = {"id":"worked:id 5","at":"<time>","workedMs":"<a while>"}
   $a notify {"tabId":"$a","title":"Claude","body":"Claude finished in work"}
-  $a = {"tabId":"$a","sessionId":"id 6","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"low","permissionMode":"auto","context":{"usedTokens":"1234","maxTokens":"200000"},"mcpServers":[{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}],"tasks":[{"content":"Read","status":"TASK_STATUS_COMPLETED","activeForm":"Reading"},{"content":"Write","status":"TASK_STATUS_IN_PROGRESS","activeForm":"Writing"}],"draft":{},"slashCommands":["compact","cost"],"weekShare":0.4}
-  $quiet = {"tabId":"$quiet","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}
+  $a.context = {"usedTokens":"1234","maxTokens":"200000"}
+  $a.mcpServers = [{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}]
+  $a.sessionId = "id 6"
+  $a.slashCommands = ["compact","cost"]
+  $a.tasks = [{"content":"Read","status":"TASK_STATUS_COMPLETED","activeForm":"Reading"},{"content":"Write","status":"TASK_STATUS_IN_PROGRESS","activeForm":"Writing"}]
+  $a.weekShare = 0.4
   workspace.projects[$project].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$a].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$a].attentionSince = "<time>"
@@ -72,6 +78,8 @@ Claude/SaveDraft picture=draft.images.0.key {"tabId":"$quiet","draft":{"text":"f
 stop
 start
   resync {}
+  $a item id 7.userImageKeys = ["$picture"]
+  $a item t10.toolCall.diff = "--- /work/a.txt\n+++ /work/a.txt\n@@\n-one\n+two"
   $a.slashCommands is gone
   workspace.projects[$project].attention = "ATTENTION_NONE"
   workspace.projects[$project].tabs[$a].attention = "ATTENTION_NONE"
@@ -83,9 +91,9 @@ Claude/ReadImage {"key":"$picture"}
 Claude/ReadImage {"key":"$dropped"}
   ! not_found: That image is no longer kept
 Claude/History {"tabId":"$a"}
-  = {"items":["id 5 as told","m2#0 as told","t1 as told","t2 as told","m4#0 as told","worked:id 5 as told",{"id":"id 7","at":"<time>","userText":"see this","userImageCount":1,"userImageKeys":["$picture"]},"m0#0 as told","worked:id 7 as told","id 8 as told",{"id":"t10","at":"<time>","toolCall":{"toolUseId":"t10","name":"Edit","summary":"/work/a.txt","inputJson":"{\n  \"file_path\": \"/work/a.txt\",\n  \"old_string\": \"one\",\n  \"new_string\": \"two\"\n}","result":"The file was changed.","done":true,"diff":"--- /work/a.txt\n+++ /work/a.txt\n@@\n-one\n+two"}},"t11 as told","m29#0 as told","worked:id 8 as told","id 9 as told","m1#0 as told","worked:id 9 as told"],"state":"as told"}
+  = {"items":["id 5 as told","m2#0 as told","t1 as told","t2 as told","m4#0 as told","worked:id 5 as told","id 7 as told","m0#0 as told","worked:id 7 as told","id 8 as told","t10 as told","t11 as told","m29#0 as told","worked:id 8 as told","id 9 as told","m1#0 as told","worked:id 9 as told"],"state":"as told"}
 Claude/History {"tabId":"$a","paged":true,"brief":true}
-  = {"items":["id 5 as told","m2#0 as told","t1 as told","t2 as told","m4#0 as told","worked:id 5 as told",{"id":"id 7","at":"<time>","userText":"see this","userImageCount":1,"userImageKeys":["$picture"]},"m0#0 as told","worked:id 7 as told","id 8 as told",{"id":"t10","at":"<time>","toolCall":{"toolUseId":"t10","name":"Edit","summary":"/work/a.txt","inputJson":"{\n  \"file_path\": \"/work/a.txt\",\n  \"old_string\": \"one\",\n  \"new_string\": \"two\"\n}","result":"The file was changed.","done":true,"diff":"--- /work/a.txt\n+++ /work/a.txt\n@@\n-one\n+two"}},"t11 as told","m29#0 as told","worked:id 8 as told","id 9 as told","m1#0 as told","worked:id 9 as told"],"state":"as told"}
+  = {"items":["id 5 as told","m2#0 as told","t1 as told","t2 as told","m4#0 as told","worked:id 5 as told","id 7 as told","m0#0 as told","worked:id 7 as told","id 8 as told","t10 as told","t11 as told","m29#0 as told","worked:id 8 as told","id 9 as told","m1#0 as told","worked:id 9 as told"],"state":"as told"}
 Claude/Prompts {"tabId":"$a"}
   = {"prompts":["hello","edit it","see this","look around"]}
 Claude/Search {"query":"LOOK"}
@@ -114,7 +122,7 @@ Claude/Send until=a:idle {"tabId":"$a","text":"ask another","priority":"PRIORITY
   workspace.projects[$project].tabs[$a].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$a].attentionSince = "<time>"
 Claude/History {"tabId":"$a"}
-  = {"items":["id 5 as told","m2#0 as told","t1 as told","t2 as told","m4#0 as told","worked:id 5 as told",{"id":"id 7","at":"<time>","userText":"see this","userImageCount":1,"userImageKeys":["$picture"]},"m0#0 as told","worked:id 7 as told","id 8 as told",{"id":"t10","at":"<time>","toolCall":{"toolUseId":"t10","name":"Edit","summary":"/work/a.txt","inputJson":"{\n  \"file_path\": \"/work/a.txt\",\n  \"old_string\": \"one\",\n  \"new_string\": \"two\"\n}","result":"The file was changed.","done":true,"diff":"--- /work/a.txt\n+++ /work/a.txt\n@@\n-one\n+two"}},"t11 as told","m29#0 as told","worked:id 8 as told","id 9 as told","m1#0 as told","worked:id 9 as told","id 12 as told","t8 as told","t9 as told","s2#0 as told","id 13 as told","m19#0 as told","worked:id 12 as told"],"state":"as told"}
+  = {"items":["id 5 as told","m2#0 as told","t1 as told","t2 as told","m4#0 as told","worked:id 5 as told","id 7 as told","m0#0 as told","worked:id 7 as told","id 8 as told","t10 as told","t11 as told","m29#0 as told","worked:id 8 as told","id 9 as told","m1#0 as told","worked:id 9 as told","id 12 as told","t8 as told","t9 as told","s2#0 as told","id 13 as told","m19#0 as told","worked:id 12 as told"],"state":"as told"}
 
 # Back to an earlier message.
 back until=a:reset {"tabId":"$a","text":"edit it"}
@@ -141,23 +149,38 @@ Claude/ListSessions old=sessions.0.sessionId {"projectId":"$project"}
   = {"sessions":[{"sessionId":"id 14","title":"look around","lastModified":"<time>"},{"sessionId":"id 6","title":"look around","lastModified":"<time>"}]}
 Tabs/Open taken=tabId {"projectId":"$project","attachClaude":{"sessionId":"$old"},"placement":{"offscreen":{}}}
   = {"tabId":"$taken"}
+  $taken = {"tabId":"$taken","sessionId":"id 14","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","tasks":[{"content":"Read","status":"TASK_STATUS_COMPLETED","activeForm":"Reading"},{"content":"Write","status":"TASK_STATUS_IN_PROGRESS","activeForm":"Writing"}],"draft":{}}
   workspace.projects[$project].tabs = ["$a","$quiet","$taken"]
   workspace.projects[$project].tabs[$a].sessionId is gone
   workspace.projects[$project].tabs[$taken] = {"id":"$taken","projectId":"$project","name":"look around","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","sessionId":"id 14","activity":"ACTIVITY_IDLE"}
 Claude/History {"tabId":"$taken"}
-  = {"items":[{"id":"id 15","at":"<time>","userText":"look around"},"m2#0 as told","t1 as told","t2 as told","m4#0 as told",{"id":"worked:id 15","at":"<time>","workedMs":"<a while>"},{"id":"id 16","at":"<time>","userText":"see this","userImageCount":1,"userImageKeys":["$picture"]},"m0#0 as told",{"id":"worked:id 16","at":"<time>","workedMs":"<a while>"},"id 17 as told","m0#1 as told","worked:id 17 as told"],"state":{"tabId":"$taken","sessionId":"id 14","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","tasks":[{"content":"Read","status":"TASK_STATUS_COMPLETED","activeForm":"Reading"},{"content":"Write","status":"TASK_STATUS_IN_PROGRESS","activeForm":"Writing"}],"draft":{}}}
+  = {"items":[{"id":"id 15","at":"<time>","userText":"look around"},"m2#0 as told","t1 as told","t2 as told","m4#0 as told",{"id":"worked:id 15","at":"<time>","workedMs":"<a while>"},{"id":"id 16","at":"<time>","userText":"see this","userImageCount":1,"userImageKeys":["$picture"]},"m0#0 as told",{"id":"worked:id 16","at":"<time>","workedMs":"<a while>"},"id 17 as told","m0#1 as told","worked:id 17 as told"],"state":"as told"}
 Claude/Send until=taken:idle {"tabId":"$taken","text":"hello","priority":"PRIORITY_NEXT"}
   $taken item id 19 = {"id":"id 19","at":"<time>","userText":"hello"}
   $taken item m1#0 = {"id":"m1#0","at":"<time>","assistantText":""}
   $taken item m1#0 goes on: "Good morning"
   $taken item worked:id 19 = {"id":"worked:id 19","at":"<time>","workedMs":"<a while>"}
   $taken notify {"tabId":"$taken","title":"look around","body":"Claude finished in work"}
-  $taken = {"tabId":"$taken","sessionId":"id 14","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","context":{"usedTokens":"1234","maxTokens":"200000"},"mcpServers":[{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}],"tasks":[{"content":"Read","status":"TASK_STATUS_COMPLETED","activeForm":"Reading"},{"content":"Write","status":"TASK_STATUS_IN_PROGRESS","activeForm":"Writing"}],"draft":{},"slashCommands":["compact","cost"]}
+  $taken.context = {"usedTokens":"1234","maxTokens":"200000"}
+  $taken.mcpServers = [{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}]
+  $taken.slashCommands = ["compact","cost"]
   workspace.projects[$project].tabs[$taken].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$taken].attentionSince = "<time>"
 stop
 start
   resync {}
+  $taken item id 15 = {"id":"id 15","at":"<time>","userText":"look around"}
+  $taken item m2#0 = {"id":"m2#0","at":"<time>","assistantText":"I look."}
+  $taken item t1 = {"id":"t1","at":"<time>","toolCall":{"toolUseId":"t1","name":"Read","summary":"/work/a.txt","inputJson":"{\n  \"file_path\": \"/work/a.txt\"\n}","result":"1\tfirst line","done":true}}
+  $taken item t2 = {"id":"t2","at":"<time>","toolCall":{"toolUseId":"t2","name":"TodoWrite","inputJson":"{\n  \"todos\": [\n    {\n      \"content\": \"Read\",\n      \"status\": \"completed\",\n      \"activeForm\": \"Reading\"\n    },\n    {\n      \"content\": \"Write\",\n      \"status\": \"in_progress\",\n      \"activeForm\": \"Writing\"\n    }\n  ]\n}","result":"ok","done":true}}
+  $taken item m4#0 = {"id":"m4#0","at":"<time>","assistantText":"Done looking."}
+  $taken item worked:id 15 = {"id":"worked:id 15","at":"<time>","workedMs":"<a while>"}
+  $taken item id 16 = {"id":"id 16","at":"<time>","userText":"see this","userImageCount":1,"userImageKeys":["$picture"]}
+  $taken item m0#0 = {"id":"m0#0","at":"<time>","assistantText":"Yes."}
+  $taken item worked:id 16 = {"id":"worked:id 16","at":"<time>","workedMs":"<a while>"}
+  $taken item id 17 = {"id":"id 17","at":"<time>","userText":"and on"}
+  $taken item m0#1 = {"id":"m0#1","at":"<time>","assistantText":"Yes."}
+  $taken item worked:id 17 = {"id":"worked:id 17","at":"<time>","workedMs":"<a while>"}
   $a.mcpServers is gone
   $a.slashCommands is gone
   $taken.slashCommands is gone
@@ -169,7 +192,7 @@ start
 Workspace/Get
   = {"workspace":"as told"}
 Claude/History {"tabId":"$taken"}
-  = {"items":[{"id":"id 15","at":"<time>","userText":"look around"},"m2#0 as told","t1 as told","t2 as told","m4#0 as told",{"id":"worked:id 15","at":"<time>","workedMs":"<a while>"},{"id":"id 16","at":"<time>","userText":"see this","userImageCount":1,"userImageKeys":["$picture"]},"m0#0 as told",{"id":"worked:id 16","at":"<time>","workedMs":"<a while>"},"id 17 as told","m0#1 as told","worked:id 17 as told","id 19 as told","m1#0 as told","worked:id 19 as told"],"state":"as told"}
+  = {"items":["id 15 as told","m2#0 as told","t1 as told","t2 as told","m4#0 as told","worked:id 15 as told","id 16 as told","m0#0 as told","worked:id 16 as told","id 17 as told","m0#1 as told","worked:id 17 as told","id 19 as told","m1#0 as told","worked:id 19 as told"],"state":"as told"}
 Claude/Send until=taken:idle {"tabId":"$taken","text":"hello","priority":"PRIORITY_NEXT"}
   $taken item id 20 = {"id":"id 20","at":"<time>","userText":"hello"}
   $taken item m1#0.assistantText = ""
