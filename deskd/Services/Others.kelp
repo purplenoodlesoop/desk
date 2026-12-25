@@ -7,6 +7,7 @@ import Desk.V1.Events as Events
 import Desk.V1.Shell as Shells
 import Desk.V1.Status as Status
 import Engine.Asks
+import Engine.Checking
 import Engine.Claudes
 import Engine.Desk
 import Engine.Life (Living)
@@ -34,6 +35,14 @@ Array<Route<[Living, r]>> routes = [
   Server.unary(Status.statusGetStatus, (_, _) -> Desk.alone(() ->
     Status.GetStatusResponse(status = Some(Claudes.status()), sequence = Counts.large(Bus.last()))
   )),
+  Server.unary(Status.statusDismissClaudeNews, (_, request) -> {
+    Checking.dismiss(request.id)
+    Status.DismissClaudeNewsResponse
+  }),
+  Server.unary(Status.statusTryClaudeNews, (_, _) -> {
+    Checking.exemplify()
+    Status.TryClaudeNewsResponse
+  }),
   Server.streaming(Events.eventsSubscribe, (_, request, send) -> {
     after = Int.fromUInt64(request.afterSequence).getOr(Bounded.maximum())
     Bus.follow(after, (event) -> send(Events.SubscribeResponse(event = Some(event))))

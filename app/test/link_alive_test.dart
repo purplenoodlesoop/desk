@@ -28,6 +28,9 @@ class _Status extends StatusServiceBase {
     ServiceCall call,
     GetStatusRequest request,
   ) async => GetStatusResponse(status: StatusSnapshot());
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class _Events extends EventsServiceBase {

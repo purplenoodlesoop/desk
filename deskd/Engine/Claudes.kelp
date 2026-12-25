@@ -124,7 +124,7 @@ _restate[Deciding]() {
 
 StatusSnapshot status[State<Desk>, Clock]() {
   desk = Desk.now()
-  Shown.status(desk.usage, desk.signIn, desk.plan, Clock.now())
+  Shown.status(desk.usage, desk.signIn, desk.plan, desk.checks, Clock.now())
 }
 
 tellStatus[Deciding]() {

@@ -78,7 +78,7 @@ World world(Setup setup, Session session, Queue queue, Bool isHeld) {
   World(
     tab = ClaudeTab.new(setup, session, queue, Queue.noDraft, isHeld),
     host = Ok(host),
-    opened = Ok(Opened(account = Some(subscription), models = [], found = None)),
+    opened = Ok(Opened(account = Some(subscription), models = [], tellsOpen = True, found = None)),
     stop = None,
     saved = Empty.empty(),
     below = [],
@@ -168,6 +168,7 @@ a _around[r](World world, a fn[Around, Clock, Random, r]() action) {
 a _answering[State<World>, r](a fn[Claude, Conversations, r]() action) {
   match action() {
     Conversations.list(_) -> Ok([]),
+    Conversations.create(_, _, _, _) -> Ok(()),
     Conversations.below(_, _, agents) -> {
       uses = agents.map(((_, use)) -> Some(use))
       Ok(State.get().below.filter((kept) -> match kept.message {

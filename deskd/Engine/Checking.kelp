@@ -1,0 +1,86 @@
+/// Checks each new Claude Code once, and remembers and tells what came of it. One loop looks, so two
+/// checks never run at once.
+
+import Engine.Claudes
+import Engine.Comparing (Place)
+import Engine.Desk (Deciding, Desk)
+import Engine.Order (Outside)
+import Gate.Verdict (Verdict)
+import Host.Machine (Machine)
+import Ids
+import Journal (Journal)
+import Status.Checks (Checks, Outcome)
+import Std.Array
+import Std.String
+import Std.Time (Clock)
+
+/// Checks the installed Claude Code if it is due. Whatever is found, sessions go on.
+look[Deciding, Outside]() {
+  Machine.claudeVersion().forEach((version) -> {
+    package = Desk.now().given.package
+    if Desk.now().checks.isDue(version, package, Clock.now()) {
+      _change((checks) -> checks.begin(Ids.uuid(), version, Clock.now()))
+      outcome = _check()
+      // It may have updated itself meanwhile, and then nobody knows which one spoke.
+      if Machine.claudeVersion() == Some(version) {
+        _change((checks) -> checks.end(outcome, Ids.uuid(), package, Clock.now()))
+        _note(version, outcome)
+      }
+    } else {
+      _change((checks) -> checks.settle(version))
+    }
+  })
+}
+
+Outcome _check[Deciding, Outside]() {
+  desk = Desk.now()
+  isStopped = Claudes.isStopped()
+  signIn = Machine.signIn()
+  match (Machine.claude(), signIn.verdict) {
+    (_, Refused(why)) if signIn.isStrange ->
+      Compared(differences = ["it doesn't tell the sign-in in a way that desk can read (${why})"]),
+    (_, Refused(why)) -> CouldNot(why, hasAsked = False),
+    (None, _) -> CouldNot(why = "Claude Code was not found", hasAsked = False),
+    (_, Admitted) if isStopped ->
+      CouldNot(why = "a limit of the plan is reached", hasAsked = False),
+    (Some(program), Admitted) -> Comparing.run(Place(
+      program,
+      folder = "${desk.given.home}/check",
+      environment = desk.given.environment,
+      heard = desk.trials
+    ))
+  }
+}
+
+_note[Journal](String version, Outcome outcome) {
+  Journal.write(
+    "claude check: ${version} ${match outcome {
+      Compared(differences = []) -> "is as expected",
+      Compared(differences) -> "has changed: ${String.join(differences, "; ")}",
+      CouldNot(why, ...) -> "could not be checked, tried again later: ${why}"
+    }}"
+  )
+}
+
+/// Takes the news away, on every device.
+dismiss[Deciding](String id) {
+  _change((checks) -> checks.dismiss(id))
+}
+
+/// Shows the owner what a finding looks like.
+exemplify[Deciding]() {
+  _change((checks) -> checks.exemplify(Ids.uuid(), Clock.now()))
+}
+
+// What is as it was is neither kept nor told again.
+_change[Deciding](Checks fn[Deciding](Checks) change) {
+  Desk.alone(() -> {
+    before = Desk.now().checks
+    checks = change(before)
+    if checks != before {
+      State.update((desk) -> Desk(...desk, checks))
+      Desk.do(Desk.KeepChecks)
+      Claudes.tellStatus()
+    }
+  })
+}

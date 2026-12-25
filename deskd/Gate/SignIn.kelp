@@ -12,13 +12,15 @@ type SignIn(
   /// Within three days.
   Bool isEnding,
   /// The name that claude.ai sells it by: `max`.
-  Option<String> plan
+  Option<String> plan,
+  /// Claude Code ended by itself without a status that can be read, as another version may.
+  Bool isStrange
 )
 
 SignIn unknown = _refusedFor("The sign-in has not been checked yet")
 
 SignIn _refusedFor(String why) {
-  SignIn(verdict = Refused(why), expiresAt = None, isEnding = False, plan = None)
+  SignIn(verdict = Refused(why), expiresAt = None, isEnding = False, plan = None, isStrange = False)
 }
 
 /// A sign-in by a token reports null for what it has no value for.
@@ -36,17 +38,21 @@ type _Status(
 /// gave it a subscription token from a file of its own.
 SignIn judge(String output, Option<String> failure, Bool hasOwnToken, Instant now) {
   match _statusIn(output) {
-    None -> _refusedFor(match failure {
-      Some(why) -> "claude auth status failed (${why})",
-      None -> _unread(output)
-    }),
+    None -> {
+      why = match failure {
+        Some(why) -> "claude auth status failed (${why})",
+        None -> _unread(output)
+      }
+      SignIn(..._refusedFor(why), isStrange = failure.all((how) -> how.startsWith("exit ")))
+    },
     Some(status) -> {
       expiresAt = status.loginExpiresAt.flatMap(Time.parse)
       SignIn(
         verdict = _judged(status, hasOwnToken),
         expiresAt,
         isEnding = expiresAt.any((end) -> end <= now.add(Time.hours(3 * 24))),
-        plan = _planOf(status)
+        plan = _planOf(status),
+        isStrange = False
       )
     }
   }

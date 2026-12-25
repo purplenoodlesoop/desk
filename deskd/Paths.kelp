@@ -24,6 +24,9 @@ type Paths(
   String models,
   /// What may call the sessions that do nothing.
   String ties,
+  /// What is known of the checks of Claude Code, and the folder in which they talk with it.
+  String checks,
+  String check,
   /// An empty folder, in which judges run.
   String judge,
   String emoji
@@ -49,6 +52,8 @@ Paths of(String home) {
     agents = "${home}/agents.json",
     models = "${home}/models.json",
     ties = "${home}/ties.json",
+    checks = "${home}/claude-checks.json",
+    check = "${home}/check",
     judge = "${home}/judge",
     emoji = "${home}/emoji/apple-96.ttf"
   )

@@ -82,7 +82,7 @@ nothingIsSaidBeforeTheAccountIsAdmitted[Test]() {
     (Some(Account(...none, tokenSource = Some("CLAUDE_CODE_OAUTH_TOKEN"))), True)
   ]
   accounts.forEach(((account, isAdmitted)) -> [None, Some(Mark(4))].forEach((found) -> {
-    opened = Ok(Opened(account, models = [], found))
+    opened = Ok(Opened(account, models = [], tellsOpen = True, found))
     // One that was held first tells again what it said.
     world = World(...Worlds.fresh(), opened).sends("hello").hears([CaughtUp(open = Some([]))])
     Test.assertEqual(if isAdmitted { ["hello"] } else { [] }, world.texts())
@@ -471,7 +471,7 @@ Session _cut = Session(...Workspace.fresh, id = Some("s"), isRunning = True)
 
 World _restarted(Bool isHeld, Option<Mark> found) {
   start = Worlds.world(Worlds.setup, _cut, [], isHeld)
-  opened = Ok(Opened(account = Some(Worlds.subscription), models = [], found))
+  opened = Ok(Opened(account = Some(Worlds.subscription), models = [], tellsOpen = True, found))
   World(...start, opened, saved = Map.fromArray([(ConversationId("s"), _talk)]))
 }
 
@@ -531,7 +531,12 @@ aTurnThatEndedWhileDeskdWasAwayIsToldOf[Test]() {
 
 aTurnThatHadEndedBeforeIsNotToldOfAgain[Test]() {
   idle = Session(..._cut, isRunning = False)
-  opened = Ok(Opened(account = Some(Worlds.subscription), models = [], found = Some(Mark(2))))
+  opened = Ok(Opened(
+    account = Some(Worlds.subscription),
+    models = [],
+    tellsOpen = True,
+    found = Some(Mark(2))
+  ))
   start = World(...Worlds.world(Worlds.setup, idle, [], True), opened)
   writes = Writing(parent = None, written = Claude.MessageBegan(message = "m"))
   again =
@@ -569,7 +574,7 @@ aQuestionWaitsUnlessClaudeCodeSaysThatItDoesNot[Test]() {
 }
 
 whatClaudeCodeComplainsOfIsLoggedAlsoWhenItsSessionIsRefused[Test]() {
-  opened = Ok(Opened(account = None, models = [], found = None))
+  opened = Ok(Opened(account = None, models = [], tellsOpen = True, found = None))
   refused = World(...Worlds.fresh(), opened).sends("hello")
   world = refused.hears([Complained("a key is set\n")])
   Test.assertEqual(1, world.refusals.length())
@@ -590,7 +595,10 @@ aSessionAtRestIsStartedAgainByTheNextMessage[Test]() {
 
 aRefusedTurnIsNotLeftRunning[Test]() {
   account = Some(Account(...Worlds.subscription, provider = Some("bedrock")))
-  world = World(...Worlds.fresh(), opened = Ok(Opened(account, models = [], found = None)))
+  world = World(
+    ...Worlds.fresh(),
+    opened = Ok(Opened(account, models = [], tellsOpen = True, found = None))
+  )
   Test.assertNotEqual(Some(True), _lastRunning(world.sends("Go")))
 }
 

@@ -12,6 +12,7 @@ import Host.Programs (Run)
 import Border.Tab (TabId)
 import Journal (Journal)
 import Std.Map (Map)
+import Status.Checks (Checks)
 import Tabs.Ties (Remembered)
 import Lib.Command (Commands)
 import Lib.Program (ProcessId)
@@ -29,6 +30,8 @@ import Std.Time (Clock)
 effect Machine {
   /// The path of Claude Code. It is looked for each time, since it may be updated.
   Option<String> claude(),
+  /// What it says to be: `2.1.0`.
+  Option<String> claudeVersion(),
   /// Whether Claude Code is signed in with the subscription.
   SignIn signIn(),
   /// The agents that deskd knows, with those that are here.
@@ -45,7 +48,9 @@ effect Machine {
   /// Keeps what may call the sessions of the tabs.
   Result<String, ()> keepTies(Map<TabId, Remembered> ties),
   /// Keeps the models that were typed in.
-  Result<String, ()> keepModels(Array<String> models)
+  Result<String, ()> keepModels(Array<String> models),
+  /// Keeps what is known of the checks of Claude Code.
+  Result<String, ()> keepChecks(Checks checks)
 }
 
 /// What the host gives deskd that it reads anew each time, and what sessions run with.
@@ -63,6 +68,7 @@ a run[Go, Async, Commands, Journal, Clock, r](
   environment = settings.environment
   match action() {
     Machine.claude() -> Programs.find("claude", environment),
+    Machine.claudeVersion() -> _claudeVersion(environment),
     Machine.signIn() -> _signIn(settings),
     Machine.agents() -> _agents(settings),
     Machine.forAgents() -> _forAgents(settings),
@@ -77,7 +83,8 @@ a run[Go, Async, Commands, Journal, Clock, r](
       named = Map.fromArray(ties.toArray().map(((TabId(tab), one)) -> (tab, one)))
       _keep(settings.paths.ties, Json.encode(named))
     },
-    Machine.keepModels(models) -> _keep(settings.paths.models, Json.encode(models))
+    Machine.keepModels(models) -> _keep(settings.paths.models, Json.encode(models)),
+    Machine.keepChecks(checks) -> _keep(settings.paths.checks, Json.encode(checks))
   }
 }
 
@@ -102,6 +109,20 @@ Array<String> typedModels[Go](String file) {
   Result<FileError, String> text = try(() -> File.read(file))
   Result<JsonError, Array<String>> models = try(() -> Json.decode(text.toOption().getOr("[]")))
   models.toOption().getOr([])
+}
+
+/// What is known of the checks of Claude Code.
+Checks keptChecks[Go](String file) {
+  Result<FileError, String> text = try(() -> File.read(file))
+  Result<JsonError, Checks> checks = try(() -> Json.decode(text.toOption().getOr("")))
+  checks.toOption().getOr(Empty.empty())
+}
+
+Option<String> _claudeVersion[Go, Async, Commands](Environment environment) {
+  Programs.find("claude", environment).flatMap((program) -> {
+    ran = Programs.run(Run(...Programs.usual, program, arguments = ["--version"], environment))
+    ran.output.trim().split(" ").find((word) -> ran.failure == None && word != "")
+  })
 }
 
 SignIn _signIn[Go, Async, Commands, Clock](Settings settings) {
