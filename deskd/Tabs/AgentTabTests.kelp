@@ -20,6 +20,36 @@ World _world(Spec spec, Models models, Array<Deed> script) {
   Worlds.world(spec, models, Workspace.fresh, (_, _) -> script)
 }
 
+// What is told of a tab when its agent is put to rest, but for the log.
+Array<News> _toldAtRest(World world) {
+  news = world.through([Rest]).news
+  news
+    .slice(world.news.length(), news.length())
+    .filter((one) -> match one {
+      Noted(_) -> False,
+      else -> True
+    })
+}
+
+anAgentThatIsPutToRestInItsTurnHasNotFinished[Test]() {
+  asks = Wants(use = "call", title = "rm x", file = None)
+  [Worlds.Waits, asks].forEach((deed) -> {
+    world = _world(Worlds.spec, _plain, [deed]).sends("go")
+    Test.assert(world.tab.isWorking())
+    told = _toldAtRest(world)
+    turns = told.filterMap((news) -> match news {
+      StateIs(state) -> Some(state.turn),
+      else -> None
+    })
+    Test.assertEqual([TurnStateIdle], turns)
+    Test.assert(!told.contains(TurnFinished) && !told.contains(Asked.Waits(True)))
+  })
+}
+
+anAgentThatIsPutToRestWhileItDoesNothingTellsNothing[Test]() {
+  Test.assertEqual([], _toldAtRest(_world(Worlds.spec, _plain, []).sends("go")))
+}
+
 // Turns
 
 aTurnBecomesTheItemsOfAConversation[Test]() {

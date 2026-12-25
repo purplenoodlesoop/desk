@@ -21,7 +21,7 @@ import Paths (Paths)
 import Std.Array
 import Std.Bytes (Bytes)
 import Std.File (FileError)
-import Std.Json (JsonError)
+import Std.Json (Json, JsonError)
 import Std.Process
 import Std.String
 import Std.Task
@@ -98,10 +98,9 @@ Result<String, ()> _keep[Go](String file, String json) {
 /// What may call the sessions, as the deskd before has kept it.
 Map<TabId, Remembered> keptTies[Go](String file) {
   Result<FileError, String> text = try(() -> File.read(file))
-  Result<JsonError, Map<String, Remembered>> read =
-    try(() -> Json.decode(text.toOption().getOr("{}")))
-  tabs = read.toOption().getOr(Empty.empty()).toArray()
-  Map.fromArray(tabs.map(((tab, one)) -> (TabId(tab), one)))
+  Result<JsonError, Map<String, Json>> kept = try(() -> Json.decode(text.toOption().getOr("{}")))
+  tabs = kept.toOption().getOr(Empty.empty()).toArray()
+  Map.fromArray(tabs.filterMap(((tab, one)) -> Ties.read(one).map((ties) -> (TabId(tab), ties))))
 }
 
 /// The models that were typed in before.
@@ -114,8 +113,8 @@ Array<String> typedModels[Go](String file) {
 /// What is known of the checks of Claude Code.
 Checks keptChecks[Go](String file) {
   Result<FileError, String> text = try(() -> File.read(file))
-  Result<JsonError, Checks> checks = try(() -> Json.decode(text.toOption().getOr("")))
-  checks.toOption().getOr(Empty.empty())
+  Result<JsonError, Json> checks = try(() -> Json.decode(text.toOption().getOr("")))
+  Checks.read(checks.toOption().getOr(JsonNull))
 }
 
 Option<String> _claudeVersion[Go, Async, Commands](Environment environment) {

@@ -184,12 +184,13 @@ String _plays[_Living](_Who who, Json params) {
   if who.kind == "cancel" { "cancelled" } else { "end_turn" }
 }
 
-// A judge reads the action of another agent.
+// A judge reads the action of another agent, and Kiro takes its time when it is told to.
 String _sceneFor(_Who who, String asked) {
   match (who.kind, asked.splitOnce("The action, run_command:\n")) {
     ("judge", Some((_, action))) -> ["date", "stops the process"]
       .find((start) -> action.startsWith(start))
       .fold("judge", (_, start) -> "judge ${start}"),
+    ("kiro", _) if asked.contains("take your time") -> "kiro slowly",
     else -> who.kind
   }
 }

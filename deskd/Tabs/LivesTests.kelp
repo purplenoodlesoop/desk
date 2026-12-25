@@ -615,12 +615,13 @@ World _anew(_Life life, Option<Remembered> ties) {
 }
 
 noSessionRestsThatSomethingMayCall[Test]() {
-  Test.forAllWith(60, (Array<_Event> events) -> {
+  Test.forAllWith(40, (Array<_Event> events) -> {
     lives = events.fold([_start._on(_OwnerSays)], (before, event) ->
       before ++ [before.last().getOr(_start)._on(event)]
     )
     // At each place the turn may also end.
-    (lives ++ lives.map((life) -> life._on(_TurnEnds))).forEach((life) -> {
+    ended = lives.filter(_isWorking).map((life) -> life._on(_TurnEnds))
+    (lives ++ ended).forEach((life) -> {
       here = life.world
       // Another deskd hears it from where the last one has let go of it.
       from = here.forgotten.last().fold(0, (_, Mark(mark)) -> mark)

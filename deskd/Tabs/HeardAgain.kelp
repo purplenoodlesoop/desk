@@ -1,0 +1,62 @@
+/// What a session that was held says again to the next deskd, and what follows from it.
+
+import Border.Claude as Border (Heard, Mark, QuestionId, Said)
+import Border.Conversations (Kept)
+import Conversation.Transcript (Transcript)
+import Std.Set (Set)
+import Std.Time (Instant)
+
+/// Whether nothing of before comes behind it.
+Bool isLast(Heard heard, Mark last) {
+  match heard.said {
+    CaughtUp(...) | Border.Ended(...) -> True,
+    else -> heard.mark > last
+  }
+}
+
+/// The conversation of the file, without what is heard again. The last turn has its end in what is
+/// heard, if it has one at all.
+Transcript conversation(
+  Array<Kept> saved,
+  Array<Kept> below,
+  Array<Heard> again,
+  Bool isRunning,
+  Instant now
+) {
+  uuids = Set.fromArray(again.filterMap((heard) -> match heard.said {
+    Replied(reply) -> Some(reply.uuid),
+    Prompted(prompt) -> prompt.uuid,
+    else -> None
+  }))
+  // The file begins anew with a compaction.
+  isCompacted = again.any((heard) -> match heard.said {
+    Compacted(...) -> True,
+    else -> False
+  })
+  end = if isCompacted {
+    0
+  } else {
+    saved.findIndex((kept) -> uuids.contains(kept.uuid)).getOr(saved.length())
+  }
+  goesOn = again.filterMap((heard) -> match heard.said {
+    TurnEnded(_) -> Some(True),
+    Prompted(prompt) if Transcript.opensTurn(prompt) -> Some(False),
+    else -> None
+  })
+  messages = saved.slice(0, end) ++ below.filter((kept) -> !uuids.contains(kept.uuid))
+  Transcript.withHistory(Empty.empty(), messages, goesOn.get(0).getOr(isRunning), now)
+}
+
+/// The questions that wait for an answer still. When the session does not come to tell, those that were
+/// asked.
+Set<QuestionId> open(Array<Heard> again) {
+  told = again.filterMap((heard) -> match heard.said {
+    CaughtUp(open) -> open,
+    else -> None
+  })
+  asked = again.filterMap((heard) -> match heard.said {
+    Border.Asked(question) -> Some(question.id),
+    else -> None
+  })
+  Set.fromArray(told.last().getOr(asked))
+}

@@ -1,11 +1,19 @@
 /// What deskd has to know of an agent beside its conversation, which it cannot ask it for. The next
 /// deskd reads it, and then the lines behind the mark: together they give the tab as it was.
 ///
-/// A field that comes later is an `Option`, so that what a deskd of before has written can be read.
+/// Other versions of deskd read what this one writes, and it reads what they have written. So a field
+/// never changes its name or its type, `recorded/held_agents.json` has what each of them wrote, and what
+/// cannot be read all the same takes nothing else with it.
 
 import Agents.Reported (Reasoning, Reported)
 import Border.Agents (AgentId, AgentSessionId)
 import Conversation.Tasks (Task)
+import Conversation.Fields
+import Layout.Workspace as Layout
+import Std.Array
+import Std.Int
+import Std.Json (FromJson, Json, JsonError)
+import Std.String
 import Std.Time (Instant)
 
 type Memory(
@@ -42,7 +50,8 @@ type Memory(
 type Running(
   AgentId agent,
   AgentSessionId session,
-  Int process,
+  /// None when the record of it was unreadable.
+  Option<Int> process,
   Bool takesImages,
   /// What its command line gave it.
   Option<String> model,
@@ -51,7 +60,8 @@ type Running(
 
 /// The turn that runs. Its end is the answer to the request.
 type Turn(
-  Int request,
+  /// None when the record of it was unreadable. The end of any turn is its end then.
+  Option<Int> request,
   /// The message has gone to the agent.
   Bool isSent,
   Instant since
@@ -85,4 +95,80 @@ instance Empty<Memory> {
       prompted = 0
     )
   }
+}
+
+/// The memory of the agent that is held for the tab of this name, from what was kept of it. None when
+/// that agent is not there any more. One whose record is unreadable is taken up without its past: its
+/// name says whose it is, and the tab knows its session.
+Option<Memory> found(
+  String kept,
+  String tab,
+  Layout.Session session,
+  Array<AgentId> held,
+  Instant now
+) {
+  memory = _read(kept, now)
+  match memory.running {
+    Some(running) -> if held.contains(running.agent) { Some(memory) } else { None },
+    None -> held
+      .filterMap((agent) -> {
+        AgentId(name) = agent
+        name.stripPrefix("${tab} ").map((number) -> (agent, number))
+      })
+      .get(0)
+      .flatMap(((agent, number)) -> session.id.map((id) -> {
+        unknown = if session.isRunning { Some(_unknown(now)) } else { None }
+        Memory(
+          ...memory,
+          number = number.split(" ").get(0).flatMap(Int.parse).getOr(memory.number),
+          running = Some(Running(
+            agent,
+            session = AgentSessionId(id),
+            process = None,
+            takesImages = False,
+            model = None,
+            effort = None
+          )),
+          // Another one than any before, whose items are in the conversation.
+          key = if memory.key == "" { "${tab} ${now.toUnix()}" } else { memory.key },
+          turn = if memory.turn == None { unknown } else { memory.turn }
+        )
+      }))
+  }
+}
+
+Turn _unknown(Instant now) {
+  Turn(request = None, isSent = True, since = now)
+}
+
+Memory _read(String kept, Instant now) {
+  Result<JsonError, Json> whole = try(() -> Json.decode(kept))
+  json = whole.toOption().getOr(JsonNull)
+  Memory usual = Empty.empty()
+  Memory(
+    number = _part(json, "number", usual.number),
+    running = _part(json, "running", usual.running),
+    key = _part(json, "key", usual.key),
+    mark = _part(json, "mark", usual.mark),
+    // One that is there and cannot be read goes on.
+    turn = _part(json, "turn", Fields.field(json, "turn").map((_) -> _unknown(now))),
+    prompts = _part(json, "prompts", usual.prompts),
+    answered = _part(json, "answered", usual.answered),
+    areInstructionsDue = _part(json, "areInstructionsDue", usual.areInstructionsDue),
+    isHeld = _part(json, "isHeld", usual.isHeld),
+    reported = _part(json, "reported", usual.reported),
+    // 9173150 wrote it as Kiro tells it.
+    reasoning = _part(json, "reasoning", Reported.reasoning(json)),
+    tasks = _part(json, "tasks", usual.tasks),
+    context = _part(json, "context", usual.context),
+    commands = _part(json, "commands", usual.commands),
+    cleared = _part(json, "cleared", usual.cleared),
+    refusals = _part(json, "refusals", usual.refusals),
+    refused = _part(json, "refused", usual.refused),
+    prompted = _part(json, "prompted", usual.prompted)
+  )
+}
+
+a _part[FromJson<a>](Json json, String name, a usual) {
+  Fields.maybe(json, name).getOr(usual)
 }

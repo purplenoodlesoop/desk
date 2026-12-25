@@ -46,7 +46,11 @@ type _Sessions(
   Map<Session, _Open> open
 )
 
-type _Speaking = [Async, Clock, Ways, State<_Sessions>]
+effect _Telling {
+  tell(Session session, Heard heard)
+}
+
+type _Speaking = [Async, Clock, Ways, State<_Sessions>, _Telling]
 
 /// Tells all that the sessions say. When the action ends the sessions of tabs stay held, and what was
 /// said to them last still arrives, in a second at most. All others end with it.
@@ -69,9 +73,18 @@ a speaking[Async, Clock, Ways, r](
     last = 0,
     open = Empty.empty()
   )
-  (result, _) = runState(none, () -> Task.scope(() -> finally(_leaveAll, () -> match action() {
+  (result, _) = runState(none, () ->
+    match Task.scope(() -> finally(_leaveAll, () -> _serve(action))) {
+      _Telling.tell(session, heard) -> tell(session, heard)
+    }
+  )
+  result
+}
+
+a _serve[_Speaking, r](a fn[Claude, Async, Clock, Ways, r]() action) {
+  match action() {
     Claude.held() -> Ok(Ways.held().filter((name) -> !name.contains(" ")).map(TabId)),
-    Claude.open(session, opening) -> _open(session, opening, tell),
+    Claude.open(session, opening) -> _open(session, opening),
     Claude.say(session, saying) -> _write(session, Lines.message(saying)),
     Claude.answer(session, question, answer) -> _reply(session, question, answer),
     Claude.interrupt(session) -> _tellTo(session, "interrupt", []),
@@ -107,8 +120,7 @@ a speaking[Async, Clock, Ways, r](
     Claude.done(session, Mark(number)) ->
       _find(session).forEach((open) -> open.talk.asks.send(IsDone(number))),
     Claude.close(session) -> if _take(session, None) { Ways.release(_name(session)) }
-  })))
-  result
+  }
 }
 
 // What is there
@@ -218,11 +230,7 @@ Result<ClaudeError, ()> _reply[State<_Sessions>, Async](
 // Whether the program was there, and the number of the last thing that it had said.
 type _Found = _New | _Was(Int last)
 
-Result<ClaudeError, Opened> _open[_Speaking, r](
-  Session session,
-  Opening opening,
-  fn[Async, Clock, Ways, r](Session, Heard) tell
-) {
+Result<ClaudeError, Opened> _open[_Speaking](Session session, Opening opening) {
   _ = _take(session, None)
   talk = Ways.to(_name(session), Launch.program(session, opening), _expendable)
   number = State.modify((_Sessions all) -> {
@@ -235,7 +243,7 @@ Result<ClaudeError, Opened> _open[_Speaking, r](
   found = Chan.make(1)
   Task.start(() -> {
     hearing = _Hearing(session, number, first, found, before = None, early = [], errors = "")
-    _listen(hearing, talk.news, tell)
+    _listen(hearing, talk.news)
     found.close()
   })
   answer = Limit.within(Time.seconds(660), () ->
@@ -243,7 +251,7 @@ Result<ClaudeError, Opened> _open[_Speaking, r](
   )
   match (answer, found.receive()) {
     // It ended while no deskd was there, so there is nothing to go on with.
-    (Some(Err(Gone(...))), Some(_Was(...))) -> _open(session, opening, tell),
+    (Some(Err(Gone(...))), Some(_Was(...))) -> _open(session, opening),
     (Some(Err(error)), _) -> Err(error),
     (Some(Ok(given)), was) if Fields.isTrue(given, "settings_applied") -> Ok(Opened(
       account = Fields.field(given, "account").map(_account),
@@ -289,31 +297,27 @@ type _Hearing(
   String errors
 )
 
-_listen[_Speaking, r](
-  _Hearing hearing,
-  Chan<Result<String, Programs.News>> news,
-  fn[Async, Clock, Ways, r](Session, Heard) tell
-) {
+_listen[_Speaking](_Hearing hearing, Chan<Result<String, Programs.News>> news) {
   match news.receive() {
     Some(Ok(Programs.Joined(isFound, last, dropped))) -> {
       hearing.found.send(if isFound { _Was(last) } else { _New })
       lost = if dropped > 0 { [_heard(0, Border.Lost(lines = dropped))] } else { [] }
       before = if isFound { Some(last) } else { None }
-      _listen(_Hearing(...hearing, before, early = lost), news, tell)
+      _listen(_Hearing(...hearing, before, early = lost), news)
     },
     Some(Ok(Programs.Heard(number, said = Holding.Line(line)))) ->
-      _listen(_hear(hearing, number, Lines.read(line), tell), news, tell),
+      _listen(_hear(hearing, number, Lines.read(line)), news),
     Some(Ok(Programs.Heard(number, said = Holding.Complaint(bytes)))) -> {
       text = String.fromBytes(bytes).getOr("")
       errors = hearing.errors ++ text
       length = errors.length()
       kept = _Hearing(...hearing, errors = errors.slice(length - _mostErrors, length))
-      _listen(_say(kept, _heard(number, Border.Complained(text)), tell), news, tell)
+      _listen(_say(kept, _heard(number, Border.Complained(text))), news)
     },
     Some(Ok(Programs.Heard(number, said = Holding.Over(end)))) ->
-      _over(hearing, number, _why(end, hearing), tell),
-    Some(Err(why)) -> _over(hearing, _afterAll, why, tell),
-    None -> _over(hearing, _afterAll, "desk-shells ended it", tell)
+      _over(hearing, number, _why(end, hearing)),
+    Some(Err(why)) -> _over(hearing, _afterAll, why),
+    None -> _over(hearing, _afterAll, "desk-shells ended it")
   }
 }
 
@@ -336,45 +340,35 @@ String _why(End end, _Hearing hearing) {
 }
 
 // The name is free before anybody hears of the end, so that a new session can take it.
-_over[_Speaking, r](
-  _Hearing hearing,
-  Int number,
-  String why,
-  fn[Async, Clock, Ways, r](Session, Heard) tell
-) {
+_over[_Speaking](_Hearing hearing, Int number, String why) {
   if _isCurrent(hearing.session, hearing.number) {
     Ways.release(_name(hearing.session))
     isThere = _take(hearing.session, Some(hearing.number))
     // One that was found and has ended is opened anew.
     if isThere && hearing.before == None {
-      tell(hearing.session, _heard(number, Border.Ended(why)))
+      _Telling.tell(hearing.session, _heard(number, Border.Ended(why)))
     }
   }
 }
 
-_Hearing _say[State<_Sessions>, r](_Hearing hearing, Heard heard, fn[r](Session, Heard) tell) {
+_Hearing _say[State<_Sessions>, _Telling](_Hearing hearing, Heard heard) {
   if hearing.before == None {
-    if _isCurrent(hearing.session, hearing.number) { tell(hearing.session, heard) }
+    if _isCurrent(hearing.session, hearing.number) { _Telling.tell(hearing.session, heard) }
     hearing
   } else {
     _Hearing(...hearing, early = hearing.early ++ [heard])
   }
 }
 
-_Hearing _hear[_Speaking, r](
-  _Hearing hearing,
-  Int number,
-  Incoming incoming,
-  fn[Async, Clock, Ways, r](Session, Heard) tell
-) {
+_Hearing _hear[_Speaking](_Hearing hearing, Int number, Incoming incoming) {
   session = hearing.session
   isOld = hearing.before.any((last) -> number <= last)
   match incoming {
-    Says(conversation, said) -> _say(hearing, Heard(mark = Mark(number), conversation, said), tell),
+    Says(conversation, said) -> _say(hearing, Heard(mark = Mark(number), conversation, said)),
     Answers(request, answer, open) -> {
       after = if request == hearing.first {
         _change(session, (one) -> _Open(...one, tellsOpen = open != None))
-        _caughtUp(hearing, open, tell)
+        _caughtUp(hearing, open)
       } else {
         hearing
       }
@@ -386,16 +380,15 @@ _Hearing _hear[_Speaking, r](
     },
     // Which of the old ones are open is in the answer to the first request.
     AsksForTool(question) -> if isOld || _isNew(session, question) {
-      _say(hearing, _heard(number, Border.Asked(question)), tell)
+      _say(hearing, _heard(number, Border.Asked(question)))
     } else {
       hearing
     },
     TellsOfTurn(request, effort, pausing) -> {
       _ = _write(session, Lines.response(request, Fields.object([])))
-      seen = effort.fold(hearing, (all, level) ->
-        _say(all, _heard(number, Border.EffortSeen(level)), tell)
-      )
-      _say(seen, _heard(number, pausing), tell)
+      seen =
+        effort.fold(hearing, (all, level) -> _say(all, _heard(number, Border.EffortSeen(level))))
+      _say(seen, _heard(number, pausing))
     },
     AsksInVain(answer) -> {
       answer.forEach((json) -> { _ = _write(session, json) })
@@ -403,7 +396,7 @@ _Hearing _hear[_Speaking, r](
     },
     Withdraws(RequestId(id)) -> {
       _change(session, (open) -> _Open(...open, questions = open.questions.remove(QuestionId(id))))
-      _say(hearing, _heard(number, Border.Withdrawn(QuestionId(id))), tell)
+      _say(hearing, _heard(number, Border.Withdrawn(QuestionId(id))))
     },
     MeansNothing -> hearing
   }
@@ -426,11 +419,7 @@ _answered[State<_Sessions>, Async](Session session, RequestId request, _Answer a
 
 // The first request is answered, with the questions that are open. All that was said before it was asked
 // is there now, and is told: at its end those questions and `CaughtUp`. What came since then follows.
-_Hearing _caughtUp[State<_Sessions>, r](
-  _Hearing hearing,
-  Option<Array<Question>> open,
-  fn[r](Session, Heard) tell
-) {
+_Hearing _caughtUp[State<_Sessions>, _Telling](_Hearing hearing, Option<Array<Question>> open) {
   last = Mark(hearing.before.getOr(0))
   (old, new) = (
     hearing.early.filter((heard) -> heard.mark <= last),
@@ -455,9 +444,7 @@ _Hearing _caughtUp[State<_Sessions>, r](
       [caughtUp] ++
       new.filter((heard) -> !isWaiting(heard))
   }
-  all.fold(_Hearing(...hearing, before = None, early = []), (after, heard) ->
-    _say(after, heard, tell)
-  )
+  all.fold(_Hearing(...hearing, before = None, early = []), (after, heard) -> _say(after, heard))
 }
 
 Bool _isOfQuestions(Heard heard) {

@@ -19,7 +19,7 @@ import Engine.Shells
 import Host.Machine (Machine)
 import Host.Pictures (Pictures)
 import Journal (Journal)
-import Layout.Workspace (Tab)
+import Layout.Workspace (Tab, Workspace)
 import Lib.Sqlite
 import Refusal (Refusal)
 import State.Store (Store)
@@ -111,7 +111,7 @@ _takeUp[Living]() {
   workspace = Desk.workspace()
   there = Set.fromArray(workspace.tabs().map((tab) -> tab.id))
   held.difference(there).toArray().forEach((id) -> Claude.close(Claude.OfTab(id)))
-  memories = _heldAgents(there)
+  memories = _heldAgents(workspace)
   cut = Rest.cut(workspace.tabs()).filter((id) -> !memories.contains(id))
   Desk.alone(() -> {
     workspace.projects.forEach((project) -> project.tabs.forEach((tab) -> {
@@ -133,19 +133,33 @@ _takeUp[Living]() {
   _ = Task.timeout(Time.seconds(30), () -> _haveGoneOn(cut ++ memories.keys()))
 }
 
-// What is remembered of the agents that are held. One of which nothing is known was only starting, or
-// its tab is gone, and it ends.
-Map<TabId, Memory> _heldAgents[Living](Set<TabId> there) {
+// What is remembered of the agents that are held. One of which nothing was kept was only starting, or
+// its tab is gone, and it ends. One whose record cannot be read goes on.
+Map<TabId, Memory> _heldAgents[Living](Workspace workspace) {
   held = Agents.held()
-  memories = match Store.memories() {
-    Ok(all) -> all.filter((tab, memory) ->
-      there.contains(tab) && memory.running.any((one) -> held.contains(one.agent))
-    ),
+  tabs = workspace.tabs()
+  kept = match Store.memories() {
+    Ok(all) -> all,
     Err(error) -> {
       Journal.write("background task failed: ${Sqlite.errorMessage(error)}")
-      Empty.empty()
+      Map.fromArray(tabs.map((tab) -> (tab.id, "")))
     }
   }
+  now = Clock.now()
+  memories = Map.fromArray(tabs.filterMap((tab) -> match (kept.get(tab.id), tab.kind) {
+    (Some(record), Workspace.Agent(agent = _, session)) ->
+      Memory.found(record, Asking.tabName(tab.id), session, held, now).map((one) -> (tab.id, one)),
+    else -> None
+  }))
+  memories
+    .toArray()
+    .forEach(((id, memory)) ->
+      if memory.running.all((one) -> one.process == None) {
+        Journal.write(
+          "tab ${Asking.tabName(id)}: what was kept of its agent is unreadable; it goes on without it"
+        )
+      }
+    )
   known = memories.values().filterMap((memory) -> memory.running.map((one) -> one.agent))
   held.filter((agent) -> !known.contains(agent)).forEach((agent) -> Agents.stop(agent))
   memories
