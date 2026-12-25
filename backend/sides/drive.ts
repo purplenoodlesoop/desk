@@ -185,8 +185,11 @@ const quiet = async (): Promise<void> => {
   }
 };
 
-/* The last state of each tab, and all other events in their order: how often a
-   state is told depends on the moment. */
+/* The last state of each tab when it is news, and all other events in their
+   order: how often a state is told depends on the moment, and once in a while it
+   is told again as it was. */
+const toldLast = new Map<string, string>();
+
 const summary = (some: readonly Told[]): unknown => {
   const last = new Map<string, unknown>();
   const others: Told[] = [];
@@ -206,7 +209,11 @@ const summary = (some: readonly Told[]): unknown => {
   }
   return {
     others: others.map(({ kind, value }) => ({ [kind]: plain(value) })),
-    last: Object.fromEntries([...last].toSorted(([one], [other]) => (one.split(" ")[0] ?? "").localeCompare(other.split(" ")[0] ?? "")).map(([key, value]) => [plain(key), plain(value)])),
+    last: Object.fromEntries([...last].toSorted(([one], [other]) => (one.split(" ")[0] ?? "").localeCompare(other.split(" ")[0] ?? "")).map(([key, value]) => [String(plain(key)), plain(value)] as const).filter(([key, value]) => {
+        const isNews = toldLast.get(key) !== JSON.stringify(value);
+        toldLast.set(key, JSON.stringify(value));
+        return isNews;
+      })),
   };
 };
 

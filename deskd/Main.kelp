@@ -2,7 +2,7 @@
 
 import Lib.Ip
 import Agents.Judge as Judging (Heard)
-import Border.Agents (AgentError, Agents)
+import Acp.Agents
 import Claude.Files
 import Claude.Sessions
 import Engine.Asks
@@ -96,7 +96,7 @@ _run[Calling, Clock, Random, Journal, Commands, Fail<FileError>, Fail<SqliteErro
     with Reach.starting(["sessions"])
     with Sessions.run(sessions, Hearing.claude)
     with Files.run(_claudeFolder(environment))
-    with _noAgents()
+    with Agents.run(Hearing.agent)
     with Judging.run(paths.judge, Machine.forAgents(), Journal.write)
     with Life.run()
     _serve(paths, environment)
@@ -233,22 +233,5 @@ _watch[Living, Go](String link, String running, Option<String> announced) {
     Journal.write("deskd restarting into ${name}")
   } else {
     _watch(link, running, if step == Rest.NoUpdate { announced } else { installed })
-  }
-}
-
-// Until the code that speaks to agents is here
-
-a _noAgents[r](a fn[Agents, r]() action) {
-  none = AgentGone(why = "agents are not there yet")
-  match action() {
-    Agents.start(_, _) -> Err(none),
-    Agents.open(_, _) -> Err(none),
-    Agents.load(_, _, _) -> Err(none),
-    Agents.prompt(_, _, _) -> Err(none),
-    Agents.cancel(_, _) -> Err(none),
-    Agents.choose(_, _, _, _) -> Err(none),
-    Agents.delete(_, _) -> Err(none),
-    Agents.answer(_, _, _) -> Err(none),
-    Agents.stop(_) -> ()
   }
 }
