@@ -110,7 +110,7 @@ let
     pkgs.coreutils
     pkgs.procps
   ]
-  ++ lib.optional isDarwin (
+  ++ lib.optional pkgs.stdenv.hostPlatform.isDarwin (
     pkgs.runCommandCC "awake" { } ''
       mkdir -p $out/bin
       $CC -O2 -Wall -Werror -o $out/bin/awake ${./awake.c}
