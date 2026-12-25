@@ -1,0 +1,160 @@
+/// What desk-shells answers deskd, over a Unix socket that only its own account opens.
+
+import Desk.V1.Holder as Wire (Ask, AttachProgramResponse, AttachResponse, HeldProgram, HeldShell, ListHeldResponse, ListProgramsResponse, OpenShell, ProgramEnd, ProgramLine, ReleaseProgramResponse, ReleaseResponse, StartProgram, TerminalSize, What)
+import Holder.Lines (End, Said)
+import Holder.Programs (Programs)
+import Holder.Shells (Shell, Shells)
+import Lib.Program (Program, Variables)
+import Lib.Rpc (Calling, RpcError)
+import Lib.Rpc.Server (Limits, Listen, Route)
+import Lib.Unix
+import Std.Chan (Chan)
+import Std.Int
+import Std.Int32
+import Std.Task
+import Std.Time
+import Std.UInt16
+import Std.UInt64
+
+/// Fails at once when it cannot listen, as when somebody answers on the socket already.
+a serve[Calling, Shells, Programs, r](String socket, a fn[Calling, Shells, Programs, r]() action) {
+  Server.serve(UnixSocket(path = socket, callers = Unix.OwnUser), _limits, _routes, (_) -> action())
+}
+
+Int _largest = 64 * 1024 * 1024
+
+Limits _limits = Limits(...Server.usual, message = _largest, grace = Time.milliseconds(100))
+
+Array<Route<[Shells, Programs, r]>> _routes = [
+  Server.unary(Wire.holderListHeld, (_, _) -> ListHeldResponse(tabIds = Shells.tabs())),
+  Server.unary(Wire.holderRelease, (_, request) -> {
+    Shells.release(request.tabId)
+    ReleaseResponse
+  }),
+  Server.bidiStreaming(Wire.holderAttach, (_, asks, send) -> {
+    listener = Chan.make(1024)
+    _following(
+      listener,
+      () -> { _ = runState(None, () -> asks.forEach((ask) -> _askShell(listener, ask.what))) },
+      (news) -> send(AttachResponse(what = Some(_shellNews(news))))
+    )
+  }),
+  Server.unary(Wire.holderListPrograms, (_, _) -> ListProgramsResponse(names = Programs.names())),
+  Server.unary(Wire.holderReleaseProgram, (_, request) -> {
+    Programs.release(request.name)
+    ReleaseProgramResponse
+  }),
+  Server.bidiStreaming(Wire.holderAttachProgram, (_, asks, send) -> {
+    listener = Chan.make(1024)
+    _following(
+      listener,
+      () -> { _ = runState(None, () -> asks.forEach((ask) -> _askProgram(listener, ask.ask))) },
+      (news) -> send(AttachProgramResponse(news = Some(_programNews(news))))
+    )
+  })
+]
+
+// Until the caller has said its last or what it listens to is over.
+_following[Calling, r](Chan<n> listener, fn[Calling, r]() asking, fn[Calling](n) telling) {
+  finally(() -> listener.close(), () -> Task.race(asking, () -> listener.forEach(telling)))
+}
+
+// The state is the shell that the caller has opened. One that begins with anything else is let go.
+_askShell[Go, Async, Shells, State<Option<Shells.Held>>](
+  Chan<Shells.News> listener,
+  Option<What> what
+) {
+  match (State.get(), what) {
+    (None, Some(Open(open))) -> {
+      held = Shells.shell(open.tabId, _shellOf(open))
+      State.update((_) -> Some(held))
+      Shells.listen(held, listener)
+    },
+    (None, _) -> listener.close(),
+    (Some(held), Some(Input(input))) -> Shells.write(held, input),
+    (Some(held), Some(Wire.Size(size))) ->
+      _sizeOf(size).forEach((real) -> Shells.resize(held, real)),
+    (Some(_), _) -> ()
+  }
+}
+
+Shell _shellOf(OpenShell open) {
+  Shell(
+    program = open.shell,
+    command = if open.command == "" { None } else { Some(open.command) },
+    folder = open.cwd,
+    environment = open.env
+  )
+}
+
+Option<Program.Size> _sizeOf(TerminalSize size) {
+  match (UInt16.fromInt(Int.fromUInt32(size.columns)), UInt16.fromInt(Int.fromUInt32(size.rows))) {
+    (Some(columns), Some(rows)) -> Some(Program.Size(columns, rows)),
+    else -> None
+  }
+}
+
+Wire.AttachResponseWhat _shellNews(Shells.News news) {
+  match news {
+    Shells.Joined(shown, foreground, ended) -> Wire.Held(held = HeldShell(
+      shown,
+      foreground,
+      exited = ended != None,
+      exitCode = _int32(ended.getOr(0))
+    )),
+    Shells.Output(bytes) -> Wire.Output(output = bytes),
+    Shells.Foreground(name) -> Wire.Foreground(foreground = name),
+    Shells.Ended(status) -> Wire.Exited(exited = _int32(status))
+  }
+}
+
+_askProgram[Go, Async, Programs, State<Option<Programs.Held>>](
+  Chan<Programs.News> listener,
+  Option<Ask> ask
+) {
+  match (State.get(), ask) {
+    (None, Some(Start(start))) -> {
+      (held, isFound) = Programs.program(start.name, _programOf(start), start.expendable)
+      State.update((_) -> Some(held))
+      Programs.listen(held, listener, isFound)
+    },
+    (None, _) -> listener.close(),
+    (Some(held), Some(Write(write = bytes))) -> Programs.write(held, bytes),
+    (Some(held), Some(Done(done))) ->
+      Int.fromUInt64(done).forEach((number) -> Programs.done(held, number)),
+    (Some(_), _) -> ()
+  }
+}
+
+Program _programOf(StartProgram start) {
+  Program(
+    program = start.program,
+    arguments = start.arguments,
+    variables = Only(start.environment),
+    folder = Some(start.folder)
+  )
+}
+
+Wire.News _programNews(Programs.News news) {
+  match news {
+    Programs.Joined(isFound, last, dropped) -> Wire.Known(
+      known = HeldProgram(found = isFound, last = _uint64(last), dropped = _uint64(dropped))
+    ),
+    Programs.Heard(number, said) -> match said {
+      Line(text) -> Wire.Line(line = ProgramLine(number = _uint64(number), text)),
+      Complaint(text) -> Wire.Complaint(complaint = ProgramLine(number = _uint64(number), text)),
+      Over(WithStatus(status)) ->
+        Wire.End(end = ProgramEnd(number = _uint64(number), status = _int32(status), failure = "")),
+      Over(WithoutStatus(why)) ->
+        Wire.End(end = ProgramEnd(number = _uint64(number), status = 0, failure = why))
+    }
+  }
+}
+
+UInt64 _uint64(Int number) {
+  UInt64.fromInt(number).getOr(0)
+}
+
+Int32 _int32(Int number) {
+  Int32.fromInt(number).getOr(-1)
+}

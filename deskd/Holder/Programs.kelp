@@ -1,0 +1,182 @@
+/// Programs that speak in lines, over pipes. One goes on until it ends or is released, whoever
+/// listens, and what it says waits until somebody is done with it. What it speaks of is not known
+/// here.
+
+import Holder.Lines (End, Lines, Said)
+import Lib.Program (Pipes, Program, Running, Signal, Unfinished)
+import Std.Bytes (Bytes)
+import Std.Chan (Chan)
+import Std.Map (Map)
+import Std.Task
+import Std.Time
+
+type News =
+  /// First of all, with the number of the last thing said before, and how many lines were dropped.
+  | Joined(Bool isFound, Int last, Int dropped)
+  | Heard(Int number, Said said)
+
+/// The way to one program.
+opaque type Held(Chan<_Event> events, Chan<Bytes> input, Chan<()> release)
+
+type _Event = _Says(Said) | _Listens(Chan<News> listener, Bool isFound) | _IsDone(Int number)
+
+effect Programs {
+  Array<String> names(),
+  /// The program of this name, which starts when there is none, and whether it was there.
+  (Held, Bool) program(String name, Program program, Array<String> expendable),
+  /// Closes its input and ends it when it stays. Nobody hears of it any more.
+  release(String name)
+}
+
+/// The programs live as long as the action, and all are ended with it.
+a run[Go, Async, r](a fn[Programs, r]() action) {
+  (result, _) = runState(Empty.empty(), () -> Task.scope(() -> match action() {
+    Programs.names() -> Map.keys(State.get()),
+    Programs.program(name, program, expendable) -> {
+      fresh = Held(events = Chan.make(16), input = Chan.make(1024), release = Chan.make(1))
+      (held, isFound) = State.modify((Map<String, Held> all) -> match all.get(name) {
+        Some(found) -> ((found, True), all),
+        None -> ((fresh, False), all.insert(name, fresh))
+      })
+      if !isFound { Task.start(() -> held._hold(program, expendable)) }
+      (held, isFound)
+    },
+    Programs.release(name) -> State.modify((Map<String, Held> all) ->
+      (all.get(name), all.remove(name))
+    ).forEach((held) -> {
+      held.release.close()
+      held.events.close()
+    })
+  }))
+  result
+}
+
+/// What waits goes to the channel, after a `Joined`, and then all that the program says. Close it to
+/// hear no more. It is closed when the program is released.
+listen[Async](Held held, Chan<News> listener, Bool isFound) {
+  if !held.events.offer(_Listens(listener, isFound)) { listener.close() }
+}
+
+/// For its standard input.
+write[Async](Held held, Bytes bytes) {
+  held.input.send(bytes)
+}
+
+/// What it said up to and with this number is not needed again.
+done[Async](Held held, Int number) {
+  held.events.send(_IsDone(number))
+}
+
+_hold[Go, Async](Held held, Program program, Array<String> expendable) {
+  Task.scope(() -> {
+    Task.start(() -> held._runs(program))
+    listeners = _keep(held.events, Lines.none(expendable), [])
+    listeners.forEach((listener) -> listener.close())
+  })
+}
+
+// Gives who listened to the end.
+Array<Chan<News>> _keep[Async](Chan<_Event> events, Lines lines, Array<Chan<News>> listeners) {
+  match events.receive() {
+    None -> listeners,
+    Some(_Says(said)) -> {
+      (number, more) = lines.add(said)
+      _keep(events, more, listeners.filter((listener) -> listener.offer(Heard(number, said))))
+    },
+    Some(_IsDone(number)) -> _keep(events, lines.done(number), listeners),
+    Some(_Listens(listener, isFound)) -> {
+      listener.send(Joined(isFound, last = lines.last(), dropped = lines.dropped()))
+      isThere = lines.waiting().all(((number, said)) -> listener.offer(Heard(number, said)))
+      _keep(events, lines, if isThere { listeners ++ [listener] } else { listeners })
+    }
+  }
+}
+
+_runs[Go, Async](Held held, Program program) {
+  ended = try(() -> {
+    with running = program.overPipes()
+    _attend(held, running)
+  })
+  held.events.send(_Says(Over(match ended {
+    Ok(status) -> WithStatus(status),
+    Err(why) -> WithoutStatus(why = Program.errorMessage(why))
+  })))
+}
+
+// Until the program has ended, or was released and has had its time.
+Int _attend[Go, Async, Fail<Unfinished>](Held held, Running<Pipes> running) {
+  says = (Said said) -> held.events.send(_Says(said))
+  areRead = Chan.make(0)
+  living = () -> {
+    _lines(running, Empty.empty(), says)
+    status = running.ended()
+    // Its last complaints may still come, and what it left behind may keep them open.
+    Chan.select(
+      [areRead.onReceive((Option<()> _) -> ()), Chan.onTimeout(Time.milliseconds(200), () -> ())]
+    )
+    status
+  }
+  Task.race(living, () -> {
+    Task.scope(() -> {
+      Task.start(() -> {
+        _complaints(running, says)
+        areRead.close()
+      })
+      Task.start(() -> held.input.forEach((bytes) -> { _ = running.write(bytes) }))
+      Task.start(() -> {
+        _ = held.release.receive()
+        _end(running)
+      })
+    })
+    Task.forever()
+  })
+}
+
+// As the Agent SDK ends Claude Code: 2 seconds after its input has closed it is asked, and 5 seconds
+// later it is killed.
+_end[Go, Async](Running<Pipes> running) {
+  running.closeInput()
+  Task.sleep(Time.seconds(2))
+  running.signal(Terminated)
+  Task.sleep(Time.seconds(5))
+  running.signal(Killed)
+}
+
+_complaints[Go, Async](Running<Pipes> running, fn[Async](Said) says) {
+  match running.errors() {
+    Some(bytes) -> {
+      says(Complaint(bytes))
+      _complaints(running, says)
+    },
+    None -> ()
+  }
+}
+
+// What came of a line that has no end yet, in its parts.
+type _Begun = Array<Bytes>
+
+Byte _newline = 10
+
+// Each line as it is whole, and the last one also without its end.
+_lines[Go, Async](Running<Pipes> running, _Begun begun, fn[Async](Said) says) {
+  match running.output() {
+    Some(bytes) -> _lines(running, _split(bytes, begun, says), says),
+    None -> _say(begun, says)
+  }
+}
+
+_Begun _split[Async](Bytes bytes, _Begun begun, fn[Async](Said) says) {
+  match bytes.toArray().findIndex((byte) -> byte == _newline) {
+    Some(end) -> {
+      _say(begun ++ [bytes.slice(0, end)], says)
+      _split(bytes.slice(end + 1, bytes.length()), [], says)
+    },
+    None -> if bytes.isEmpty() { begun } else { begun ++ [bytes] }
+  }
+}
+
+// An empty line says nothing.
+_say[Async](_Begun parts, fn[Async](Said) says) {
+  line = parts.fold(Bytes.fromArray([]), (all, part) -> all ++ part)
+  if !line.isEmpty() { says(Line(line)) }
+}

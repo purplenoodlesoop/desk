@@ -1,0 +1,64 @@
+import Holder.Lines (End, Lines, Said)
+import Std.Array
+import Std.Bytes (Bytes)
+import Std.String
+import Std.Test
+
+Said _said(String text) {
+  Line(Bytes.fromString(text))
+}
+
+Lines _of(Array<Said> said) {
+  said.fold(Lines.none(["\"type\":\"stream_event\""]), (lines, one) -> {
+    (_, after) = lines.add(one)
+    after
+  })
+}
+
+Array<Int> _numbers(Lines lines) {
+  lines.waiting().map(((number, _)) -> number)
+}
+
+everythingWaitsInItsOrderUntilItIsDone[Test]() {
+  lines = _of([_said("a"), Complaint(Bytes.fromString("b")), Over(WithStatus(0))])
+  Test.assertEqual([1, 2, 3], _numbers(lines))
+  Test.assertEqual([3], _numbers(lines.done(2)))
+  Test.assertEqual(3, lines.done(3).last())
+  Test.assertEqual([], _numbers(lines.done(9)))
+}
+
+numbersGoOnAfterAllIsDone[Test]() {
+  (number, _) = _of([_said("a")]).done(1).add(_said("b"))
+  Test.assertEqual(2, number)
+}
+
+// Three of them are too much.
+Int _much = Lines.most * 2 / 5
+
+Said _writing = _said("{\"type\":\"stream_event\",\"text\":\"${"x".repeat(_much)}\"}")
+
+onlyTextThatIsBeingWrittenGoesAndTheOldestFirst[Test]() {
+  question = _said("{\"type\":\"control_request\",\"request\":{\"subtype\":\"can_use_tool\"}}")
+  end = _said("{\"type\":\"result\"}")
+  lines = _of([question, _writing, end, _writing, _writing, _said("{\"type\":\"assistant\"}")])
+  Test.assertEqual([1, 3, 4, 5, 6], _numbers(lines))
+  Test.assertEqual(1, lines.dropped())
+}
+
+whatMayNotGoStaysHoweverMuchItIs[Test]() {
+  // The text of a message that speaks of the other kind has its quotes escaped.
+  quoted =
+    _said("{\"type\":\"user\",\"text\":\"\\\"type\\\":\\\"stream_event\\\"${"x".repeat(_much)}\"}")
+  questions = Array.repeat(quoted, 4)
+  Test.assertEqual([1, 2, 3, 4], _numbers(_of(questions)))
+  Test.assertEqual(0, _of(questions).dropped())
+  // What may go goes at once when the rest alone is too much.
+  Test.assertEqual([1, 2, 3, 4], _numbers(_of(questions ++ [_writing])))
+}
+
+whatWasDroppedIsForgottenWithWhatItStoodAmong[Test]() {
+  lines = _of([_said("a"), _writing, _writing, _writing])
+  Test.assertEqual([1, 3, 4], _numbers(lines))
+  Test.assertEqual(1, lines.done(1).dropped())
+  Test.assertEqual(0, lines.done(2).dropped())
+}

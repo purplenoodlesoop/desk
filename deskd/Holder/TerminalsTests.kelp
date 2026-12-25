@@ -1,0 +1,220 @@
+// Each deskd here is one `Terminals.run`. The holder is a task beside it, or the one in TypeScript, the
+// program `old-desk-shells` among the files of the tests.
+
+import Border.Tab (TabId)
+import Border.Tail (Tail)
+import Border.Terminals as Border (Shell, TerminalSaid)
+import Holder.Programs (Programs)
+import Holder.Reach (Starter)
+import Holder.Service
+import Holder.Shells (Shells)
+import Holder.Terminals
+import Journal (Journal)
+import Lib.Program (Program, Variables)
+import Lib.Rpc (RpcError)
+import Std.Bytes (Bytes)
+import Std.Chan (Chan)
+import Std.File (FileError)
+import Std.Map (Map)
+import Std.Process
+import Std.String
+import Std.Task
+import Std.Time (Clock)
+
+type Seen(Map<TabId, Array<TerminalSaid>> said, Array<String> written, Int started)
+
+type World = [Go, Async, Clock, Journal, Starter, State<Seen>]
+
+// Holds until it is cancelled, and tells when it was asked to.
+type Holding = fn[Go, Async](String)
+
+// A holder that starts when a deskd asks for one, and goes on until the test ends.
+a withHolder[Go, Async, r](Holding holding, a fn[World, r](String) action) {
+  empty = Seen(said = Empty.empty(), written = [], started = 0)
+  Result<FileError, a> result = try(() -> {
+    with folder = File.temporary()
+    (result, _) = runState(empty, () -> Time.runClock(() -> {
+      starts = Chan.make(8)
+      world = () -> match action("${folder}/shells.sock") {
+        Starter.start() -> {
+          State.update((seen) -> Seen(...seen, started = seen.started + 1))
+          starts.send(())
+        },
+        Journal.write(line) ->
+          State.update((seen) -> Seen(...seen, written = seen.written ++ [line]))
+      }
+      Task.race(world, () -> {
+        _ = starts.receive()
+        holding(folder)
+        Task.forever()
+      })
+    }))
+    result
+  })
+  match result {
+    Ok(value) -> value,
+    Err(error) -> unreachable(error.errorMessage())
+  }
+}
+
+ours[Go, Async](String folder) {
+  with Shells.run()
+  with Programs.run()
+  Result<RpcError, ()> served =
+    try(() -> Service.serve("${folder}/shells.sock", () -> Task.forever()))
+  match served {
+    Ok(_) -> (),
+    Err(error) -> unreachable(error.message)
+  }
+}
+
+theOld[Go, Async](String folder) {
+  files = Process.variable("KELP_TEST_FILES").getOr("")
+  holder = Program(
+    program = "${files}/old-desk-shells",
+    arguments = [],
+    variables = Besides(Map.fromArray([("DESK_HOME", folder)])),
+    folder = None
+  )
+  _ = try(() -> holder.overPipes((_) -> Task.forever()))
+}
+
+a deskd[World, r](String socket, a fn[Border.Terminals, World, r]() action) {
+  State.update((seen) -> Seen(...seen, said = Empty.empty()))
+  Result<RpcError, a> result = try(() -> {
+    with reach = Reach.to(socket)
+    Terminals.run(
+      reach,
+      (tab, said) -> State.update((seen) ->
+        Seen(...seen, said = seen.said.update(tab, (before) -> Some(before.getOr([]) ++ [said])))
+      ),
+      action
+    )
+  })
+  match result {
+    Ok(value) -> value,
+    Err(error) -> unreachable(error.message)
+  }
+}
+
+Shell shell = Shell(
+  program = "/bin/sh",
+  command = None,
+  folder = "/",
+  environment = Map.fromArray([("PATH", "/usr/bin:/bin"), ("HOME", "/"), ("PS1", "$ ")])
+)
+
+Array<TerminalSaid> of[State<Seen>](String tab) {
+  State.get().said.get(TabId(tab)).getOr([])
+}
+
+// As deskd shows it.
+String shown[State<Seen>](String tab) {
+  Tail none = Empty.empty()
+  tail = of(tab).fold(none, (before, said) -> match said {
+    Shown(bytes) -> none.append(bytes),
+    Output(bytes) -> before.append(bytes),
+    else -> before
+  })
+  String.fromBytes(tail.contents()).getOr("no text")
+}
+
+Array<Int> exits[State<Seen>](String tab) {
+  of(tab).filterMap((said) -> match said {
+    Exited(status) -> Some(status),
+    else -> None
+  })
+}
+
+press[Border.Terminals](String tab, String text) {
+  Border.Terminals.write(TabId(tab), Bytes.fromString(text))
+}
+
+until[State<Seen>, Async, r](String what, Bool fn[State<Seen>, r]() isSo) {
+  match Task.timeout(Time.seconds(15), () -> _until(isSo)) {
+    Some(_) -> (),
+    None -> unreachable("waited in vain for ${what}: ${State.get().said}, ${State.get().written}")
+  }
+}
+
+_until[Async, r](Bool fn[r]() isSo) {
+  if !isSo() {
+    Task.sleep(Time.milliseconds(10))
+    _until(isSo)
+  }
+}
+
+aShellOutlivesTheDeskdThatOpenedIt[Test, Go, Async]() {
+  _outlives(ours)
+}
+
+aShellOfTheOldHolderDoesToo[Test, Go, Async]() {
+  _outlives(theOld)
+}
+
+_outlives[Test, Go, Async](Holding holding) {
+  with socket = withHolder(holding)
+  before = deskd(socket, () -> {
+    Border.Terminals.attach(TabId("tab"), shell)
+    // Typed at once, before the shell is there: it has to arrive, in order.
+    press("tab", "kept=yes; echo one-$((20+3))\n")
+    until("the first command", () -> shown("tab").contains("one-23"))
+    press("tab", "(sleep 1; echo late-$((40+2))) &\n")
+    until("the background job", () -> shown("tab").contains("&"))
+    exits("tab")
+  })
+  Task.sleep(Time.milliseconds(1500))
+  deskd(socket, () -> {
+    Border.Terminals.attach(TabId("tab"), shell)
+    until("what it showed", () -> shown("tab") != "")
+    Test.assert(shown("tab").contains("one-23"))
+    // What it wrote while no deskd was there.
+    Test.assert(shown("tab").contains("late-42"))
+    press("tab", "echo still-$kept\n")
+    until("the same shell to answer", () -> shown("tab").contains("still-yes"))
+  })
+  Test.assertEqual([], before)
+  Test.assertEqual(1, State.get().started)
+}
+
+aClosedTabEndsItsShellAndAnEndedOneKeepsItsStatus[Test, Go, Async]() {
+  _closes(ours)
+}
+
+theOldHolderClosesToo[Test, Go, Async]() {
+  _closes(theOld)
+}
+
+_closes[Test, Go, Async](Holding holding) {
+  with socket = withHolder(holding)
+  tabs = ["closed", "gone", "stays", "ended"]
+  deskd(socket, () -> {
+    ["closed", "gone", "stays"].forEach((tab) -> Border.Terminals.attach(TabId(tab), shell))
+    Border.Terminals.attach(TabId("ended"), Shell(...shell, command = Some("echo done; exit 7")))
+    until("all four", () -> tabs.all((tab) -> of(tab) != []))
+    until("the command to end", () -> exits("ended") != [])
+    press("stays", "mine=still\n")
+    until("the shell to take it", () -> shown("stays").contains("mine=still"))
+    Border.Terminals.close(TabId("closed"))
+    until("the closed one to be gone", () ->
+      !Border.Terminals.held().toOption().getOr([]).contains(TabId("closed"))
+    )
+  })
+  // Tabs that open together start one holder.
+  Test.assertEqual(1, State.get().started)
+  deskd(socket, () -> {
+    held = Border.Terminals.held().toOption().getOr([])
+    Test.assertEqual(["ended", "gone", "stays"], held.map((TabId(tab)) -> tab).sort((tab) -> tab))
+    Border.Terminals.close(TabId("gone"))
+    until("the gone one to be gone", () ->
+      !Border.Terminals.held().toOption().getOr([]).contains(TabId("gone"))
+    )
+    tabs.forEach((tab) -> Border.Terminals.attach(TabId(tab), shell))
+    ["closed", "gone", "stays"].forEach((tab) -> press(tab, "echo is-$mine.\n"))
+    until("the shell that stayed", () -> shown("stays").contains("is-still."))
+    until("a new shell for the closed tab", () -> shown("closed").contains("is-."))
+    until("a new shell for the gone tab", () -> shown("gone").contains("is-."))
+    until("the one that ended", () -> exits("ended") == [7])
+    Test.assert(shown("ended").contains("done"))
+  })
+}

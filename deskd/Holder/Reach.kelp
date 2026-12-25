@@ -1,0 +1,64 @@
+/// The way from deskd to a desk-shells.
+
+import Desk.V1.Holder as Wire (ListHeldRequest)
+import Lib.Rpc (Address, Calling, RpcError, Status, Unary)
+import Lib.Protobuf (Message)
+import Lib.Rpc.Client (Connection, Destination, Options, Security, Target)
+import Std.Chan (Chan)
+import Std.Task
+import Std.Time (Clock)
+
+opaque type Reach(
+  Connection connection,
+  // Who has the one thing in it looks for the holder.
+  Chan<()> turn
+)
+
+/// Starts a desk-shells, where nobody else does.
+effect Starter {
+  start()
+}
+
+/// Runs the action with a way to the desk-shells of the socket, whether it is there or not.
+a to[Calling, r](String socket, a fn[Calling, r](Reach) action) {
+  with connection = Target(to = At(Socket(socket)), security = Plaintext).connect()
+  turn = Chan.make(1)
+  turn.send(())
+  action(Reach(connection, turn))
+}
+
+/// No limit in time, and messages of 64 MiB.
+Options options = Options(...Client.usual, deadline = None, message = 64 * 1024 * 1024)
+
+/// Whether it is there. It has a second to say so.
+Bool isThere[Go, Async](Reach reach) {
+  asked = Options(...options, deadline = Some(Time.seconds(1)))
+  Result<RpcError, Wire.ListHeldResponse> answer =
+    try(() -> reach.connection.call(Wire.holderListHeld, ListHeldRequest, asked))
+  answer.toOption() != None
+}
+
+/// The way to it, once it is there. When it is not, one is started, and has ten seconds. Of several
+/// that ask at once one looks and the others wait, so that one is started and not several.
+Connection found[Calling, Clock, Starter](Reach reach) {
+  with _ = using(() -> reach.turn.receive(), (_) -> reach.turn.send(()))
+  if !reach.isThere() {
+    Starter.start()
+    if Task.timeout(Time.seconds(10), () -> reach._appears()) == None {
+      fail(RpcError(status = Unavailable, message = "desk-shells does not answer"))
+    }
+  }
+  reach.connection
+}
+
+_appears[Go, Async](Reach reach) {
+  if !reach.isThere() {
+    Task.sleep(Time.milliseconds(50))
+    reach._appears()
+  }
+}
+
+/// Asks one that is there, and starts none.
+a ask[Calling, Message<q>, Message<a>](Reach reach, Unary<q, a> method, q request) {
+  reach.connection.call(method, request, options)
+}

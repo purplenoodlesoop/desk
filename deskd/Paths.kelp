@@ -1,0 +1,41 @@
+/// Where deskd and desk-shells keep and find their things.
+
+import Std.Process
+
+type Paths(
+  String home,
+  String socket,
+  /// Where programs in other languages reach the API over HTTP/1.1.
+  String programsSocket,
+  /// Where desk-shells, which holds the shells, answers deskd.
+  String shellsSocket,
+  /// Where the desk-shells answers that holds the sessions of Claude Code.
+  String sessionsSocket,
+  String database,
+  String pastes,
+  /// Files sent from other machines.
+  String files,
+  String images,
+  String agents
+)
+
+/// Those of this process, by `DESK_HOME` or in the place of a Mac's programs.
+Paths ours[Go]() {
+  user = Process.variable("HOME").getOr("")
+  of(Process.variable("DESK_HOME").getOr("${user}/Library/Application Support/desk"))
+}
+
+Paths of(String home) {
+  Paths(
+    home,
+    socket = "${home}/deskd.sock",
+    programsSocket = "${home}/deskd-http.sock",
+    shellsSocket = "${home}/shells.sock",
+    sessionsSocket = "${home}/sessions.sock",
+    database = "${home}/desk.sqlite",
+    pastes = "${home}/pastes",
+    files = "${home}/files",
+    images = "${home}/images",
+    agents = "${home}/agents.json"
+  )
+}

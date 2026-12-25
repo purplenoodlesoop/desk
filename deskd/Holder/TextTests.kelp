@@ -1,0 +1,38 @@
+import Holder.Text (Rest)
+import Std.Array
+import Std.Bytes (Bytes)
+import Std.Test
+
+// All parts, one after another.
+Array<Bytes> _read(Array<Bytes> parts) {
+  (rest, read) = parts.fold((Empty.empty(), []), ((rest, read), part) -> {
+    (characters, next) = Text.whole(rest, part)
+    (next, read ++ [characters])
+  })
+  read ++ [rest.end()]
+}
+
+aCharacterThatComesInPartsWaitsForItsEnd[Test]() {
+  smile = Bytes.fromString("a😀b")
+  Test.assertEqual(
+    [Bytes.fromString("a"), Bytes.fromString(""), Bytes.fromString("😀b"), Bytes.fromString("")],
+    _read([smile.slice(0, 2), smile.slice(2, 4), smile.slice(4, 6)])
+  )
+}
+
+anyTextIsTheSameInWhateverParts[Test]() {
+  Test.forAll(((String, Int) sample) -> {
+    (text, place) = sample
+    bytes = Bytes.fromString(text)
+    cut = if bytes.isEmpty() { 0 } else { (place % bytes.length()).abs() }
+    parts = _read([bytes.slice(0, cut), bytes.slice(cut, bytes.length())])
+    Test.assertEqual(bytes, parts.fold(Empty.empty(), (all, part) -> all ++ part))
+  })
+}
+
+whatIsNoTextIsMarked[Test]() {
+  Test.assertEqual(
+    [Bytes.fromString("a�b"), Bytes.fromString("�")],
+    _read([Bytes.fromArray([97, 255, 98, 0xE2])])
+  )
+}
