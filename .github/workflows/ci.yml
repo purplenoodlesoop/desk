@@ -19,4 +19,4 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
       - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
-      - run: nix flake check --print-build-logs
+      - run: nix flake check --keep-going --print-build-logs
