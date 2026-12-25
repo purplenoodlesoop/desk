@@ -22,7 +22,7 @@ type RequestId(String)
 
 type Incoming =
   | Says(Option<ConversationId> conversation, Said said)
-  | Answers(RequestId request, Result<String, Json> answer, Array<Question> open)
+  | Answers(RequestId request, Result<String, Json> answer, Option<Array<Question>> open)
   | AsksForTool(Question)
   | TellsEffort(RequestId request, Option<String> effort)
   /// It asks for something that desk has no part in, and this is the answer. None leaves it to another
@@ -84,7 +84,11 @@ Incoming _answer(Json response) {
   } else {
     Err(_word(response, "error"))
   }
-  open = Fields.items(response, "pending_permission_requests").filterMap(_question)
+  // None when it does not speak of them, which is not the same as that none waits.
+  open = match Fields.field(response, "pending_permission_requests") {
+    Some(JsonArray(questions)) -> Some(questions.filterMap(_question)),
+    else -> None
+  }
   Answers(request = _id(response), answer, open)
 }
 

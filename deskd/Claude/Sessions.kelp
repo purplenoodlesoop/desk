@@ -4,7 +4,7 @@
 /// the start: the answer names the questions that are open, and with it everything of before is heard.
 
 import Border.Claude as Border (Account, Claude, ClaudeError, ContextUse, Effort, Heard, Limit, LimitKind, Mark, Model, Opened, Opening, Question, QuestionId, Said, Session)
-import Border.Message (ToolUseId)
+import Border.Message (Block, ToolUseId)
 import Claude.Launch
 import Claude.Lines (Incoming, RequestId)
 import Claude.Ways (Ways)
@@ -364,10 +364,10 @@ _Hearing _hear[_Speaking, r](
       after
     },
     // Which of the old ones are open is in the answer to the first request.
-    AsksForTool(question) -> if isOld || !_isNew(session, question) {
-      hearing
-    } else {
+    AsksForTool(question) -> if isOld || _isNew(session, question) {
       _say(hearing, _heard(number, Border.Asked(question)), tell)
+    } else {
+      hearing
     },
     TellsEffort(request, effort) -> {
       _ = _write(session, Lines.response(request, Fields.object([])))
@@ -381,11 +381,7 @@ _Hearing _hear[_Speaking, r](
     },
     Withdraws(RequestId(id)) -> {
       _change(session, (open) -> _Open(...open, questions = open.questions.remove(QuestionId(id))))
-      if isOld {
-        hearing
-      } else {
-        _say(hearing, _heard(number, Border.Withdrawn(QuestionId(id))), tell)
-      }
+      _say(hearing, _heard(number, Border.Withdrawn(QuestionId(id))), tell)
     },
     MeansNothing -> hearing
   }
@@ -410,29 +406,63 @@ _answered[State<_Sessions>, Async](Session session, RequestId request, _Answer a
 // is there now, and is told: at its end those questions and `CaughtUp`. What came since then follows.
 _Hearing _caughtUp[State<_Sessions>, r](
   _Hearing hearing,
-  Array<Question> open,
+  Option<Array<Question>> open,
   fn[r](Session, Heard) tell
 ) {
-  last = hearing.before.getOr(0)
-  asked = open.map((question) -> _heard(last, Border.Asked(question)))
-  open.forEach((question) -> { _ = _isNew(hearing.session, question) })
-  isAgain = (Heard heard) -> match heard.said {
-    Border.Asked(question) -> open.any((one) -> one.id == question.id),
+  last = Mark(hearing.before.getOr(0))
+  (old, new) = (
+    hearing.early.filter((heard) -> heard.mark <= last),
+    hearing.early.filter((heard) -> heard.mark > last)
+  )
+  waiting = open.getOr(_unanswered(old))
+  isWaiting = (Heard heard) -> match heard.said {
+    Border.Asked(question) -> waiting.any((one) -> one.id == question.id),
     else -> False
   }
+  waiting.forEach((question) -> { _ = _isNew(hearing.session, question) })
+  asked = waiting.map((question) ->
+    Heard(mark = last, conversation = None, said = Border.Asked(question))
+  )
+  ids = open.map((all) -> all.map((question) -> question.id))
+  caughtUp = Heard(mark = last, conversation = None, said = Border.CaughtUp(open = ids))
   all = if hearing.before == None {
     asked
   } else {
-    old = hearing.early.filter((heard) -> heard.mark <= Mark(last))
-    new = hearing.early.filter((heard) -> heard.mark > Mark(last) && !isAgain(heard))
-    old ++
+    old.filter((heard) -> !_isOfQuestions(heard)) ++
       asked ++
-      [_heard(last, Border.CaughtUp(open = open.map((question) -> question.id)))] ++
-      new
+      [caughtUp] ++
+      new.filter((heard) -> !isWaiting(heard))
   }
   all.fold(_Hearing(...hearing, before = None, early = []), (after, heard) ->
     _say(after, heard, tell)
   )
+}
+
+Bool _isOfQuestions(Heard heard) {
+  match heard.said {
+    Border.Asked(_) | Border.Withdrawn(_) -> True,
+    else -> False
+  }
+}
+
+// By the lines alone: those that were not withdrawn, and whose tools gave nothing back.
+Array<Question> _unanswered(Array<Heard> old) {
+  over = old.flatMap((heard) -> match heard.said {
+    Border.Prompted(prompt) -> prompt.blocks.filterMap((block) -> match block {
+      ToolResult(id, ...) -> Some(id),
+      else -> None
+    }),
+    else -> []
+  })
+  withdrawn = old.filterMap((heard) -> match heard.said {
+    Border.Withdrawn(id) -> Some(id),
+    else -> None
+  })
+  old.filterMap((heard) -> match heard.said {
+    Border.Asked(question)
+        if !over.contains(question.toolUse) && !withdrawn.contains(question.id) -> Some(question),
+    else -> None
+  })
 }
 
 // What the answers mean
