@@ -28,6 +28,9 @@ main[Go, Async]() {
   match Process.arguments() {
     ["ask", claude, folder, words] -> _with(folder, (heard) -> _asks(heard, claude, folder, words)),
     ["answer", claude, folder] -> _with(folder, (heard) -> _answers(heard, claude, folder)),
+    // Nothing is said: whether the session is there, for a trial by hand.
+    ["open", claude, folder] ->
+      _with(folder, (_) -> Process.print("found: ${_open(claude, folder, None).found}")),
     ["say", claude, folder, words] -> _with(folder, (heard) -> _says(heard, claude, folder, words)),
     else -> Process.printError("usage: claude-trial ask|say <claude> <folder> <words>, or answer")
   }

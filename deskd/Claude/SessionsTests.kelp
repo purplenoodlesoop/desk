@@ -81,8 +81,13 @@ withStand[Test, Go, Async](Stand stand, fn[Claude, Testing]() action) {
       })
       talk
     },
-    Ways.release(_) ->
-      State.update((one) -> Stand(...one, released = one.released + 1, before = []))
+    // The next process answers its first request as usual.
+    Ways.release(_) -> State.update((one) -> Stand(
+      ...one,
+      released = one.released + 1,
+      before = [],
+      answers = Map.remove(one.answers, "initialize")
+    ))
   })))
 }
 
@@ -410,13 +415,33 @@ aSessionThatWasHeldTellsWhatWasBeforeAndWhichQuestionsAreOpen[Test, Go, Async]()
   _await(() -> State.get().done == [7])
 }
 
-// What it said is in its file.
+// It ended before deskd came, or just when it was asked: either way there is no answer, and its end
+// comes. What it said is in its file, and its question is nobody's any more.
 aSessionThatEndedMeanwhileIsOpenedAnew[Test, Go, Async]() {
-  before = [suggestion("one")]
+  before = [suggestion("one"), question("open")]
   with withStand(Stand(...stand, before, answers = Map.fromArray([("initialize", "ends")])))
   Test.assertEqual(None, opened().found)
-  Test.assertEqual(2, State.get().started)
-  Test.assert(!inShort(State.get().heard).contains("1 one"))
+  Test.assertEqual((2, 1), (State.get().started, State.get().released))
+  says(suggestion("new"))
+  Test.assertEqual(["2 new"], inShort(heard(1)))
+  no = Border.Deny(message = "")
+  Test.assertEqual(
+    Err(Border.Refused(why = "That request is no longer waiting")),
+    Claude.answer(tab, QuestionId("open"), no)
+  )
+}
+
+aSessionThatEndsWithAQuestionOpenTakesNoAnswer[Test, Go, Async]() {
+  with withStand(stand)
+  _ = opened()
+  says(question("q"))
+  ends(WithoutStatus(why = "killed"))
+  Test.assertEqual(
+    ["2 asked q", "3 Claude Code process did not end by itself: killed"],
+    inShort(heard(2))
+  )
+  Test.assert(Claude.answer(tab, QuestionId("q"), Border.Deny(message = "")) != Ok(()))
+  Test.assertEqual(None, opened().found)
 }
 
 aClosedSessionIsNotHeard[Test, Go, Async]() {
