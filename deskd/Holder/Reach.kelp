@@ -2,9 +2,13 @@
 
 import Desk.V1.Holder as Wire (ListHeldRequest)
 import Lib.Rpc (Address, Calling, RpcError, Status, Unary)
+import Journal (Journal)
+import Lib.Program (Program, Variables)
 import Lib.Protobuf (Message)
 import Lib.Rpc.Client (Connection, Destination, Options, Security, Target)
+import Paths
 import Std.Chan (Chan)
+import Std.Process
 import Std.Task
 import Std.Time (Clock)
 
@@ -17,6 +21,22 @@ opaque type Reach(
 /// Starts a desk-shells, where nobody else does.
 effect Starter {
   start()
+}
+
+/// Starts the one of this package, with these arguments and in a session of its own, so that it stays
+/// when deskd stops. Where it is a unit of its own (NixOS) its host does that.
+a starting[Go, Journal, r](Array<String> arguments, a fn[Starter, Journal, r]() action) {
+  match action() {
+    Starter.start() -> if Process.variable("DESK_SHELLS") != Some("unit") {
+      program = "${Paths.package()}/bin/desk-shells"
+      holder = Program(program, arguments, variables = Besides(Empty.empty()), folder = None)
+      started = try(() -> holder.startApart())
+      match started {
+        Ok(_) -> (),
+        Err(why) -> Journal.write("desk-shells did not start: ${Program.errorMessage(why)}")
+      }
+    }
+  }
 }
 
 /// Runs the action with a way to the desk-shells of the socket, whether it is there or not.

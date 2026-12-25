@@ -218,3 +218,20 @@ _closes[Test, Go, Async](Holding holding) {
     Test.assert(shown("ended").contains("done"))
   })
 }
+
+// Its shells would be lost to a holder that took its place.
+aHolderThatAnswersKeepsItsPlace[Test, Go, Async]() {
+  with socket = withHolder(ours)
+  deskd(socket, () -> {
+    Border.Terminals.attach(TabId("tab"), shell)
+    until("the shell", () -> of("tab") != [])
+    with Shells.run()
+    with Programs.run()
+    Result<RpcError, ()> second = try(() -> Service.serve(socket, () -> ()))
+    Test.assertEqual(Err("something else is at ${socket}"), match second {
+      Ok(_) -> Ok(()),
+      Err(error) -> Err(error.message)
+    })
+    Test.assertEqual(Ok([TabId("tab")]), Border.Terminals.held())
+  })
+}

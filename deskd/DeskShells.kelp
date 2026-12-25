@@ -12,7 +12,6 @@ import Lib.Unix
 import Paths
 import Std.File (FileError)
 import Std.Process
-import Std.String
 import Std.Task
 import Std.Time (Clock)
 
@@ -55,7 +54,7 @@ _refuse[Go, Journal](String why) {
 // Until another one is installed and nothing is held. Without a place to look at that is never.
 _untilNewer[Go, Async, Clock, Shells, Programs]() {
   match Process.variable("DESK_INSTALLED") {
-    Some(link) -> _untilOther("${link}/lib/deskd", _place("${_folder()}/lib/deskd")),
+    Some(link) -> _untilOther("${link}/lib/deskd", Paths.leadsTo("${Paths.package()}/lib/deskd")),
     None -> Task.forever()
   }
 }
@@ -63,17 +62,6 @@ _untilNewer[Go, Async, Clock, Shells, Programs]() {
 _untilOther[Go, Clock, Shells, Programs](String installed, Option<String> running) {
   Clock.sleep(Time.minutes(1))
   isEmpty = Shells.tabs() == [] && Programs.names() == []
-  found = _place(installed)
+  found = Paths.leadsTo(installed)
   if !isEmpty || found == None || found == running { _untilOther(installed, running) }
-}
-
-// Where the path leads, None when it leads nowhere.
-Option<String> _place[Go](String path) {
-  try(() -> Unix.realPath(path)).toOption()
-}
-
-// The package that this program is of: `<package>/bin/desk-shells`.
-String _folder[Go]() {
-  parts = try(() -> Unix.realPath(Unix.ownPath())).toOption().getOr("").split("/")
-  String.join(parts.slice(0, parts.length() - 2), "/")
 }

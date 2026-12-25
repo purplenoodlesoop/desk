@@ -1,6 +1,9 @@
 /// Where deskd and desk-shells keep and find their things.
 
+import Lib.Unix
+import Std.File
 import Std.Process
+import Std.String
 
 type Paths(
   String home,
@@ -38,4 +41,16 @@ Paths of(String home) {
     images = "${home}/images",
     agents = "${home}/agents.json"
   )
+}
+
+/// The folder of the package that this program is of, `<package>/bin/deskd`.
+String package[Go]() {
+  own = try(() -> Unix.ownPath()).toOption().flatMap(leadsTo).getOr("")
+  parts = own.split("/")
+  String.join(parts.slice(0, parts.length() - 2), "/")
+}
+
+/// Where a path leads over every link in it, None when it leads nowhere.
+Option<String> leadsTo[Go](String path) {
+  try(() -> File.resolved(path)).toOption()
 }
