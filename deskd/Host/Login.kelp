@@ -3,9 +3,10 @@
 
 import Gate.Environment (Environment)
 import Host.Programs (Ran, Run)
-import Lib.Command (Command, Commands)
+import Lib.Command (Command, Commands, NoOutput, Output, Unfinished)
 import Lib.Unix (UserId)
 import Std.Array
+import Std.Bytes (Bytes)
 import Std.File (FileError)
 import Std.Int
 import Std.Map (Map)
@@ -71,10 +72,12 @@ Option<Environment> read[Go, Async, Commands]() {
 
 /// deskd's own variables.
 Environment own[Commands]() {
-  match Commands.run(Command.of("env", ["-0"])) {
-    Ok(ran) -> _variables(String.fromBytes(ran.output).getOr("")),
-    Err(_) -> Empty.empty()
-  }
+  // By its path, since deskd's PATH need not have its folder. A build has it nowhere but in PATH.
+  asked = Commands.run(Command.of("/usr/bin/env", ["-0"]))
+  given = if asked.toOption() == None { Commands.run(Command.of("env", ["-0"])) } else { asked }
+  given
+    .toOption()
+    .fold(Empty.empty(), (_, ran) -> _variables(String.fromBytes(ran.output).getOr("")))
 }
 
 theVariablesStandBehindWhateverTheShellPrints[Test]() {
@@ -84,4 +87,18 @@ theVariablesStandBehindWhateverTheShellPrints[Test]() {
     parse(printed)
   )
   Test.assertEqual(None, parse("PATH=/bin\0"))
+}
+
+ourVariablesAreReadWhereverTheProgramForItIs[Test]() {
+  output = Output(status = 0, output = Bytes.fromString("A=b\0"), errors = Bytes.fromString(""))
+  missing = (String program) ->
+    Err(CommandUnfinished(CommandNotStarted(program, message = "not there")))
+  there = (String place) -> match own() {
+    Commands.run(command) ->
+      if command.program == place { Ok(output) } else { missing(command.program) }
+  }
+  Test.assertEqual(
+    [Map.fromArray([("A", "b")]), Map.fromArray([("A", "b")]), Empty.empty()],
+    ["/usr/bin/env", "env", "/elsewhere/env"].map(there)
+  )
 }
