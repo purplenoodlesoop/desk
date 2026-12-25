@@ -35,9 +35,7 @@ void main() {
       overrides: {
         transcripts.overrideWith(
           Store.accum((ctx) {
-            ctx.on(_next, (state) async* {
-              yield _told(state);
-            });
+            ctx.on(_next).set(_told);
             return _told(_works("one"));
           }),
         ),
@@ -56,7 +54,7 @@ void main() {
       ),
     );
     Future<void> tell(ClaudeTabState state) async {
-      await scope.fire(_next, state);
+      await scope.fire(_next, state).settled;
       await tester.pump(const Duration(milliseconds: 40));
       expect(tester.takeException(), isNull);
     }
