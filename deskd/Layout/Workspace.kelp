@@ -1,7 +1,8 @@
 /// The projects with their tabs, and which of the tabs are on screen. Every change leaves it whole:
 /// each tab in one project and at most once on screen, and one tab focused as long as any is shown.
 
-import Layout.Tree (BranchId, Edge, TabId, Tree)
+import Border.Tab (TabId)
+import Layout.Tree (BranchId, Edge, Tree)
 import Refusal (Refusal)
 import Std.Array
 import Std.Map (Map)
@@ -134,12 +135,12 @@ Project _theProjectOf[Fail<Refusal>](Workspace workspace, TabId id) {
 }
 
 _demandShowable[Fail<Refusal>](Workspace workspace, TabId id, String what) {
-  if !id.isRemote() && workspace.tab(id) == None { fail(NotFound(what)) }
+  if !Tree.isRemote(id) && workspace.tab(id) == None { fail(NotFound(what)) }
 }
 
 // Whose tab it is, on any machine. A tab takes the place of one of the same project.
 Option<String> _groupOf(Workspace workspace, TabId id) {
-  match id.remoteProject() {
+  match Tree.remoteProject(id) {
     None -> workspace
       .projectOf(id)
       .map((project) -> {

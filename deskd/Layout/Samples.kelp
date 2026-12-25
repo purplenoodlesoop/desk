@@ -1,6 +1,7 @@
 /// Workspaces for tests: what may be done to one, and in which order.
 
-import Layout.Tree (BranchId, Edge, TabId)
+import Border.Tab (TabId)
+import Layout.Tree (BranchId, Edge)
 import Layout.Workspace (Folding, Kind, Placement, ProjectId, Sidebar, Tab, Workspace)
 import Refusal (Refusal)
 import Std.Array

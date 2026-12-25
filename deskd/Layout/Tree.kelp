@@ -1,11 +1,10 @@
-/// The screen's split of tabs: side by side or stacked, with a ratio between them.
+/// The screen's split of tabs: side by side or stacked, with a ratio between them. The tabs are of this
+/// machine or named as another machine's (see `remoteProject`).
 
+import Border.Tab (TabId)
 import Std.Array
 import Std.Set (Set)
 import Std.String
-
-/// A tab of this machine, or the name of another machine's (see `remoteProject`).
-type TabId(String)
 
 type BranchId(String)
 
@@ -43,7 +42,7 @@ Option<String> remoteProject(TabId id) {
 }
 
 Bool isRemote(TabId id) {
-  id.remoteProject() != None
+  remoteProject(id) != None
 }
 
 /// The tabs, from the first to the last.

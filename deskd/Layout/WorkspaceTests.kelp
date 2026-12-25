@@ -1,7 +1,8 @@
 // What holds of the screen whatever is done to it, and what each change means.
 
+import Border.Tab (TabId)
 import Layout.Samples (Op)
-import Layout.Tree (Axis, BranchId, Edge, TabId, Tree)
+import Layout.Tree (Axis, BranchId, Edge, Tree)
 import Layout.Workspace (Placement, ProjectId, Tab, Workspace)
 import Refusal (Refusal)
 import Std.Array
@@ -58,7 +59,7 @@ Array<String> _wrongIn(Workspace workspace) {
   ratios = window.root.fold([], (_, root) -> _ratios(root))
   folded = workspace.sidebar.foldedMachines
   isFocusRemembered = (TabId id) ->
-    id.isRemote() || workspace.projects.any((project) -> project.focused == Some(id))
+    Tree.isRemote(id) || workspace.projects.any((project) -> project.focused == Some(id))
   isOwnFocus = (Workspace.Project project) -> match project.focused {
     None -> project.tabs == [],
     Some(id) -> project.tabs.any((tab) -> tab.id == id)
