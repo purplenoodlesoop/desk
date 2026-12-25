@@ -12,6 +12,10 @@ service Events {
 
 message SubscribeRequest {
   uint64 after_sequence = 1;
+  // The last event that the caller had before it read the state anew, 0 when it
+  // had none. A Notify after it is told again, up to after_sequence: it is told
+  // once and stands in no state, so whoever was away would never know of it.
+  uint64 seen_sequence = 2;
 }
 
 message SubscribeResponse {

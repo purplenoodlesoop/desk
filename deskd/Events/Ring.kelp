@@ -61,6 +61,18 @@ Ring _evicted(Ring ring) {
   }
 }
 
+/// The notifications after the event `seen`, up to and with the one with this number. Each is told once
+/// and stands in no state, so whoever reads the state anew does not find them there.
+Array<Event> notices(Ring ring, Int seen, Int upTo) {
+  ring.events
+    .slice(seen + 1, upTo + 1)
+    .values()
+    .filter((event) -> match event.kind {
+      Some(KindNotify(...)) -> True,
+      else -> False
+    })
+}
+
 /// What comes after the event with this number, and the number up to which that is. Whoever missed
 /// some, or has numbers of another deskd, is told to read everything again.
 (Array<Event>, Int) after(Ring ring, Int number) {

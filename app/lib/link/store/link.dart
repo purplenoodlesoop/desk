@@ -11,6 +11,7 @@ import "package:desk/link/model/failure.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/desk.dart";
 import "package:desk/machine/store/remote.dart";
+import "package:fixnum/fixnum.dart";
 import "package:grpc/grpc.dart";
 
 final connect = Event<int>(debugLabel: "connect");
@@ -41,6 +42,9 @@ final link = Store<Link>.accum((ctx) {
   // A handler replaced by a newer attempt runs on to its next yield, so an
   // older attempt's wait must not dial over the newer one.
   var latest = 0;
+  // The last event that came. What was told only once after it, while the link
+  // was down, is told again.
+  var seen = Int64.ZERO;
   Timer? beat;
 
   void rest() => beat?.cancel();
@@ -74,14 +78,16 @@ final link = Store<Link>.accum((ctx) {
         ctx,
         wire.Event(sequence: status.sequence, status: status.status),
       );
+      final after = [
+        workspace.sequence,
+        status.sequence,
+      ].reduce((a, b) => a < b ? a : b);
       final stream = client.events.subscribe(
-        wire.SubscribeRequest(
-          afterSequence: [
-            workspace.sequence,
-            status.sequence,
-          ].reduce((a, b) => a < b ? a : b),
-        ),
+        wire.SubscribeRequest(afterSequence: after, seenSequence: seen),
       );
+      if (seen == Int64.ZERO) {
+        seen = after;
+      }
       yield const Link.up();
       watch();
       unawaited(linked(ctx));
@@ -89,6 +95,9 @@ final link = Store<Link>.accum((ctx) {
         if (response.event.hasResync()) {
           unawaited(connect(ctx, 0));
           return;
+        }
+        if (response.event.sequence > seen) {
+          seen = response.event.sequence;
         }
         await incoming(ctx, response.event);
       }

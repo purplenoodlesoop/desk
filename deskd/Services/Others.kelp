@@ -45,6 +45,9 @@ Array<Route<[Living, r]>> routes = [
   }),
   Server.streaming(Events.eventsSubscribe, (_, request, send) -> {
     after = Int.fromUInt64(request.afterSequence).getOr(Bounded.maximum())
+    seen = Int.fromUInt64(request.seenSequence).getOr(0)
+    missed = if seen == 0 { [] } else { Bus.notices(seen, after) }
+    missed.forEach((event) -> send(Events.SubscribeResponse(event = Some(event))))
     Bus.follow(after, (event) -> send(Events.SubscribeResponse(event = Some(event))))
   })
 ]

@@ -1,4 +1,4 @@
-import Desk.V1.Events as Wire (Kind, ShellExited, ShellOutput)
+import Desk.V1.Events as Wire (Kind, Notify, ShellExited, ShellOutput)
 import Events.Bus (Bus)
 import Events.Ring (Limits, Ring)
 import Std.Array
@@ -43,6 +43,21 @@ whoeverMissedTooMuchReadsEverythingAgain[Test]() {
   // They have the numbers of another deskd.
   Test.assert(_isResync(ring, 1006))
   Test.assert(_isResync(ring, 0))
+}
+
+whoeverWasAwayIsNotifiedLater[Test]() {
+  notify = (String tab) -> KindNotify(notify = Notify(tabId = tab, title = "", body = ""))
+  ring = [_exit(1), notify("a"), _exit(2), notify("b"), _exit(3)].fold(
+    Ring.new(1000, Ring.usual),
+    Ring.publish
+  )
+  numbers = (Int seen, Int upTo) ->
+    ring.notices(seen, upTo).map((event) -> Int.fromUInt64(event.sequence).getOr(-1))
+  Test.assertEqual([1002, 1004], numbers(1000, 1005))
+  Test.assertEqual([1004], numbers(1002, 1004))
+  Test.assertEqual([], numbers(1002, 1003))
+  // Of the deskd before.
+  Test.assertEqual([1002, 1004], numbers(17, 1005))
 }
 
 onlySoMuchIsKept[Test]() {
