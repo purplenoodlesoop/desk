@@ -71,6 +71,26 @@ everybodyHearsEverythingInItsOrder[Test, Async]() {
   Test.assertEqual([Array.range(1, 201), Array.range(1, 201)], heard)
 }
 
+// Each event comes when whoever listens has gone to sleep over the one before, so that a bell which is
+// lost now and then is missed.
+aSleepingListenerIsWokenByEveryEvent[Test, Async]() {
+  heard = Task.timeout(Time.seconds(20), () -> Bus.run(Ring.new(0, Ring.usual), () -> {
+    numbers = Chan.make(0)
+    Task.race(
+      () -> Array.range(0, 200).map((number) -> {
+        Task.sleep(Time.milliseconds(1))
+        Bus.publish(_exit(number))
+        numbers.receive().getOr(-1)
+      }),
+      () -> {
+        Bus.follow(0, (event) -> numbers.send(Int.fromUInt64(event.sequence).getOr(-1)))
+        []
+      }
+    )
+  }))
+  Test.assertEqual(Some(Array.range(1, 201)), heard)
+}
+
 // The numbers of the first so many events.
 Array<Int> _first[Bus, Async](Int count) {
   numbers = Chan.make(0)

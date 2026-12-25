@@ -7,6 +7,7 @@
   protoFiles,
   parity,
   oldDeskd,
+  emojiTool,
   ...
 }:
 let
@@ -32,6 +33,16 @@ let
 
   programs = project.packages.${system};
 
+  # As the package of the old backend is laid out: a deskd that runs sees by
+  # lib/deskd that another one is installed, and starts the desk-shells beside
+  # it.
+  package = pkgs.runCommandLocal "deskd-kelp" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
+    mkdir -p $out/bin $out/lib/deskd
+    cp ${programs.deskd}/bin/deskd ${programs.desk-shells}/bin/desk-shells $out/bin/
+    chmod u+w $out/bin/*
+    ${lib.optionalString pkgs.stdenv.hostPlatform.isDarwin "wrapProgram $out/bin/deskd --set DESK_EMOJI_TOOL ${emojiTool}"}
+  '';
+
   # Desk/V1, as protoc-gen-kelp writes them from the contract.
   messages =
     pkgs.runCommandLocal "deskd-messages"
@@ -51,6 +62,13 @@ let
       '';
 in
 {
+  flake.packages.deskd-kelp = package // {
+    meta = {
+      description = "The desk backend in Kelp, beside the one in TypeScript until it takes its place";
+      mainProgram = "deskd";
+    };
+  };
+
   # nix build .#check, .#test.<Module> and .#doc, as in every project of Kelp.
   flake.output.legacyPackages = project.legacyPackages.${system};
 

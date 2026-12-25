@@ -189,7 +189,7 @@ let
 in
 {
   _module.args = {
-    inherit parity;
+    inherit parity emojiTool;
     oldDeskd = deskd;
   };
 
