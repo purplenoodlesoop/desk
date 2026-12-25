@@ -106,6 +106,7 @@ Opened _open[_Comparing](
   answer = match start() {
     Some(Ok(opened)) -> Some(Ok(opened)),
     else -> {
+      _ = _lastWords(place, session)
       Claude.close(session)
       Clock.sleep(Time.seconds(10))
       start()
@@ -120,11 +121,34 @@ Opened _open[_Comparing](
       opened
     },
     Some(Err(Border.Unheld(why))) -> fail(CouldNot(why, hasAsked = False)),
-    Some(Err(Border.Gone(why) | Border.Refused(why))) -> _differs(match until {
-      Some(_) -> "A session does not start as desk starts it: ${why}",
-      None -> "A conversation cannot be taken up again: ${why}"
-    }),
+    Some(Err(error)) -> {
+      why = _reason(place, session, error)
+      _differs(match until {
+        Some(_) -> "A session does not start as desk starts it: ${why}",
+        None -> "A conversation cannot be taken up again: ${why}"
+      })
+    },
     None -> _differs("It does not answer the first request of desk.")
+  }
+}
+
+// Why it did not start: the last words of the process, when it had some.
+String _reason[Clock, Async](Place place, Session session, ClaudeError error) {
+  match error {
+    Border.Gone(why) -> _lastWords(place, session).getOr(why),
+    else -> _why(error)
+  }
+}
+
+Option<String> _lastWords[Clock, Async](Place place, Session session) {
+  Limit.within(Time.seconds(2), () -> _awaitEnd(place, session))
+}
+
+String _awaitEnd[Async](Place place, Session session) {
+  match place.heard.receive() {
+    Some((of, Heard(said = Border.Ended(why), ...))) if of == session -> why,
+    Some(_) -> _awaitEnd(place, session),
+    None -> Task.forever()
   }
 }
 
@@ -379,9 +403,13 @@ Array<String> _ofNoMessage[_Comparing](Place place, ConversationId id) {
   with finally(() -> Claude.close(session))
   opening = _opening(place, Some(id), Some(Ids.uuid()))
   match Limit.within(Time.minutes(2), () -> Claude.open(session, opening)) {
-    Some(Err(error)) if _why(error).contains("No message found with message.uuid") -> [],
-    Some(Err(error)) ->
-      ["Going back to a message that is not there fails otherwise: ${_why(error)}"],
+    Some(Err(error)) -> {
+      why = _reason(place, session, error)
+      _unless(
+        why.contains("No message found with message.uuid"),
+        "Going back to a message that is not there fails otherwise: ${why}"
+      )
+    },
     Some(Ok(_)) | None -> ["Going back to a message that is not there is not refused."]
   }
 }

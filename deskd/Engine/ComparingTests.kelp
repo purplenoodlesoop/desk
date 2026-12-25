@@ -55,7 +55,7 @@ Tomorrow _today = Tomorrow(
   keeps = (kept) -> kept,
   titled = (title) -> title,
   isInPlace = False,
-  astray = Err(Border.Gone(why = "No message found with message.uuid of: x"))
+  astray = Err(Border.Gone(why = "Query closed"))
 )
 
 Reply _reply = Reply(
@@ -90,7 +90,8 @@ Instant _start = Time.fromUnix(1_797_206_400)
 a _patient[Async, r](a fn[Clock, Async, r]() action) {
   match action() {
     Clock.now() -> _start,
-    Clock.sleep(rest) -> if rest >= Time.minutes(1) { Task.sleep(Time.seconds(2)) }
+    Clock.sleep(rest) ->
+      if rest >= Time.minutes(1) || rest == Time.seconds(2) { Task.sleep(Time.seconds(2)) }
   }
 }
 
@@ -120,8 +121,16 @@ a _playing[State<_Now>, Async, r](Tomorrow tomorrow, a fn[Claude, Conversations,
       kept = State.get().kept
       match opening.until {
         None -> tomorrow.resumed,
-        Some(uuid) ->
-          if kept.any((one) -> one.uuid == uuid) { tomorrow.opened } else { tomorrow.astray }
+        Some(uuid) -> if kept.any((one) -> one.uuid == uuid) {
+          tomorrow.opened
+        } else {
+          _Now now = State.get()
+          why = "exited with code 1. stderr: No message found with message.uuid of: ${uuid}"
+          now.heard.send(
+            (session, Heard(mark = Mark(2), conversation = None, said = Border.Ended(why)))
+          )
+          tomorrow.astray
+        }
       }
     },
     Claude.say(session, saying) -> {

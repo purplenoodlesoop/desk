@@ -101,6 +101,12 @@ _lives[Go, Async, Clock, Random](Turns turns, Array<String> arguments) {
     sign = "${home}/running/${id}.${Ids.uuid()}",
     turns
   )
+  session.origin.forEach((origin) ->
+    if _linesTo(origin.file, origin.until) == None {
+      Process.printError("No message found with message.uuid of: ${origin.until.getOr("")}")
+      Process.exit(1)
+    }
+  )
   _sure(() -> {
     File.createFolder(kept)
     File.createFolder("${home}/running")
@@ -131,10 +137,8 @@ _lives[Go, Async, Clock, Random](Turns turns, Array<String> arguments) {
 _forks[_Living](_Session session) {
   if State.get().lastKept == None {
     session.origin.forEach((origin) -> {
-      lines = _sure(() -> File.read(origin.file)).lines().filter((line) -> !line.isEmpty())
-      last = lines.findIndex((line) -> Fields.text(Turns.json(line), "uuid") == origin.until)
-      own = lines
-        .slice(0, last.getOr(-1) + 1)
+      own = _linesTo(origin.file, origin.until)
+        .getOr([])
         .map((line) -> {
           row = Map.fromArray(_fields(Turns.json(line)))
           Json.encode(row.insert("sessionId", JsonString(session.id)))
@@ -143,6 +147,17 @@ _forks[_Living](_Session session) {
       State.update((now) -> _Now(...now, lastKept = origin.until))
     })
   }
+}
+
+// What a conversation that goes on from there begins with. A title that was given comes along.
+Option<Array<String>> _linesTo[Go](String file, Option<String> until) {
+  lines = _sure(() -> File.read(file)).lines().filter((line) -> !line.isEmpty())
+  is = (String line, String name, Option<String> value) ->
+    Fields.text(Turns.json(line), name) == value
+  titles = lines.filter((line) -> is(line, "type", Some("custom-title")))
+  lines
+    .findIndex((line) -> is(line, "uuid", until))
+    .map((last) -> lines.slice(0, last + 1) ++ titles)
 }
 
 String _usual = "claude-opus-5-6"
