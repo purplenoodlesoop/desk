@@ -45,7 +45,7 @@ in
     listen = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
-      example = "10.66.0.41:7740";
+      example = "192.0.2.41:7740";
       description = "The island address and port other machines reach deskd on (HTTP/2); programs use the next port (HTTP/1.1).";
     };
     peers = lib.mkOption {
@@ -57,8 +57,8 @@ in
       type = lib.types.attrsOf lib.types.str;
       default = { };
       example = {
-        forge = "10.66.0.2:7740";
-        "work Mac" = "10.66.0.41:7740";
+        forge = "192.0.2.2:7740";
+        "work Mac" = "192.0.2.41:7740";
       };
       description = "Other machines' deskd the app connects to over island, by name, as host:port. This Mac's own deskd is always the first.";
     };

@@ -12,7 +12,7 @@ import Tabs.ClaudeTab (Defaults)
 /// Where other machines reach deskd, and which may.
 type Island(Endpoint endpoint, Set<Ip> peers)
 
-/// From DESK_LISTEN, `10.66.0.2:7740`, and DESK_PEERS, with commas between them.
+/// From DESK_LISTEN, `192.0.2.2:7740`, and DESK_PEERS, with commas between them.
 Option<Island> island(Option<String> listen, Option<String> peers) {
   endpoint = listen.flatMap(Ip.parseEndpoint)
   known = peers.getOr("").split(",").map(String.trim).filterMap(Ip.parse)
@@ -75,11 +75,11 @@ theHostsVariablesReachSessionsAndNoKeyDoes[Test]() {
 }
 
 deskdListensForOthersOnlyWhenItKnowsWhom[Test]() {
-  listen = Some("10.66.0.41:7740")
-  Test.assert(island(listen, Some("10.66.0.2, 10.66.0.22")).any((one) -> one.peers.length() == 2))
+  listen = Some("192.0.2.41:7740")
+  Test.assert(island(listen, Some("192.0.2.2, 192.0.2.22")).any((one) -> one.peers.length() == 2))
   Test.assertEqual(None, island(listen, None))
   Test.assertEqual(None, island(listen, Some(" ,")))
-  Test.assertEqual(None, island(Some("nowhere"), Some("10.66.0.2")))
+  Test.assertEqual(None, island(Some("nowhere"), Some("192.0.2.2")))
 }
 
 aHostMayNameAnotherModelOrNone[Test]() {

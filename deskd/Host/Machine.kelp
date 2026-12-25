@@ -161,12 +161,13 @@ Result<String, Array<Process>> _processes[Go, Async, Commands]() {
 Int _shown = 64 * 1024
 
 Result<String, (String, Bool)> _endOf[Go](String file) {
-  match try(() -> File.readBytes(file)) {
-    Err(error) -> Err(File.errorMessage(error)),
-    Ok(bytes) -> {
-      size = bytes.length()
-      Ok((_text(bytes.slice(size - _shown, size)), size > _shown))
-    }
+  read = try(() -> {
+    size = File.info(file).orFail(FileNotFound(path = file)).size
+    (File.readPart(file, size - _shown, _shown), size > _shown)
+  })
+  match read {
+    Ok((bytes, isCut)) -> Ok((_text(bytes), isCut)),
+    Err(error) -> Err(File.errorMessage(error))
   }
 }
 

@@ -40,7 +40,7 @@ let
     listen = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
-      example = "10.66.0.2:7740";
+      example = "192.0.2.2:7740";
       description = "The island address and port the app reaches deskd on (HTTP/2); programs use the next port (HTTP/1.1).";
     };
     peers = lib.mkOption {
@@ -182,8 +182,8 @@ in
         {
           cuca = {
             user = "cuca";
-            listen = "10.66.0.2:7742";
-            peers = [ "10.66.0.40" ];
+            listen = "192.0.2.2:7742";
+            peers = [ "192.0.2.40" ];
           };
         }
       '';
