@@ -2,7 +2,6 @@
 # the question takes its answer from the next deskd.
 
 start
-  resync {}
   status = {"usage":{"windows":[{"kind":"five_hour","label":"5-hour limit","utilization":0.2,"resetsAt":"2099-01-01T05:00:00Z","status":"LIMIT_STATUS_ALLOWED"},{"kind":"seven_day","label":"Weekly limit","utilization":0.4,"resetsAt":"2099-01-05T00:00:00Z","status":"LIMIT_STATUS_ALLOWED"}],"known":true,"plan":"max"},"signIn":{"admitted":true,"expiresAt":"2099-01-10T08:26:25Z"}}
   workspace = {"window":{},"sidebar":{},"agents":[{"id":"opencode","name":"OpenCode","signIn":"opencode auth login"},{"id":"omp","name":"oh-my-pi","signIn":"omp login"},{"id":"kiro","name":"Agent kiro","available":true,"signIn":"agent login"},{"id":"turn","name":"Agent turn","available":true,"signIn":"agent login"},{"id":"permission","name":"Agent permission","available":true,"signIn":"agent login"},{"id":"live","name":"Agent live","available":true,"signIn":"agent login"},{"id":"cancel","name":"Agent cancel","available":true,"signIn":"agent login"},{"id":"auth","name":"Agent auth","available":true,"signIn":"agent login"},{"id":"folder","name":"Agent folder","available":true,"signIn":"agent login"},{"id":"env","name":"Agent env","available":true,"signIn":"agent login"},{"id":"command","name":"Agent command","available":true,"signIn":"agent login"}]}
 Workspace/AddProject project=projectId {"folder":"$work"}
@@ -81,7 +80,7 @@ Claude/Send until=c:working {"tabId":"$c","text":"take a moment","priority":"PRI
 Claude/Send {"tabId":"$c","text":"take longer","priority":"PRIORITY_NEXT"}
   = {"queuedId":"id 13"}
   $c.queue = [{"id":"id 13","text":"take longer"}]
-rest ms=3500
+lets turn=moment
   $c item m31#0 = {"id":"m31#0","at":"<time>","assistantText":"There it is."}
   $c item worked:id 11 = {"id":"worked:id 11","at":"<time>","workedMs":"<a while>"}
   $c notify {"tabId":"$c","title":"Claude","body":"Claude finished in work"}
@@ -100,21 +99,32 @@ Claude/Send until=a:working {"tabId":"$a","text":"take a moment","priority":"PRI
   $a.turn = "TURN_STATE_WORKING"
   workspace.projects[$project].tabs[$a].activity = "ACTIVITY_WORKING"
   workspace.projects[$project].working = 2
+# What the owner has seen is told anew when it ends meanwhile.
+Workspace/MarkSeen {"tabIds":["$a","$c"]}
+  workspace.projects[$project].tabs[$a].attention = "ATTENTION_NONE"
+  workspace.projects[$project].tabs[$a].attentionSince is gone
+  workspace.projects[$project].tabs[$c].attention = "ATTENTION_NONE"
+  workspace.projects[$project].tabs[$c].attentionSince is gone
 stop
+lets turn=moment
+lets turn=longer
 start until=c:idle
-  resync {}
-  $a notify {"tabId":"$a","title":"hello","body":"Claude finished in work"}
   $a item m31#0 = {"id":"m31#0","at":"<time>","assistantText":"There it is."}
   $a item worked:id 14 = {"id":"worked:id 14","at":"<time>","workedMs":"<a while>"}
-  $c notify {"tabId":"$c","title":"take a moment","body":"Claude finished in work"}
+  $a notify {"tabId":"$a","title":"hello","body":"Claude finished in work"}
   $c item m33#0 = {"id":"m33#0","at":"<time>","assistantText":"At last."}
   $c item worked:id 13 = {"id":"worked:id 13","at":"<time>","workedMs":"<a while>"}
+  $c notify {"tabId":"$c","title":"take a moment","body":"Claude finished in work"}
   $a.liveness is gone
   $a.turn = "TURN_STATE_IDLE"
   $c.liveness is gone
   $c.turn = "TURN_STATE_IDLE"
   workspace.projects[$project].tabs[$a].activity = "ACTIVITY_IDLE"
+  workspace.projects[$project].tabs[$a].attention = "ATTENTION_UNSEEN"
+  workspace.projects[$project].tabs[$a].attentionSince = "<time>"
   workspace.projects[$project].tabs[$c].activity = "ACTIVITY_IDLE"
+  workspace.projects[$project].tabs[$c].attention = "ATTENTION_UNSEEN"
+  workspace.projects[$project].tabs[$c].attentionSince = "<time>"
   workspace.projects[$project].working is gone
 Workspace/Get
   = {"workspace":"as told"}
@@ -133,7 +143,6 @@ Claude/Answer {"tabId":"$b","requestId":"$question","allow":{}}
   workspace.projects[$project].tabs[$b].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$b].name = "make a file"
   workspace.projects[$project].waiting is gone
-rest ms=7000
 Claude/History {"tabId":"$a"}
   = {"items":["id 6 as told","m1#0 as told","worked:id 6 as told","id 14 as told","m30#0 as told","m31#0 as told","worked:id 14 as told"],"state":"as told"}
 Claude/History {"tabId":"$b"}

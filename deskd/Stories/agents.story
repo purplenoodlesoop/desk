@@ -2,7 +2,6 @@
 
 silence ms=1300
 start
-  resync {}
   status = {"usage":{"windows":[{"kind":"five_hour","label":"5-hour limit","utilization":0.2,"resetsAt":"2099-01-01T05:00:00Z","status":"LIMIT_STATUS_ALLOWED"},{"kind":"seven_day","label":"Weekly limit","utilization":0.4,"resetsAt":"2099-01-05T00:00:00Z","status":"LIMIT_STATUS_ALLOWED"}],"known":true,"plan":"max"},"signIn":{"admitted":true,"expiresAt":"2099-01-10T08:26:25Z"}}
   workspace = {"window":{},"sidebar":{},"agents":[{"id":"opencode","name":"OpenCode","signIn":"opencode auth login"},{"id":"omp","name":"oh-my-pi","signIn":"omp login"},{"id":"kiro","name":"Agent kiro","available":true,"signIn":"agent login"},{"id":"turn","name":"Agent turn","available":true,"signIn":"agent login"},{"id":"permission","name":"Agent permission","available":true,"signIn":"agent login"},{"id":"live","name":"Agent live","available":true,"signIn":"agent login"},{"id":"cancel","name":"Agent cancel","available":true,"signIn":"agent login"},{"id":"auth","name":"Agent auth","available":true,"signIn":"agent login"},{"id":"folder","name":"Agent folder","available":true,"signIn":"agent login"},{"id":"env","name":"Agent env","available":true,"signIn":"agent login"},{"id":"command","name":"Agent command","available":true,"signIn":"agent login"}]}
 Workspace/AddProject project=projectId {"folder":"$work"}
@@ -260,25 +259,9 @@ Claude/Send until=env:idle {"tabId":"$env","text":"which","priority":"PRIORITY_N
   workspace.projects[$project].tabs[$env].sessionId = "fake-session"
 stop
 start
-  resync {}
   $auth.failure is gone
   $auth.signIn is gone
   $auth.turn = "TURN_STATE_IDLE"
-  workspace.projects[$project].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$cancel].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$cancel].attentionSince is gone
-  workspace.projects[$project].tabs[$env].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$env].attentionSince is gone
-  workspace.projects[$project].tabs[$folder].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$folder].attentionSince is gone
-  workspace.projects[$project].tabs[$kiro].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$kiro].attentionSince is gone
-  workspace.projects[$project].tabs[$live].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$live].attentionSince is gone
-  workspace.projects[$project].tabs[$permission].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$permission].attentionSince is gone
-  workspace.projects[$project].tabs[$turn].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$turn].attentionSince is gone
 Workspace/Get
   = {"workspace":"as told"}
 Claude/History {"tabId":"$turn"}
@@ -296,22 +279,12 @@ Claude/Send until=turn:idle {"tabId":"$turn","text":"look again","priority":"PRI
   $turn item call-1.toolCall.done = true
   $turn item id 5 line 4 = {"id":"id 5 line 4","at":"<time>","assistantText":"There is "}
   $turn item id 5 line 4 goes on: "one file."
-  $turn notify {"tabId":"$turn","title":"Agent turn","body":"Agent turn finished in work"}
-  workspace.projects[$project].attention = "ATTENTION_UNSEEN"
-  workspace.projects[$project].tabs[$turn].attention = "ATTENTION_UNSEEN"
-  workspace.projects[$project].tabs[$turn].attentionSince = "<time>"
 Claude/Send until=live:idle {"tabId":"$live","text":"say","priority":"PRIORITY_NEXT"}
   $live item id 33 = {"id":"id 33","at":"<time>","userText":"say"}
   $live item id 16 line 3 = {"id":"id 16 line 3","at":"<time>","assistantText":"--live small low;"}
-  $live notify {"tabId":"$live","title":"Agent live","body":"Agent live finished in work"}
-  workspace.projects[$project].tabs[$live].attention = "ATTENTION_UNSEEN"
-  workspace.projects[$project].tabs[$live].attentionSince = "<time>"
 Claude/Send until=kiro:idle {"tabId":"$kiro","text":"say","priority":"PRIORITY_NEXT"}
   $kiro item id 34 = {"id":"id 34","at":"<time>","userText":"say"}
   $kiro item id 22 line 2 = {"id":"id 22 line 2","at":"<time>","assistantText":"[\"--model\",\"claude-opus-5.5\",\"--effort\",\"max\",\"--trust\"];"}
-  $kiro notify {"tabId":"$kiro","title":"Agent kiro","body":"Agent kiro finished in work"}
-  workspace.projects[$project].tabs[$kiro].attention = "ATTENTION_UNSEEN"
-  workspace.projects[$project].tabs[$kiro].attentionSince = "<time>"
 Claude/History {"tabId":"$kiro"}
   = {"items":["id 19 as told","id 20 line 1 as told","id 21 as told","id 22 line 1 as told","id 34 as told","id 22 line 2 as told"],"state":"as told"}
 Tabs/Close {"tabId":"$turn"}

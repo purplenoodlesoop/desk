@@ -8,6 +8,7 @@ import Border.Terminals (Terminals)
 import Conversation.Queue (PictureKey)
 import Engine.AgentTabs
 import Engine.Asks
+import Engine.Attention (Signals)
 import Engine.Checking
 import Engine.Claudes
 import Engine.Desk (Deciding, Desk)
@@ -113,7 +114,9 @@ _takeUp[Living]() {
   held.difference(there).toArray().forEach((id) -> Claude.close(Claude.OfTab(id)))
   memories = _heldAgents(workspace)
   cut = Rest.cut(workspace.tabs()).filter((id) -> !memories.contains(id))
+  marks = _marks((id) -> held.contains(id) || memories.contains(id))
   Desk.alone(() -> {
+    State.update((desk) -> Desk(...desk, signals = marks.filter((id, _) -> there.contains(id))))
     workspace.projects.forEach((project) -> project.tabs.forEach((tab) -> {
       Claudes.add(tab, project, held.contains(tab.id))
       AgentTabs.add(tab, project, memories.get(tab.id))
@@ -131,6 +134,23 @@ _takeUp[Living]() {
     Err(Terminals.Unheld(why)) -> Journal.write("background task failed: ${why}")
   }
   _ = Task.timeout(Time.seconds(30), () -> _haveGoneOn(cut ++ memories.keys()))
+}
+
+// What the owner had not seen yet. A question waits only where the session is there still, which then says
+// whether it does.
+Map<TabId, Signals> _marks[Living](Bool fn(TabId) isHeld) {
+  match Store.marks() {
+    Ok(all) -> all
+      .toArray()
+      .fold(Empty.empty(), (kept, (id, signals)) -> kept.insert(
+        id,
+        Signals(...signals, waiting = if isHeld(id) { signals.waiting } else { None })
+      )),
+    Err(error) -> {
+      Journal.write("background task failed: ${Sqlite.errorMessage(error)}")
+      Empty.empty()
+    }
+  }
 }
 
 // What is remembered of the agents that are held. One of which nothing was kept was only starting, or

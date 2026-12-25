@@ -3,6 +3,7 @@ import "dart:io";
 
 import "package:caffeine/caffeine.dart";
 import "package:desk/attention/store/window_focus.dart";
+import "package:desk/gen/desk/v1/events.pbgrpc.dart" as wire show Event;
 import "package:desk/gen/desk/v1/events.pbgrpc.dart" hide Event;
 import "package:desk/gen/desk/v1/status.pbgrpc.dart";
 import "package:desk/gen/desk/v1/workspace.pbgrpc.dart";
@@ -10,6 +11,7 @@ import "package:desk/link/model/link.dart";
 import "package:desk/link/store/desk.dart";
 import "package:desk/link/store/link.dart";
 import "package:desk/machine/store/remote.dart";
+import "package:fixnum/fixnum.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:grpc/grpc.dart";
 
@@ -35,6 +37,10 @@ class _Status extends StatusServiceBase {
 
 class _Events extends EventsServiceBase {
   int get subscribed => _subscribed;
+
+  /// The numbers of the events that each stream begins with.
+  List<int> says = [];
+  final asked = <SubscribeRequest>[];
   var _subscribed = 0;
 
   @override
@@ -43,8 +49,21 @@ class _Events extends EventsServiceBase {
     SubscribeRequest request,
   ) {
     _subscribed++;
-    // Says nothing and never ends, as a quiet deskd's stream does.
-    return Stream.fromFuture(Completer<SubscribeResponse>().future);
+    asked.add(request);
+    // Says no more and never ends, as a quiet deskd's stream does.
+    return Stream.fromIterable([
+      for (final number in says)
+        SubscribeResponse(
+          event: wire.Event(sequence: Int64(number), notify: Notify()),
+        ),
+    ]).followedByForEver;
+  }
+}
+
+extension on Stream<SubscribeResponse> {
+  Stream<SubscribeResponse> get followedByForEver async* {
+    yield* this;
+    await Completer<void>().future;
   }
 }
 
@@ -142,4 +161,26 @@ void main() {
     await scope.fire(_focus, true);
     await _until(() => events.subscribed == 2 && scope.read(link) is Up);
   });
+
+  test(
+    "what was told only once while the link was down is asked for",
+    () async {
+      final scope = await linkedScope(beat: const Duration(hours: 1));
+      expect(
+        events.asked.single.seenSequence,
+        Int64.ZERO,
+        reason: "a new start",
+      );
+      events.says = [7];
+      network.go();
+      await scope.fire(_focus, true);
+      await _until(() => events.subscribed == 2 && scope.read(link) is Up);
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+      network.go();
+      await scope.fire(_focus, false);
+      await scope.fire(_focus, true);
+      await _until(() => events.subscribed == 3);
+      expect(events.asked.last.seenSequence, Int64(7));
+    },
+  );
 }

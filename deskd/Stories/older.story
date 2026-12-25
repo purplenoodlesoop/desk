@@ -1,7 +1,6 @@
 # An older version has run until now, and this one takes its place while everybody works.
 
 start
-  resync {}
   status = {"usage":{"windows":[{"kind":"five_hour","label":"5-hour limit","utilization":0.2,"resetsAt":"2099-01-01T05:00:00Z","status":"LIMIT_STATUS_ALLOWED"},{"kind":"seven_day","label":"Weekly limit","utilization":0.4,"resetsAt":"2099-01-05T00:00:00Z","status":"LIMIT_STATUS_ALLOWED"}],"known":true,"plan":"max"},"signIn":{"admitted":true,"expiresAt":"2099-01-10T08:26:25Z"}}
   workspace = {"window":{},"sidebar":{},"agents":[{"id":"opencode","name":"OpenCode","signIn":"opencode auth login"},{"id":"omp","name":"oh-my-pi","signIn":"omp login"},{"id":"kiro","name":"Agent kiro","available":true,"signIn":"agent login"},{"id":"turn","name":"Agent turn","available":true,"signIn":"agent login"},{"id":"permission","name":"Agent permission","available":true,"signIn":"agent login"},{"id":"live","name":"Agent live","available":true,"signIn":"agent login"},{"id":"cancel","name":"Agent cancel","available":true,"signIn":"agent login"},{"id":"auth","name":"Agent auth","available":true,"signIn":"agent login"},{"id":"folder","name":"Agent folder","available":true,"signIn":"agent login"},{"id":"env","name":"Agent env","available":true,"signIn":"agent login"},{"id":"command","name":"Agent command","available":true,"signIn":"agent login"}]}
 Workspace/AddProject project=projectId {"folder":"$work"}
@@ -89,18 +88,25 @@ Claude/Send until=kiro:working {"tabId":"$kiro","text":"take your time","priorit
   workspace.projects[$project].tabs[$kiro].kept = true
   workspace.projects[$project].tabs[$kiro].sessionId = "fake-session"
   workspace.projects[$project].working = 2
-install until=kiro:idle
-  resync {}
+install
+  $asks notify {"tabId":"$asks","title":"Agent permission","body":"Agent permission needs you in work"}
+  workspace.projects[$project].tabs[$a].attention = "ATTENTION_NONE"
+  workspace.projects[$project].tabs[$a].attentionSince is gone
+lets turn=through until=a:idle
   $a item m42#0 = {"id":"m42#0","at":"<time>","assistantText":"And it is whole."}
   $a item worked:id 10 = {"id":"worked:id 10","at":"<time>","workedMs":"<a while>"}
   $a notify {"tabId":"$a","title":"look around","body":"Claude finished in work"}
-  $kiro item id 12 line 1 goes on: "I am done."
-  $kiro notify {"tabId":"$kiro","title":"Agent kiro","body":"Agent kiro finished in work"}
   $a.liveness is gone
   $a.turn = "TURN_STATE_IDLE"
+  workspace.projects[$project].tabs[$a].activity = "ACTIVITY_IDLE"
+  workspace.projects[$project].tabs[$a].attention = "ATTENTION_UNSEEN"
+  workspace.projects[$project].tabs[$a].attentionSince = "<time>"
+  workspace.projects[$project].working = 1
+lets turn=time until=kiro:idle
+  $kiro item id 12 line 1 goes on: "I am done."
+  $kiro notify {"tabId":"$kiro","title":"Agent kiro","body":"Agent kiro finished in work"}
   $kiro.liveness is gone
   $kiro.turn = "TURN_STATE_IDLE"
-  workspace.projects[$project].tabs[$a].activity = "ACTIVITY_IDLE"
   workspace.projects[$project].tabs[$kiro].activity = "ACTIVITY_IDLE"
   workspace.projects[$project].tabs[$kiro].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$kiro].attentionSince = "<time>"

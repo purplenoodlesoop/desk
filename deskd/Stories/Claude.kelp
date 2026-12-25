@@ -7,6 +7,7 @@
 /// | `result` | what a tool gave |
 /// | `stream`, `system`, `line` | lines of these types, and one as it is |
 /// | `ask` | whether the call may run; `withdrawn` when Claude Code needs no answer any more |
+/// | `awaits` | it waits until the story `lets` it go on |
 /// | `rest`, `exit`, `write` | it waits, ends with a status, writes a file in the home folder |
 /// | `timers` | so many timers the session has set itself from now on |
 /// | `ends` | how the turn ends, when that is not well |
@@ -277,16 +278,7 @@ Json _done[_Living](Json request) {
     Some("mcp_status") -> Turns.json("""
       {"mcpServers": [{"name": "board", "status": "connected"}, {"name": "mail", "status": "needs-auth"}]}
       """),
-    Some("get_usage") -> Turns.json("""
-      {
-        "subscription_type": "max",
-        "rate_limits_available": true,
-        "rate_limits": {
-          "five_hour": {"utilization": 20, "resets_at": "2099-01-01T05:00:00Z"},
-          "seven_day": {"utilization": 40, "resets_at": "2099-01-05T00:00:00Z"}
-        }
-      }
-      """),
+    Some("get_usage") -> _usage(),
     Some("interrupt") -> {
       State.update((now) -> _Now(...now, isInterrupted = True))
       // A question that waits is taken back with the turn.
@@ -295,6 +287,24 @@ Json _done[_Living](Json request) {
     },
     else -> _nothing
   }
+}
+
+// Whoever is asked says what a turn has said of it before, whenever that was.
+Json _usage[Go]() {
+  used = (String file, String usual) -> {
+    path = "${Process.variable("HOME").getOr("")}/${file}"
+    try(() -> File.read(path)).toOption().getOr(usual)
+  }
+  Turns.json("""
+    {
+      "subscription_type": "max",
+      "rate_limits_available": true,
+      "rate_limits": {
+        "five_hour": {"utilization": ${used("used-of-five-hours", "20")}, "resets_at": "2099-01-01T05:00:00Z"},
+        "seven_day": {"utilization": ${used("used-of-the-week", "40")}, "resets_at": "2099-01-05T00:00:00Z"}
+      }
+    }
+    """)
 }
 
 Json _nothing = JsonObject(Empty.empty())
@@ -486,6 +496,10 @@ Bool _goesOn[_Living](_Session session, Json written, Array<Json> steps) {
       _rests(Clock.now().add(Time.milliseconds(milliseconds)))
       True
     },
+    Some(("awaits", JsonString(word))) -> {
+      _awaits("${session.home}/go-${word}")
+      True
+    },
     Some(("exit", JsonInt(status))) -> {
       session._leaves(status)
       False
@@ -516,6 +530,17 @@ Json _block(Json written) {
       ("input", _in(written, "input"))
     ]),
     else -> written
+  }
+}
+
+// Until the story lets it go on, which takes the word for it away.
+_awaits[_Living](String word) {
+  hasCome = try(() -> File.info(word)).toOption().any((found) -> found != None)
+  if hasCome {
+    _sure(() -> File.remove(word))
+  } else if !State.get().isInterrupted {
+    Task.sleep(Time.milliseconds(10))
+    _awaits(word)
   }
 }
 

@@ -11,6 +11,7 @@ import "package:desk/link/model/failure.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/desk.dart";
 import "package:desk/machine/store/remote.dart";
+import "package:fixnum/fixnum.dart";
 import "package:grpc/grpc.dart";
 
 final connect = Event<int>(debugLabel: "connect");
@@ -41,6 +42,10 @@ final link = Store<Link>.accum((ctx) {
   // A handler replaced by a newer attempt runs on to its next yield, so an
   // older attempt's wait must not dial over the newer one.
   var latest = 0;
+  // The last event that came, and since when the link is down. What was told
+  // only once since then is told again, but no news of long ago.
+  var seen = Int64.ZERO;
+  DateTime? lost;
   Timer? beat;
 
   void rest() => beat?.cancel();
@@ -74,14 +79,20 @@ final link = Store<Link>.accum((ctx) {
         ctx,
         wire.Event(sequence: status.sequence, status: status.status),
       );
+      final after = [
+        workspace.sequence,
+        status.sequence,
+      ].reduce((a, b) => a < b ? a : b);
       final stream = client.events.subscribe(
         wire.SubscribeRequest(
-          afterSequence: [
-            workspace.sequence,
-            status.sequence,
-          ].reduce((a, b) => a < b ? a : b),
+          afterSequence: after,
+          seenSequence: _isRecent(lost) ? seen : Int64.ZERO,
         ),
       );
+      lost = null;
+      if (seen == Int64.ZERO) {
+        seen = after;
+      }
       yield const Link.up();
       watch();
       unawaited(linked(ctx));
@@ -89,6 +100,9 @@ final link = Store<Link>.accum((ctx) {
         if (response.event.hasResync()) {
           unawaited(connect(ctx, 0));
           return;
+        }
+        if (response.event.sequence > seen) {
+          seen = response.event.sequence;
         }
         await incoming(ctx, response.event);
       }
@@ -98,6 +112,7 @@ final link = Store<Link>.accum((ctx) {
         return;
       }
       rest();
+      lost ??= DateTime.now();
       client.channel.redial();
       final wait = min(attempt, 4).backoff;
       final failure = Failure.of(error);
@@ -162,3 +177,8 @@ final link = Store<Link>.accum((ctx) {
   unawaited(connect(ctx, 0));
   return const Link.connecting();
 }, debugLabel: "link");
+
+/// Whether the link was down for a short time only, if at all.
+bool _isRecent(DateTime? lost) =>
+    lost == null ||
+    DateTime.now().difference(lost) < const Duration(minutes: 10);

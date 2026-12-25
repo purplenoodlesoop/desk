@@ -32,10 +32,12 @@ take long
   {"rest":3600000}
 
 near the limit
+  {"write":"used-of-the-week","text":"90"}
   {"line":{"type":"rate_limit_event","rate_limit_info":{"status":"allowed_warning","rateLimitType":"seven_day","utilization":0.9,"resetsAt":4071081600}}}
   {"reply":"m10","content":["Nearly."]}
 
 past the limit
+  {"write":"used-of-five-hours","text":"100"}
   {"line":{"type":"rate_limit_event","rate_limit_info":{"status":"rejected","rateLimitType":"five_hour","utilization":1,"resetsAt":4070926800}}}
   {"rest":3600000}
 
@@ -123,7 +125,7 @@ edit it
 
 take a moment
   {"reply":"m30","content":["Wait."]}
-  {"rest":4000}
+  {"awaits":"moment"}
   {"reply":"m31","content":["There it is."]}
 
 on another
@@ -149,12 +151,12 @@ tell the others
 
 work through
   {"reply":"m41","content":["It takes half a minute."]}
-  {"rest":25000}
+  {"awaits":"through"}
   {"reply":"m42","content":["And it is whole."]}
 
 take longer
   {"reply":"m32","content":["Slowly."]}
-  {"rest":9000}
+  {"awaits":"longer"}
   {"reply":"m33","content":["At last."]}
 
 else

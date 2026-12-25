@@ -1,0 +1,12 @@
+PRAGMA foreign_keys=OFF;
+BEGIN TRANSACTION;
+CREATE TABLE tab_marks (
+	tab_id TEXT NOT NULL,
+	waiting TEXT,
+	unseen TEXT,
+	PRIMARY KEY (tab_id)
+);
+INSERT INTO tab_marks VALUES('a',NULL,'2026-12-14T00:00:01.000Z');
+INSERT INTO tab_marks VALUES('b','2026-12-14T00:00:02.000Z','2026-12-14T00:00:01.000Z');
+INSERT INTO tab_marks VALUES('c','some day','2026-12-14T00:00:01.000Z');
+COMMIT;

@@ -5,15 +5,18 @@ import Std.Json
 import Border.Tab (TabId)
 import Conversation.Queue (Attachment, Draft, MessageId, PictureKey, Queue, Queued)
 import Desk.V1.Claude as Wire (Item)
+import Engine.Attention (Signals)
 import Layout.Tree (Axis, BranchId, Split, Tree)
 import Layout.Workspace (Kind, Project, ProjectId, Session, Sidebar, Tab, Window, Workspace)
 import Lib.Protobuf (ProtobufError)
 import Lib.Sqlite (Column, Document, OneTable, Sqlite, SqliteError, Table)
-import State.Rows (AttachmentRow, AxisName, DraftRow, EndRow, ItemRow, KindName, MemoryRow, NodeKind, NodeRow, ProjectRow, QueuedRow, SpendRow, TabRow, WindowRow)
+import State.Rows (AttachmentRow, AxisName, DraftRow, EndRow, ItemRow, KindName, MarkRow, MemoryRow, NodeKind, NodeRow, ProjectRow, QueuedRow, SpendRow, TabRow, WindowRow)
 import Status.Spend (Owner, Spend, Spends)
+import Stamp
 import Std.Array
 import Std.Map (Map)
 import Std.Set (Set)
+import Std.Time (Instant)
 import Tabs.Memory (Memory)
 
 type Stored(Workspace workspace, Map<TabId, Draft> drafts, Map<TabId, Queue> queues, Spends spends)
@@ -30,12 +33,15 @@ effect Store {
   Result<SqliteError, Array<Item>> conversation(TabId tab),
   /// Writes new items, and those that changed.
   Result<SqliteError, ()> keep(TabId tab, Array<Placed> items),
-  /// Lets go of the conversations of all other tabs.
+  /// Lets go of the conversations and the marks of all other tabs.
   Result<SqliteError, ()> keepOnly(Set<TabId> tabs),
   /// What deskd remembers of the agents that are held.
   Result<SqliteError, Map<TabId, String>> memories(),
   /// None when the tab has no agent any more.
   Result<SqliteError, ()> remember(TabId tab, Option<Memory> memory),
+  /// Which tabs have something that the owner has not seen or that waits for them, and since when.
+  Result<SqliteError, Map<TabId, Signals>> marks(),
+  Result<SqliteError, ()> mark(TabId tab, Signals signals),
   /// The pictures that the conversations show.
   Result<SqliteError, Set<PictureKey>> pictures()
 }
@@ -64,7 +70,27 @@ a run[Go, Async, Fail<SqliteError>, r](String path, a fn[Store, Fail<SqliteError
         .all()
         .filter((tab) -> !tabs.contains(tab))
       _ = Rows.items.where((row) -> row.tabId.isIn(gone)).delete()
+      marked = Rows.marks.all().map((row) -> row.tabId).filter((tab) -> !tabs.contains(tab))
+      _ = Rows.marks.where((row) -> row.tabId.isIn(marked)).delete()
     }),
+    Store.marks() -> try(() -> Map.fromArray(
+      Rows.marks
+        .all()
+        .map((row) -> {
+          moment = (Option<String> text) -> text.flatMap(Time.parse)
+          (row.tabId, Signals(waiting = moment(row.waiting), unseen = moment(row.unseen)))
+        })
+    )),
+    Store.mark(tab, signals) -> try(() ->
+      if signals == Attention.quiet {
+        _ = Rows.marks.where((row) -> row.tabId.is(tab)).delete()
+      } else {
+        text = (Option<Instant> moment) -> moment.map(Stamp.of)
+        Rows.marks.put(
+          MarkRow(tabId = tab, waiting = text(signals.waiting), unseen = text(signals.unseen))
+        )
+      }
+    ),
     Store.memories() ->
       try(() -> Map.fromArray(Rows.memories.all().map((row) -> (row.tabId, row.memory)))),
     Store.remember(tab, memory) -> try(() -> match memory {

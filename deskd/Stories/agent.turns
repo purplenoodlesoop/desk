@@ -16,7 +16,7 @@ folder
 
 command
   {"say":"I run it. "}
-  {"run":"sleep 35"}
+  {"run":"await-word made"}
   {"say":"It has run."}
 
 cancel
@@ -31,7 +31,7 @@ kiro
 kiro slowly
   {"notify":"_kiro.dev/metadata","params":{"sessionId":"fake-session","reasoning":{"support":"alwaysOn","effort":"high","effortLevels":["low","high","max"]}}}
   {"say":"I begin. "}
-  {"rest":35000}
+  {"run":"await-word time"}
   {"say":"I am done."}
 
 live

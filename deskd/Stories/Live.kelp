@@ -18,6 +18,8 @@ import Std.Process
 import Std.String
 import Std.Task
 import Std.Time (Clock, Duration, Instant)
+import Std.UInt64
+import Stories.Asleep
 import Stories.Names (Names)
 import Stories.Script (Step)
 import Stories.Stage (Life, Stage)
@@ -112,7 +114,7 @@ String _lives[_Living](Stage stage, String story) {
 // No step takes longer than this, whatever it waits for.
 _watches[_Living](Chan<()> isOver, Int step) {
   isDone = Chan.select(
-    [isOver.onReceive((Option<()> _) -> True), Chan.onTimeout(Time.minutes(2), () -> False)]
+    [isOver.onReceive((Option<()> _) -> True), Chan.onTimeout(Time.minutes(5), () -> False)]
   )
   _Now now = State.get()
   if !isDone {
@@ -140,18 +142,39 @@ _begins[_Living](Stage stage) {
   _Now before = State.get()
   Result<FileError, ()> _gone = try(() -> File.remove(_socket(stage)))
   deskd = stage.starts("${_installed()}/bin/deskd", [], before.variables)
-  _awaits(Time.seconds(40), "deskd", () -> _isThere(_socket(stage)))
-  // What the one before told at its end depends on the moment.
-  State.update((_Now now) -> _Now(...now, deskd = Some(deskd), news = [], turns = Empty.empty()))
-  Task.start(() -> _listens(stage, 0, _hears))
-  // The sign-in, the agents and the limits are read soon after the start.
-  Clock.sleep(Time.seconds(2))
+  _awaits(Time.minutes(4), "deskd", () -> _isThere(_socket(stage)))
+  // As the app does: it reads the state, and hears from there on, and also what was told only once since
+  // the last that it has heard. So nothing depends on when it comes.
+  (workspace, one) = _reads(stage, "Workspace/Get", "workspace")
+  (status, other) = _reads(stage, "Status/GetStatus", "status")
+  State.update((_Now now) ->
+    _Now(...now, deskd = Some(deskd), news = [workspace, status], turns = Empty.empty())
+  )
+  Task.start(() -> _listens(stage, one.min(other), before.sequence, _hears))
+  _awaits(Time.minutes(4), "the limits and the agents", _hasLookedAround)
   _quiet()
-  // What the app reads when it has connected. Whether it was told too depends on the moment.
-  _reads(stage, "Workspace/Get", _nothing, "workspace", "workspace")
-  _reads(stage, "Status/GetStatus", _nothing, "status", "status")
   Map.keys(before.sessions).forEach((tab) -> _looksAt(stage, tab, True))
 }
+
+(News, UInt64) _reads[Go, Async](Stage stage, String method, String kind) {
+  answer = _asks(stage, method, _nothing)
+  number = Fields.text(answer, "sequence").flatMap(UInt64.parse).getOr(0)
+  (News(kind, value = Fields.field(answer, kind).getOr(_nothing)), number)
+}
+
+// Whether deskd has done what it does soon after its start. Without a sign-in there are no limits.
+Bool _hasLookedAround[State<_Now>]() {
+  _Now now = State.get()
+  last = (String kind) ->
+    now.news.filter((news) -> news.kind == kind).last().fold(_nothing, (_, news) -> news.value)
+  signIn = Fields.field(last("status"), "signIn").getOr(_nothing)
+  usage = Fields.field(last("status"), "usage").getOr(_nothing)
+  isRefused =
+    !Fields.isTrue(signIn, "admitted") && Fields.text(signIn, "reason") != Some(_unchecked)
+  Fields.items(last("workspace"), "agents") != [] && (Fields.isTrue(usage, "known") || isRefused)
+}
+
+String _unchecked = "The sign-in has not been checked yet"
 
 // The app reads a tab that it shows. What it reads counts as told, as far as it is news. The items that
 // were told until then are among those that it reads, there in their order.
@@ -159,20 +182,23 @@ _looksAt[_Living](Stage stage, String tab, Bool withItems) {
   of = [("tabId", JsonString(tab))]
   page = _asks(stage, "Claude/History", Fields.object(of))
   items = if withItems { Fields.items(page, "items") } else { [] }
-  read =
-    items.map((item) -> News(kind = "item", value = Fields.object(of ++ [("item", item)]))) ++
-    Fields.field(page, "state").fold([], (_, value) -> [News(kind = "claudeState", value)])
+  read = items.map((item) -> News(kind = "item", value = Fields.object(of ++ [("item", item)])))
+  state = Fields.field(page, "state").fold([], (_, value) -> [News(kind = "claudeState", value)])
   isRead = (News news) ->
     withItems &&
     (news.kind == "item" || news.kind == "textDelta") &&
     Fields.text(news.value, "tabId") == Some(tab)
-  State.update((_Now now) -> _Now(...now, news = now.news.filter((news) -> !isRead(news)) ++ read))
+  // Whether a notification came before the tab was read depends on the moment.
+  State.update((_Now now) ->
+    _Now(...now, news = read ++ now.news.filter((news) -> !isRead(news)) ++ state)
+  )
 }
 
-_reads[_Living](Stage stage, String method, Json input, String field, String kind) {
-  Fields.field(_asks(stage, method, input), field).forEach((value) ->
-    State.update((_Now now) -> _Now(...now, news = now.news ++ [News(kind, value)]))
-  )
+_sure[Go](fn[Go, Fail<FileError>]() action) {
+  match try(action) {
+    Ok(_) -> (),
+    Err(why) -> unreachable(why.errorMessage())
+  }
 }
 
 Json _nothing = JsonObject(Empty.empty())
@@ -185,7 +211,7 @@ _installsNext[_Living](Stage stage) {
   State.update((_Now now) -> _Now(...now, packages = now.packages.slice(1, now.packages.length())))
   stage.installs(_installed())
   _Now now = State.get()
-  if !now.deskd.any((deskd) -> deskd.hasEnded(Time.seconds(25))) {
+  if !now.deskd.any((deskd) -> deskd.hasEnded(Time.minutes(4))) {
     unreachable("it did not hand over")
   }
   _stops()
@@ -194,13 +220,13 @@ _installsNext[_Living](Stage stage) {
 
 // Talking with it
 
-_listens[Go, Async, r](Stage stage, UInt64 after, fn[Async, r](Event) hears) {
+_listens[Go, Async, r](Stage stage, UInt64 after, UInt64 seen, fn[Async, r](Event) hears) {
   target = Target(to = At(Socket("${stage.base}/desk/deskd.sock")), security = Plaintext)
   forEver = Options(...Client.usual, deadline = None)
   // It ends with deskd.
   _ = try(() -> {
     with connection = target.connect()
-    asked = SubscribeRequest(afterSequence = after)
+    asked = SubscribeRequest(afterSequence = after, seenSequence = seen)
     connection.receive(Wire.eventsSubscribe, asked, forEver, (answer) ->
       answer.event.forEach(hears)
     )
@@ -239,7 +265,7 @@ _hears[State<_Now>, Clock](Event event) {
 Json _asks[Go, Async](Stage stage, String method, Json input) {
   with Http.run(ClientOptions(...Http.usual, socket = Some(_socket(stage))))
   url = Url.http("localhost", ("desk.v1." ++ method).split("/"))
-  answer = try(() -> Http.post(url, Http.json(input)).fetch(Within(Time.seconds(60))))
+  answer = try(() -> Http.post(url, Http.json(input)).fetch(Within(Time.minutes(4))))
   match answer {
     Ok(response) -> Turns.json(Http.toText(response.content).getOr("{}")),
     Err(why) -> unreachable("${method}: ${Http.noAnswerMessage(why)}")
@@ -264,9 +290,11 @@ _awaitsUntil[Go, Async, Clock, r](Instant until, String what, Bool fn[Go, Async,
   }
 }
 
-// Until nothing more is told. A session that starts and a turn that runs say nothing for a while.
+// Until nothing more is told, and all processes of the story sleep. One that has something to do and gets
+// no time on a busy machine is not asleep, so that it is waited for as long as it takes. A session that
+// starts and a turn that runs say nothing for a while.
 _quiet[_Living]() {
-  if Task.timeout(Time.seconds(60), _untilQuiet) == None {
+  if Task.timeout(Time.minutes(4), _untilQuiet) == None {
     unreachable("deskd does not stop telling things")
   }
 }
@@ -275,7 +303,12 @@ _untilQuiet[_Living]() {
   _Now now = State.get()
   isBusy = now.turns.any((turn) -> turn == "TURN_STATE_STARTING" || turn == "TURN_STATE_WORKING")
   patience = if isBusy { Time.milliseconds(1500) } else { now.silence }
-  if now.heard.elapsed(Clock.now()) < patience {
+  isSilent = now.heard.elapsed(Clock.now()) >= patience
+  if !isSilent || !Asleep.areAll() {
+    if isSilent {
+      at = Clock.now()
+      State.update((_Now one) -> _Now(...one, heard = at))
+    }
     Clock.sleep(Time.milliseconds(50))
     _untilQuiet()
   }
@@ -324,7 +357,7 @@ Array<String> _does[_Living](Stage stage, Step step) {
     _Now now = State.get()
     tab = now.kept.get(until.tab).getOr("")
     begins = ["Claude/Send", "Tabs/Open"].contains(step.call)
-    _awaits(Time.minutes(1), step.written, () -> _hasCome(tab, until.state, begins))
+    _awaits(Time.minutes(4), step.written, () -> _hasCome(tab, until.state, begins))
   })
   done = Clock.now()
   State.update((_Now now) -> _Now(...now, heard = done))
@@ -377,16 +410,21 @@ _keepsQuestion[State<_Now>]() {
     "running" -> (_nothing, ["= ${_running(stage)}"]),
     "catch-up" -> {
       _Now now = State.get()
-      heard = _heardAfter(stage, now.mark)
+      heard = _heardAfter(stage, now.mark, if now.mark == 0 { 1 } else { now.sinceMark.length() })
       isAll = now.mark != 0 && heard == now.sinceMark
       (_nothing, [if isAll { "all since the mark, as it was told" } else { _kinds(heard) }])
     },
-    "forget" -> (_nothing, [_kinds(_heardAfter(stage, 17))]),
+    "forget" -> (_nothing, [_kinds(_heardAfter(stage, 17, 1))]),
     else -> {
       match step.call {
         "start" -> _begins(stage),
         "stop" -> _stops(),
         "install" -> _installsNext(stage),
+        "lets" -> {
+          word = "${stage.base}/go-${step.choices.get(0).fold("", (_, choice) -> choice.value)}"
+          _sure(() -> File.write(word, ""))
+          _awaits(Time.minutes(4), step.written, () -> !_isThere(word))
+        },
         "rest" -> Clock.sleep(Time.milliseconds(milliseconds)),
         "mark" -> State.update((_Now now) -> _Now(...now, mark = now.sequence, sinceMark = [])),
         "silence" ->
@@ -405,11 +443,19 @@ String _kinds(Array<News> heard) {
   String.join(heard.map((news) -> news.kind), ", ")
 }
 
-Array<News> _heardAfter[Go, Async, Clock](Stage stage, UInt64 sequence) {
-  (_, heard) = runState([], () -> Task.timeout(Time.milliseconds(500), () ->
-    _listens(stage, sequence, (event) ->
+// What is told to one who had the event with this number last, which is so much at least.
+Array<News> _heardAfter[Go, Async, Clock](Stage stage, UInt64 sequence, Int least) {
+  (_, heard) = runState([], () -> Task.race(
+    () -> _listens(stage, sequence, 0, (event) ->
       _news(event).forEach((news) -> State.update((Array<News> all) -> all ++ [news]))
-    )
+    ),
+    () -> {
+      _awaits(Time.minutes(4), "what was missed", () -> {
+        Array<News> heard = State.get()
+        heard.length() >= least
+      })
+      Clock.sleep(Time.milliseconds(500))
+    }
   ))
   heard
 }

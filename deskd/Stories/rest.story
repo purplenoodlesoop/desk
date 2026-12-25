@@ -2,9 +2,8 @@
 # timer or something that runs behind, has spoken with another session, or had a turn cut: nobody
 # says then what still runs in it.
 
-set DESK_REST_AFTER=3
+set DESK_REST_AFTER=8
 start
-  resync {}
   status = {"usage":{"windows":[{"kind":"five_hour","label":"5-hour limit","utilization":0.2,"resetsAt":"2099-01-01T05:00:00Z","status":"LIMIT_STATUS_ALLOWED"},{"kind":"seven_day","label":"Weekly limit","utilization":0.4,"resetsAt":"2099-01-05T00:00:00Z","status":"LIMIT_STATUS_ALLOWED"}],"known":true,"plan":"max"},"signIn":{"admitted":true,"expiresAt":"2099-01-10T08:26:25Z"}}
   workspace = {"window":{},"sidebar":{},"agents":[{"id":"opencode","name":"OpenCode","signIn":"opencode auth login"},{"id":"omp","name":"oh-my-pi","signIn":"omp login"},{"id":"kiro","name":"Agent kiro","available":true,"signIn":"agent login"},{"id":"turn","name":"Agent turn","available":true,"signIn":"agent login"},{"id":"permission","name":"Agent permission","available":true,"signIn":"agent login"},{"id":"live","name":"Agent live","available":true,"signIn":"agent login"},{"id":"cancel","name":"Agent cancel","available":true,"signIn":"agent login"},{"id":"auth","name":"Agent auth","available":true,"signIn":"agent login"},{"id":"folder","name":"Agent folder","available":true,"signIn":"agent login"},{"id":"env","name":"Agent env","available":true,"signIn":"agent login"},{"id":"command","name":"Agent command","available":true,"signIn":"agent login"}]}
 Workspace/AddProject project=projectId {"folder":"$work"}
@@ -162,7 +161,7 @@ Claude/Interrupt until=cut:idle {"tabId":"$cut"}
   workspace.projects[$project].tabs[$cut].attentionSince = "<time>"
   workspace.projects[$project].tabs[$cut].name = "take long"
   workspace.projects[$project].working = 1
-rest ms=10000
+rest ms=18000
 running
   = ["timer", "talker", "behind", "cut"]
 Workspace/Get
@@ -182,12 +181,11 @@ Claude/Send until=timer:idle {"tabId":"$timer","text":"forget it","priority":"PR
   $timer item t13.toolCall.result = "Cancelled"
   $timer item m38#0 = {"id":"m38#0","at":"<time>","assistantText":"Forgotten."}
   $timer item worked:id 20 = {"id":"worked:id 20","at":"<time>","workedMs":"<a while>"}
-rest ms=10000
+rest ms=18000
 running
   = ["talker", "behind", "cut"]
 stop
 start
-  resync {}
   $cut item id 21 = {"id":"id 21","at":"<time>","userText":"[Request interrupted by user]"}
   $cut.slashCommands is gone
   $plain.context is gone
@@ -197,26 +195,16 @@ start
   $timer.context is gone
   $timer.mcpServers is gone
   $timer.slashCommands is gone
-  workspace.projects[$project].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$behind].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$behind].attentionSince is gone
-  workspace.projects[$project].tabs[$cut].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$cut].attentionSince is gone
-  workspace.projects[$project].tabs[$plain].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$plain].attentionSince is gone
-  workspace.projects[$project].tabs[$talker].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$talker].attentionSince is gone
-  workspace.projects[$project].tabs[$timer].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$timer].attentionSince is gone
 
 # Looked at, it is there again.
 Workspace/ReportView {"windowFocused":true,"shownTabIds":["$plain"]}
   $plain.context = {"usedTokens":"1234","maxTokens":"200000"}
   $plain.mcpServers = [{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}]
-rest ms=2000
+  workspace.projects[$project].tabs[$plain].attention = "ATTENTION_NONE"
+  workspace.projects[$project].tabs[$plain].attentionSince is gone
 running
   = ["plain", "talker", "behind", "cut"]
-rest ms=10000
+rest ms=18000
 running
   = ["talker", "behind", "cut"]
 Claude/History {"tabId":"$plain"}

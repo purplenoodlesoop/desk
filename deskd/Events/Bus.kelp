@@ -13,6 +13,8 @@ effect Bus {
   Int last(),
   /// What comes after the event with this number, and up to which number that is.
   (Array<Event>, Int) after(Int number),
+  /// The notifications behind the first of these numbers, up to the second.
+  Array<Event> notices(Int seen, Int upTo),
   /// The channel gets something whenever there is news. Gives the name to leave with.
   Int enter(Chan<()> bell),
   leave(Int name)
@@ -29,6 +31,7 @@ a run[Async, r](Ring ring, a fn[Bus, Async, r]() action) {
       },
       Bus.last() -> _ring().last(),
       Bus.after(number) -> _ring().after(number),
+      Bus.notices(seen, upTo) -> _ring().notices(seen, upTo),
       Bus.enter(bell) -> State.modify((_Bells(bells, next)) ->
         (next, _Bells(bells = bells.insert(next, bell), next = next + 1))
       ),
