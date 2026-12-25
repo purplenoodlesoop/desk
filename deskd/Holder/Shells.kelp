@@ -2,6 +2,7 @@
 /// whoever listens.
 
 import Border.Tail (Tail)
+import Holder.Endless
 import Holder.Text (Rest)
 import Lib.Program (ProcessId, Program, Running, Screen, Signal, Size, Unfinished, Variables)
 import Std.Bytes (Bytes)
@@ -102,10 +103,12 @@ type _Shown(Tail tail, String foreground, Option<Int> ended)
 Array<Chan<News>> _tell[Async](Chan<_Event> events, _Shown shown, Array<Chan<News>> listeners) {
   match events.receive() {
     None -> listeners,
-    Some(_Listens(listener)) -> {
+    Some(_Listens(slow)) -> {
       _Shown(tail, foreground, ended) = shown
-      isThere = listener.offer(Joined(shown = tail.contents(), foreground, ended))
-      _tell(events, shown, if isThere { listeners ++ [listener] } else { listeners })
+      // A deskd that takes nothing must not hold up the shell, or another one.
+      listener = Endless.before(slow)
+      listener.send(Joined(shown = tail.contents(), foreground, ended))
+      _tell(events, shown, listeners ++ [listener])
     },
     Some(_Showed(bytes)) -> {
       left = listeners.filter((listener) -> listener.offer(Output(bytes)))

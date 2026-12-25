@@ -1,0 +1,86 @@
+// A deskd that listens and takes nothing.
+
+import Holder.Lines (End, Said)
+import Holder.Programs (Programs)
+import Holder.Shells (Shell, Shells)
+import Lib.Program (Program, Variables)
+import Std.Bytes (Bytes)
+import Std.Chan (Chan)
+import Std.Map (Map)
+import Std.String
+import Std.Task
+import Std.Time
+
+itHoldsUpNoShellAndNoOtherListener[Test, Go, Async]() {
+  with Shells.run()
+  held = Shells.shell(
+    "a",
+    Shell(
+      program = "/bin/sh",
+      command =
+        Some("read x; i=0; while [ $i -lt 5000 ]; do echo line-$i; i=$((i+1)); done; exit 4"),
+      folder = "/",
+      environment = Empty.empty()
+    )
+  )
+  slow = Chan.make(0)
+  Shells.listen(held, slow)
+  other = Chan.make(0)
+  Shells.listen(held, other)
+  Shells.write(held, Bytes.fromString("\n"))
+  Test.assertEqual(Some(Some(4)), Task.timeout(Time.seconds(20), () -> _shellEnds(other)))
+  // Who comes later hears it all too.
+  later = Chan.make(0)
+  Shells.listen(held, later)
+  Test.assert(match Task.timeout(Time.seconds(20), () -> later.receive()) {
+    Some(Some(Shells.Joined(shown, ended, ...))) ->
+      ended == Some(4) && String.fromBytes(shown).getOr("").contains("line-4999"),
+    else -> False
+  })
+  // And the slow one has lost nothing.
+  Test.assertEqual(Some(Some(4)), Task.timeout(Time.seconds(20), () -> _shellEnds(slow)))
+  Shells.release("a")
+}
+
+Option<Int> _shellEnds[Async](Chan<Shells.News> listener) {
+  match listener.receive() {
+    Some(Shells.Ended(status)) -> Some(status),
+    Some(_) -> _shellEnds(listener),
+    None -> None
+  }
+}
+
+itHoldsUpNoProgram[Test, Go, Async]() {
+  with Programs.run()
+  program = Program(
+    program = "/bin/sh",
+    arguments =
+      ["-c", "read x; i=0; while [ $i -lt 5000 ]; do echo line-$i; i=$((i+1)); done; exit 4"],
+    variables = Only(Empty.empty()),
+    folder = Some("/")
+  )
+  (held, isFound) = Programs.program("p", program, [])
+  Test.assert(!isFound)
+  slow = Chan.make(0)
+  Programs.listen(held, slow, False)
+  other = Chan.make(0)
+  Programs.listen(held, other, False)
+  Programs.write(held, Bytes.fromString("\n"))
+  Test.assertEqual(
+    Some(Some((5001, WithStatus(4)))),
+    Task.timeout(Time.seconds(20), () -> _programEnds(other))
+  )
+  Test.assertEqual(
+    Some(Some((5001, WithStatus(4)))),
+    Task.timeout(Time.seconds(20), () -> _programEnds(slow))
+  )
+  Programs.release("p")
+}
+
+Option<(Int, End)> _programEnds[Async](Chan<Programs.News> listener) {
+  match listener.receive() {
+    Some(Programs.Heard(number, said = Over(end))) -> Some((number, end)),
+    Some(_) -> _programEnds(listener),
+    None -> None
+  }
+}
