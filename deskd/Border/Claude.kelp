@@ -50,9 +50,10 @@ type Opened(
   /// None when Claude Code did not tell it.
   Option<Account> account,
   Array<Model> models,
-  /// It ran already, held since an earlier deskd. What it said since the last `done` is heard again,
-  /// and `opening` had no effect.
-  Bool isFound
+  /// None for a session that starts now, and the opening is what it runs with. One that was held since
+  /// an earlier deskd goes on as it is, and what it said since the last `done` is heard again: up to
+  /// this mark, the last before deskd asked for it, it is news of before.
+  Option<Mark> found
 )
 
 type Account(
