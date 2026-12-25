@@ -6,7 +6,7 @@ import { mkdirSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } fro
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const count = 800;
+const count = 1500;
 
 /* The same every time (mulberry32). */
 const seeded = (seed: number): (() => number) => {
@@ -51,8 +51,7 @@ const origins = [
 
 const some = (part: number, name: string, value: unknown): Row => (chance(part) ? { [name]: value } : {});
 
-const conversation = (): readonly Row[] => {
-  const sessionId = uuid();
+const conversation = (sessionId: string): readonly Row[] => {
   const rows: Row[] = [];
   const names: string[] = [];
   const tools: string[] = [];
@@ -207,14 +206,26 @@ const conversation = (): readonly Row[] => {
         { type: "session-owner", accountUuid: pick(["a", ""]), organizationUuid: "o", via: pick(["login", "x"]), ...some(0.5, "restricted", ["ldr", "x"]) },
         { type: "curious-sprout", ...some(0.8, "began", pick(["2026-12-01T10:00:00Z", "2026-11-01T10:00:00Z", "then"])), ...some(0.9, "account", "a"), ...some(0.9, "organization", pick(["o", "p"])) },
         { type: "relocated", relocatedCwd: pick(["/elsewhere", ""]) },
+        {
+          type: "derived-from",
+          v: chance(0.9) ? 1 : 2,
+          sessions: [
+            { type: "claude_code_session", id: uuid(), via: pick(["resume", "fork", "other"]), ...some(0.3, "started", "then") },
+            ...(chance(0.3) ? [{ type: "unknown", id: null, via: "import" }] : []),
+          ],
+        },
         { type: "content-replacement", replacements: [{ id: hex(4) }, "x"] },
       ]),
       ...about,
     });
   };
+  /* Each conversation has much of a few kinds, so that rare things meet. */
+  const rare = [command, compaction, naming, provenance, queued, other];
+  const often = [pick(rare), pick(rare)];
+  const usual = [user, user, user, assistant, assistant, assistant, assistant, queued, other];
   const length = 3 + below(35);
   while (rows.length < length) {
-    pick([user, user, user, assistant, assistant, assistant, assistant, queued, queued, other, ...(chance(0.3) ? [provenance] : []), ...(chance(0.4) ? [naming] : []), ...(chance(0.3) ? [command] : []), ...(chance(0.3) ? [compaction] : [])])();
+    pick(chance(0.3) ? often : [...usual, ...(chance(0.2) ? rare : [])])();
   }
   return rows;
 };
@@ -229,7 +240,7 @@ mkdirSync(kept, { recursive: true });
 const cases = [];
 for (let index = 0; index < count; index += 1) {
   const id = uuid();
-  const lines = conversation().map((row) => JSON.stringify(row));
+  const lines = conversation(id).map((row) => JSON.stringify(row));
   const file = `${(chance(0.1) ? [...lines.slice(0, 2), "{\"type\":\"user\",\"uu", ...lines.slice(2)] : lines).join("\n")}\n`;
   writeFileSync(join(kept, `${id}.jsonl`), file);
   const messages = await getSessionMessages(id, { dir: folder });

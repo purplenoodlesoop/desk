@@ -244,16 +244,11 @@ Array<String> _flowKinds = ["data-flow-records", "data-flow-incomplete"]
 // Its records go along as they are, for Claude Code to put together as it does with those of the
 // original. What it would have concluded from their places among the messages is said beside them.
 Array<Json> _flow(Array<Json> file, String from, String session) {
-  records = file.filter((json) ->
-    Fields.text(json, "type").any((kind) -> _flowKinds.contains(kind)) &&
-    Fields.text(json, "sessionId") != None &&
-    Fields.field(json, "agentId") == None
-  )
-  own = records.any((json) -> Fields.text(json, "sessionId") == Some(from))
+  records = file.filter(_isFlow)
   origins = _own(file, "derived-from", from)
-  sources = origins.map(_sources)
-  isLost = sources.any(((_, isWhole)) -> !isWhole)
-  codes = if own { _gaps(file) ++ (if isLost { [12] } else { [] }) } else { [] }
+  isLost = origins.any((json) -> !_isWhole(json))
+  isKept = isLost || records.any((json) -> Fields.text(json, "sessionId") == Some(from))
+  codes = if isKept { _gaps(file, from) } else { [] }
   incomplete = if codes.isEmpty() {
     []
   } else {
@@ -265,19 +260,35 @@ Array<Json> _flow(Array<Json> file, String from, String session) {
       )
     ]
   }
-  copied = if own { records.map((json) -> _renamed(json, session)) } else { [] }
-  derived = if own || !origins.isEmpty() {
+  none = _row(
+    "data-flow-records",
+    session,
+    [("v", JsonInt(1)), ("records", JsonArray([])), ("snapshot", JsonBool(True))]
+  )
+  copied = if !isKept {
+    []
+  } else if records.isEmpty() {
+    [none]
+  } else {
+    records.map((json) -> _renamed(json, session))
+  }
+  derived = if isKept || !origins.isEmpty() {
     [
       _row(
         "derived-from",
         session,
-        [("v", JsonInt(1)), ("sessions", JsonArray(_ancestors(file, sources, from)))]
+        [("v", JsonInt(1)), ("sessions", JsonArray(_ancestors(file, origins, from)))]
       )
     ]
   } else {
     []
   }
   incomplete ++ copied ++ derived
+}
+
+Bool _isFlow(Json json) {
+  isRecord = Fields.text(json, "type").any((kind) -> _flowKinds.contains(kind))
+  isRecord && Fields.text(json, "sessionId") != None && Fields.field(json, "agentId") == None
 }
 
 Json _renamed(Json json, String session) {
@@ -287,31 +298,47 @@ Json _renamed(Json json, String session) {
   }
 }
 
-// 11: something was said of which no record was kept. 13: a compaction came after the last whole list.
-Array<Int> _gaps(Array<Json> file) {
-  Map<String, Bool> nothing = Empty.empty()
-  Array<Int> none = []
-  (_, codes) = file.fold((nothing, none), ((known, before), json) -> {
-    kind = Fields.text(json, "type").getOr("")
+// 11: something was said of which no record was kept. 12: a list of where it comes from could not be
+// read whole. 13: a compaction came after the last whole list of records.
+Array<Int> _gaps(Array<Json> file, String from) {
+  none = _Gaps(recorded = Empty.empty(), cut = Empty.empty(), codes = [])
+  gaps = file.fold(none, (before, json) -> {
     session = Fields.text(json, "sessionId").getOr("")
-    isMessage = !Rows.placed([json]).isEmpty()
-    isOwn = !Fields.isTrue(json, "isSidechain")
-    if _flowKinds.contains(kind) && Fields.field(json, "agentId") == None {
-      isWhole = kind == "data-flow-records" && Fields.isTrue(json, "snapshot")
-      isCut = !isWhole && known.get(session).getOr(False)
-      (known.insert(session, isCut), before)
-    } else if isMessage && isOwn {
-      isCut = Rows.placed([json]).any(Rows.isCompaction)
-      isMissing = !known.isEmpty() && !Fields.isTrue(json, "dataFlowOn")
-      (
-        if isCut { known.insert(session, True) } else { known },
-        if isMissing && !before.contains(11) { before ++ [11] } else { before }
-      )
+    isOrigin = Fields.text(json, "type") == Some("derived-from") && session == from
+    if _isFlow(json) {
+      isWhole =
+        Fields.text(json, "type") == Some("data-flow-records") && Fields.isTrue(json, "snapshot")
+      cut = if isWhole { before.cut.remove(session) } else { before.cut }
+      _Gaps(...before, recorded = before.recorded.insert(session), cut)
+    } else if isOrigin && !_isWhole(json) {
+      _Gaps(...before, recorded = before.recorded.insert(from), codes = _with(before.codes, 12))
     } else {
-      (known, before)
+      Rows.placed([json])
+        .filter((row) -> !Fields.isTrue(row.json, "isSidechain"))
+        .fold(before, (gaps, row) -> {
+          isMissing = !gaps.recorded.isEmpty() && !Fields.isTrue(json, "dataFlowOn")
+          _Gaps(
+            ...gaps,
+            cut = if Rows.isCompaction(row) { gaps.cut.insert(session) } else { gaps.cut },
+            codes = if isMissing { _with(gaps.codes, 11) } else { gaps.codes }
+          )
+        })
     }
   })
-  codes
+  isCut = !gaps.recorded.intersection(gaps.cut).isEmpty()
+  if isCut { _with(gaps.codes, 13) } else { gaps.codes }
+}
+
+type _Gaps(
+  // The conversations that something is recorded of.
+  Set<String> recorded,
+  // Those that were compacted since their last whole list.
+  Set<String> cut,
+  Array<Int> codes
+)
+
+Array<Int> _with(Array<Int> codes, Int code) {
+  if codes.contains(code) { codes } else { codes ++ [code] }
 }
 
 Array<String> _ways = [
@@ -331,14 +358,17 @@ Array<String> _ways = [
 
 type _Source(String kind, Option<String> id, String via, Option<String> started)
 
-// The conversations that the row names, and whether all of them could be read.
-(Array<_Source>, Bool) _sources(Json json) {
-  if Fields.number(json, "v") == Some(1) && _isList(Fields.field(json, "sessions")) {
-    all = Fields.items(json, "sessions").map(_source)
-    (all.filterMap((one) -> one), all.all((one) -> one != None))
-  } else {
-    ([], False)
-  }
+// The conversations that the row names, as far as they can be read.
+Array<_Source> _sources(Json json) {
+  if _isListed(json) { Fields.items(json, "sessions").filterMap(_source) } else { [] }
+}
+
+Bool _isListed(Json json) {
+  Fields.number(json, "v") == Some(1) && _isList(Fields.field(json, "sessions"))
+}
+
+Bool _isWhole(Json json) {
+  _isListed(json) && Fields.items(json, "sessions").all((one) -> _source(one) != None)
 }
 
 Option<_Source> _source(Json json) {
@@ -366,10 +396,12 @@ Option<String> _short(Option<String> text) {
 }
 
 // Those that are named last, those that its messages were copied from, and itself.
-Array<Json> _ancestors(Array<Json> file, Array<(Array<_Source>, Bool)> sources, String from) {
+Array<Json> _ancestors(Array<Json> file, Array<Json> origins, String from) {
   // A list that could not be read whole adds to those before it.
   Array<_Source> none = []
-  named = sources.fold(none, (before, (all, isWhole)) -> if isWhole { all } else { before ++ all })
+  named = origins.fold(none, (before, json) ->
+    if _isWhole(json) { _sources(json) } else { before ++ _sources(json) }
+  )
   first = Set.fromArray(named).toArray()
   fork = (String id) ->
     _Source(kind = "claude_code_session", id = Some(id), via = "fork", started = None)
