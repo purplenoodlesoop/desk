@@ -1,0 +1,31 @@
+/// What tests with programs share.
+
+import Lib.Program (Program, Variables)
+import Std.Map (Map)
+import Std.Process
+import Std.Task
+import Std.Time
+
+/// With which a script finds the usual small programs, wherever the test runs.
+Map<String, String> variables[Go]() {
+  Map.fromArray([("PATH", "${Process.variable("KELP_TEST_FILES").getOr("")}/tools")])
+}
+
+// Where nobody asks how it ended, as in a build on Linux, one that has ended stays in the list.
+String _runs =
+  "kill -0 $1 || exit 1; { read -r line < /proc/$1/stat; } 2>/dev/null; " ++
+  "case $line in *') Z '*) exit 1;; esac"
+
+/// Waits until the process with this number has ended.
+isGone[Go, Async](String process) {
+  asks = Program(
+    program = "/bin/sh",
+    arguments = ["-c", _runs, "sh", process],
+    variables = Only(variables()),
+    folder = None
+  )
+  if try(() -> asks.overPipes((running) -> running.ended())) == Ok(0) {
+    Task.sleep(Time.milliseconds(20))
+    isGone(process)
+  }
+}

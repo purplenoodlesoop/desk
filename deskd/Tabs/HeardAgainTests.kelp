@@ -169,11 +169,7 @@ _Life _on(_Life life, _Event event) {
           toolUse = ToolUseId(id),
           title = None
         )
-        asked = _Life(
-          ...life,
-          names = life.names + 1,
-          tools = [_Tool(id, isAsked = True)] ++ rest
-        )
+        asked = _Life(...life, names = life.names + 1, tools = [_Tool(id, isAsked = True)] ++ rest)
         asked._says(Border.Asked(question), None)
       },
       else -> life
@@ -251,8 +247,10 @@ _Life _on(_Life life, _Event event) {
         at = Some(Time.fromUnix(named.heard.length())),
         message = FromUser(_prompt("summary of ${uuid}", [Text("what was")], voice))
       )
-      _Life(...named, file = [summary])
-        ._says(Compacted(uuid, trigger = "auto", tokensBefore = 10), None)
+      _Life(...named, file = [summary])._says(
+        Compacted(uuid, trigger = "auto", tokensBefore = 10),
+        None
+      )
     },
     _TurnEnds if isWorking && life.tools == [] -> {
       cost = Some(Float.fromInt(life.heard.length()))
@@ -292,8 +290,7 @@ World _again(_Life life, Int from, Int inFile) {
     else -> before
   })
   last = Mark(life.heard.length())
-  opened =
-    Ok(Opened(account = Some(Worlds.subscription), models = [], found = Some(last)))
+  opened = Ok(Opened(account = Some(Worlds.subscription), models = [], found = Some(last)))
   start = World(
     ...Worlds.world(Worlds.setup, Session(...stored, id = Some("s")), queue, True),
     opened,
@@ -345,9 +342,11 @@ _isAsIfItHadBeenThere[Test](_Life life, Int from, Int inFile) {
   // Nothing twice, nothing lost, all in its order.
   Test.assertEqual(behind(life.world), behind(world))
   known = Map.fromArray(life.world.items().map((item) -> (item.id, _shown(item))))
-  world.items().forEach((item) -> if known.contains(item.id) {
-    Test.assertEqual(known.get(item.id), Some(_shown(item)))
-  })
+  world
+    .items()
+    .forEach((item) ->
+      if known.contains(item.id) { Test.assertEqual(known.get(item.id), Some(_shown(item))) }
+    )
   Test.assertEqual(world.items().map(_shown), _inTheApp(life, world, inFile))
   (one, other) = (life.world.state(), world.state())
   Test.assertEqual(
@@ -371,17 +370,19 @@ whatIsHeardAgainCountsOnce[Test]() {
     life = ([_OwnerSays] ++ events).fold(_start, _on)
     all = life.heard.length()
     // The name of a message that is being written stands in its first line only.
-    isInside = (Int from) -> life.heard.get(from).any((heard) -> match heard.said {
-      Writing(written = MessageBegan(...), ...) -> False,
-      Writing(...) -> True,
-      else -> False
-    })
-    Array.range(0, all + 1).filter((from) -> !isInside(from)).forEach((from) -> {
-      // All that was heard before it was needed no more, so the file has it.
-      [from, (from + all) / 2, all].forEach((inFile) ->
-        _isAsIfItHadBeenThere(life, from, inFile)
-      )
-    })
+    isInside = (Int from) -> life.heard
+      .get(from)
+      .any((heard) -> match heard.said {
+        Writing(written = MessageBegan(...), ...) -> False,
+        Writing(...) -> True,
+        else -> False
+      })
+    Array.range(0, all + 1)
+      .filter((from) -> !isInside(from))
+      .forEach((from) -> {
+        // All that was heard before it was needed no more, so the file has it.
+        [from, (from + all) / 2, all].forEach((inFile) -> _isAsIfItHadBeenThere(life, from, inFile))
+      })
   })
 }
 

@@ -9,6 +9,7 @@ import Holder.Reach (Starter)
 import Holder.Service
 import Holder.Shells (Shells)
 import Holder.Terminals
+import Holder.Tools
 import Journal (Journal)
 import Lib.Program (Program, Variables)
 import Lib.Rpc (RpcError)
@@ -58,6 +59,7 @@ a withHolder[Go, Async, r](Holding holding, a fn[World, r](String) action) {
 }
 
 ours[Go, Async](String folder) {
+  with Time.runClock()
   with Shells.run()
   with Programs.run()
   Result<RpcError, ()> served =
@@ -97,12 +99,14 @@ a deskd[World, r](String socket, a fn[Border.Terminals, World, r]() action) {
   }
 }
 
-Shell shell = Shell(
-  program = "/bin/sh",
-  command = None,
-  folder = "/",
-  environment = Map.fromArray([("PATH", "/usr/bin:/bin"), ("HOME", "/"), ("PS1", "$ ")])
-)
+Shell shell[Go]() {
+  Shell(
+    program = "/bin/sh",
+    command = None,
+    folder = "/",
+    environment = Map.fromArray([("HOME", "/"), ("PS1", "$ ")]) ++ Tools.variables()
+  )
+}
 
 Array<TerminalSaid> of[State<Seen>](String tab) {
   State.get().said.get(TabId(tab)).getOr([])
@@ -155,7 +159,7 @@ aShellOfTheOldHolderDoesToo[Test, Go, Async]() {
 _outlives[Test, Go, Async](Holding holding) {
   with socket = withHolder(holding)
   before = deskd(socket, () -> {
-    Border.Terminals.attach(TabId("tab"), shell)
+    Border.Terminals.attach(TabId("tab"), shell())
     // Typed at once, before the shell is there: it has to arrive, in order.
     press("tab", "kept=yes; echo one-$((20+3))\n")
     until("the first command", () -> shown("tab").contains("one-23"))
@@ -165,7 +169,7 @@ _outlives[Test, Go, Async](Holding holding) {
   })
   Task.sleep(Time.milliseconds(1500))
   deskd(socket, () -> {
-    Border.Terminals.attach(TabId("tab"), shell)
+    Border.Terminals.attach(TabId("tab"), shell())
     until("what it showed", () -> shown("tab") != "")
     Test.assert(shown("tab").contains("one-23"))
     // What it wrote while no deskd was there.
@@ -189,8 +193,8 @@ _closes[Test, Go, Async](Holding holding) {
   with socket = withHolder(holding)
   tabs = ["closed", "gone", "stays", "ended"]
   deskd(socket, () -> {
-    ["closed", "gone", "stays"].forEach((tab) -> Border.Terminals.attach(TabId(tab), shell))
-    Border.Terminals.attach(TabId("ended"), Shell(...shell, command = Some("echo done; exit 7")))
+    ["closed", "gone", "stays"].forEach((tab) -> Border.Terminals.attach(TabId(tab), shell()))
+    Border.Terminals.attach(TabId("ended"), Shell(...shell(), command = Some("echo done; exit 7")))
     until("all four", () -> tabs.all((tab) -> of(tab) != []))
     until("the command to end", () -> exits("ended") != [])
     press("stays", "mine=still\n")
@@ -209,7 +213,7 @@ _closes[Test, Go, Async](Holding holding) {
     until("the gone one to be gone", () ->
       !Border.Terminals.held().toOption().getOr([]).contains(TabId("gone"))
     )
-    tabs.forEach((tab) -> Border.Terminals.attach(TabId(tab), shell))
+    tabs.forEach((tab) -> Border.Terminals.attach(TabId(tab), shell()))
     ["closed", "gone", "stays"].forEach((tab) -> press(tab, "echo is-$mine.\n"))
     until("the shell that stayed", () -> shown("stays").contains("is-still."))
     until("a new shell for the closed tab", () -> shown("closed").contains("is-."))
@@ -223,7 +227,7 @@ _closes[Test, Go, Async](Holding holding) {
 aHolderThatAnswersKeepsItsPlace[Test, Go, Async]() {
   with socket = withHolder(ours)
   deskd(socket, () -> {
-    Border.Terminals.attach(TabId("tab"), shell)
+    Border.Terminals.attach(TabId("tab"), shell())
     until("the shell", () -> of("tab") != [])
     with Shells.run()
     with Programs.run()
@@ -233,5 +237,35 @@ aHolderThatAnswersKeepsItsPlace[Test, Go, Async]() {
       Err(error) -> Err(error.message)
     })
     Test.assertEqual(Ok([TabId("tab")]), Border.Terminals.held())
+  })
+}
+
+// A holder that goes away when the file `gone` is there.
+_brittle[Go, Async](String folder) {
+  Task.race(() -> ours(folder), () -> _isThere("${folder}/gone"))
+}
+
+_isThere[Go, Async](String path) {
+  Result<FileError, Option<File.FileInfo>> found = try(() -> File.info(path))
+  if found.toOption().flatMap((one) -> one) == None {
+    Task.sleep(Time.milliseconds(10))
+    _isThere(path)
+  }
+}
+
+aShellThatIsLostHasEndedAndTheLogSaysSo[Test, Go, Async]() {
+  with socket = withHolder(_brittle)
+  deskd(socket, () -> {
+    Border.Terminals.attach(TabId("tab"), shell())
+    until("the shell", () -> of("tab") != [])
+    Result<FileError, ()> gone = try(() -> File.write(socket.replace("shells.sock", "gone"), ""))
+    Test.assertEqual(Ok(()), gone)
+    until("the end", () -> exits("tab") != [])
+    Task.sleep(Time.milliseconds(200))
+    Test.assertEqual([-1], exits("tab"))
+  })
+  Test.assert(match State.get().written {
+    [line] -> line.startsWith("shell tab tab: lost: "),
+    else -> False
   })
 }

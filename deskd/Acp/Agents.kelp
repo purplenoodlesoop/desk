@@ -5,6 +5,7 @@ import Acp.Lines (Failure, Incoming)
 import Border.Agents as Border (Agent, AgentError, AgentId, AgentSaid, AgentSession, AgentSessionId, Agents, Choice, Launch, Part, PermissionAnswer, PermissionId)
 import Conversation.Fields
 import Holder.Reading
+import Limit
 import Lib.Program (Pipes, ProcessId, Program, Running, Signal, Unfinished, Variables)
 import Std.Bytes (Bytes)
 import Std.Chan (Chan)
@@ -13,7 +14,7 @@ import Std.Map (Map)
 import Std.Set (Set)
 import Std.String
 import Std.Task
-import Std.Time (Duration)
+import Std.Time (Clock, Duration)
 
 type _Answer = Result<AgentError, Json>
 
@@ -31,12 +32,12 @@ type _Open(
 
 type _Running(Int last, Map<AgentId, _Open> open)
 
-type _Speaking = [Go, Async, State<_Running>]
+type _Speaking = [Go, Async, Clock, State<_Running>]
 
 /// Tells all that the agents say. They end with the action.
-a run[Go, Async, r](
-  fn[Go, Async, r](AgentId, AgentSaid) tell,
-  a fn[Agents, Go, Async, r]() action
+a run[Go, Async, Clock, r](
+  fn[Go, Async, Clock, r](AgentId, AgentSaid) tell,
+  a fn[Agents, Go, Async, Clock, r]() action
 ) {
   (result, _) = runState(_Running(last = 0, open = Empty.empty()), () -> Task.scope(() ->
     finally(_stopAll, () -> match action() {
@@ -150,25 +151,19 @@ _Answer _ask[Async, State<_Running>](AgentId agent, String method, Array<(String
 Duration _patience = Time.minutes(1)
 
 // For what an agent does while it starts. It is told when nobody waits any more.
-_Answer _patiently[Async, State<_Running>](
+_Answer _patiently[Async, Clock, State<_Running>](
   AgentId agent,
   String method,
   Array<(String, Json)> fields
 ) {
   match _send(agent, method, fields) {
     None -> Err(_gone(_closed)),
-    Some((number, reply)) -> {
-      answer = Chan.select([
-        reply.onReceive((one) -> Some(one.getOr(Err(_gone(_closed))))),
-        Chan.onTimeout(_patience, () -> None)
-      ])
-      match answer {
-        Some(one) -> one,
-        None -> {
-          about = Fields.object([("requestId", JsonInt(number))])
-          _ = _write(agent, Lines.notification("$/cancel_request", about))
-          Err(AgentSilent)
-        }
+    Some((number, reply)) -> match Limit.within(_patience, () -> reply.receive()) {
+      Some(answer) -> answer.getOr(Err(_gone(_closed))),
+      None -> {
+        about = Fields.object([("requestId", JsonInt(number))])
+        _ = _write(agent, Lines.notification("$/cancel_request", about))
+        Err(AgentSilent)
       }
     }
   }
@@ -193,7 +188,7 @@ Result<AgentError, ()> _reply[Async, State<_Running>](
 Result<AgentError, Agent> _start[_Speaking, r](
   AgentId agent,
   Launch launch,
-  fn[Go, Async, r](AgentId, AgentSaid) tell
+  fn[Go, Async, Clock, r](AgentId, AgentSaid) tell
 ) {
   _end(agent)
   (input, stop) = (Chan.make(1024), Chan.make(0))
@@ -258,7 +253,7 @@ _runs[_Speaking, r](
   _Open open,
   Launch launch,
   Chan<Result<String, ProcessId>> begun,
-  fn[Go, Async, r](AgentId, AgentSaid) tell
+  fn[Go, Async, Clock, r](AgentId, AgentSaid) tell
 ) {
   program = Program(
     program = launch.program,
@@ -288,7 +283,7 @@ String _attend[_Speaking, Fail<Unfinished>, r](
   AgentId agent,
   _Open open,
   Running<Pipes> running,
-  fn[State<_Running>, Go, Async, r](AgentSaid) say
+  fn[State<_Running>, Go, Async, Clock, r](AgentSaid) say
 ) {
   ends = Chan.make(2)
   Task.race(
@@ -321,7 +316,8 @@ String _attend[_Speaking, Fail<Unfinished>, r](
       // What it left running is not asked to end, but for one that does not end itself.
       _ = open.stop.receive()
       Program.terminate(running.process())
-      Task.sleep(Time.seconds(5))
+      Clock.sleep(Time.seconds(5))
+      running.signal(Killed)
       "did not end when it was asked to"
     })
   )
@@ -342,7 +338,11 @@ String _nameOf(Signal signal) {
 
 // What is heard
 
-_hear[_Speaking, r](AgentId agent, Bytes line, fn[State<_Running>, Go, Async, r](AgentSaid) say) {
+_hear[_Speaking, r](
+  AgentId agent,
+  Bytes line,
+  fn[State<_Running>, Go, Async, Clock, r](AgentSaid) say
+) {
   match Lines.read(line) {
     Says(PermissionAsked(question)) -> {
       _change(agent, (open) -> _Open(...open, questions = open.questions.insert(question.id)))

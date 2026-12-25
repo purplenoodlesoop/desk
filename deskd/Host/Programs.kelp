@@ -103,7 +103,7 @@ whyAProgramFailedIsOneLine[Test, Go, Async]() {
   slow = Command.run(() -> run(Run(
     ...usual,
     program = "/bin/sh",
-    arguments = ["-c", "sleep 60"],
+    arguments = ["-c", "while :; do :; done"],
     patience = Time.milliseconds(50)
   )))
   Test.assertEqual(Some("timed out"), slow.failure)

@@ -1,0 +1,15 @@
+/// Limits in time that go by `Clock`, so that a test can let the time pass at once.
+
+import Std.Task
+import Std.Time (Clock, Duration)
+
+/// Runs the action and cancels it when the time is up, which gives None.
+Option<a> within[Async, Clock, r](Duration limit, a fn[Async, Clock, r]() action) {
+  Task.race(
+    () -> Some(action()),
+    () -> {
+      Clock.sleep(limit)
+      None
+    }
+  )
+}

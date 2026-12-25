@@ -10,7 +10,7 @@ import Std.Bytes (Bytes)
 import Std.Chan (Chan)
 import Std.Map (Map)
 import Std.Task
-import Std.Time
+import Std.Time (Clock)
 
 type News =
   /// First of all, with the number of the last thing said before, and how many lines were dropped.
@@ -31,7 +31,7 @@ effect Programs {
 }
 
 /// The programs live as long as the action, and all are ended with it.
-a run[Go, Async, r](a fn[Programs, r]() action) {
+a run[Go, Async, Clock, r](a fn[Programs, Go, Async, Clock, r]() action) {
   (result, _) = runState(Empty.empty(), () -> Task.scope(() -> match action() {
     Programs.names() -> Map.keys(State.get()),
     Programs.program(name, program, expendable) -> {
@@ -69,7 +69,7 @@ done[Async](Held held, Int number) {
   held.events.send(_IsDone(number))
 }
 
-_hold[Go, Async](Held held, Program program, Array<String> expendable) {
+_hold[Go, Async, Clock](Held held, Program program, Array<String> expendable) {
   Task.scope(() -> {
     Task.start(() -> held._runs(program))
     listeners = _keep(held.events, Lines.none(expendable), [])
@@ -96,7 +96,7 @@ Array<Chan<News>> _keep[Async](Chan<_Event> events, Lines lines, Array<Chan<News
   }
 }
 
-_runs[Go, Async](Held held, Program program) {
+_runs[Go, Async, Clock](Held held, Program program) {
   ended = try(() -> {
     with running = program.overPipes()
     _attend(held, running)
@@ -108,7 +108,7 @@ _runs[Go, Async](Held held, Program program) {
 }
 
 // Until the program has ended, or was released and has had its time.
-Int _attend[Go, Async, Fail<Unfinished>](Held held, Running<Pipes> running) {
+Int _attend[Go, Async, Clock, Fail<Unfinished>](Held held, Running<Pipes> running) {
   says = (Said said) -> held.events.send(_Says(said))
   areRead = Chan.make(0)
   living = () -> {
@@ -138,10 +138,10 @@ Int _attend[Go, Async, Fail<Unfinished>](Held held, Running<Pipes> running) {
 
 // As the Agent SDK ends Claude Code: 2 seconds after its input has closed it is asked, and 5 seconds
 // later it is killed.
-_end[Go, Async](Running<Pipes> running) {
+_end[Go, Async, Clock](Running<Pipes> running) {
   running.closeInput()
-  Task.sleep(Time.seconds(2))
+  Clock.sleep(Time.seconds(2))
   running.signal(Terminated)
-  Task.sleep(Time.seconds(5))
+  Clock.sleep(Time.seconds(5))
   running.signal(Killed)
 }
