@@ -328,12 +328,7 @@ World _reasoned(World world) {
   params = Samples.json(
     "{\"reasoning\": {\"effort\": \"high\", \"effortLevels\": [\"low\", \"high\", \"max\"]}}"
   )
-  world.through([
-    AgentTab.Of(
-      number = world.starts.length(),
-      outcome = AgentTab.Hears(Agents.Notified(method = "_kiro.dev/metadata", params))
-    )
-  ])
+  world.tells(Agents.Notified(method = "_kiro.dev/metadata", params))
 }
 
 aChoiceDuringATurnWaitsForItsEnd[Test]() {
@@ -342,8 +337,7 @@ aChoiceDuringATurnWaitsForItsEnd[Test]() {
   )
   working = _reasoned(world.sends("one").sends("two")).asks(SetEffort("low"))
   Test.assertEqual(("low", 1), (working.state().effort, working.starts.length()))
-  ended =
-    working.through([AgentTab.Of(number = 1, outcome = AgentTab.TurnIsOver(Ok(Agents.EndTurn)))])
+  ended = working.over(Ok(Agents.EndTurn))
   Test.assertEqual([["--effort", "high"], ["--effort", "low"]], ended.starts)
   Test.assertEqual("ok;", ended.said())
 }
@@ -501,8 +495,7 @@ whatTheAgentTellsBesideItsWordsIsShown[Test]() {
 theEndOfATurnIsToldInWords[Test]() {
   notices = (Agents.StopReason reason) -> {
     start = _world(Worlds.spec, _plain, [Worlds.Waits]).sends("go")
-    ended = AgentTab.Of(number = 1, outcome = AgentTab.TurnIsOver(Ok(reason)))
-    start.through([ended]).inShort().slice(1, 9)
+    start.over(Ok(reason)).inShort().slice(1, 9)
   }
   Test.assertEqual(
     [

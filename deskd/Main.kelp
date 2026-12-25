@@ -108,7 +108,7 @@ _run[Calling, Clock, Random, Journal, Commands, Fail<FileError>, Fail<SqliteErro
     with Reach.starting(["sessions"])
     with Sessions.run(sessions, Hearing.claude)
     with Files.run(_claudeFolder(environment))
-    with Agents.run(Hearing.agent)
+    with Agents.run(sessions, Hearing.agent)
     with Judging.run(paths.judge, Machine.forAgents(), Journal.write)
     with Life.run()
     _serve(paths, environment)
@@ -200,31 +200,22 @@ _open[_Serving](Island island, Array<Route<[_Serving]>> routes) {
 
 // A newer deskd
 
-// Until another one is installed and no work would be cut short. The host then starts that one. What
-// Claude does goes on meanwhile, unless the other one cannot take up a session that is held.
+// Until another one is installed. The host then starts that one, which takes up all that is held.
 _untilNewer[Living, Go]() {
   running = Paths.leadsTo("${Paths.package()}/lib/deskd")
-  match (Process.variable("DESK_INSTALLED"), running) {
-    (Some(link), Some(own)) -> _watch("${link}/lib/deskd", own, None),
+  match Process.variable("DESK_INSTALLED") {
+    Some(link) if running != None -> _watch("${link}/lib/deskd", running),
     else -> Task.forever()
   }
 }
 
-_watch[Living, Go](String link, String running, Option<String> announced) {
+_watch[Living, Go](String link, Option<String> running) {
   Clock.sleep(Time.seconds(15))
-  installed = Paths.leadsTo(link)
-  name = installed.getOr("")
-  takesUp = Paths.leadsTo("${name}/sessions") != None
-  isReady = if takesUp { Life.mayUpdate() } else { Life.isAtRest() }
-  step = Rest.update(running, installed, isReady)
-  if step != Rest.NoUpdate && announced != installed {
-    Journal.write("deskd update waiting: ${name}; it starts once nothing would be cut")
-  }
-  if step == Rest.Update {
-    // One that cannot take them up would open a second one beside each that is held.
-    if !takesUp { Life.endSessions() }
-    Journal.write("deskd restarting into ${name}")
-  } else {
-    _watch(link, running, if step == Rest.NoUpdate { announced } else { installed })
+  match Paths.leadsTo(link) {
+    Some(installed) if Some(installed) != running -> {
+      if Paths.leadsTo("${installed}/agents") == None { Life.endAgents() }
+      Journal.write("deskd restarting into ${installed}")
+    },
+    else -> _watch(link, running)
   }
 }

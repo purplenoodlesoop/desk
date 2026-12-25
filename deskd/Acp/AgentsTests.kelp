@@ -3,7 +3,11 @@
 import Acp.Agents
 import Border.Agents as Border (Agent, AgentError, AgentId, AgentSaid, AgentSession, AgentSessionId, Agents, Choice, ChoiceValue, Chunk, Launch, Part, PermissionAnswer, PermissionId, StopReason, ToolNews, Update)
 import Conversation.Fields
+import Conversation.Samples
+import Holder.Reach
 import Holder.Tools
+import Journal (Journal)
+import Lib.Rpc (RpcError)
 import Std.Array
 import Std.File (FileError)
 import Std.Json (Json)
@@ -23,8 +27,22 @@ _with[Test, Go, Async](fn[Trying, Test]() action) {
   Time.runClock(() -> _hearing(action))
 }
 
+// Without a desk-shells: these are deskd's own.
+_running[Go, Async, Clock, State<Array<AgentSaid>>, r](fn[Trying, r]() action) {
+  Result<RpcError, ()> ran = try(() -> {
+    with Journal.toErrors()
+    with Reach.starting([])
+    with reach = Reach.to("/no/such.sock")
+    Agents.run(reach, (_, _, said) -> State.update((all) -> all ++ [said]), action)
+  })
+  match ran {
+    Ok(_) -> (),
+    Err(error) -> unreachable(error.message)
+  }
+}
+
 _hearing[Test, Go, Async, Clock](fn[Trying, Test]() action) {
-  _ = runState([], () -> Agents.run((_, said) -> State.update((all) -> all ++ [said]), action))
+  _ = runState([], () -> _running(action))
 }
 
 Launch _launch[Go](Array<String> arguments) {
@@ -33,7 +51,8 @@ Launch _launch[Go](Array<String> arguments) {
     program = "${files}/stories",
     arguments = ["agent", "${files}/turns/agent.turns"] ++ arguments,
     folder = "/",
-    environment = Map.fromArray([("PATH", "/usr/bin:/bin"), ("KEPT", "yes")])
+    environment = Map.fromArray([("PATH", "/usr/bin:/bin"), ("KEPT", "yes")]),
+    isHeld = False
   )
 }
 
@@ -299,7 +318,8 @@ _played[Test, Go, Async](
       program = "/bin/sh",
       arguments = ["-c", script],
       folder,
-      environment = Tools.variables()
+      environment = Tools.variables(),
+      isHeld = False
     )
     match _hearing(() -> action((folder, launch))) {
       Clock.now() -> Time.fromUnix(0),
@@ -309,9 +329,15 @@ _played[Test, Go, Async](
   Test.assertEqual(Ok(()), tried)
 }
 
-String _hears = "hear() { read -r line; echo \"$line\" >> heard; }; "
+String _hears =
+  "hear() { read -r line; echo \"$line\" >> heard; id=\${line#*'\"id\":'}; id=\${id%%,*}; }; "
 
-String _isHere = "hear; echo '{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{\"protocolVersion\":1}}'; "
+// Answers what it has heard last.
+String _says(String answer) {
+  "printf '{\"jsonrpc\":\"2.0\",\"id\":%s,${answer}}\n' \"$id\"; "
+}
+
+String _isHere = "hear; " ++ _says("\"result\":{\"protocolVersion\":1}")
 
 Array<String> _heardBy[Go](String folder) {
   Result<FileError, String> read = try(() -> File.read("${folder}/heard"))
@@ -329,14 +355,20 @@ _hasHeard[Go, Async](String folder, Int count) {
 anAgentHasAMinuteToStartAndAMinuteToOpen[Test, Go, Async]() {
   minute = (String folder, Duration duration, Int count) ->
     if duration == Time.minutes(1) { _hasHeard(folder, count) } else { Task.forever() }
-  given = "{\"jsonrpc\":\"2.0\",\"method\":\"$/cancel_request\",\"params\":{\"requestId\":"
+  // The last line takes back what the one before it asked.
+  isTakenBack = (String folder) -> {
+    lines = _heardBy(folder).reverse().map(Samples.json)
+    asked = lines.get(1).flatMap((line) -> Fields.field(line, "id"))
+    about = lines.get(0).flatMap((line) -> Fields.field(line, "params"))
+    asked != None && about.flatMap((one) -> Fields.field(one, "requestId")) == asked
+  }
   _played(
     _hears ++ "while :; do hear; done",
     (folder, duration) -> minute(folder, duration, 1),
     ((folder, launch)) -> {
       Test.assertEqual(Err(AgentSilent), Border.Agents.start(_agent, launch))
       _hasHeard(folder, 2)
-      Test.assertEqual(Some("${given}0}}"), _heardBy(folder).last())
+      Test.assert(isTakenBack(folder))
     }
   )
   _played(
@@ -347,7 +379,7 @@ anAgentHasAMinuteToStartAndAMinuteToOpen[Test, Go, Async]() {
       _ = _sure(Border.Agents.start(_agent, launch))
       Test.assertEqual(Err(AgentSilent), Border.Agents.open(_agent, "/"))
       _hasHeard(folder, 3)
-      Test.assertEqual(Some("${given}1}}"), _heardBy(folder).last())
+      Test.assert(isTakenBack(folder))
     }
   )
 }
@@ -357,9 +389,8 @@ _never[Go, Async](String _, Duration _) {
 }
 
 aSessionThatIsNotThereIsDeleted[Test, Go, Async]() {
-  fails = (Int id, Int code) -> "hear; echo '{\"jsonrpc\":\"2.0\",\"id\":${id},\"error\":{\"code\":${code},\"message\":\"No\"}}'; "
-  with (_, launch) =
-    _played(_hears ++ _isHere ++ fails(1, -32002) ++ fails(2, -32001) ++ "hear", _never)
+  fails = (Int code) -> "hear; " ++ _says("\"error\":{\"code\":${code},\"message\":\"No\"}")
+  with (_, launch) = _played(_hears ++ _isHere ++ fails(-32002) ++ fails(-32001) ++ "hear", _never)
   _ = _sure(Border.Agents.start(_agent, launch))
   Test.assertEqual(Ok(()), Border.Agents.delete(_agent, _session))
   Test.assertEqual(
@@ -379,7 +410,7 @@ whatAnAgentComplainsOfIsCut[Test, Go, Async]() {
   Test.assertEqual(AgentComplained("0".repeat(500)), said)
 }
 
-aQuestionThatIsTakenBackIsAnsweredAsCancelled[Test, Go, Async]() {
+aQuestionThatIsTakenBackTakesOneAnswerStill[Test, Go, Async]() {
   asks =
     "echo '{\"jsonrpc\":\"2.0\",\"id\":\"q\",\"method\":\"session/request_permission\"," ++
     "\"params\":{\"sessionId\":\"s\",\"toolCall\":{\"toolCallId\":\"t\"},\"options\":[]}}'; "
@@ -388,6 +419,7 @@ aQuestionThatIsTakenBackIsAnsweredAsCancelled[Test, Go, Async]() {
   _ = _sure(Border.Agents.start(_agent, launch))
   question = PermissionId("\"q\"")
   _ = _awaited((said) -> said == PermissionWithdrawn(question))
+  Test.assertEqual(Ok(()), Border.Agents.answer(_agent, question, NotChosen))
   _hasHeard(folder, 2)
   Test.assertEqual(
     Some("{\"jsonrpc\":\"2.0\",\"id\":\"q\",\"result\":{\"outcome\":{\"outcome\":\"cancelled\"}}}"),
@@ -403,8 +435,11 @@ anAgentThatDoesNotEndIsKilledWithAllThatItStarted[Test, Go, Async]() {
     "while :; do sleep 0.05; done"
   _played(
     _hears ++ stubborn,
-    (folder, duration) ->
-      if duration == Time.seconds(5) { _hasHeard(folder, 2) } else { Task.forever() },
+    (folder, duration) -> if duration == Time.seconds(5) || duration == Time.seconds(2) {
+      _hasHeard(folder, 2)
+    } else {
+      Task.forever()
+    },
     ((folder, launch)) -> {
       agent = _sure(Border.Agents.start(_agent, launch))
       Result<FileError, String> child = try(() -> File.read("${folder}/child"))

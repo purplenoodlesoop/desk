@@ -27,7 +27,7 @@ claude[Deciding](Session session, Border.Heard heard) {
 }
 
 /// Of an agent, which is a tab's or judges for one.
-agent[Deciding, State<Heard>](AgentId id, AgentSaid said) {
+agent[Deciding, State<Heard>](AgentId id, Int line, AgentSaid said) {
   AgentId(name) = id
   if Judging.isJudge(id) {
     match said {
@@ -39,7 +39,7 @@ agent[Deciding, State<Heard>](AgentId id, AgentSaid said) {
     match name.split(" ") {
       [tab, number, ...] -> Desk.alone(() -> AgentTabs.step(
         TabId(tab),
-        AgentTab.Of(number = Int.parse(number).getOr(0), outcome = AgentTab.Hears(said))
+        AgentTab.Of(number = Int.parse(number).getOr(0), outcome = AgentTab.Hears(line, said))
       )),
       else -> ()
     }

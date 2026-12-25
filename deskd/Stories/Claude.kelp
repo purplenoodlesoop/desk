@@ -24,7 +24,7 @@ import Std.Process
 import Std.Random (Random)
 import Std.String
 import Std.Task
-import Std.Time (Clock)
+import Std.Time (Clock, Instant)
 import Stories.Turns (Turns)
 
 type _Session(
@@ -430,7 +430,7 @@ Bool _goesOn[_Living](_Session session, Json written, Array<Json> steps) {
     },
     Some(("ask", JsonString(call))) -> session._asks(call, steps, Fields.isTrue(step, "withdrawn")),
     Some(("rest", JsonInt(milliseconds))) -> {
-      _rests(milliseconds)
+      _rests(Clock.now().add(Time.milliseconds(milliseconds)))
       True
     },
     Some(("exit", JsonInt(status))) -> {
@@ -466,10 +466,10 @@ Json _block(Json written) {
   }
 }
 
-_rests[_Living](Int milliseconds) {
-  if milliseconds > 0 && !State.get().isInterrupted {
+_rests[_Living](Instant until) {
+  if Clock.now() < until && !State.get().isInterrupted {
     Task.sleep(Time.milliseconds(10))
-    _rests(milliseconds - 10)
+    _rests(until)
   }
 }
 

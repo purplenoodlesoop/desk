@@ -9,6 +9,7 @@ import Lib.Rpc (Address, RpcError)
 import Lib.Rpc.Client (Destination, Options, Security, Target)
 import Lib.Url
 import Std.Array
+import Std.Chan (Chan)
 import Std.File (FileError)
 import Std.Int
 import Std.Json (Json)
@@ -28,6 +29,9 @@ type _Now(
   Array<News> news,
   /// When something was last told, or done.
   Instant heard,
+  /// The step that is lived now, and how many there were.
+  String step,
+  Int steps,
   UInt64 sequence,
   UInt64 mark,
   Array<News> sinceMark,
@@ -61,6 +65,8 @@ String lived[Go, Async, Fail<FileError>](
   now = _Now(
     news = [],
     heard = Clock.now(),
+    step = "",
+    steps = 0,
     sequence = 0,
     mark = 0,
     sinceMark = [],
@@ -88,13 +94,31 @@ String _lives[_Living](Stage stage, String story) {
   holders = [[], ["sessions"]].map((arguments) ->
     stage.starts("${_installed()}/bin/desk-shells", arguments, Empty.empty())
   )
+  isOver = Chan.make(1)
+  Task.start(() -> _watches(isOver, 0))
   told = Script.parse(story).flatMap((line) -> match line {
     Script.Remark(text) -> [text],
-    Script.Asked(step) -> [step.written] ++ _does(stage, step).map((one) -> "  ${one}")
+    Script.Asked(step) -> {
+      State.update((_Now now) -> _Now(...now, step = step.written, steps = now.steps + 1))
+      [step.written] ++ _does(stage, step).map((one) -> "  ${one}")
+    }
   })
+  isOver.close()
   _stops()
   holders.forEach(Stage.ends)
   String.join(told, "\n") ++ "\n"
+}
+
+// No step takes longer than this, whatever it waits for.
+_watches[_Living](Chan<()> isOver, Int step) {
+  isDone = Chan.select(
+    [isOver.onReceive((Option<()> _) -> True), Chan.onTimeout(Time.minutes(2), () -> False)]
+  )
+  _Now now = State.get()
+  if !isDone {
+    if now.steps == step { unreachable("it stands still at: ${now.step}") }
+    _watches(isOver, now.steps)
+  }
 }
 
 String _installed[State<_Now>]() {
@@ -126,10 +150,23 @@ _begins[_Living](Stage stage) {
   // What the app reads when it has connected. Whether it was told too depends on the moment.
   _reads(stage, "Workspace/Get", _nothing, "workspace", "workspace")
   _reads(stage, "Status/GetStatus", _nothing, "status", "status")
-  Map.keys(before.sessions).forEach((tab) -> {
-    of = Fields.object([("tabId", JsonString(tab))])
-    _reads(stage, "Claude/History", of, "state", "claudeState")
-  })
+  Map.keys(before.sessions).forEach((tab) -> _looksAt(stage, tab, True))
+}
+
+// The app reads a tab that it shows. What it reads counts as told, as far as it is news. The items that
+// were told until then are among those that it reads, there in their order.
+_looksAt[_Living](Stage stage, String tab, Bool withItems) {
+  of = [("tabId", JsonString(tab))]
+  page = _asks(stage, "Claude/History", Fields.object(of))
+  items = if withItems { Fields.items(page, "items") } else { [] }
+  read =
+    items.map((item) -> News(kind = "item", value = Fields.object(of ++ [("item", item)]))) ++
+    Fields.field(page, "state").fold([], (_, value) -> [News(kind = "claudeState", value)])
+  isRead = (News news) ->
+    withItems &&
+    (news.kind == "item" || news.kind == "textDelta") &&
+    Fields.text(news.value, "tabId") == Some(tab)
+  State.update((_Now now) -> _Now(...now, news = now.news.filter((news) -> !isRead(news)) ++ read))
 }
 
 _reads[_Living](Stage stage, String method, Json input, String field, String kind) {
@@ -144,21 +181,15 @@ Bool _isThere[Go](String path) {
   try(() -> File.info(path)).toOption().any((found) -> found != None)
 }
 
-_offers[_Living](Stage stage) {
+_installsNext[_Living](Stage stage) {
   State.update((_Now now) -> _Now(...now, packages = now.packages.slice(1, now.packages.length())))
   stage.installs(_installed())
-}
-
-_handsOver[_Living](Stage stage) {
-  if !_ends(Time.seconds(45)) { unreachable("it did not hand over") }
+  _Now now = State.get()
+  if !now.deskd.any((deskd) -> deskd.hasEnded(Time.seconds(25))) {
+    unreachable("it did not hand over")
+  }
   _stops()
   _begins(stage)
-}
-
-// Whether deskd does so by itself in this time.
-Bool _ends[_Living](Duration patience) {
-  _Now now = State.get()
-  now.deskd.any((deskd) -> deskd.hasEnded(patience))
 }
 
 // Talking with it
@@ -235,12 +266,18 @@ _awaitsUntil[Go, Async, Clock, r](Instant until, String what, Bool fn[Go, Async,
 
 // Until nothing more is told. A session that starts and a turn that runs say nothing for a while.
 _quiet[_Living]() {
+  if Task.timeout(Time.seconds(60), _untilQuiet) == None {
+    unreachable("deskd does not stop telling things")
+  }
+}
+
+_untilQuiet[_Living]() {
   _Now now = State.get()
   isBusy = now.turns.any((turn) -> turn == "TURN_STATE_STARTING" || turn == "TURN_STATE_WORKING")
   patience = if isBusy { Time.milliseconds(1500) } else { now.silence }
   if now.heard.elapsed(Clock.now()) < patience {
     Clock.sleep(Time.milliseconds(50))
-    _quiet()
+    _untilQuiet()
   }
 }
 
@@ -292,6 +329,9 @@ Array<String> _does[_Living](Stage stage, Step step) {
   done = Clock.now()
   State.update((_Now now) -> _Now(...now, heard = done))
   _quiet()
+  if step.call == "Tabs/Open" && _at(answer, "tabId") != "" {
+    _looksAt(stage, _at(answer, "tabId"), False)
+  }
   _keepsQuestion()
   _Now now = State.get()
   told = Telling.lines(now.news)
@@ -341,21 +381,12 @@ _keepsQuestion[State<_Now>]() {
       isAll = now.mark != 0 && heard == now.sinceMark
       (_nothing, [if isAll { "all since the mark, as it was told" } else { _kinds(heard) }])
     },
-    "offer" -> {
-      _offers(stage)
-      hasEnded = _ends(Time.milliseconds(milliseconds))
-      (_nothing, [if hasEnded { "= deskd has ended" } else { "= deskd runs on" }])
-    },
     "forget" -> (_nothing, [_kinds(_heardAfter(stage, 17))]),
     else -> {
       match step.call {
         "start" -> _begins(stage),
         "stop" -> _stops(),
-        "install" -> {
-          _offers(stage)
-          _handsOver(stage)
-        },
-        "hand-over" -> _handsOver(stage),
+        "install" -> _installsNext(stage),
         "rest" -> Clock.sleep(Time.milliseconds(milliseconds)),
         "mark" -> State.update((_Now now) -> _Now(...now, mark = now.sequence, sinceMark = [])),
         "silence" ->

@@ -1,0 +1,88 @@
+/// What deskd has to know of an agent beside its conversation, which it cannot ask it for. The next
+/// deskd reads it, and then the lines behind the mark: together they give the tab as it was.
+///
+/// A field that comes later is an `Option`, so that what a deskd of before has written can be read.
+
+import Agents.Reported (Reasoning, Reported)
+import Border.Agents (AgentId, AgentSessionId)
+import Conversation.Tasks (Task)
+import Std.Time (Instant)
+
+type Memory(
+  /// How many agents the tab has had.
+  Int number,
+  /// The one that runs, once its session is open.
+  Option<Running> running,
+  /// With it and the number of a line begin the ids of what the agent says, so that a line that is heard
+  /// again falls on the same item.
+  String key,
+  /// All up to this line is in the conversation that is kept.
+  Int mark,
+  Option<Turn> turn,
+  /// How many messages it was sent.
+  Int prompts,
+  /// The lines behind the mark whose questions have an answer.
+  Array<Int> answered,
+  Bool areInstructionsDue,
+  /// The owner has ended a turn, and what is queued waits for their next message.
+  Bool isHeld,
+  Option<Reported> reported,
+  Option<Reasoning> reasoning,
+  Array<Task> tasks,
+  Option<Context> context,
+  Array<String> commands,
+  /// The use of a tool that the judge allowed last. Kiro asks a second time for the same command, to
+  /// read the folder that it runs in.
+  String cleared,
+  Int refusals,
+  Array<Refused> refused,
+  Int prompted
+)
+
+type Running(
+  AgentId agent,
+  AgentSessionId session,
+  Int process,
+  Bool takesImages,
+  /// What its command line gave it.
+  Option<String> model,
+  Option<String> effort
+)
+
+/// The turn that runs. Its end is the answer to the request.
+type Turn(
+  Int request,
+  /// The message has gone to the agent.
+  Bool isSent,
+  Instant since
+)
+
+type Context(Int used, Int most)
+
+/// What the judge refused, and how many messages the owner had sent then.
+type Refused(String input, Int at)
+
+instance Empty<Memory> {
+  empty() {
+    Memory(
+      number = 0,
+      running = None,
+      key = "",
+      mark = 0,
+      turn = None,
+      prompts = 0,
+      answered = [],
+      areInstructionsDue = False,
+      isHeld = False,
+      reported = None,
+      reasoning = None,
+      tasks = [],
+      context = None,
+      commands = [],
+      cleared = "",
+      refusals = 0,
+      refused = [],
+      prompted = 0
+    )
+  }
+}

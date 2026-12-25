@@ -1,7 +1,7 @@
 /// Agents that speak the Agent Client Protocol: what is asked of them, and what they say.
 ///
 /// `Acp.Agents.run` handles the effect for real, and is given the function that hears all that the
-/// agents say. An agent ends with deskd.
+/// agents say. That of a tab is held, and outlives deskd: the next one takes it up again.
 
 import Std.Bytes (Bytes)
 import Std.Json (Json)
@@ -17,7 +17,9 @@ type Launch(
   Array<String> arguments,
   String folder,
   /// All of its variables.
-  Map<String, String> environment
+  Map<String, String> environment,
+  /// It outlives deskd.
+  Bool isHeld
 )
 
 type AgentSessionId(String)
@@ -47,7 +49,21 @@ effect Agents {
   Result<AgentError, AgentSession> load(AgentId agent, AgentSessionId session, String folder),
   /// Returns when the turn has ended.
   Result<AgentError, StopReason> prompt(AgentId agent, AgentSessionId session, Array<Part> parts),
-  /// Ends the turn that runs. `prompt` returns then.
+  /// Returns at once. The end of the turn is heard as `TurnOver` with this number, one that no other
+  /// request to the agent had, by whichever deskd is there then.
+  Result<AgentError, ()> begin(
+    AgentId agent,
+    Int request,
+    AgentSessionId session,
+    Array<Part> parts
+  ),
+  /// The agents that are held.
+  Array<AgentId> held(),
+  /// Hears one again that is held. What it said behind this line comes first, as `WasSaid`.
+  takeUp(AgentId agent, Int after),
+  /// What it said up to and with this line is not needed again.
+  done(AgentId agent, Int line),
+  /// Ends the turn that runs.
   Result<AgentError, ()> cancel(AgentId agent, AgentSessionId session),
   Result<AgentError, Array<Choice>> choose(
     AgentId agent,
@@ -57,7 +73,7 @@ effect Agents {
   ),
   Result<AgentError, ()> delete(AgentId agent, AgentSessionId session),
   Result<AgentError, ()> answer(AgentId agent, PermissionId question, PermissionAnswer answer),
-  /// Ends the agent. Nothing more is heard of it.
+  /// Ends the agent, also one that is only held. Nothing more is heard of it.
   stop(AgentId agent)
 }
 
@@ -100,10 +116,11 @@ type StopReason =
 
 // What is heard
 
+/// Each is heard with the number of its line, by which it is known when it is heard again.
 type AgentSaid =
   | Updated(AgentSessionId session, Update update)
   | PermissionAsked(PermissionQuestion)
-  /// The question needs no answer any more.
+  /// The question needs no answer any more, but the agent waits for one all the same.
   | PermissionWithdrawn(PermissionId)
   /// A notification beside the protocol, `_kiro.dev/metadata`.
   | Notified(String method, Json params)
@@ -111,6 +128,9 @@ type AgentSaid =
   /// A line that cannot be read was passed over.
   | AgentGarbled(String why)
   | AgentEnded(String why)
+  | TurnOver(Int request, Result<AgentError, StopReason> result)
+  /// All that was said to nobody, or to the deskd before this one.
+  | WasSaid(Array<(Int, AgentSaid)>)
 
 type Update =
   | UserChunk(Chunk)

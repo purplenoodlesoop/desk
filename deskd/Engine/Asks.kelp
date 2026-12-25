@@ -174,7 +174,7 @@ TabId openTab[Asking](ProjectId id, What what, Placement placement, Options opti
     branch = _branch()
     Desk.change((workspace) -> workspace.openTab(id, tab, placement, branch))
     Claudes.add(tab, project, False)
-    AgentTabs.add(tab, project)
+    AgentTabs.add(tab, project, None)
     Shells.add(tab, project, match kind {
       Shell(command) -> command,
       else -> None

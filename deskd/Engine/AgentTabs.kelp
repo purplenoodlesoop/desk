@@ -14,9 +14,10 @@ import Std.Map
 import Std.Set
 import Std.String
 import Tabs.AgentTab (AgentTab, Around, Input, Setup, Wish)
+import Tabs.Memory (Memory)
 
-/// The tab gets a session, which starts when it is needed.
-add[State<Desk>](Tab tab, Project project) {
+/// The tab gets a session, which starts when it is needed. It has a memory when its agent runs already.
+add[State<Desk>](Tab tab, Project project, Option<Memory> memory) {
   match tab.kind {
     Workspace.Agent(agent, session) -> {
       desk = Desk.now()
@@ -29,7 +30,7 @@ add[State<Desk>](Tab tab, Project project) {
       )
       queue = desk.stored.queues.get(tab.id).getOr([])
       draft = desk.stored.drafts.get(tab.id).getOr(Queue.noDraft)
-      _put(tab.id, AgentTab.new(setup, session, queue, draft))
+      _put(tab.id, AgentTab.new(setup, session, queue, draft, memory))
     },
     else -> ()
   }
@@ -94,6 +95,7 @@ _follow[Deciding](TabId id, Wish wish) {
         Desk.tellWorkspace()
       }
     },
+    Remember(memory) -> Desk.quietly(() -> Desk.orBroken(Store.remember(id, memory))),
     else -> Desk.do(ForAgent(tab = id, wish))
   }
 }

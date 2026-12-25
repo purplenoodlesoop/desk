@@ -4,18 +4,20 @@
 start
   resync {}
   status = {"usage":{"windows":[{"kind":"five_hour","label":"5-hour limit","utilization":0.2,"resetsAt":"2099-01-01T05:00:00Z","status":"LIMIT_STATUS_ALLOWED"},{"kind":"seven_day","label":"Weekly limit","utilization":0.4,"resetsAt":"2099-01-05T00:00:00Z","status":"LIMIT_STATUS_ALLOWED"}],"known":true,"plan":"max"},"signIn":{"admitted":true,"expiresAt":"2099-01-10T08:26:25Z"}}
-  workspace = {"window":{},"sidebar":{},"agents":[{"id":"opencode","name":"OpenCode","signIn":"opencode auth login"},{"id":"omp","name":"oh-my-pi","signIn":"omp login"},{"id":"kiro","name":"Agent kiro","available":true,"signIn":"agent login"},{"id":"turn","name":"Agent turn","available":true,"signIn":"agent login"},{"id":"permission","name":"Agent permission","available":true,"signIn":"agent login"},{"id":"live","name":"Agent live","available":true,"signIn":"agent login"},{"id":"cancel","name":"Agent cancel","available":true,"signIn":"agent login"},{"id":"auth","name":"Agent auth","available":true,"signIn":"agent login"},{"id":"folder","name":"Agent folder","available":true,"signIn":"agent login"},{"id":"env","name":"Agent env","available":true,"signIn":"agent login"}]}
+  workspace = {"window":{},"sidebar":{},"agents":[{"id":"opencode","name":"OpenCode","signIn":"opencode auth login"},{"id":"omp","name":"oh-my-pi","signIn":"omp login"},{"id":"kiro","name":"Agent kiro","available":true,"signIn":"agent login"},{"id":"turn","name":"Agent turn","available":true,"signIn":"agent login"},{"id":"permission","name":"Agent permission","available":true,"signIn":"agent login"},{"id":"live","name":"Agent live","available":true,"signIn":"agent login"},{"id":"cancel","name":"Agent cancel","available":true,"signIn":"agent login"},{"id":"auth","name":"Agent auth","available":true,"signIn":"agent login"},{"id":"folder","name":"Agent folder","available":true,"signIn":"agent login"},{"id":"env","name":"Agent env","available":true,"signIn":"agent login"},{"id":"command","name":"Agent command","available":true,"signIn":"agent login"}]}
 Workspace/AddProject project=projectId {"folder":"$work"}
   = {"projectId":"$project"}
   workspace.projects = [{"id":"$project","folder":"$work","name":"work","attention":"ATTENTION_NONE","folding":"FOLDING_AUTO"}]
 Tabs/Open a=tabId {"projectId":"$project","newClaude":{},"placement":{"alone":{}}}
   = {"tabId":"$a"}
+  $a = {"tabId":"$a","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}
   workspace.projects[$project].focusedTab = "$a"
   workspace.projects[$project].tabs = [{"id":"$a","projectId":"$project","name":"Claude","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE"}]
   workspace.window.focusedTab = "$a"
   workspace.window.root = {"leaf":"$a"}
 Tabs/Open b=tabId {"projectId":"$project","newClaude":{},"placement":{"alone":{}}}
   = {"tabId":"$b"}
+  $b = {"tabId":"$b","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}
   workspace.projects[$project].focusedTab = "$b"
   workspace.projects[$project].tabs = ["$a","$b"]
   workspace.projects[$project].tabs[$b] = {"id":"$b","projectId":"$project","name":"Claude","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE"}
@@ -23,6 +25,7 @@ Tabs/Open b=tabId {"projectId":"$project","newClaude":{},"placement":{"alone":{}
   workspace.window.root.leaf = "$b"
 Tabs/Open c=tabId {"projectId":"$project","newClaude":{},"placement":{"alone":{}}}
   = {"tabId":"$c"}
+  $c = {"tabId":"$c","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}
   workspace.projects[$project].focusedTab = "$c"
   workspace.projects[$project].tabs = ["$a","$b","$c"]
   workspace.projects[$project].tabs[$c] = {"id":"$c","projectId":"$project","name":"Claude","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE"}
@@ -34,9 +37,11 @@ Claude/Send until=a:idle {"tabId":"$a","text":"hello","priority":"PRIORITY_NEXT"
   $a item m1#0 goes on: "Good morning"
   $a item worked:id 6 = {"id":"worked:id 6","at":"<time>","workedMs":"<a while>"}
   $a notify {"tabId":"$a","title":"Claude","body":"Claude finished in work"}
-  $a = {"tabId":"$a","sessionId":"id 7","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","context":{"usedTokens":"1234","maxTokens":"200000"},"mcpServers":[{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}],"draft":{},"slashCommands":["compact","cost"],"weekShare":0.4}
-  $b = {"tabId":"$b","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}
-  $c = {"tabId":"$c","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}
+  $a.context = {"usedTokens":"1234","maxTokens":"200000"}
+  $a.mcpServers = [{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}]
+  $a.sessionId = "id 7"
+  $a.slashCommands = ["compact","cost"]
+  $a.weekShare = 0.4
   workspace.projects[$project].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$a].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$a].attentionSince = "<time>"
@@ -98,12 +103,12 @@ Claude/Send until=a:working {"tabId":"$a","text":"take a moment","priority":"PRI
 stop
 start until=c:idle
   resync {}
+  $a notify {"tabId":"$a","title":"hello","body":"Claude finished in work"}
   $a item m31#0 = {"id":"m31#0","at":"<time>","assistantText":"There it is."}
   $a item worked:id 14 = {"id":"worked:id 14","at":"<time>","workedMs":"<a while>"}
-  $a notify {"tabId":"$a","title":"hello","body":"Claude finished in work"}
+  $c notify {"tabId":"$c","title":"take a moment","body":"Claude finished in work"}
   $c item m33#0 = {"id":"m33#0","at":"<time>","assistantText":"At last."}
   $c item worked:id 13 = {"id":"worked:id 13","at":"<time>","workedMs":"<a while>"}
-  $c notify {"tabId":"$c","title":"take a moment","body":"Claude finished in work"}
   $a.liveness is gone
   $a.turn = "TURN_STATE_IDLE"
   $c.liveness is gone

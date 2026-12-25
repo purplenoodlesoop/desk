@@ -3,12 +3,13 @@
 start
   resync {}
   status = {"usage":{"windows":[{"kind":"five_hour","label":"5-hour limit","utilization":0.2,"resetsAt":"2099-01-01T05:00:00Z","status":"LIMIT_STATUS_ALLOWED"},{"kind":"seven_day","label":"Weekly limit","utilization":0.4,"resetsAt":"2099-01-05T00:00:00Z","status":"LIMIT_STATUS_ALLOWED"}],"known":true,"plan":"max"},"signIn":{"admitted":true,"expiresAt":"2099-01-10T08:26:25Z"}}
-  workspace = {"window":{},"sidebar":{},"agents":[{"id":"opencode","name":"OpenCode","signIn":"opencode auth login"},{"id":"omp","name":"oh-my-pi","signIn":"omp login"},{"id":"kiro","name":"Agent kiro","available":true,"signIn":"agent login"},{"id":"turn","name":"Agent turn","available":true,"signIn":"agent login"},{"id":"permission","name":"Agent permission","available":true,"signIn":"agent login"},{"id":"live","name":"Agent live","available":true,"signIn":"agent login"},{"id":"cancel","name":"Agent cancel","available":true,"signIn":"agent login"},{"id":"auth","name":"Agent auth","available":true,"signIn":"agent login"},{"id":"folder","name":"Agent folder","available":true,"signIn":"agent login"},{"id":"env","name":"Agent env","available":true,"signIn":"agent login"}]}
+  workspace = {"window":{},"sidebar":{},"agents":[{"id":"opencode","name":"OpenCode","signIn":"opencode auth login"},{"id":"omp","name":"oh-my-pi","signIn":"omp login"},{"id":"kiro","name":"Agent kiro","available":true,"signIn":"agent login"},{"id":"turn","name":"Agent turn","available":true,"signIn":"agent login"},{"id":"permission","name":"Agent permission","available":true,"signIn":"agent login"},{"id":"live","name":"Agent live","available":true,"signIn":"agent login"},{"id":"cancel","name":"Agent cancel","available":true,"signIn":"agent login"},{"id":"auth","name":"Agent auth","available":true,"signIn":"agent login"},{"id":"folder","name":"Agent folder","available":true,"signIn":"agent login"},{"id":"env","name":"Agent env","available":true,"signIn":"agent login"},{"id":"command","name":"Agent command","available":true,"signIn":"agent login"}]}
 Workspace/AddProject project=projectId {"folder":"$work"}
   = {"projectId":"$project"}
   workspace.projects = [{"id":"$project","folder":"$work","name":"work","attention":"ATTENTION_NONE","folding":"FOLDING_AUTO"}]
 Tabs/Open a=tabId {"projectId":"$project","newClaude":{},"placement":{"alone":{}}}
   = {"tabId":"$a"}
+  $a = {"tabId":"$a","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}
   workspace.projects[$project].focusedTab = "$a"
   workspace.projects[$project].tabs = [{"id":"$a","projectId":"$project","name":"Claude","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE"}]
   workspace.window.focusedTab = "$a"
@@ -25,7 +26,12 @@ Claude/Send until=a:idle {"tabId":"$a","text":"look around","priority":"PRIORITY
   $a item m4#0 = {"id":"m4#0","at":"<time>","assistantText":"Done looking."}
   $a item worked:id 4 = {"id":"worked:id 4","at":"<time>","workedMs":"<a while>"}
   $a notify {"tabId":"$a","title":"Claude","body":"Claude finished in work"}
-  $a = {"tabId":"$a","sessionId":"id 5","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","context":{"usedTokens":"1234","maxTokens":"200000"},"mcpServers":[{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}],"tasks":[{"content":"Read","status":"TASK_STATUS_COMPLETED","activeForm":"Reading"},{"content":"Write","status":"TASK_STATUS_IN_PROGRESS","activeForm":"Writing"}],"draft":{},"slashCommands":["compact","cost"],"weekShare":0.4}
+  $a.context = {"usedTokens":"1234","maxTokens":"200000"}
+  $a.mcpServers = [{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}]
+  $a.sessionId = "id 5"
+  $a.slashCommands = ["compact","cost"]
+  $a.tasks = [{"content":"Read","status":"TASK_STATUS_COMPLETED","activeForm":"Reading"},{"content":"Write","status":"TASK_STATUS_IN_PROGRESS","activeForm":"Writing"}]
+  $a.weekShare = 0.4
   workspace.projects[$project].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$a].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$a].attentionSince = "<time>"
@@ -72,123 +78,155 @@ Claude/SaveDraft {"tabId":"$a","draft":{"text":"not yet"}}
 Shell/Read {"tabId":"$s"}
   = {"data":"aGVsZA=="}
 
-# The work of another agent, whose process ends with deskd, holds it up. A question of Claude's does not.
-Tabs/Open b=tabId {"projectId":"$project","newClaude":{},"placement":{"alone":{}},"model":"opus"}
-  = {"tabId":"$b"}
-  workspace.projects[$project].focusedTab = "$b"
-  workspace.projects[$project].tabs = ["$a","$s","$b"]
-  workspace.projects[$project].tabs[$b] = {"id":"$b","projectId":"$project","name":"Claude","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE"}
-  workspace.window.focusedTab = "$b"
-  workspace.window.root.leaf = "$b"
-Claude/Send until=b:waiting {"tabId":"$b","text":"make a file","priority":"PRIORITY_NEXT"}
-  $b item id 9 = {"id":"id 9","at":"<time>","userText":"make a file"}
-  $b item t3 = {"id":"t3","at":"<time>","toolCall":{"toolUseId":"t3","name":"Bash","summary":"touch made.txt","inputJson":"{\n  \"command\": \"touch made.txt\",\n  \"description\": \"Makes a file\"\n}"}}
-  $b item id 11 = {"id":"id 11","at":"<time>","permission":{"requestId":"id 11","toolName":"Bash","inputJson":"{\n  \"command\": \"touch made.txt\",\n  \"description\": \"Makes a file\"\n}","summary":"touch made.txt"}}
-  $b notify {"tabId":"$b","title":"Claude","body":"Claude needs you in work"}
-  $b = {"tabId":"$b","sessionId":"id 10","turn":"TURN_STATE_WAITING_FOR_YOU","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","context":{"usedTokens":"1234","maxTokens":"200000"},"mcpServers":[{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}],"draft":{},"slashCommands":["compact","cost"],"liveness":{"turnStartedAt":"<time>","phase":"PHASE_TOOL","phaseStartedAt":"<time>","tool":"Bash","toolSummary":"touch made.txt","runningTools":1,"toolStartedAt":"<time>"}}
-  workspace.projects[$project].attention = "ATTENTION_NEEDS_YOU"
-  workspace.projects[$project].tabs[$b].activity = "ACTIVITY_WAITING"
-  workspace.projects[$project].tabs[$b].attention = "ATTENTION_NEEDS_YOU"
-  workspace.projects[$project].tabs[$b].attentionSince = "<time>"
-  workspace.projects[$project].tabs[$b].sessionId = "id 10"
-  workspace.projects[$project].waiting = 1
-Tabs/Open other=tabId {"projectId":"$project","newAgent":{"agentId":"cancel"},"placement":{"alone":{}}}
-  = {"tabId":"$other"}
-  workspace.projects[$project].focusedTab = "$other"
-  workspace.projects[$project].tabs = ["$a","$s","$b","$other"]
-  workspace.projects[$project].tabs[$other] = {"id":"$other","projectId":"$project","name":"Agent cancel","kind":"TAB_KIND_AGENT","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE","agentId":"cancel","agentName":"Agent cancel"}
-  workspace.window.focusedTab = "$other"
-  workspace.window.root.leaf = "$other"
-Claude/Send until=other:working {"tabId":"$other","text":"go","priority":"PRIORITY_NEXT"}
-  $other item id 13 = {"id":"id 13","at":"<time>","userText":"go"}
-  $other item id 14 = {"id":"id 14","at":"<time>","assistantText":"working"}
-  $other = {"tabId":"$other","sessionId":"fake-session","turn":"TURN_STATE_WORKING","model":"abliteration/abliterated-model","permissionMode":"default","draft":{},"liveness":{"turnStartedAt":"<time>","phase":"PHASE_RESPONDING","phaseStartedAt":"<time>","outputTokens":"2"},"provider":"abliteration"}
-  workspace.projects[$project].tabs[$other].activity = "ACTIVITY_WORKING"
-  workspace.projects[$project].tabs[$other].kept = true
-  workspace.projects[$project].tabs[$other].sessionId = "fake-session"
+# The same with agents of other makers: a command that runs, a question that waits and a turn that goes
+# on. Nothing is cut, and nothing is asked or told twice.
+Tabs/Open command=tabId {"projectId":"$project","newAgent":{"agentId":"command"},"placement":{"alone":{}}}
+  = {"tabId":"$command"}
+  $command = {"tabId":"$command","turn":"TURN_STATE_IDLE","permissionMode":"default","draft":{}}
+  workspace.projects[$project].focusedTab = "$command"
+  workspace.projects[$project].tabs = ["$a","$s","$command"]
+  workspace.projects[$project].tabs[$command] = {"id":"$command","projectId":"$project","name":"Agent command","kind":"TAB_KIND_AGENT","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE","agentId":"command","agentName":"Agent command"}
+  workspace.window.focusedTab = "$command"
+  workspace.window.root.leaf = "$command"
+Claude/Send until=command:working {"tabId":"$command","text":"make it","priority":"PRIORITY_NEXT"}
+  $command item id 9 = {"id":"id 9","at":"<time>","userText":"make it"}
+  $command item id 10 line 1 = {"id":"id 10 line 1","at":"<time>","assistantText":"I run it. "}
+  $command.liveness = {"turnStartedAt":"<time>","phase":"PHASE_RESPONDING","phaseStartedAt":"<time>","outputTokens":"3"}
+  $command.model = "abliteration/abliterated-model"
+  $command.provider = "abliteration"
+  $command.sessionId = "fake-session"
+  $command.turn = "TURN_STATE_WORKING"
+  workspace.projects[$project].tabs[$command].activity = "ACTIVITY_WORKING"
+  workspace.projects[$project].tabs[$command].kept = true
+  workspace.projects[$project].tabs[$command].sessionId = "fake-session"
   workspace.projects[$project].working = 1
-offer ms=20000
-  = deskd runs on
-Claude/Interrupt until=other:idle {"tabId":"$other"}
-  $other item id 15 = {"id":"id 15","at":"<time>","interrupted":"Interrupted by the owner."}
-  $other notify {"tabId":"$other","title":"Agent cancel","body":"Agent cancel finished in work"}
-  $other.liveness is gone
-  $other.turn = "TURN_STATE_IDLE"
-  workspace.projects[$project].tabs[$other].activity = "ACTIVITY_IDLE"
-  workspace.projects[$project].tabs[$other].attention = "ATTENTION_UNSEEN"
-  workspace.projects[$project].tabs[$other].attentionSince = "<time>"
-  workspace.projects[$project].working is gone
-hand-over
+Tabs/Open long=tabId {"projectId":"$project","newAgent":{"agentId":"cancel"},"placement":{"alone":{}}}
+  = {"tabId":"$long"}
+  $long = {"tabId":"$long","turn":"TURN_STATE_IDLE","permissionMode":"default","draft":{}}
+  workspace.projects[$project].focusedTab = "$long"
+  workspace.projects[$project].tabs = ["$a","$s","$command","$long"]
+  workspace.projects[$project].tabs[$long] = {"id":"$long","projectId":"$project","name":"Agent cancel","kind":"TAB_KIND_AGENT","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE","agentId":"cancel","agentName":"Agent cancel"}
+  workspace.window.focusedTab = "$long"
+  workspace.window.root.leaf = "$long"
+Claude/Send until=long:working {"tabId":"$long","text":"go","priority":"PRIORITY_NEXT"}
+  $long item id 12 = {"id":"id 12","at":"<time>","userText":"go"}
+  $long item id 13 line 1 = {"id":"id 13 line 1","at":"<time>","assistantText":"working"}
+  $long.liveness = {"turnStartedAt":"<time>","phase":"PHASE_RESPONDING","phaseStartedAt":"<time>","outputTokens":"2"}
+  $long.model = "abliteration/abliterated-model"
+  $long.provider = "abliteration"
+  $long.sessionId = "fake-session"
+  $long.turn = "TURN_STATE_WORKING"
+  workspace.projects[$project].tabs[$long].activity = "ACTIVITY_WORKING"
+  workspace.projects[$project].tabs[$long].kept = true
+  workspace.projects[$project].tabs[$long].sessionId = "fake-session"
+  workspace.projects[$project].working = 2
+Claude/Send next=queuedId {"tabId":"$long","text":"and then","priority":"PRIORITY_NEXT"}
+  = {"queuedId":"$next"}
+  $long.queue = [{"id":"$next","text":"and then"}]
+Tabs/Open asks=tabId {"projectId":"$project","newAgent":{"agentId":"permission"},"placement":{"alone":{}}}
+  = {"tabId":"$asks"}
+  $asks = {"tabId":"$asks","turn":"TURN_STATE_IDLE","permissionMode":"default","draft":{}}
+  workspace.projects[$project].focusedTab = "$asks"
+  workspace.projects[$project].tabs = ["$a","$s","$command","$long","$asks"]
+  workspace.projects[$project].tabs[$asks] = {"id":"$asks","projectId":"$project","name":"Agent permission","kind":"TAB_KIND_AGENT","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE","agentId":"permission","agentName":"Agent permission"}
+  workspace.window.focusedTab = "$asks"
+  workspace.window.root.leaf = "$asks"
+Claude/Send until=asks:waiting {"tabId":"$asks","text":"clean up","priority":"PRIORITY_NEXT"}
+  $asks item id 16 = {"id":"id 16","at":"<time>","userText":"clean up"}
+  $asks item call-2 = {"id":"call-2","at":"<time>","toolCall":{"toolUseId":"call-2","name":"Run","summary":"rm -rf build"}}
+  $asks item id 17 line 1 = {"id":"id 17 line 1","at":"<time>","permission":{"requestId":"id 17 line 1","toolName":"Run","summary":"rm -rf build"}}
+  $asks notify {"tabId":"$asks","title":"Agent permission","body":"Agent permission needs you in work"}
+  $asks.liveness = {"turnStartedAt":"<time>","phase":"PHASE_TOOL","phaseStartedAt":"<time>","tool":"Run","toolSummary":"rm -rf build","runningTools":1,"toolStartedAt":"<time>"}
+  $asks.model = "abliteration/abliterated-model"
+  $asks.provider = "abliteration"
+  $asks.sessionId = "fake-session"
+  $asks.turn = "TURN_STATE_WAITING_FOR_YOU"
+  workspace.projects[$project].attention = "ATTENTION_NEEDS_YOU"
+  workspace.projects[$project].tabs[$asks].activity = "ACTIVITY_WAITING"
+  workspace.projects[$project].tabs[$asks].attention = "ATTENTION_NEEDS_YOU"
+  workspace.projects[$project].tabs[$asks].attentionSince = "<time>"
+  workspace.projects[$project].tabs[$asks].kept = true
+  workspace.projects[$project].tabs[$asks].sessionId = "fake-session"
+  workspace.projects[$project].waiting = 1
+install until=command:idle
   resync {}
+  $command item id 10 line 1 goes on: "It has run."
+  $command notify {"tabId":"$command","title":"Agent command","body":"Agent command finished in work"}
   $a.slashCommands is gone
-  $other.model is gone
-  $other.provider is gone
+  $command.liveness is gone
+  $command.turn = "TURN_STATE_IDLE"
   workspace.projects[$project].tabs[$a].attention = "ATTENTION_NONE"
   workspace.projects[$project].tabs[$a].attentionSince is gone
-  workspace.projects[$project].tabs[$other].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$other].attentionSince is gone
-running
-  = ["a", "b"]
-Claude/Answer until=b:idle {"tabId":"$b","requestId":"$question","allow":{}}
-  $b item id 11.permission.allowed = true
-  $b item id 11.permission.answered = true
-  $b item t3.toolCall.done = true
-  $b item t3.toolCall.result = "made"
-  $b item m6#0 = {"id":"m6#0","at":"<time>","assistantText":"It is made."}
-  $b item worked:id 9 = {"id":"worked:id 9","at":"<time>","workedMs":"<a while>"}
-  $b notify {"tabId":"$b","title":"Claude","body":"Claude finished in work"}
-  $b.liveness is gone
-  $b.turn = "TURN_STATE_IDLE"
+  workspace.projects[$project].tabs[$command].activity = "ACTIVITY_IDLE"
+  workspace.projects[$project].tabs[$command].attention = "ATTENTION_UNSEEN"
+  workspace.projects[$project].tabs[$command].attentionSince = "<time>"
+  workspace.projects[$project].working = 1
+Claude/History {"tabId":"$command"}
+  = {"items":["id 9 as told","id 10 line 1 as told"],"state":"as told"}
+Claude/History {"tabId":"$long"}
+  = {"items":["id 12 as told","id 13 line 1 as told"],"state":"as told"}
+Claude/History {"tabId":"$asks"}
+  = {"items":["id 16 as told","call-2 as told","id 17 line 1 as told"],"state":"as told"}
+Claude/Answer until=asks:idle {"tabId":"$asks","requestId":"$question","allow":{}}
+  $asks item id 17 line 1.permission.allowed = true
+  $asks item id 17 line 1.permission.answered = true
+  $asks item id 17 line 2 = {"id":"id 17 line 2","at":"<time>","assistantText":"chose yes"}
+  $asks notify {"tabId":"$asks","title":"Agent permission","body":"Agent permission finished in work"}
+  $asks.liveness is gone
+  $asks.turn = "TURN_STATE_IDLE"
   workspace.projects[$project].attention = "ATTENTION_UNSEEN"
-  workspace.projects[$project].tabs[$b].activity = "ACTIVITY_IDLE"
-  workspace.projects[$project].tabs[$b].attention = "ATTENTION_UNSEEN"
-  workspace.projects[$project].tabs[$b].name = "make a file"
+  workspace.projects[$project].tabs[$asks].activity = "ACTIVITY_IDLE"
+  workspace.projects[$project].tabs[$asks].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].waiting is gone
-Claude/SetModel {"tabId":"$b","model":"claude-next-6"}
-  $b.model = "claude-next-6"
-Workspace/ReportView {"windowFocused":true,"shownTabIds":["$a","$b"]}
-  workspace.projects[$project].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$b].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$b].attentionSince is gone
+Claude/Interrupt until=long:idle {"tabId":"$long"}
+  $long item id 18 = {"id":"id 18","at":"<time>","interrupted":"Interrupted by the owner."}
+  $long notify {"tabId":"$long","title":"Agent cancel","body":"Agent cancel finished in work"}
+  $long.liveness is gone
+  $long.turn = "TURN_STATE_IDLE"
+  workspace.projects[$project].tabs[$long].activity = "ACTIVITY_IDLE"
+  workspace.projects[$project].tabs[$long].attention = "ATTENTION_UNSEEN"
+  workspace.projects[$project].tabs[$long].attentionSince = "<time>"
+  workspace.projects[$project].working is gone
+Claude/DropQueued {"tabId":"$long","queuedId":"$next"}
+  $long.queue is gone
 
-# The one after it does not know of sessions that are held: they are ended, and go on by their IDs.
+# One of before that does not know of agents that are held: they end, and a turn is told to carry on.
+Claude/Send until=long:working {"tabId":"$long","text":"go","priority":"PRIORITY_NEXT"}
+  $long item id 19 = {"id":"id 19","at":"<time>","userText":"go"}
+  $long item id 13 line 2 = {"id":"id 13 line 2","at":"<time>","assistantText":"working"}
+  $long.liveness = {"turnStartedAt":"<time>","phase":"PHASE_RESPONDING","phaseStartedAt":"<time>","outputTokens":"2"}
+  $long.turn = "TURN_STATE_WORKING"
+  workspace.projects[$project].tabs[$long].activity = "ACTIVITY_WORKING"
+  workspace.projects[$project].working = 1
 install
   resync {}
-  $a.context is gone
-  $a.mcpServers is gone
-  $b.context is gone
-  $b.mcpServers is gone
-  $b.slashCommands is gone
-running
-  = []
-Workspace/Get
-  = {"workspace":"as told"}
-Claude/History {"tabId":"$a"}
-  = {"items":["id 4 as told","m2#0 as told","t1 as told","t2 as told","m4#0 as told","worked:id 4 as told","id 7 as told","m41#0 as told","m42#0 as told","worked:id 7 as told"],"state":"as told"}
-Claude/History {"tabId":"$b"}
-  = {"items":["id 9 as told","t3 as told","m6#0 as told","worked:id 9 as told"],"state":"as told"}
-Claude/Send until=a:idle {"tabId":"$a","text":"and on","priority":"PRIORITY_NEXT"}
-  $a item id 16 = {"id":"id 16","at":"<time>","userText":"and on"}
-  $a item m0#0 = {"id":"m0#0","at":"<time>","assistantText":"Yes."}
-  $a item worked:id 16 = {"id":"worked:id 16","at":"<time>","workedMs":"<a while>"}
-  $a notify {"tabId":"$a","title":"look around","body":"Claude finished in work"}
-  $a.context = {"usedTokens":"1234","maxTokens":"200000"}
-  $a.mcpServers = [{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}]
-  $a.slashCommands = ["compact","cost"]
+  $long item id 20 = {"id":"id 20","at":"<time>","notice":"Agent cancel cannot reload earlier sessions; this is a new one."}
+  $long item id 21 = {"id":"id 21","at":"<time>","interrupted":"deskd stopped during this turn."}
+  $long item id 22 = {"id":"id 22","at":"<time>","userText":"deskd was restarted while this turn was running, which cut it short. Carry on from where you stopped."}
+  $long item id 23 line 1 = {"id":"id 23 line 1","at":"<time>","assistantText":"working"}
+  $asks.model is gone
+  $asks.provider is gone
+  $command.model is gone
+  $command.provider is gone
+  workspace.projects[$project].attention = "ATTENTION_NONE"
+  workspace.projects[$project].tabs[$asks].attention = "ATTENTION_NONE"
+  workspace.projects[$project].tabs[$asks].attentionSince is gone
+  workspace.projects[$project].tabs[$command].attention = "ATTENTION_NONE"
+  workspace.projects[$project].tabs[$command].attentionSince is gone
+  workspace.projects[$project].tabs[$long].attention = "ATTENTION_NONE"
+  workspace.projects[$project].tabs[$long].attentionSince is gone
+Claude/History {"tabId":"$long"}
+  = {"items":["id 12 as told","id 13 line 1 as told","id 18 as told","id 19 as told","id 13 line 2 as told","id 20 as told","id 21 as told","id 22 as told","id 23 line 1 as told"],"state":"as told"}
+Claude/Send until=command:idle {"tabId":"$command","text":"once more","priority":"PRIORITY_NEXT"}
+  $command item id 24 = {"id":"id 24","at":"<time>","notice":"Agent command cannot reload earlier sessions; this is a new one."}
+  $command item id 25 = {"id":"id 25","at":"<time>","userText":"once more"}
+  $command item id 26 line 1 = {"id":"id 26 line 1","at":"<time>","assistantText":"I run it. "}
+  $command item id 26 line 1 goes on: "It has run."
+  $command notify {"tabId":"$command","title":"Agent command","body":"Agent command finished in work"}
+  $command.model = "abliteration/abliterated-model"
+  $command.provider = "abliteration"
   workspace.projects[$project].attention = "ATTENTION_UNSEEN"
-  workspace.projects[$project].tabs[$a].attention = "ATTENTION_UNSEEN"
-  workspace.projects[$project].tabs[$a].attentionSince = "<time>"
-Claude/Send until=b:idle {"tabId":"$b","text":"and on","priority":"PRIORITY_NEXT"}
-  $b item id 17 = {"id":"id 17","at":"<time>","userText":"and on"}
-  $b item m0#0 = {"id":"m0#0","at":"<time>","assistantText":"Yes."}
-  $b item worked:id 17 = {"id":"worked:id 17","at":"<time>","workedMs":"<a while>"}
-  $b notify {"tabId":"$b","title":"make a file","body":"Claude finished in work"}
-  $b.context = {"usedTokens":"1234","maxTokens":"200000"}
-  $b.mcpServers = [{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}]
-  $b.slashCommands = ["compact","cost"]
-  workspace.projects[$project].tabs[$b].attention = "ATTENTION_UNSEEN"
-  workspace.projects[$project].tabs[$b].attentionSince = "<time>"
-Claude/ListModels {"tabId":"$b"}
-  = {"models":[{"value":"opus","displayName":"Opus","efforts":["low","high"]},{"value":"claude-opus-5-6","displayName":"claude-opus-5-6","efforts":["low","medium","high","xhigh","max"]},{"value":"claude-next-6","displayName":"claude-next-6","efforts":["low","medium","high","xhigh","max"]}]}
+  workspace.projects[$project].tabs[$command].attention = "ATTENTION_UNSEEN"
+  workspace.projects[$project].tabs[$command].attentionSince = "<time>"
 Tabs/Close {"tabId":"$s"}
-  workspace.projects[$project].tabs = ["$a","$b","$other"]
+  workspace.projects[$project].tabs = ["$a","$command","$long","$asks"]

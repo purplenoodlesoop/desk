@@ -38,17 +38,20 @@ perform[Doing](TabId id, Wish wish) {
       Order.numberIs(id, new)
       Order.inLine(id, () -> {
         begun = try(() -> Starting.begin(plan))
-        begun
-          .toOption()
-          .forEach((one) -> State.update((order) ->
-            Order.Order(...order, agents = order.agents.insert(id, one.agent))
-          ))
+        begun.toOption().forEach((one) -> _isThere(id, one.agent))
         tell(Of(number = new, outcome = Begins(begun)))
       })
     },
-    Prompt(session, instructions, text, images) -> Order.start(() -> {
+    Join(number = held, agent, after) -> {
+      Order.numberIs(id, held)
+      _isThere(id, agent)
+      Agents.takeUp(agent, after)
+    },
+    Forget(line) -> { _ = _withAgent(id, (agent) -> Ok(Agents.done(agent, line))) },
+    Prompt(request, session, instructions, text, images) -> Order.start(() -> {
       parts = _parts(instructions, text, images)
-      of(TurnIsOver(_withAgent(id, (agent) -> Agents.prompt(agent, session, parts))))
+      sent = _withAgent(id, (agent) -> Agents.begin(agent, request, session, parts))
+      of(IsSent(request, result = sent))
     }),
     EndTurn(call, session) -> Order.start(() ->
       of(TurnIsEnding(call, result = _withAgent(id, (agent) -> Agents.cancel(agent, session))))
@@ -56,12 +59,13 @@ perform[Doing](TabId id, Wish wish) {
     Choose(session, choice, value) -> Order.start(() ->
       of(IsChosen(_withAgent(id, (agent) -> Agents.choose(agent, session, choice, value))))
     ),
-    Reply(question, answer) -> Order.start(() ->
+    Reply(line, question, answer) -> Order.start(() -> {
       match _withAgent(id, (agent) -> Agents.answer(agent, question, answer)) {
         Ok(_) -> (),
         Err(error) -> _note(id, "answer failed: ${error.errorMessage()}")
       }
-    ),
+      of(IsAnswered(line))
+    }),
     AgentTab.Judge(question, agent, action) ->
       Order.start(() -> of(IsJudged(question, verdict = Judges.decide(agent, action)))),
     AgentTab.Look -> Order.start(() -> _look(id, number)),
@@ -80,8 +84,12 @@ perform[Doing](TabId id, Wish wish) {
       tell(input)
     }),
     // `Engine.AgentTabs` has done these.
-    Tell(_) | Keep(_) -> ()
+    Tell(_) | Keep(_) | Remember(_) -> ()
   }
+}
+
+_isThere[State<Order>](TabId id, AgentId agent) {
+  State.update((order) -> Order.Order(...order, agents = order.agents.insert(id, agent)))
 }
 
 _note[Journal](TabId id, String what) {
