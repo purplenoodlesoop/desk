@@ -14,9 +14,80 @@ type Row(Json json, String kind, String uuid, Option<String> before)
 
 /// All objects of the file. A line that is none is passed over.
 Array<Json> read(Bytes file) {
-  text(file)
-    .split("\n")
-    .filterMap((line) -> if line.trim().isEmpty() { None } else { object(line) })
+  file.lines().filterMap((line) -> object(text(line)))
+}
+
+// What reading a conversation asks for. The rest, most of all what a tool gave back a second time in
+// Claude Code's own form, is the larger part of a file.
+type _Wanted(
+  Option<Json> kind as "type",
+  Option<Json> subtype,
+  Option<Json> uuid,
+  Option<Json> parentUuid,
+  Option<Json> timestamp,
+  Option<Json> isSidechain,
+  Option<Json> teamName,
+  Option<Json> agentId,
+  Option<Json> message,
+  Option<Json> attachment,
+  Option<Json> compactMetadata,
+  Option<Json> isMeta,
+  Option<Json> isVirtual,
+  Option<Json> isCompactSummary,
+  Option<Json> isVisibleInTranscriptOnly,
+  Option<Json> closesQuietTurn,
+  Option<Json> origin,
+  Option<Json> promptSource,
+  Option<Json> sourceToolAssistantUUID,
+  Option<Json> operation,
+  Option<Json> reason,
+  Option<Json> deliveryId,
+  Option<Json> commandUuid
+)
+
+/// `read`, with only those fields that reading a conversation asks for.
+Array<Json> wanted(Bytes file) {
+  file
+    .lines()
+    .filterMap((line) -> {
+      Result<JsonError, _Wanted> read = try(() -> Json.decode(text(line)))
+      match read {
+        Ok(row) if row.kind.flatMap(Fields.asText).any((kind) -> _asked.contains(kind)) ->
+          Some(_object(row)),
+        else -> None
+      }
+    })
+}
+
+// Two thirds of the rows of a file are of other kinds.
+Array<String> _asked = _kinds ++ ["queue-operation"]
+
+Json _object(_Wanted row) {
+  Fields.object([
+    ("type", row.kind),
+    ("subtype", row.subtype),
+    ("uuid", row.uuid),
+    ("parentUuid", row.parentUuid),
+    ("timestamp", row.timestamp),
+    ("isSidechain", row.isSidechain),
+    ("teamName", row.teamName),
+    ("agentId", row.agentId),
+    ("message", row.message),
+    ("attachment", row.attachment),
+    ("compactMetadata", row.compactMetadata),
+    ("isMeta", row.isMeta),
+    ("isVirtual", row.isVirtual),
+    ("isCompactSummary", row.isCompactSummary),
+    ("isVisibleInTranscriptOnly", row.isVisibleInTranscriptOnly),
+    ("closesQuietTurn", row.closesQuietTurn),
+    ("origin", row.origin),
+    ("promptSource", row.promptSource),
+    ("sourceToolAssistantUUID", row.sourceToolAssistantUUID),
+    ("operation", row.operation),
+    ("reason", row.reason),
+    ("deliveryId", row.deliveryId),
+    ("commandUuid", row.commandUuid)
+  ].filterMap(((name, value)) -> value.map((one) -> (name, one))))
 }
 
 /// A row that was cut in the middle of a character does not spoil the others.
