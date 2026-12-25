@@ -153,7 +153,8 @@ _begins[_Living](Stage stage) {
   Map.keys(before.sessions).forEach((tab) -> _looksAt(stage, tab, True))
 }
 
-// The app reads a tab that it shows. What it reads counts as told, as far as it is news.
+// The app reads a tab that it shows. What it reads counts as told, as far as it is news. The items that
+// were told until then are among those that it reads, there in their order.
 _looksAt[_Living](Stage stage, String tab, Bool withItems) {
   of = [("tabId", JsonString(tab))]
   page = _asks(stage, "Claude/History", Fields.object(of))
@@ -161,7 +162,11 @@ _looksAt[_Living](Stage stage, String tab, Bool withItems) {
   read =
     items.map((item) -> News(kind = "item", value = Fields.object(of ++ [("item", item)]))) ++
     Fields.field(page, "state").fold([], (_, value) -> [News(kind = "claudeState", value)])
-  State.update((_Now now) -> _Now(...now, news = now.news ++ read))
+  isRead = (News news) ->
+    withItems &&
+    (news.kind == "item" || news.kind == "textDelta") &&
+    Fields.text(news.value, "tabId") == Some(tab)
+  State.update((_Now now) -> _Now(...now, news = now.news.filter((news) -> !isRead(news)) ++ read))
 }
 
 _reads[_Living](Stage stage, String method, Json input, String field, String kind) {

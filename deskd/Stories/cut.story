@@ -103,12 +103,12 @@ Claude/Send until=a:working {"tabId":"$a","text":"take a moment","priority":"PRI
 stop
 start
   resync {}
+  $a notify {"tabId":"$a","title":"hello","body":"Claude finished in work"}
   $a item m31#0 = {"id":"m31#0","at":"<time>","assistantText":"There it is."}
   $a item worked:id 14 = {"id":"worked:id 14","at":"<time>","workedMs":"<a while>"}
-  $a notify {"tabId":"$a","title":"hello","body":"Claude finished in work"}
+  $c notify {"tabId":"$c","title":"take a moment","body":"Claude finished in work"}
   $c item m33#0 = {"id":"m33#0","at":"<time>","assistantText":"At last."}
   $c item worked:id 13 = {"id":"worked:id 13","at":"<time>","workedMs":"<a while>"}
-  $c notify {"tabId":"$c","title":"take a moment","body":"Claude finished in work"}
   $a.liveness is gone
   $a.turn = "TURN_STATE_IDLE"
   $c.liveness is gone
