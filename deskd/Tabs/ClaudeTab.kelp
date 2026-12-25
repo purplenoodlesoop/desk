@@ -15,7 +15,7 @@ import Conversation.Queue (Attachment, Draft, MessageId, Queue, Queued)
 import Conversation.Runs (Run)
 import Conversation.Transcript (Transcript)
 import Conversation.Voice as Speaking (Speaker)
-import Desk.V1.Claude as Wire (ClaudeTabState, Content, Item, TurnState)
+import Desk.V1.Claude as Wire (Content, Item, TurnState)
 import Gate.Account
 import Gate.Limit (Stop)
 import Gate.Verdict (Verdict)
@@ -201,7 +201,6 @@ opaque type ClaudeTab(
   /// The number of what is to tell its state a little later, when anything is.
   Option<Int> stateDue,
   Int askedToTell,
-  Option<ClaudeTabState> shown,
   Bool isLoggedIn,
   /// What may call the session while it does nothing.
   Ties ties,
@@ -254,7 +253,6 @@ ClaudeTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Boo
     heard = Mark(0),
     stateDue = None,
     askedToTell = 0,
-    shown = None,
     isLoggedIn = False,
     ties = Ties.unknown,
     remembered = setup.ties,
@@ -504,10 +502,8 @@ Wire.ClaudeTabState state[Around](ClaudeTab tab) {
 }
 
 _tell[_Working]() {
-  before = _tab().shown
-  state = _tab().state()
-  State.update((tab) -> ClaudeTab(...tab, stateDue = None, shown = Some(state)))
-  if before != Some(state) { _news(StateIs(state)) }
+  State.update((tab) -> ClaudeTab(...tab, stateDue = None))
+  _news(StateIs(_tab().state()))
 }
 
 // Together with what else changes in this moment.

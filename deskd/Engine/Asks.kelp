@@ -261,6 +261,7 @@ _end[Deciding, Terminals](TabId id) {
   State.update((desk) -> Desk(
     ...desk,
     claudes = desk.claudes.remove(id),
+    shown = desk.shown.remove(id),
     agentTabs = desk.agentTabs.remove(id),
     shells = desk.shells.remove(id),
     signals = desk.signals.remove(id),

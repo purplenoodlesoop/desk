@@ -1,10 +1,12 @@
 import Border.Claude as Border (Heard, Mark, Opened, RateLimit, TurnEnd)
 import Border.Tab (TabId)
 import Conversation.Queue (MessageId, Queued)
+import Desk.V1.Claude as WireClaude (ClaudeTabState)
+import Desk.V1.Events as Events
 import Engine.Claudes
 import Engine.Desk (Deciding, Desk, Given, Work)
 import Engine.Rest
-import Events.Bus
+import Events.Bus (Bus)
 import Events.Ring
 import Gate.SignIn
 import Journal (Journal)
@@ -183,4 +185,58 @@ aCostThatIsToldBeforeTheLimitsAreKnownIsOfTheWeekThatWasCounted[Test, Async]() {
   [_waiter, _hearer].forEach((tab) ->
     Test.assertEqual(0.1, Spend.share(after, tab, Some(week), 0.2))
   )
+}
+
+Array<ClaudeTabState> _told[Bus](TabId id) {
+  TabId(name) = id
+  (events, _) = Bus.after(0)
+  events.filterMap((event) -> match event.kind {
+    Some(Events.ClaudeState(claudeState = state)) if state.tabId == name -> Some(state),
+    else -> None
+  })
+}
+
+_opened[Deciding]() {
+  workspace = Desk.workspace()
+  workspace.projects.forEach((project) ->
+    project.tabs.forEach((tab) -> Claudes.add(tab, project, False))
+  )
+  _opens(_hearer)
+}
+
+_hears[Deciding](Border.Said said) {
+  heard = Heard(mark = Mark(1), conversation = None, said)
+  Claudes.step(_hearer, ClaudeTab.Of(number = 1, outcome = ClaudeTab.Hears(heard)))
+}
+
+// The cost of a turn changes the share while the end of the turn is still being told.
+theStateThatIsToldLastHasTheShareOfNow[Test, Async]() {
+  last = _deciding(() -> {
+    _opened()
+    _hears(Border.RateLimited(RateLimit(
+      status = "allowed",
+      kind = Some("seven_day"),
+      resetsAt = Some(_start.add(Time.hours(20))),
+      overageResetsAt = None,
+      used = Some(0.4),
+      isOverage = False
+    )))
+    _hears(Border.TurnEnded(
+      TurnEnd(result = Border.Done, took = Time.seconds(1), cost = Some(1.0), queued = 0)
+    ))
+    _told(_hearer).last().map((state) -> state.weekShare)
+  })
+  Test.assertEqual(Some(0.4), last)
+}
+
+aStateThatIsAsItWasIsNotToldAgain[Test, Async]() {
+  (once, again) = _deciding(() -> {
+    _opened()
+    Claudes.step(_hearer, ClaudeTab.Restate)
+    once = _told(_hearer).length()
+    Claudes.step(_hearer, ClaudeTab.Restate)
+    (once, _told(_hearer).length())
+  })
+  Test.assert(once > 0)
+  Test.assertEqual(once, again)
 }

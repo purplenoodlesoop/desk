@@ -326,12 +326,6 @@ Int _states(World world) {
   })
 }
 
-whatIsAsItWasIsNotToldAgain[Test]() {
-  draft = SaveDraft(Draft(text = "the same", images = []))
-  once = Worlds.working().asks(draft)
-  Test.assertEqual(_states(once), _states(once.asks(draft)))
-}
-
 aSessionIsAskedForItsServersOnceMoreAfterItsStart[Test]() {
   isDue = (Input input) -> match input {
     Of(outcome = ServersAreDue, ...) -> True,
