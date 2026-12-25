@@ -1,6 +1,8 @@
-/* Says where two backends told different things: `node compare.ts <old> <new>`.
-   Ends with 1 when they did. */
+/* Says where two backends told different things in a story:
+   `node compare.ts <story> <old> <new>`. Ends with 1 when they did where it is
+   not meant. */
 import { readFileSync } from "node:fs";
+import { cut, meant } from "./meant.ts";
 
 type Step = Readonly<Record<string, unknown>>;
 
@@ -8,10 +10,15 @@ const read = (path: string | undefined): readonly Step[] => JSON.parse(readFileS
 
 /* An id is another one on each side, and stands for the same thing wherever it
    is told: each of the one side has one of the other. */
-const id = /(?:[a-z]+:)?(?:id \d+(?::\d+)?|ask-\d+)/gu;
+const id = /(?:id \d+(?::\d+)?|ask-\d+)/gu;
 const names = { there: new Map<string, string>(), back: new Map<string, string>() };
 
 const isSame = (one: unknown, other: unknown): boolean => {
+  /* The line of how long a turn took has a name of its own on one side while the
+     turn is heard, and the turn's when it is read from disk. */
+  if (typeof one === "string" && typeof other === "string" && one.startsWith("worked:") && other.startsWith("worked:")) {
+    return true;
+  }
   if (typeof one !== "string" || typeof other !== "string") {
     return JSON.stringify(one) === JSON.stringify(other);
   }
@@ -40,11 +47,40 @@ const differences = (one: unknown, other: unknown, path: string): readonly strin
 const differencesIn = (one: Step, other: Step, path: string): readonly string[] =>
   [...new Set([...Object.keys(one), ...Object.keys(other)])].flatMap((key) => differences(one[key], other[key], `${path}.${key}`));
 
-const [, , first, second] = process.argv;
+const [, , story = "", first, second] = process.argv;
 const [old, now] = [read(first), read(second)];
+const counted = new Map<string, number>();
+
+const isMeant = (difference: string): boolean => {
+  const path = difference.trimStart().split("\n")[0] ?? "";
+  const found = meant.find((each) => each.story.test(story) && each.path.test(path));
+  if (found !== undefined) {
+    counted.set(found.why, (counted.get(found.why) ?? 0) + 1);
+  }
+  return found !== undefined;
+};
+
+/* The last two calls of `cut` read its conversations. */
+const inShort = (step: Step | undefined): readonly string[] =>
+  ((step?.["answer"] as { readonly body?: { readonly items?: readonly Step[] } } | undefined)?.body?.items ?? []).map((item) => {
+    const [kind = "", value] = Object.entries(item).find(([key]) => !["at", "id", "parentToolUseId"].includes(key)) ?? [];
+    return typeof value === "string" && kind !== "workedMs" ? `${kind}: ${value}` : kind;
+  });
+
+if (story === "cut") {
+  const wrong = ([["old", old], ["kelp", now]] as const).flatMap(([side, steps]) =>
+    (["a", "b"] as const).flatMap((tab, at) => differences(cut[side][tab], inShort(steps.at(at - 2)), `${side}.${tab}`)),
+  );
+  process.stdout.write(`${wrong.join("\n")}\ncut: ${wrong.length === 0 ? "each as it is meant" : "not as it is meant"}\n`);
+  process.exit(wrong.length === 0 ? 0 : 1);
+}
+
 const told = old.flatMap((step, at) => {
-  const found = differences(step, now[at], "");
+  const found = differences(step, now[at], "").filter((difference) => !isMeant(difference));
   return found.length === 0 ? [] : [`${String(at)} ${String(step["call"] ?? "start")} ${JSON.stringify(step["with"] ?? {}).slice(0, 120)}`, ...found];
 });
-process.stdout.write(`${told.join("\n")}\n${String(old.length)} steps, ${told.length === 0 ? "all the same" : "not the same"}\n`);
+for (const [why, count] of counted) {
+  told.length === 0 && process.stdout.write(`meant, ${String(count)} times: ${why}\n`);
+}
+process.stdout.write(`${told.join("\n")}\n${story}: ${String(old.length)} steps, ${told.length === 0 ? "all the same" : "not the same"}\n`);
 process.exit(told.length === 0 && old.length === now.length ? 0 : 1);

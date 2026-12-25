@@ -133,6 +133,7 @@ export const turns: Readonly<Record<string, readonly Step[]>> = {
     { say: { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t11", content: "Exit code 1", is_error: true }] }, parent_tool_use_id: null, tool_use_result: "Error: Exit code 1" } },
     reply("m29", [{ type: "text", text: "Edited." }]),
   ],
+  "take a moment": [reply("m30", [{ type: "text", text: "Wait." }]), { rest: 4000 }, reply("m31", [{ type: "text", text: "There it is." }])],
   else: [reply("m0", [{ type: "text", text: "Yes." }])],
 };
 
@@ -355,6 +356,83 @@ const lives: readonly Call[] = [
   { call: "Tabs/Close", with: { tabId: "$a" } },
 ];
 
+/* A deskd that is stopped in the middle of a turn, and while a question waits. */
+const cut: readonly Call[] = [
+  ...project,
+  open("a"),
+  open("b"),
+  send("$a", "hello", idle),
+  send("$b", "make a file", waiting),
+  send("$a", "take a moment", working),
+  { call: "stop" },
+  { call: "start" },
+  { call: "Workspace/Get" },
+  { call: "Claude/Answer", with: { tabId: "$b", requestId: "$question", allow: {} } },
+  history("$a"),
+  history("$b"),
+];
+
+const agentTab = (name: string, agentId: string, more: object = {}): Call => ({ call: "Tabs/Open", with: { projectId: "$project", newAgent: { agentId }, placement: alone, ...more }, keep: { [name]: "tabId" } });
+
+/* Agents of other makers, by the fake one of the old backend's own tests. */
+const agents: readonly Call[] = [
+  ...project,
+  agentTab("turn", "turn", { instructions: "Be short." }),
+  history("$turn"),
+  send("$turn", "look", idle),
+  history("$turn"),
+  { call: "Claude/ListModels", with: { tabId: "$turn" } },
+  { call: "Claude/SetModel", with: { tabId: "$turn", model: "other/model" } },
+  { call: "Claude/SetEffort", with: { tabId: "$turn", effort: "high" } },
+  { call: "Claude/Rewind", with: { tabId: "$turn", itemId: "none" } },
+  { call: "Claude/ReconnectMcp", with: { tabId: "$turn", name: "x" } },
+  { call: "Claude/ReadRunOutput", with: { tabId: "$turn", runId: "x" } },
+  { call: "Claude/StopRun", with: { tabId: "$turn", runId: "x" } },
+  agentTab("permission", "permission"),
+  send("$permission", "clean up", waiting),
+  { call: "Claude/Answer", with: { tabId: "$permission", requestId: "$question", allow: {} }, until: ["$permission", idle] },
+  send("$permission", "clean up", waiting),
+  { call: "Claude/Answer", with: { tabId: "$permission", requestId: "$question", deny: { message: "Not now" } }, until: ["$permission", idle] },
+  { call: "Claude/SetPermissionMode", with: { tabId: "$permission", mode: "auto" } },
+  send("$permission", "clean up again", idle),
+  { call: "Claude/SetPermissionMode", with: { tabId: "$permission", mode: "plan" } },
+  agentTab("folder", "folder", { permissionMode: "auto" }),
+  send("$folder", "what day is it", idle),
+  agentTab("live", "live"),
+  send("$live", "say", idle),
+  { call: "Claude/ListModels", with: { tabId: "$live" } },
+  { call: "Claude/SetModel", with: { tabId: "$live", model: "small" } },
+  { call: "Claude/SetEffort", with: { tabId: "$live", effort: "low" } },
+  { call: "Claude/SetEffort", with: { tabId: "$live", effort: "odd" } },
+  send("$live", "say", idle),
+  agentTab("kiro", "kiro", { permissionMode: "bypassPermissions", model: "claude-opus-5.5" }),
+  send("$kiro", "say", idle),
+  { call: "Claude/SetEffort", with: { tabId: "$kiro", effort: "max" } },
+  send("$kiro", "say", idle),
+  agentTab("cancel", "cancel"),
+  send("$cancel", "go", working),
+  { call: "Claude/Send", with: { tabId: "$cancel", text: "next", priority: "PRIORITY_NEXT" }, keep: { queued: "queuedId" } },
+  { call: "Claude/EditQueued", with: { tabId: "$cancel", queuedId: "$queued", text: "after" } },
+  { call: "Claude/Interrupt", with: { tabId: "$cancel" }, until: ["$cancel", idle] },
+  { call: "Claude/DropQueued", with: { tabId: "$cancel", queuedId: "$queued" } },
+  agentTab("auth", "auth"),
+  { call: "Claude/Send", with: { tabId: "$auth", text: "hello" } },
+  agentTab("env", "env"),
+  send("$env", "which", idle),
+  { call: "stop" },
+  { call: "start" },
+  { call: "Workspace/Get" },
+  history("$turn"),
+  history("$permission"),
+  history("$live"),
+  { call: "Claude/Search", with: { query: "clean" } },
+  send("$turn", "look again", idle),
+  send("$live", "say", idle),
+  send("$kiro", "say", idle),
+  history("$kiro"),
+  { call: "Tabs/Close", with: { tabId: "$turn" } },
+];
+
 /* What the owner does when they install the other backend and go back. */
 const handing: readonly Call[] = [
   ...project,
@@ -448,7 +526,7 @@ const random = (seed: number): readonly Call[] => {
   return calls;
 };
 
-const known: Readonly<Record<string, readonly Call[]>> = { day, kinds, lives, handing };
+const known: Readonly<Record<string, readonly Call[]>> = { day, kinds, lives, cut, agents, handing };
 
 /** The story of this name, or a random one: `random 7`. */
 export const storyOf = (name: string): readonly Call[] => known[name] ?? random(Number(name.replace(/^random /u, "")));

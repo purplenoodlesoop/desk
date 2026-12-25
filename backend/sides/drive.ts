@@ -40,7 +40,27 @@ const env = {
   DESK_HOME: home,
   DESK_SHELLS: "unit",
   DESK_INSTALLED: installed,
+  ...(process.env["DRIVE_CLAUDE_FOLDER"] === undefined ? {} : { DESK_CLAUDE_CONFIG_DIR: join(base, process.env["DRIVE_CLAUDE_FOLDER"]) }),
 };
+
+/* An agent for each scenario of the old backend's own fake one, which a judge
+   reads where its tab is on auto. */
+const agent = process.env["DRIVE_AGENT"];
+if (agent !== undefined) {
+  script("agent", `case "$*" in *--judge*) exec ${agent} judge;; *) exec ${agent} "$@";; esac`);
+  const judge = { name: "Haiku", model: "small", effort: "low", args: ["--judge"] };
+  const agents = ["turn", "permission", "live", "kiro", "lost", "cancel", "auth", "thrice", "folder", "prompt", "env"].map((id) => ({
+    id,
+    name: `Agent ${id}`,
+    command: join(bin, "agent"),
+    args: [id],
+    signIn: "agent login",
+    judge,
+    ...(id === "live" ? { liveArgs: ["--live"], model: "big", effort: "high" } : {}),
+    ...(id === "kiro" ? { modelFlag: "--model", effortFlag: "--effort", trustArgs: ["--trust"], effort: "high" } : {}),
+  }));
+  writeFileSync(join(home, "agents.json"), JSON.stringify({ agents }));
+}
 
 const log: string[] = [];
 type Child = ReturnType<typeof spawn>;
@@ -95,7 +115,7 @@ const post = (method: string, body: object): Promise<Answer> =>
 
 type Told = { readonly kind: string; readonly value: Record<string, unknown> };
 
-const now = { told: Date.now(), sequence: "0", mark: "0", life: 0 };
+const now = { told: Date.now(), sequence: "0", mark: "0", life: 0, from: 0 };
 const turnOf = new Map<string, string>();
 
 /* Connect's streams have five bytes before each message. */
@@ -158,7 +178,7 @@ const plain = (value: unknown): unknown => {
       Object.entries(value)
         .filter(([key]) => key !== "sequence")
         .toSorted(([one], [other]) => (one < other ? -1 : 1))
-        .map(([key, each]) => [key, plain(each)]),
+        .map(([key, each]) => [key, key === "workedMs" ? "<a while>" : plain(each)]),
     );
   }
   return value;
@@ -190,10 +210,15 @@ const quiet = async (): Promise<void> => {
    is told again as it was. */
 const toldLast = new Map<string, string>();
 
-const summary = (some: readonly Told[]): unknown => {
+const summary = (some: readonly Told[], isStart = false): unknown => {
+  /* Whether the first workspace of a deskd that starts is told or only there to
+     be read depends on the moment. The stories read it. */
   const last = new Map<string, unknown>();
   const others: Told[] = [];
   for (const { kind, value } of some) {
+    if (isStart && kind === "workspace") {
+      continue;
+    }
     if (kind === "claudeState" || kind === "status" || kind === "workspace") {
       last.set(`${kind} ${String(value["tabId"] ?? "")}`, value);
       continue;
@@ -250,6 +275,8 @@ const begin = async (): Promise<Child> => {
     await wait(50);
   }
   turnOf.clear();
+  /* What the one before told at its end depends on the moment. */
+  now.from = events.length;
   listen("0", hear);
   /* The sign-in, the agents and the limits are read soon after the start. */
   now.told = Date.now();
@@ -310,7 +337,7 @@ const holders = [run(join(lives[0] ?? "", "bin", "desk-shells"), []), ...(holdin
 const told: unknown[] = [];
 let child = await begin();
 try {
-  told.push({ start: summary(events) });
+  told.push({ start: summary(events, true) });
   for (const step of storyOf(story)) {
     const from = events.length;
     const input = filled(step.with ?? {}) as Record<string, string>;
@@ -340,7 +367,7 @@ try {
         known.set("question", String(question["requestId"]));
       }
     }
-    told.push({ call: step.call, with: plain(input), answer: plain(answer), events: summary(events.slice(from)) });
+    told.push({ call: step.call, with: plain(input), answer: plain(answer), events: summary(events.slice(Math.max(from, now.from)), ["start", "install"].includes(step.call)) });
   }
 } finally {
   await end(child);
