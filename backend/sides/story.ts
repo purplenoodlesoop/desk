@@ -3,11 +3,20 @@
 
 export type Line = Readonly<Record<string, unknown>>;
 
-export type Step = { readonly say: Line } | { readonly ask: Line } | { readonly rest: number };
+export type Step =
+  | { readonly say: Line }
+  /** Whether a tool may run. Claude Code may need no answer any more. */
+  | { readonly ask: Line; readonly withdrawn?: true }
+  | { readonly rest: number }
+  /** The process ends with this status. */
+  | { readonly end: number }
+  /** A file under the home folder. */
+  | { readonly write: string; readonly text: string };
 
-const reply = (id: string, content: readonly object[]): Step => ({
-  say: { type: "assistant", message: { id, type: "message", role: "assistant", model: "claude-opus-5-6", content, stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } }, parent_tool_use_id: null },
+const reply = (id: string, content: readonly object[], parent: string | null = null, more: object = {}): Step => ({
+  say: { type: "assistant", message: { id, type: "message", role: "assistant", model: "claude-opus-5-6", content, stop_reason: null, stop_sequence: null, usage: { input_tokens: 10, output_tokens: 5 } }, parent_tool_use_id: parent, ...more },
 });
+const system = (subtype: string, more: object): Step => ({ say: { type: "system", subtype, ...more } });
 const stream = (event: object): Step => ({ say: { type: "stream_event", event, parent_tool_use_id: null } });
 const result = (id: string, content: string, outcome: object = {}): Step => ({
   say: { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: id, content }] }, parent_tool_use_id: null, tool_use_result: outcome },
@@ -52,12 +61,88 @@ export const turns: Readonly<Record<string, readonly Step[]>> = {
     { say: { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", utilization: 1, resetsAt: 4_070_926_800 } } },
     { rest: 60_000 },
   ],
+  "never mind": [
+    reply("m11", [{ type: "tool_use", id: "t5", name: "Bash", input: { command: "make" } }]),
+    { ask: { tool_name: "Bash", input: { command: "make" }, tool_use_id: "t5" }, withdrawn: true },
+    result("t5", "stopped"),
+    reply("m12", [{ type: "text", text: "Never mind." }]),
+  ],
+  "make a plan": [
+    reply("m13", [{ type: "tool_use", id: "t6", name: "ExitPlanMode", input: { plan: "# First\n\nThen second" } }]),
+    { ask: { tool_name: "ExitPlanMode", input: { plan: "# First\n\nThen second" }, tool_use_id: "t6" } },
+    result("t6", "go on"),
+    reply("m14", [{ type: "text", text: "I begin." }]),
+  ],
+  "run behind": [
+    reply("m15", [{ type: "tool_use", id: "t7", name: "Bash", input: { command: "serve --port 1", description: "Serves", run_in_background: true } }]),
+    { write: "output.txt", text: "serving\non 1\n" },
+    system("task_started", { task_id: "b1", tool_use_id: "t7", description: "Serves", task_type: "local_bash", is_backgrounded: true }),
+    result("t7", "Command running in background with ID: b1", { stdout: "", stderr: "", interrupted: false, isImage: false, backgroundTaskId: "b1", backgroundOutputPath: "$home/output.txt" }),
+    system("background_tasks_changed", { tasks: [{ task_id: "b1", task_type: "local_bash", description: "Serves" }] }),
+    reply("m16", [{ type: "text", text: "It serves." }]),
+  ],
+  "it has ended": [
+    system("task_updated", { task_id: "b1", patch: { status: "completed", end_time: 1_797_717_600_000 } }),
+    system("background_tasks_changed", { tasks: [] }),
+    system("task_notification", { task_id: "b1", tool_use_id: "t7", status: "completed", output_file: "$home/output.txt", summary: "Serves ended" }),
+    reply("m17", [{ type: "text", text: "It ended." }]),
+  ],
+  "ask another": [
+    reply("m18", [{ type: "tool_use", id: "t8", name: "Agent", input: { description: "Counts files", prompt: "Count the files", subagent_type: "general-purpose" } }]),
+    system("task_started", { task_id: "a1", tool_use_id: "t8", description: "Counts files", task_type: "local_agent", subagent_type: "general-purpose", is_backgrounded: false }),
+    reply("s1", [{ type: "tool_use", id: "t9", name: "Bash", input: { command: "ls | wc -l" } }], "t8"),
+    { say: { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t9", content: "3" }] }, parent_tool_use_id: "t8", tool_use_result: {} } },
+    system("task_progress", { task_id: "a1", tool_use_id: "t8", description: "Counts files", usage: { total_tokens: 900, tool_uses: 1, duration_ms: 5 }, last_tool_name: "Bash" }),
+    reply("s2", [{ type: "text", text: "There are 3." }], "t8"),
+    system("task_notification", { task_id: "a1", tool_use_id: "t8", status: "completed", output_file: "", summary: "Counts files", usage: { total_tokens: 1000, tool_uses: 1, duration_ms: 9 } }),
+    result("t8", "There are 3.", { status: "completed", agentId: "a1", content: [{ type: "text", text: "There are 3." }], totalToolUseCount: 1, totalDurationMs: 9, totalTokens: 1000 }),
+    reply("m19", [{ type: "text", text: "Three files." }]),
+  ],
+  "end now": [reply("m20", [{ type: "text", text: "I go." }]), { end: 0 }],
+  "break now": [reply("m21", [{ type: "text", text: "I break." }]), { end: 3 }],
+  "make it short": [
+    system("status", { status: "compacting" }),
+    system("compact_boundary", { compact_metadata: { trigger: "manual", pre_tokens: 5000 } }),
+    system("status", { status: null }),
+    reply("m22", [{ type: "text", text: "Shorter now." }]),
+  ],
+  "try again": [
+    system("api_retry", { attempt: 1, max_retries: 10, retry_delay_ms: 50, error_status: 529, error: "overloaded" }),
+    { rest: 200 },
+    reply("m23", [{ type: "thinking", thinking: "Hm.", signature: "x" }, { type: "text", text: "Now it works." }]),
+    { say: { type: "prompt_suggestion", suggestion: "and the tests?" } },
+  ],
+  "say more": [
+    system("local_command_output", { content: "Total cost: $0.50" }),
+    system("informational", { content: "Something to know", level: "notice" }),
+    system("informational", { content: "Something small", level: "info" }),
+    system("commands_changed", { commands: [{ name: "deploy", description: "", argumentHint: "" }] }),
+    system("thinking_tokens", { estimated_tokens: 40, estimated_tokens_delta: 40 }),
+    reply("m24", [{ type: "text", text: "Said." }]),
+  ],
+  "fail this": [
+    reply("m25", [{ type: "text", text: "API Error: 500" }], null, { error: "server_error" }),
+    { say: { type: "result", subtype: "success", is_error: true, result: "API Error: 500", duration_ms: 1, duration_api_ms: 1, num_turns: 1, total_cost_usd: 0.7, usage: {}, modelUsage: {}, permission_denials: [], queued_turn_count: 0 } },
+  ],
+  "too many": [{ say: { type: "result", subtype: "error_max_turns", is_error: true, errors: ["Reached 5 turns"], duration_ms: 1, duration_api_ms: 1, num_turns: 5, total_cost_usd: 0.9, usage: {}, modelUsage: {}, permission_denials: [], queued_turn_count: 0 } }],
+  "not signed in": [reply("m26", [{ type: "text", text: "Please run /login" }], null, { error: "authentication_failed" })],
+  "edit it": [
+    reply("m27", [{ type: "tool_use", id: "t10", name: "Edit", input: { file_path: "/work/a.txt", old_string: "one", new_string: "two" } }]),
+    result("t10", "The file was changed.", { filePath: "/work/a.txt", structuredPatch: [{ oldStart: 1, oldLines: 1, newStart: 1, newLines: 1, lines: ["-one", "+two"] }] }),
+    reply("m28", [{ type: "tool_use", id: "t11", name: "Bash", input: { command: "false" } }]),
+    { say: { type: "user", message: { role: "user", content: [{ type: "tool_result", tool_use_id: "t11", content: "Exit code 1", is_error: true }] }, parent_tool_use_id: null, tool_use_result: "Error: Exit code 1" } },
+    reply("m29", [{ type: "text", text: "Edited." }]),
+  ],
   else: [reply("m0", [{ type: "text", text: "Yes." }])],
 };
 
-/** A call, or a rest of so many milliseconds. `$name` stands for what an
-    earlier call called `name` gave. */
+/** A call, or what happens to deskd beside the calls. `$name` stands for what
+    an earlier call called `name` gave. */
 export type Call = {
+  /** Or one of these: `stop`, then `start`; `install`, by which deskd hands
+      over to the next package; `mark` keeps the number of the last event, and
+      `catch up` listens once more from there; `forget` has a number that
+      nobody has any more. */
   readonly call: string;
   readonly with?: object;
   /** Keeps a field of the answer: `{ tab: "tabId" }`. */
@@ -71,7 +156,7 @@ const send = (tab: string, text: string, state: string): Call => ({ call: "Claud
 
 const picture = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 
-export const calls: readonly Call[] = [
+const day: readonly Call[] = [
   { call: "Workspace/Get" },
   { call: "Workspace/AddProject", with: { folder: "$work" }, keep: { project: "projectId" } },
   { call: "Workspace/AddProject", with: { folder: "$work" } },
@@ -179,3 +264,191 @@ export const calls: readonly Call[] = [
   { call: "Workspace/RemoveProject", with: { projectId: "$project" } },
   { call: "Workspace/Get" },
 ];
+
+const project: readonly Call[] = [{ call: "Workspace/AddProject", with: { folder: "$work" }, keep: { project: "projectId" } }];
+const open = (name: string, more: object = {}): Call => ({ call: "Tabs/Open", with: { projectId: "$project", newClaude: {}, placement: alone, ...more }, keep: { [name]: "tabId" } });
+const idle = "TURN_STATE_IDLE";
+const waiting = "TURN_STATE_WAITING_FOR_YOU";
+const working = "TURN_STATE_WORKING";
+const history = (tab: string, more: object = {}): Call => ({ call: "Claude/History", with: { tabId: tab, ...more } });
+
+/* Every kind of thing that Claude Code says in a turn. */
+const kinds: readonly Call[] = [
+  ...project,
+  open("a"),
+  send("$a", "make a file", waiting),
+  { call: "Claude/Answer", with: { tabId: "$a", requestId: "$question", deny: { message: "Not that one" } }, until: ["$a", idle] },
+  send("$a", "never mind", idle),
+  { call: "Claude/Answer", with: { tabId: "$a", requestId: "$question", allow: {} } },
+  send("$a", "make a plan", waiting),
+  { call: "Claude/Answer", with: { tabId: "$a", requestId: "$question", allow: {} }, until: ["$a", idle] },
+  send("$a", "make a plan", waiting),
+  { call: "Claude/Interrupt", with: { tabId: "$a" }, until: ["$a", idle] },
+  send("$a", "run behind", idle),
+  { call: "Claude/ReadRunOutput", with: { tabId: "$a", runId: "b1" } },
+  { call: "Tabs/Close", with: { tabId: "none" } },
+  { call: "Claude/StopRun", with: { tabId: "$a", runId: "b1" } },
+  send("$a", "it has ended", idle),
+  send("$a", "ask another", idle),
+  send("$a", "edit it", idle),
+  send("$a", "make it short", idle),
+  send("$a", "try again", idle),
+  send("$a", "say more", idle),
+  send("$a", "fail this", idle),
+  send("$a", "too many", idle),
+  { call: "mark" },
+  send("$a", "end now", idle),
+  send("$a", "hello", idle),
+  send("$a", "break now", idle),
+  { call: "catch up" },
+  { call: "forget" },
+  send("$a", "hello", idle),
+  send("$a", "not signed in", "TURN_STATE_FAILED"),
+  send("$a", "hello", idle),
+  { call: "Claude/SetModel", with: { tabId: "$a", model: "opus" } },
+  send("$a", "take long", working),
+  { call: "Claude/SetModel", with: { tabId: "$a", model: "sonnet" } },
+  { call: "Claude/SetPermissionMode", with: { tabId: "$a", mode: "acceptEdits" } },
+  { call: "Claude/SetEffort", with: { tabId: "$a", effort: "max" } },
+  { call: "Claude/Send", with: { tabId: "$a", text: "at once", priority: "PRIORITY_NOW" } },
+  { call: "Claude/Rewind", with: { tabId: "$a", itemId: "none" } },
+  { call: "Tabs/Close", with: { tabId: "$a", duringTurnConfirmed: true } },
+];
+
+/* A conversation over several lives, with its history from disk. */
+const lives: readonly Call[] = [
+  ...project,
+  open("a", { labels: { source: "board" }, instructions: "Be short.", effort: "low" }),
+  open("quiet"),
+  send("$a", "look around", idle),
+  { call: "Claude/Send", with: { tabId: "$a", text: "see this", images: [{ mediaType: "image/png", data: picture }], priority: "PRIORITY_NEXT" }, until: ["$a", idle] },
+  send("$a", "edit it", idle),
+  send("$a", "hello", idle),
+  { call: "Claude/SaveDraft", with: { tabId: "$quiet", draft: { text: "for later", images: [{ mediaType: "image/png", data: picture }] } }, keep: { picture: "draft.images.0.key" } },
+  { call: "stop" },
+  { call: "start" },
+  { call: "Workspace/Get" },
+  { call: "Claude/ReadImage", with: { key: "$picture" } },
+  history("$a"),
+  history("$a", { paged: true, brief: true }),
+  { call: "Claude/Prompts", with: { tabId: "$a" } },
+  { call: "Claude/Search", with: { query: "LOOK" } },
+  { call: "Claude/ListSessions", with: { projectId: "$project" } },
+  { call: "Claude/ListSessions", with: { projectId: "none" } },
+  send("$a", "ask another", idle),
+  history("$a"),
+  { call: "back", with: { tabId: "$a", text: "edit it" }, until: ["$a", "reset"] },
+  history("$a"),
+  send("$a", "and on", idle),
+  { call: "back", with: { tabId: "$a", text: "look around" }, until: ["$a", "reset"] },
+  history("$a"),
+  { call: "Claude/ListSessions", with: { projectId: "$project" }, keep: { old: "sessions.0.sessionId" } },
+  { call: "Tabs/Open", with: { projectId: "$project", attachClaude: { sessionId: "$old" }, placement: { offscreen: {} } }, keep: { taken: "tabId" } },
+  history("$taken"),
+  send("$taken", "hello", idle),
+  { call: "stop" },
+  { call: "start" },
+  { call: "Workspace/Get" },
+  history("$taken"),
+  send("$taken", "hello", idle),
+  { call: "Workspace/ReportView", with: { windowFocused: true, shownTabIds: ["$a"] } },
+  { call: "Tabs/Close", with: { tabId: "$a" } },
+];
+
+/* What the owner does when they install the other backend and go back. */
+const handing: readonly Call[] = [
+  ...project,
+  open("a"),
+  send("$a", "look around", idle),
+  { call: "Tabs/Open", with: { projectId: "$project", newShell: { command: "" }, placement: alone }, keep: { s: "tabId" } },
+  { call: "install" },
+  { call: "Workspace/Get" },
+  history("$a"),
+  send("$a", "hello", idle),
+  { call: "Claude/SaveDraft", with: { tabId: "$a", draft: { text: "not yet" } } },
+  open("b", { model: "opus" }),
+  send("$b", "make a file", waiting),
+  { call: "Claude/Answer", with: { tabId: "$b", requestId: "$question", allow: {} }, until: ["$b", idle] },
+  { call: "Claude/SetModel", with: { tabId: "$b", model: "claude-next-6" } },
+  { call: "Workspace/ReportView", with: { windowFocused: true, shownTabIds: ["$a", "$b"] } },
+  { call: "install" },
+  { call: "Workspace/Get" },
+  history("$a"),
+  history("$b"),
+  send("$a", "and on", idle),
+  send("$b", "and on", idle),
+  { call: "Claude/ListModels", with: { tabId: "$b" } },
+  { call: "Tabs/Close", with: { tabId: "$s" } },
+];
+
+/* Random numbers that follow from a seed. */
+const drawing = (seed: number): (<T>(from: readonly T[]) => T) => {
+  let state = seed;
+  return (from) => {
+    state = (state + 0x6d_2b_79_f5) | 0;
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
+    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
+    return from[((mixed ^ (mixed >>> 14)) >>> 0) % from.length] as (typeof from)[number];
+  };
+};
+
+/* Any calls in any order, also those that make no sense. */
+const random = (seed: number): readonly Call[] => {
+  const draw = drawing(seed);
+  const tabs = ["none"];
+  const messages = Object.keys(turns).filter((text) => !["else", "past the limit", "not signed in"].includes(text));
+  const tab = (): string => draw(tabs);
+  const calls: Call[] = [...project];
+  for (let count = 0; count < 60; count += 1) {
+    const placement = draw([{ alone: {} }, { offscreen: {} }, { beside: { tabId: tab(), edge: draw(["EDGE_RIGHT", "EDGE_BELOW", "EDGE_LEFT", "EDGE_ABOVE"]) } }]);
+    const kind = draw(["open", "open", "send", "send", "send", "send", "send", "answer", "answer", "interrupt", "queue", "choose", "layout", "layout", "layout", "view", "read", "close", "labels", "draft", "shell", "life"]);
+    if (kind === "open" && tabs.length < 6) {
+      const name = `t${String(count)}`;
+      calls.push(open(name, { placement, ...draw([{}, { model: "opus" }, { permissionMode: "plan" }, { labels: { source: "board", hidden: draw(["", "yes"]) } }, { prompt: "hello" }]) }));
+      tabs.push(`$${name}`);
+    } else if (kind === "send") {
+      calls.push({ call: "Claude/Send", with: { tabId: tab(), text: draw(messages), priority: draw(["PRIORITY_NEXT", "PRIORITY_NEXT", "PRIORITY_NOW"]) }, keep: { queued: "queuedId" } });
+    } else if (kind === "answer") {
+      calls.push({ call: "Claude/Answer", with: { tabId: tab(), requestId: "$question", ...draw([{ allow: {} }, { deny: { message: "No" } }, { answers: { answers: { "Which colour?": "Red" } } }]) } });
+    } else if (kind === "interrupt") {
+      calls.push({ call: "Claude/Interrupt", with: { tabId: tab() } });
+    } else if (kind === "queue") {
+      calls.push(draw([{ call: "Claude/EditQueued", with: { tabId: tab(), queuedId: "$queued", text: "another" } }, { call: "Claude/DropQueued", with: { tabId: tab(), queuedId: "$queued" } }, { call: "Claude/ReorderQueued", with: { tabId: tab(), queuedIds: ["$queued"] } }]));
+    } else if (kind === "choose") {
+      calls.push(draw([{ call: "Claude/SetModel", with: { tabId: tab(), model: draw(["", "opus", "sonnet"]) } }, { call: "Claude/SetEffort", with: { tabId: tab(), effort: draw(["", "low", "max", "odd"]) } }, { call: "Claude/SetPermissionMode", with: { tabId: tab(), mode: draw(["default", "plan", "odd"]) } }]));
+    } else if (kind === "layout") {
+      calls.push(
+        draw([
+          { call: "Tabs/Focus", with: { tabId: tab() } },
+          { call: "Tabs/Hide", with: { tabId: tab() } },
+          { call: "Tabs/Zoom", with: { tabId: tab() } },
+          { call: "Tabs/Unsplit", with: { tabId: tab() } },
+          { call: "Tabs/SplitInto", with: { tabId: tab(), targetTabId: tab(), edge: draw(["EDGE_RIGHT", "EDGE_ABOVE"]) } },
+          { call: "Tabs/Rename", with: { tabId: tab(), name: draw(["", "Mine"]) } },
+          { call: "Workspace/ShowProject", with: { projectId: "$project" } },
+          { call: "Workspace/HideProject", with: { projectId: "$project" } },
+        ]),
+      );
+    } else if (kind === "view") {
+      calls.push(draw([{ call: "Workspace/ReportView", with: { windowFocused: draw([true, false]), shownTabIds: [tab(), tab()] } }, { call: "Workspace/MarkSeen", with: { tabIds: [tab()] } }, { call: "Workspace/ShowNextNeedingYou" }]));
+    } else if (kind === "read") {
+      calls.push(draw([history(tab()), history(tab(), { paged: true }), { call: "Claude/Prompts", with: { tabId: tab() } }, { call: "Claude/Search", with: { query: draw(["o", "made", "Good"]) } }, { call: "Workspace/Get" }, { call: "Claude/ListModels", with: { tabId: tab() } }, { call: "Status/GetStatus" }]));
+    } else if (kind === "close") {
+      calls.push({ call: "Tabs/Close", with: { tabId: tab(), duringTurnConfirmed: draw([true, false]) } });
+    } else if (kind === "labels") {
+      calls.push({ call: "Tabs/SetLabels", with: { tabId: tab(), labels: draw([{ stage: "done" }, { stage: "" }, { hidden: "yes" }]) } });
+    } else if (kind === "draft") {
+      calls.push({ call: "Claude/SaveDraft", with: { tabId: tab(), draft: { text: draw(["", "later"]) } } });
+    } else if (kind === "shell") {
+      calls.push({ call: "Shell/Read", with: { tabId: tab() } });
+    } else if (kind === "life") {
+      calls.push(draw([{ call: "mark" }, { call: "catch up" }]));
+    }
+  }
+  return calls;
+};
+
+const known: Readonly<Record<string, readonly Call[]>> = { day, kinds, lives, handing };
+
+/** The story of this name, or a random one: `random 7`. */
+export const storyOf = (name: string): readonly Call[] => known[name] ?? random(Number(name.replace(/^random /u, "")));
