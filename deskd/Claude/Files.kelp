@@ -2,9 +2,8 @@
 /// project.
 
 import Border.Claude (ConversationId, TaskId)
-import Border.Conversations (Conversations, Kept, Listed, Unreadable)
+import Border.Conversations (Conversations, Kept, Listed, Speaker, Unreadable, Words)
 import Border.Message (ToolUseId)
-import Claude.Fork (Copy, NoFork)
 import Claude.Latest
 import Claude.Listing (Ends)
 import Claude.Rows
@@ -12,6 +11,7 @@ import Claude.Spoken
 import Conversation.Fields
 import Ids
 import Lib.Command (Command, CommandError, Commands, Variables)
+import Stamp
 import Std.Array (Descending)
 import Std.Bits (Bits)
 import Std.Bytes (Bytes)
@@ -40,16 +40,26 @@ a run[Go, Async, Commands, Clock, Random, r](
     Conversations.find(folder, id) -> try(() ->
       _place(projects, folder, id).flatMap((path) -> _listed(path, id).map((one) -> one.listed))
     ),
-    Conversations.messages(folder, id) -> try(() -> match _place(projects, folder, id) {
-      Some(path) -> Spoken.messages(_troubled(() -> _latest(path))),
+    Conversations.messages(folder, id, until) -> try(() -> match _place(projects, folder, id) {
+      Some(path) -> _upTo(Spoken.messages(_troubled(() -> _latest(path))), until),
       None -> []
     }),
     Conversations.below(folder, id, agents) -> try(() -> match _place(projects, folder, id) {
       Some(path) -> agents.flatMap(((agent, use)) -> _below(path, agent, use)),
       None -> []
     }),
-    Conversations.fork(folder, id, upTo, title) ->
-      try(() -> _fork(projects, folder, id, upTo, title))
+    Conversations.create(folder, id, title, said) ->
+      try(() -> _create("${projects}/${_folderOf(_resolved(folder))}", folder, id, title, said))
+  }
+}
+
+Array<Kept> _upTo[Fail<Unreadable>](Array<Kept> said, Option<String> until) {
+  match until {
+    None -> said,
+    Some(uuid) -> {
+      place = said.findIndex((one) -> one.uuid == uuid).orFail(NoMessage(uuid))
+      said.slice(0, place + 1)
+    }
   }
 }
 
@@ -170,6 +180,59 @@ a _troubled[Fail<Unreadable>, r](a fn[Fail<FileError>, r]() action) {
 Array<Json> _latest[Go, Async, Fail<FileError>](String path) {
   size = File.info(path).fold(0, (_, found) -> found.size)
   Latest.rows(size, Latest.usual, (start, length) -> File.readPart(path, start, length))
+}
+
+// The least that Claude Code needs to go on with it.
+_create[Go, Clock, Fail<Unreadable>](
+  String place,
+  String folder,
+  ConversationId id,
+  String title,
+  Array<Words> said
+) {
+  ConversationId(name) = id
+  now = Stamp.of(Clock.now())
+  rows = said
+    .indexed()
+    .map(((at, Words(uuid, by, text))) -> {
+      kind = match by {
+        Owner -> "user",
+        Conversations.Claude -> "assistant"
+      }
+      content =
+        JsonArray([Fields.object([("type", JsonString("text")), ("text", JsonString(text))])])
+      api = match by {
+        Owner -> [],
+        Conversations.Claude -> [
+          ("id", JsonString("msg_${uuid}")),
+          ("type", JsonString("message")),
+          ("model", JsonString("claude-haiku-5-5")),
+          ("stop_reason", JsonString("end_turn")),
+          ("usage", Fields.object([("input_tokens", JsonInt(1)), ("output_tokens", JsonInt(1))]))
+        ]
+      }
+      Fields.object([
+        ("type", JsonString(kind)),
+        ("uuid", JsonString(uuid)),
+        ("parentUuid", said.get(at - 1).fold(JsonNull, (_, before) -> JsonString(before.uuid))),
+        ("isSidechain", JsonBool(False)),
+        ("userType", JsonString("external")),
+        ("sessionId", JsonString(name)),
+        ("cwd", JsonString(folder)),
+        ("timestamp", JsonString(now)),
+        ("message", Fields.object([("role", JsonString(kind)), ("content", content)] ++ api))
+      ])
+    })
+  titled = Fields.object([
+    ("type", JsonString("custom-title")),
+    ("customTitle", JsonString(title)),
+    ("sessionId", JsonString(name))
+  ])
+  text = String.join((rows ++ [titled]).map((row) -> Json.encode(row) ++ "\n"), "")
+  _troubled(() -> {
+    File.createFolder(place)
+    File.write("${place}/${name}.jsonl", text)
+  })
 }
 
 // The file of a subagent is in a folder beside that of the conversation.
@@ -301,36 +364,4 @@ Bool _isOfAnother[Go](_Found found, String place, Array<String> worktrees) {
     real = try(() -> File.resolved(folder)).toOption()
     !isInside && isOther(folder) && real.any(isOther)
   })
-}
-
-// The copy
-
-ConversationId _fork[_Reading, Clock, Random, Fail<Unreadable>](
-  String projects,
-  String folder,
-  ConversationId id,
-  String upTo,
-  Option<String> title
-) {
-  ConversationId(from) = id
-  path = _place(projects, folder, id).orFail(NoConversation(id))
-  file = Rows.read(_read(path))
-  to = Ids.uuid()
-  named = match title.map(String.trim) {
-    Some(text) if text != "" -> text,
-    else -> "${_listed(path, id).fold("Forked session", (_, one) -> one.listed.title)} (fork)"
-  }
-  copy = Copy(from, to, upTo, title = named, now = Clock.now())
-  rows = mapError(
-    (error) -> match error {
-      NothingSaid -> FileTrouble(why = "Session ${from} has no messages to fork"),
-      NoSuchMessage -> NoMessage(uuid = upTo)
-    },
-    () -> Fork.rows(file, copy)
-  )
-  text = String.join(rows.map((row) -> Json.encode(row) ++ "\n"), "")
-  parts = path.split("/")
-  place = String.join(parts.slice(0, parts.length() - 1), "/")
-  _troubled(() -> File.writePrivate("${place}/${to}.jsonl", Bytes.fromString(text)))
-  ConversationId(to)
 }

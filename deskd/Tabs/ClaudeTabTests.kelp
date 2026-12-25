@@ -43,6 +43,7 @@ everySessionIsOpenedWithTheChoicesOfItsTab[Test]() {
     folder = "/work/project",
     environment = Worlds.host.environment,
     resume = None,
+    until = None,
     mode = Some(Auto),
     model = Some("claude-opus-5-6"),
     effort = Some(High),
@@ -51,6 +52,7 @@ everySessionIsOpenedWithTheChoicesOfItsTab[Test]() {
   Test.assertEqual([plain], opening(Workspace.fresh))
   own = Session(
     id = Some("s"),
+    until = None,
     model = Some("sonnet"),
     effort = Some("low"),
     permissionMode = Some("plan"),
@@ -416,16 +418,41 @@ goingBackEndsAtClaudesLastWordsBeforeTheMessage[Test]() {
   back = busy.hears([Worlds.ended(Claude.Done)]).asks(GoBack("two"))
   Test.assertEqual(["owner: one", "Claude: first"], back.inShort())
   Test.assertEqual(1, back.news.count((news) -> news == HistoryChanged))
-  Test.assertEqual((1, "copy of s"), (back.closed, back.state().sessionId))
-  Test.assertEqual(Some(6), back.saved.get(ConversationId("s")).map((all) -> all.length()))
-  Test.assertEqual(
-    Some(Some(ConversationId("copy of s"))),
-    back.sends("another way").openings.last().map((opening) -> opening.resume)
+  Test.assertEqual((1, "s"), (back.closed, back.state().sessionId))
+  _opens(back.sends("another way"), Some("s"), Some("first"))
+  // Another deskd shows it as it is, and goes on from there too.
+  kept = back.news.fold(Workspace.fresh, (before, news) -> match news {
+    SessionIs(one) -> one,
+    else -> before
+  })
+  next = World(...Worlds.world(Worlds.setup, kept, [], False), saved = back.saved)
+  Test.assertEqual(["owner: one", "Claude: first"], next.asks(Read(None)).inShort())
+  _opens(next.sends("another way"), Some("s"), Some("first"))
+  // Compacted in a terminal, say, the conversation may have lost that message.
+  lost = World(...next, saved = Map.fromArray([(ConversationId("s"), _talk.slice(4, 6))]))
+  Test.assertEqual(["owner: three", "Claude: third"], lost.asks(Read(None)).inShort())
+  _opens(lost.sends("another way"), Some("s"), None)
+  // The first words of the new conversation bring its name. It is whole.
+  said = back.sends("another way")
+  there = Claude.Heard(
+    mark = Claude.Mark(99),
+    conversation = Some(ConversationId("t")),
+    said = Worlds.began(Some("none"), "claude-opus-5-6")
   )
+  named = said.through([Of(number = said.openings.length(), outcome = Hears(there))])
+  Test.assertEqual("t", named.state().sessionId)
+  _opens(named.through([Rest]).sends("on"), Some("t"), None)
 
-  empty = back.asks(GoBack("copy of one"))
+  empty = back.asks(GoBack("one"))
   Test.assertEqual(([], ""), (empty.inShort(), empty.state().sessionId))
-  Test.assertEqual(Some(None), empty.sends("anew").openings.last().map((opening) -> opening.resume))
+  _opens(empty.sends("anew"), None, None)
+}
+
+_opens[Test](World world, Option<String> resume, Option<String> until) {
+  Test.assertEqual(
+    Some((resume.map(ConversationId), until)),
+    world.openings.last().map((opening) -> (opening.resume, opening.until))
+  )
 }
 
 // Over a restart of deskd

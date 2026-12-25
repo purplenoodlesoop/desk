@@ -88,6 +88,7 @@ Opened _open[_Trying](String claude, String folder, Option<ConversationId> resum
       folder = "${folder}/project",
       environment = Environment.clean(own),
       resume,
+      until = None,
       mode = Some(Border.Default),
       model = Some("haiku"),
       effort = Some(Border.Low),

@@ -9,7 +9,7 @@ import Layout.Workspace (Kind, Project, ProjectId, Session, Sidebar, Tab, Window
 import Lib.Protobuf (ProtobufError)
 import Lib.Sqlite (Column, Document, OneTable, Sqlite, SqliteError, Table)
 import State.Before (Before)
-import State.Rows (AttachmentRow, AxisName, DraftRow, ItemRow, KindName, MemoryRow, MigrationRow, NodeKind, NodeRow, ProjectRow, QueuedRow, SpendRow, TabRow, WindowRow)
+import State.Rows (AttachmentRow, AxisName, DraftRow, EndRow, ItemRow, KindName, MemoryRow, MigrationRow, NodeKind, NodeRow, ProjectRow, QueuedRow, SpendRow, TabRow, WindowRow)
 import Status.Spend (Owner, Spend, Spends)
 import Std.Array
 import Std.Map (Map)
@@ -125,6 +125,7 @@ a _content(Option<Document<a>> document, a fallback) {
 type _Tables(
   Map<ProjectId, ProjectRow> projects,
   Map<TabId, TabRow> tabs,
+  Map<TabId, EndRow> ends,
   Map<String, NodeRow> nodes,
   Map<Int, WindowRow> windows,
   Map<TabId, DraftRow> drafts,
@@ -138,6 +139,7 @@ _Tables _read[Sqlite, Fail<SqliteError>]() {
     projects =
       _by(Rows.projects.sortedBy((row) -> [row.position.ascending()]).all(), (row) -> row.id),
     tabs = _by(Rows.tabs.sortedBy((row) -> [row.position.ascending()]).all(), (row) -> row.id),
+    ends = _by(Rows.ends.all(), (row) -> row.tabId),
     nodes = _by(Rows.nodes.sortedBy((row) -> [row.slot.ascending()]).all(), (row) -> row.id),
     windows = _by(Rows.windows.all(), (row) -> row.id),
     drafts = _by(Rows.drafts.all(), (row) -> row.tabId),
@@ -158,6 +160,7 @@ Map<key, row> _by[Hash<key>](Array<row> rows, key fn(row) key) {
 _become[Sqlite, Fail<SqliteError>](_Tables before, _Tables after) {
   _put(Rows.projects, before.projects, after.projects)
   _put(Rows.tabs, before.tabs, after.tabs)
+  _put(Rows.ends, before.ends, after.ends)
   _put(Rows.nodes, before.nodes, after.nodes)
   _put(Rows.windows, before.windows, after.windows)
   _put(Rows.drafts, before.drafts, after.drafts)
@@ -166,6 +169,7 @@ _become[Sqlite, Fail<SqliteError>](_Tables before, _Tables after) {
   _put(Rows.spends, before.spends, after.spends)
   _drop(Rows.projects, before.projects, after.projects)
   _drop(Rows.tabs, before.tabs, after.tabs)
+  _drop(Rows.ends, before.ends, after.ends)
   _drop(Rows.nodes, before.nodes, after.nodes)
   _drop(Rows.windows, before.windows, after.windows)
   _drop(Rows.drafts, before.drafts, after.drafts)
@@ -219,6 +223,16 @@ _Tables _tables(Stored stored) {
       ),
       (row) -> row.id
     ),
+    ends = _by(
+      workspace
+        .tabs()
+        .filterMap((tab) -> match tab.session() {
+          Some(Session(id = Some(session), until = Some(message), ...)) ->
+            Some(EndRow(tabId = tab.id, session, message)),
+          else -> None
+        }),
+      (row) -> row.tabId
+    ),
     nodes =
       _by(workspace.window.root.fold([], (_, root) -> _nodeRows(root, None, 0)), (row) -> row.id),
     windows = Map.fromArray([(1, _windowRow(workspace))]),
@@ -261,7 +275,7 @@ ProjectRow _projectRow(Project project, Int position) {
 }
 
 TabRow _tabRow(Tab tab, ProjectId projectId, Int position) {
-  Session(id, model, effort, permissionMode, isRunning) = tab.session().getOr(Workspace.fresh)
+  Session(id, model, effort, permissionMode, isRunning, ...) = tab.session().getOr(Workspace.fresh)
   TabRow(
     id = tab.id,
     projectId,
@@ -359,7 +373,7 @@ Workspace _workspace(_Tables tables) {
       id = row.id,
       folder = row.folder,
       name = row.name,
-      tabs = tabs.get(row.id).getOr([]).map(_tab),
+      tabs = tabs.get(row.id).getOr([]).map((tab) -> _tab(tab, tables.ends.get(tab.id))),
       focused = row.focusedTab,
       folding = row.folding
     ))
@@ -401,9 +415,13 @@ Workspace _workspace(_Tables tables) {
   }
 }
 
-Tab _tab(TabRow row) {
+// The end of another conversation than the one that the tab has now means nothing.
+Tab _tab(TabRow row, Option<EndRow> end) {
   session = Session(
     id = row.sessionId,
+    until = end.flatMap((one) ->
+      if Some(one.session) == row.sessionId { Some(one.message) } else { None }
+    ),
     model = row.model,
     effort = row.effort,
     permissionMode = row.permissionMode,

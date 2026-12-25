@@ -32,25 +32,8 @@ perform[Doing](TabId id, Wish wish) {
   session = OfTab(id)
   tell = (Input input) -> _tell(id, input)
   of = (Int number, Outcome outcome) -> tell(Of(number, outcome))
-  // What is asked beside the order belongs to the session that is there now.
-  now = Order.number(id)
   match wish {
     Prepare -> Order.start(() -> tell(ReadyTo(host = _host()))),
-    ReadHistory(id = conversation, agents) -> Order.start(() -> _folderOf(id).forEach((folder) -> {
-      messages = Conversations.messages(folder, conversation)
-      below = if agents == [] {
-        []
-      } else {
-        Conversations.below(folder, conversation, agents).toOption().getOr([])
-      }
-      tell(HistoryIs(messages, below))
-    })),
-    FindName(conversation) -> Order.start(() -> _folderOf(id).forEach((folder) ->
-      tell(NameFound(Conversations.find(folder, conversation).toOption().flatMap((one) -> one)))
-    )),
-    CutBefore(call, id = from, message) -> Order.start(() -> _folderOf(id).forEach((folder) ->
-      tell(WentBack(call, from, copy = try(() -> _cutBefore(folder, from, message))))
-    )),
     ReadEnd(call, file) -> Order.start(() -> {
       answer = match Machine.endOf(file) {
         Ok((text, isCut)) -> Ok(Asking.RunOutput(text, isCut)),
@@ -71,24 +54,7 @@ perform[Doing](TabId id, Wish wish) {
     EndTurn(call) -> Order.inLine(id, () ->
       of(Order.number(id), TurnIsEnding(call, result = Claude.interrupt(session)))
     ),
-    ChooseModel(call, model) -> Order.start(() ->
-      of(now, ModelIsChosen(call, model, result = Claude.setModel(session, model)))
-    ),
-    ChooseMode(call, mode) ->
-      Order.start(() -> of(now, ModeIsChosen(call, result = Claude.setMode(session, mode)))),
-    ChooseEffort(call, effort) -> Order.start(() ->
-      of(now, EffortIsChosen(call, effort, result = Claude.setEffort(session, effort)))
-    ),
-    AskContext -> Order.start(() -> of(now, ContextIs(Claude.contextUse(session)))),
-    AskServers(call) ->
-      Order.start(() -> of(now, ServersAre(call, servers = Claude.servers(session)))),
-    Reconnect(call, server) ->
-      Order.start(() -> of(now, ServerIsChanged(call, result = Claude.reconnect(session, server)))),
-    Toggle(call, server, isEnabled) -> Order.start(() ->
-      of(now, ServerIsChanged(call, result = Claude.toggle(session, server, isEnabled)))
-    ),
-    EndRun(call, task) ->
-      Order.start(() -> of(now, RunIsEnding(call, result = Claude.stopTask(session, task)))),
+    Ask(work) -> Order.start(() -> tell(Then(work()))),
     Forget(mark) -> Order.inLine(id, () -> Claude.done(session, mark)),
     Close -> Order.inLine(id, () -> Claude.close(session)),
     After(rest, input) -> Order.start(() -> {
@@ -121,32 +87,6 @@ _noted[Journal](TabId id, String what, Result<ClaudeError, ()> result) {
     Ok(_) -> (),
     Err(error) ->
       Journal.write("claude tab ${Asking.tabName(id)}: ${what} failed: ${ClaudeTab.why(error)}")
-  }
-}
-
-// None when the message is the first.
-Option<ConversationId> _cutBefore[Conversations, Fail<Refusal>](
-  String folder,
-  ConversationId from,
-  String message
-) {
-  broken = (Unreadable why) -> Broken(Conversations.errorMessage(why))
-  with mapError(broken)
-  said = Conversations.messages(folder, from).orRaise()
-  at =
-    said.findIndex((one) -> one.uuid == message && _isOwners(one)).orFail(Asking.beforeCompaction)
-  said
-    .get(at - 1)
-    .map((last) -> {
-      title = Conversations.find(folder, from).orRaise().map((one) -> one.title)
-      Conversations.fork(folder, from, last.uuid, title).orRaise()
-    })
-}
-
-Bool _isOwners(Kept kept) {
-  match kept.message {
-    Message.FromUser(_) -> True,
-    Message.FromClaude(_) -> False
   }
 }
 
@@ -200,6 +140,7 @@ Option<a> _probe[Deciding, Outside](
         folder = desk.given.home,
         environment = desk.given.environment,
         resume = None,
+        until = None,
         mode = None,
         model = None,
         effort = None,
@@ -222,11 +163,4 @@ Option<a> _probe[Deciding, Outside](
     },
     else -> None
   }
-}
-
-Option<String> _folderOf[State<Desk>](TabId id) {
-  workspace = Desk.workspace()
-  tab = workspace.tab(id)
-  project = workspace.projectOf(id)
-  project.flatMap((known) -> tab.map((one) -> one.folder.getOr(known.folder)))
 }

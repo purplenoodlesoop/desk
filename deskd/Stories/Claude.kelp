@@ -32,6 +32,8 @@ type _Session(
   String home,
   /// Where its conversation is kept.
   String file,
+  /// The conversation that it goes on from, and the message at which that one ends for it.
+  Option<(String file, Option<String> until)> origin,
   /// Says for the one who tells the story that it runs.
   String sign,
   Turns turns
@@ -80,12 +82,22 @@ String _signIn = """
 _lives[Go, Async, Clock, Random](Turns turns, Array<String> arguments) {
   home = Process.variable("HOME").getOr("")
   folder = Process.variable("PWD").getOr("/")
-  id = _given(arguments, "--resume").getOr(_given(arguments, "--session-id").getOr(Ids.uuid()))
+  resumed = _given(arguments, "--resume")
+  isFork = arguments.contains("--fork-session")
+  id = if isFork { Ids.uuid() } else { resumed.getOr(Ids.uuid()) }
   kept = "${home}/.claude/projects/${Files.projectName(folder)}"
   session = _Session(
     id,
     home,
     file = "${kept}/${id}.jsonl",
+    origin = if isFork {
+      Some((
+        file = "${kept}/${resumed.getOr("")}.jsonl",
+        until = _given(arguments, "--resume-session-at")
+      ))
+    } else {
+      None
+    },
     sign = "${home}/running/${id}.${Ids.uuid()}",
     turns
   )
@@ -113,6 +125,24 @@ _lives[Go, Async, Clock, Random](Turns turns, Array<String> arguments) {
       session._leaves(0)
     })
   ))
+}
+
+// The first message makes the conversation of its own, with all of the other one up to its end.
+_forks[_Living](_Session session) {
+  if State.get().lastKept == None {
+    session.origin.forEach((origin) -> {
+      lines = _sure(() -> File.read(origin.file)).lines().filter((line) -> !line.isEmpty())
+      last = lines.findIndex((line) -> Fields.text(Turns.json(line), "uuid") == origin.until)
+      own = lines
+        .slice(0, last.getOr(-1) + 1)
+        .map((line) -> {
+          row = Map.fromArray(_fields(Turns.json(line)))
+          Json.encode(row.insert("sessionId", JsonString(session.id)))
+        })
+      _sure(() -> File.write(session.file, String.join(own, "\n") ++ "\n"))
+      State.update((now) -> _Now(...now, lastKept = origin.until))
+    })
+  }
 }
 
 String _usual = "claude-opus-5-6"
@@ -357,6 +387,7 @@ _plays[_Living](_Session session, Json line) {
     else -> ""
   }
   message = Fields.object([("role", JsonString("user")), ("content", content)])
+  session._forks()
   session._keeps("user", Fields.text(line, "uuid").getOr(Ids.uuid()), [("message", message)])
   State.update((now) -> _Now(...now, isInterrupted = False))
   session._begins()

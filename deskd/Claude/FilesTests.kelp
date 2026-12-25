@@ -75,7 +75,7 @@ aConversationIsReadAndFound[Test, Go, Async]() {
       "user ${[Text("More")]}",
       "claude ${[Text("Done")]}"
     ],
-    _texts(Conversations.messages(project, _id))
+    _texts(Conversations.messages(project, _id, None))
   )
   Test.assertEqual(
     Ok(Some("Hello")),
@@ -83,42 +83,29 @@ aConversationIsReadAndFound[Test, Go, Async]() {
   )
   other = ConversationId("00000000-0000-4000-8000-000000000002")
   Test.assertEqual(Ok(None), Conversations.find(project, other))
-  Test.assertEqual(Ok([]), Conversations.messages(project, other))
+  Test.assertEqual(Ok([]), Conversations.messages(project, other, None))
   // A name that is no name of a conversation is not looked for.
   Test.assertEqual(Ok(None), Conversations.find(project, ConversationId("../x")))
   Test.assertEqual(Ok([]), Conversations.list("/no/such"))
 }
 
-goingBackLeavesTheOriginalAsItIs[Test, Go, Async]() {
+aConversationIsReadUpToAMessage[Test, Go, Async]() {
   with (home, project) = _trying([])
-  path = _keep(home, project, _said)
-  match Conversations.fork(project, _id, "b", Some("Hello")) {
-    Err(why) -> unreachable("${why}"),
-    Ok(copy) -> {
-      Test.assert(copy != _id)
-      Test.assertEqual(
-        ["user ${[Text("Hello")]}", "claude ${[Text("Hi")]}"],
-        _texts(Conversations.messages(project, copy))
-      )
-      ConversationId(name) = copy
-      made = "${home}/projects/${Files.projectName(project)}/${name}.jsonl"
-      Test.assertEqual(Unix.private, Unix.mode(made))
-      Test.assertEqual(
-        Ok(Some("Hello")),
-        Conversations.find(project, copy).map((found) -> found.map((one) -> one.title))
-      )
-    }
-  }
-  Test.assertEqual(_said, File.read(path))
-  Test.assertEqual(Err(NoMessage(uuid = "x")), Conversations.fork(project, _id, "x", None))
-  none = ConversationId("00000000-0000-4000-8000-000000000002")
-  Test.assertEqual(Err(NoConversation(id = none)), Conversations.fork(project, none, "b", None))
+  _ = _keep(home, project, _said)
+  Test.assertEqual(
+    ["user ${[Text("Hello")]}", "claude ${[Text("Hi")]}"],
+    _texts(Conversations.messages(project, _id, Some("b")))
+  )
+  Test.assertEqual(
+    Err(NoMessage(uuid = "x")),
+    Conversations.messages(project, _id, Some("x")).map((_) -> ())
+  )
 }
 
 aConversationOfAnotherWorktreeIsFoundToo[Test, Go, Async]() {
   with (home, project) = _trying(["/elsewhere/tree"])
   _ = _keep(home, "/elsewhere/tree", _said)
-  Test.assertEqual(4, _texts(Conversations.messages(project, _id)).length())
+  Test.assertEqual(4, _texts(Conversations.messages(project, _id, None)).length())
   Test.assertEqual(
     Ok(["Hello"]),
     Conversations.list(project).map((all) -> all.map((one) -> one.title))
@@ -154,7 +141,7 @@ aRowThatIsCutWithinACharacterSpoilsNoOther[Test, Go, Async]() {
   cut = Bytes.fromString("{\"type\":\"user\",\"uuid\":\"x\",\"message\":\"é")
   half = cut.slice(0, cut.length() - 1) ++ Bytes.fromString("\n")
   File.writeBytes(path, half ++ Bytes.fromString(_said))
-  Test.assertEqual(4, _texts(Conversations.messages(project, _id)).length())
+  Test.assertEqual(4, _texts(Conversations.messages(project, _id, None)).length())
 }
 
 aLargeFileIsReadToItsEnd[Test, Go, Async]() {
@@ -168,9 +155,9 @@ aLargeFileIsReadToItsEnd[Test, Go, Async]() {
     project,
     closed ++ compaction ++ _said.replace("\"parentUuid\":null", "\"parentUuid\":\"p\"")
   )
-  Test.assertEqual(4, _texts(Conversations.messages(project, _id)).length())
+  Test.assertEqual(4, _texts(Conversations.messages(project, _id, None)).length())
   _ = _keep(home, project, closed ++ _said.replace("\"parentUuid\":null", "\"parentUuid\":\"old\""))
-  Test.assertEqual(5, _texts(Conversations.messages(project, _id)).length())
+  Test.assertEqual(5, _texts(Conversations.messages(project, _id, None)).length())
 }
 
 whatASubagentSaidIsInAFileOfItsOwn[Test, Go, Async]() {
@@ -200,5 +187,5 @@ whatASubagentSaidIsInAFileOfItsOwn[Test, Go, Async]() {
       }
     ))
   )
-  Test.assertEqual(4, _texts(Conversations.messages(project, _id)).length())
+  Test.assertEqual(4, _texts(Conversations.messages(project, _id, None)).length())
 }

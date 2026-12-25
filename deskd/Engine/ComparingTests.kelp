@@ -18,12 +18,24 @@ type Tomorrow(
   Result<Border.ClaudeError, Opened> resumed,
   /// What of a turn it says, in place of what is said now.
   Array<Said> fn(Said) says,
-  Array<Kept> fn(Array<Kept>) keeps
+  Array<Kept> fn(Array<Kept>) keeps,
+  /// The title that the new conversation has.
+  String fn(String) titled,
+  /// The new conversation is the old one.
+  Bool isInPlace,
+  /// What it says to a message that is not there.
+  Result<Border.ClaudeError, Opened> astray
 )
 
 type _Now(
   Chan<(Session, Heard)> heard,
+  /// The conversation that is written for the check, and what goes on from its middle.
+  Option<ConversationId> old,
+  String title,
   Array<Kept> kept,
+  Array<Kept> new,
+  /// It wrote into the old one.
+  Bool isSpoilt,
   Array<Session> open,
   Array<Border.Answer> answers,
   Int said
@@ -40,7 +52,10 @@ Tomorrow _today = Tomorrow(
   opened = Ok(_opened),
   resumed = Ok(_opened),
   says = (said) -> [said],
-  keeps = (kept) -> kept
+  keeps = (kept) -> kept,
+  titled = (title) -> title,
+  isInPlace = False,
+  astray = Err(Border.Gone(why = "No message found with message.uuid of: x"))
 )
 
 Reply _reply = Reply(
@@ -82,7 +97,17 @@ a _patient[Async, r](a fn[Clock, Async, r]() action) {
 // How the check of it ends, and what was done with it.
 (Outcome, _Now) _checked[Async](Tomorrow tomorrow) {
   heard = Chan.make(100)
-  now = _Now(heard, kept = [], open = [], answers = [], said = 0)
+  now = _Now(
+    heard,
+    old = None,
+    title = "",
+    kept = [],
+    new = [],
+    isSpoilt = False,
+    open = [],
+    answers = [],
+    said = 0
+  )
   runState(now, () -> _patient(() -> Random.runSeeded(1, () -> _playing(tomorrow, () ->
     Comparing.run(Place(program = "/claude", folder = "/check", environment = Empty.empty(), heard))
   ))))
@@ -92,7 +117,12 @@ a _playing[State<_Now>, Async, r](Tomorrow tomorrow, a fn[Claude, Conversations,
   match action() {
     Claude.open(session, opening) -> {
       State.update((now) -> _Now(...now, open = now.open ++ [session]))
-      if opening.resume == None { tomorrow.opened } else { tomorrow.resumed }
+      kept = State.get().kept
+      match opening.until {
+        None -> tomorrow.resumed,
+        Some(uuid) ->
+          if kept.any((one) -> one.uuid == uuid) { tomorrow.opened } else { tomorrow.astray }
+      }
     },
     Claude.say(session, saying) -> {
       _says(tomorrow, session, saying)
@@ -116,32 +146,46 @@ a _playing[State<_Now>, Async, r](Tomorrow tomorrow, a fn[Claude, Conversations,
     Claude.stopTask(_, _) -> Ok(()),
     Claude.limits(_) -> Ok(None),
     Claude.done(_, _) -> (),
-    Conversations.messages(_, _) -> {
-      _Now now = State.get()
-      Ok(tomorrow.keeps(now.kept))
+    Conversations.create(_, id, title, said) -> {
+      kept = said.map((words) -> _kept(words.uuid, words.by, words.text))
+      State.update((now) -> _Now(...now, old = Some(id), title, kept))
+      Ok(())
     },
-    Conversations.find(_, id) -> Ok(Some(Listed(id, title = "pong", changedAt = _start))),
+    Conversations.messages(_, id, _) -> {
+      _Now now = State.get()
+      Ok(if now.old == Some(id) && !now.isSpoilt { now.kept } else { tomorrow.keeps(now.new) })
+    },
+    Conversations.find(_, id) -> {
+      _Now now = State.get()
+      Ok(Some(Listed(id, title = tomorrow.titled(now.title), changedAt = _start)))
+    },
     Conversations.list(_) -> Ok([]),
-    Conversations.below(_, _, _) -> Ok([]),
-    Conversations.fork(_, id, _, _) -> Ok(id)
+    Conversations.below(_, _, _) -> Ok([])
   }
 }
 
+Kept _kept(String uuid, Conversations.Speaker by, String text) {
+  blocks = [Message.Text(text)]
+  message = match by {
+    Conversations.Owner -> Message.FromUser(
+      Prompt(uuid = Some(uuid), parent = None, blocks, outcome = None, voice = Message.owner)
+    ),
+    Conversations.Claude -> Message.FromClaude(Reply(..._reply, uuid, blocks))
+  }
+  Kept(uuid, at = None, message)
+}
+
 _says[State<_Now>, Async](Tomorrow tomorrow, Session session, Saying saying) {
-  prompt = Prompt(
-    uuid = Some(saying.uuid),
-    parent = None,
-    blocks = [Message.Text(saying.text)],
-    outcome = None,
-    voice = Message.owner
-  )
   State.update((now) -> _Now(
     ...now,
     said = now.said + 1,
-    kept = [
-      Kept(uuid = saying.uuid, at = None, message = Message.FromUser(prompt)),
-      Kept(uuid = "r", at = None, message = Message.FromClaude(_reply))
-    ]
+    isSpoilt = tomorrow.isInPlace,
+    new =
+      now.kept.slice(0, 2) ++
+      [
+        _kept(saying.uuid, Conversations.Owner, saying.text),
+        _kept("r", Conversations.Claude, "pong")
+      ]
   ))
   _Now now = State.get()
   _turn
@@ -329,4 +373,23 @@ aConversationThatCannotGoOnIsNamed[Test, Async]() {
   (outcome, now) = _checked(Tomorrow(..._today, resumed = Err(Border.Gone(why = "no such id"))))
   Test.assertEqual(_differs("A conversation cannot be taken up again: no such id"), outcome)
   Test.assertEqual([], now.open)
+}
+
+goingBackLeavesTheOldConversationAndItsTitle[Test, Async]() {
+  (spoilt, _) = _checked(Tomorrow(..._today, isInPlace = True))
+  Test.assertEqual(
+    _differs("Going back to an earlier message changes the old conversation."),
+    spoilt
+  )
+  (untitled, _) = _checked(Tomorrow(..._today, titled = (_) -> "one"))
+  Test.assertEqual(
+    _differs("A title is lost when one goes back to an earlier message: it is one now."),
+    untitled
+  )
+}
+
+goingBackToWhereNothingIsIsRefused[Test, Async]() {
+  (taken, now) = _checked(Tomorrow(..._today, astray = Ok(_opened)))
+  Test.assertEqual(_differs("Going back to a message that is not there is not refused."), taken)
+  Test.assertEqual((1, []), (now.said, now.open))
 }
