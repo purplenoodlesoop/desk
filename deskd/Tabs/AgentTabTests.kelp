@@ -221,7 +221,10 @@ whatItDoesNotAllowIsRefusedWithItsReason[Test]() {
   again = world.sends("yes, do it")
   Test.assertEqual(TurnStateWaitingForYou, again.state().turn)
   Test.assertEqual([[], ["rm -rf build"]], again.judged.map((action) -> action.refused))
-  Test.assertEqual([Invalid("Fake tabs ask, or run on auto")], again.asks(SetMode("plan")).refusals)
+  Test.assertEqual(
+    [Invalid("Fake tabs can only ask first, or run on auto")],
+    again.asks(SetMode("plan")).refusals
+  )
 }
 
 theThirdRefusalInARowComesToTheOwner[Test]() {
@@ -293,7 +296,7 @@ whatAGuardAsksIsForAPerson[Test]() {
 
 anAgentWithoutAJudgeAlwaysAsks[Test]() {
   world = _world(Worlds.spec, _plain, []).asks(SetMode("auto"))
-  Test.assertEqual([Invalid("Fake tabs have no permission modes")], world.refusals)
+  Test.assertEqual([Invalid("Fake tabs can't change their permission mode")], world.refusals)
   Test.assertEqual("", world.state().permissionMode)
 }
 
@@ -402,7 +405,7 @@ theEffortHoldsThroughOtherModels[Test]() {
   auto = small.asks(SetModel("auto"))
   Test.assertEqual("", auto.state().effort)
   Test.assertEqual(
-    [Invalid("Fake tabs have no effort setting for this model")],
+    [Invalid("Fake tabs can't change the effort of this model")],
     auto.asks(SetEffort("high")).refusals
   )
   big = auto.asks(SetModel("big")).sends("two")
@@ -488,9 +491,9 @@ whatOnlyClaudeHasIsRefused[Test]() {
   world = _kiro().asks(GoBack("x")).asks(ReconnectServer("x")).asks(ReadRunOutput("x"))
   Test.assertEqual(
     [
-      Invalid("Fake tabs have no a way back"),
-      Invalid("Fake tabs have no MCP servers"),
-      Invalid("Fake tabs have no runs")
+      Invalid("Fake tabs can't go back to an earlier message"),
+      Invalid("Fake tabs can't manage MCP servers"),
+      Invalid("Fake tabs can't show what a command has printed")
     ],
     world.refusals
   )
@@ -580,7 +583,10 @@ aCommandThatRunsOnIsListedAndCanBeEnded[Test]() {
     world.state().runs.map((run) -> (run.id, run.command))
   )
   Test.assertEqual([21, 20], world.asks(StopRun("proc:20")).ended)
-  Test.assertEqual([Invalid("Fake tabs have no runs")], world.asks(StopRun("proc:9")).refusals)
+  Test.assertEqual(
+    [Invalid("That command is not running in this tab")],
+    world.asks(StopRun("proc:9")).refusals
+  )
   // One that is started again would end it, so it waits.
   waits = _reasoned(world).asks(SetEffort("max"))
   Test.assertEqual((1, "max"), (waits.starts.length(), waits.state().effort))

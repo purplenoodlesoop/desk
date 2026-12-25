@@ -184,9 +184,8 @@ Change _block(
       )
       used.put(toolUseId, parent, ContentToolCall(toolCall), [], at)
     },
-    ToolResult(...) | Image(...) -> ([], next),
-    // It has no place of its own.
-    OtherBlock(...) -> ([], transcript)
+    // Not shown, but it counts: a text that is being written is named by its place among all blocks.
+    ToolResult(...) | Image(...) | OtherBlock(...) -> ([], next)
   }
 }
 

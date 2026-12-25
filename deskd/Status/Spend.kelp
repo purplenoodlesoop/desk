@@ -36,9 +36,10 @@ Spends record(Spends spends, TabId tab, Float total, Bool isResumed, String week
     None -> if isResumed { 0.0 } else { total },
     Some(seen) -> if total >= seen { total - seen } else { total }
   }
-  put = (Spends all, Owner owner, Option<Float> seen) ->
-    all.insert(owner, Spend(week, spent = _in(all, week, owner) + added, seen))
-  put(put(spends, Of(tab), Some(total)), OfAll, None)
+  own = _in(spends, week, Of(tab)) + added
+  spends
+    .insert(Of(tab), Spend(week, spent = own, seen = Some(total)))
+    .insert(OfAll, Spend(week, spent = _inAll(spends, week) + added, seen = None))
 }
 
 /// The week that was counted last, for a deskd that has just started and knows of none yet.
@@ -48,8 +49,24 @@ Option<String> lastWeek(Spends spends) {
 
 Float _in(Spends spends, String week, Owner owner) {
   match spends.get(owner) {
-    Some(spend) if spend.week == week -> spend.spent,
+    Some(spend) if _isOne(spend.week, week) -> spend.spent,
     else -> 0.0
+  }
+}
+
+// Not less than what the tabs have used, as a deskd that took each report of a reset for a new week kept
+// it.
+Float _inAll(Spends spends, String week) {
+  tabs = spends.keys().filter((owner) -> owner != OfAll).map((owner) -> _in(spends, week, owner))
+  _in(spends, week, OfAll).max(tabs.sum())
+}
+
+// Whether both are names of one week. Reports of one reset differ by seconds. One that has moved by half
+// an hour or more is another.
+Bool _isOne(String week, String other) {
+  match (Time.parse(week), Time.parse(other)) {
+    (Some(one), Some(next)) -> one.max(next) < one.min(next).add(Time.minutes(30)),
+    else -> week == other
   }
 }
 
@@ -58,7 +75,7 @@ Float share(Spends spends, TabId tab, Option<String> week, Float used) {
   match week {
     None -> 0.0,
     Some(name) -> {
-      all = _in(spends, name, OfAll)
+      all = _inAll(spends, name)
       if all <= 0.0 { 0.0 } else { used * _in(spends, name, Of(tab)) / all }
     }
   }

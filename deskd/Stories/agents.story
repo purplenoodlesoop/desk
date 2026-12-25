@@ -41,15 +41,15 @@ Claude/ListModels {"tabId":"$turn"}
   = {"models":[{"value":"abliteration/abliterated-model","displayName":"abliteration/abliterated-model"},{"value":"other/model","displayName":"Other / Model"}]}
 Claude/SetModel {"tabId":"$turn","model":"other/model"}
 Claude/SetEffort {"tabId":"$turn","effort":"high"}
-  ! invalid_argument: Agent turn tabs have no effort setting for this model
+  ! invalid_argument: Agent turn tabs can't change the effort of this model
 Claude/Rewind {"tabId":"$turn","itemId":"none"}
-  ! invalid_argument: Agent turn tabs have no a way back
+  ! invalid_argument: Agent turn tabs can't go back to an earlier message
 Claude/ReconnectMcp {"tabId":"$turn","name":"x"}
-  ! invalid_argument: Agent turn tabs have no MCP servers
+  ! invalid_argument: Agent turn tabs can't manage MCP servers
 Claude/ReadRunOutput {"tabId":"$turn","runId":"x"}
-  ! invalid_argument: Agent turn tabs have no runs
+  ! invalid_argument: Agent turn tabs can't show what a command has printed
 Claude/StopRun {"tabId":"$turn","runId":"x"}
-  ! invalid_argument: Agent turn tabs have no runs
+  ! invalid_argument: That command is not running in this tab
 Tabs/Open permission=tabId {"projectId":"$project","newAgent":{"agentId":"permission"},"placement":{"alone":{}}}
   = {"tabId":"$permission"}
   $permission = {"tabId":"$permission","turn":"TURN_STATE_IDLE","permissionMode":"default","draft":{}}
@@ -112,7 +112,7 @@ Claude/Send until=permission:idle {"tabId":"$permission","text":"clean up again"
   $permission item id 8:13:judged = {"id":"id 8:13:judged","at":"<time>","permission":{"requestId":"id 8:13:judged","toolName":"Haiku: deletes files","summary":"rm -rf build","answered":true}}
   $permission item id 8 line 5 = {"id":"id 8 line 5","at":"<time>","assistantText":"chose no {\"kiro\":{\"rejectionReason\":\"It was not the user who refused this but Haiku, the automatic safety check: deletes files. Do not try to get round the check. Take a safer way if there is one, or go on without this. If you need it, end your answer with what you want to do and why; once the user agrees in the chat, do it again.\"}}"}
 Claude/SetPermissionMode {"tabId":"$permission","mode":"plan"}
-  ! invalid_argument: Agent permission tabs ask, or run on auto
+  ! invalid_argument: Agent permission tabs can only ask first, or run on auto
 Tabs/Open folder=tabId {"projectId":"$project","newAgent":{"agentId":"folder"},"placement":{"alone":{}},"permissionMode":"auto"}
   = {"tabId":"$folder"}
   $folder = {"tabId":"$folder","turn":"TURN_STATE_IDLE","permissionMode":"auto","draft":{}}
