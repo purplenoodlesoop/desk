@@ -1,0 +1,75 @@
+/// A channel without a bound, for a listener that may be slow: who sends never waits for it.
+
+import Std.Array
+import Std.Chan (Chan)
+import Std.SortedMap (SortedMap)
+import Std.Task
+import Std.Time
+
+/// Whatever goes into the new channel comes out of this one, in its order. When the new one is closed
+/// the other is too, once all has been taken; when the other is closed nothing more is kept.
+Chan<a> before[Async](Chan<a> listener) {
+  entrance = Chan.make(0)
+  Task.start(() ->
+    finally(() -> entrance.close(), () -> _pass(entrance, listener, Empty.empty(), 0))
+  )
+  entrance
+}
+
+type _Step<a> = _Came(a) | _NoMore | _Taken | _Left
+
+_pass[Async](Chan<a> entrance, Chan<a> listener, SortedMap<Int, a> waiting, Int last) {
+  coming = entrance.onReceive((next) -> match next {
+    Some(value) -> _Came(value),
+    None -> _NoMore
+  })
+  going = waiting
+    .first()
+    .fold([], (_, (_, value)) ->
+      [listener.onSend(value, (isThere) -> if isThere { _Taken } else { _Left })]
+    )
+  match Chan.select([coming] ++ going) {
+    _Came(value) -> _pass(entrance, listener, waiting.insert(last + 1, value), last + 1),
+    _Taken -> _pass(entrance, listener, _rest(waiting), last),
+    _Left -> (),
+    _NoMore -> {
+      _ = waiting.values().all((value) -> listener.offer(value))
+      listener.close()
+    }
+  }
+}
+
+SortedMap<Int, a> _rest(SortedMap<Int, a> waiting) {
+  match waiting.first() {
+    Some((number, _)) -> waiting.remove(number),
+    None -> waiting
+  }
+}
+
+whoTakesNothingHoldsNobodyUp[Test, Async]() {
+  listener = Chan.make(1)
+  Task.scope(() -> {
+    entrance = before(listener)
+    sent = Task.timeout(Time.seconds(10), () ->
+      Array.range(0, 5000).all((number) -> entrance.offer(number))
+    )
+    Test.assertEqual(Some(True), sent)
+    entrance.close()
+    (_, taken) =
+      runState([], () -> listener.forEach((number) -> State.update((all) -> all ++ [number])))
+    Test.assertEqual(Array.range(0, 5000), taken)
+  })
+}
+
+whoHasLeftIsSentNothing[Test, Async]() {
+  listener = Chan.make(0)
+  Task.scope(() -> {
+    entrance = before(listener)
+    listener.close()
+    Test.assert(Task.timeout(Time.seconds(10), () -> _untilRefused(entrance)) != None)
+  })
+}
+
+_untilRefused[Async](Chan<Int> entrance) {
+  if entrance.offer(1) { _untilRefused(entrance) }
+}
