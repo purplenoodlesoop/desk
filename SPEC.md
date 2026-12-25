@@ -961,7 +961,7 @@ links to other machines the same way.
   splits; back returns to the tree.
 - **Apple's emoji.** The phone draws emoji as the Mac does, from the Mac's
   own Apple Color Emoji, which never ships in the app: a Mac's deskd makes a
-  copy of the system font (one face, its 96 px bitmaps, a tenth of the file)
+  copy of the system font (one face, its 96 px bitmaps, a fifth of the file)
   on the first ask and serves it at `/emoji/apple.ttf` on its HTTP/1.1 port to
   its peers alone. The phone fetches it once from the first machine that
   serves it, in the background and carrying on a cut download, keeps it in

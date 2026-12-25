@@ -1,0 +1,199 @@
+/// A copy of the Mac's font of emoji that a phone can fetch: the first font of the collection, and of
+/// its pictures those of one size alone, a fifth of the file. All else is as Apple made it.
+///
+/// A font is a list of tables, each with its name, its checksum, its place and its length, and then the
+/// tables. The pictures are in the table `sbix`, behind a list of their sizes. A number begins with its
+/// largest byte.
+
+import Std.Array
+import Std.Bits (Bits)
+import Std.Bytes (Bytes)
+import Std.File (FileError)
+import Std.Int
+import Std.Map (Map)
+import Std.String
+import Std.UInt8
+
+type _Table(Bytes name, Int checksum, Bytes content)
+
+/// The copy with the pictures of so many pixels, None when the file has none. Of the file only what the
+/// copy takes is read.
+Option<Bytes> copy[Go, Async, Fail<FileError>](String path, Int pixels) {
+  read = (Int start, Int length) -> File.readPart(path, start, length)
+  start = _number(read(12, 4))
+  beginning = read(start, 12)
+  tables = Array.range(0, _number(beginning.slice(4, 6))).map((index) -> {
+    entry = read(start + 12 + 16 * index, 16)
+    (name, place, length) =
+      (entry.slice(0, 4), _number(entry.slice(8, 12)), _number(entry.slice(12, 16)))
+    content = if name == _sbix {
+      _ofOneSize((from, count) -> read(place + from, count), length, pixels)
+    } else {
+      Some(read(place, length))
+    }
+    content.map((bytes) ->
+      _Table(name, checksum = _sum(_unchecked(name, bytes), 0, 0), content = bytes)
+    )
+  })
+  hasPictures = tables.any((table) -> table.any((one) -> one.name == _sbix))
+  if read(0, 4) == Bytes.fromString("ttcf") && hasPictures {
+    tables.traverse((table) -> table).map((all) -> _font(beginning, all))
+  } else {
+    None
+  }
+}
+
+Bytes _sbix = Bytes.fromString("sbix")
+
+Bytes _head = Bytes.fromString("head")
+
+// The table of the pictures with one size of them. `read` counts from the beginning of the table.
+Option<Bytes> _ofOneSize[r](Bytes fn[r](Int, Int) read, Int length, Int pixels) {
+  places = Array.range(0, _number(read(4, 4))).map((index) -> _number(read(8 + 4 * index, 4)))
+  places
+    .zip(places.slice(1, places.length()) ++ [length])
+    .find(((place, _)) -> _number(read(place, 2)) == pixels)
+    .map(((place, end)) -> read(0, 4) ++ _bytes(1) ++ _bytes(12) ++ read(place, end - place))
+  // A list of one size, which follows it.
+}
+
+// The tables behind a list of them, which stays in its order. The largest is the last, so that it is
+// moved once.
+Bytes _font(Bytes beginning, Array<_Table> tables) {
+  sorted = tables.sort((table) -> table.content.length())
+  first = 12 + 16 * tables.length()
+  (_, places) = sorted.fold((first, _nowhere), ((place, before), table) ->
+    (place + _padded(table.content).length(), before.insert(table.name, place))
+  )
+  list = tables.fold(beginning, (before, table) ->
+    before ++
+    table.name ++
+    _bytes(table.checksum) ++
+    _bytes(places.get(table.name).getOr(0)) ++
+    _bytes(table.content.length())
+  )
+  // The checksum of all, which stands in the table `head`, makes the sum of the file this number.
+  sum = tables.fold(_sum(list, 0, 0), (before, table) -> before + table.checksum)
+  whole = _bytes(0xB1B0AFBA - sum)
+  sorted.fold(list, (before, table) -> {
+    content = table.content
+    before ++
+      _padded(if table.name == _head {
+        content.slice(0, 8) ++ whole ++ content.slice(12, content.length())
+      } else {
+        content
+      })
+  })
+}
+
+Map<Bytes, Int> _nowhere = Empty.empty()
+
+// Each table begins at a multiple of four.
+Bytes _padded(Bytes content) {
+  content ++ _bytes(0).slice(0, (4 - content.length() % 4) % 4)
+}
+
+// The checksum of all does not count in the one of its table.
+Bytes _unchecked(Bytes name, Bytes content) {
+  if name == _head {
+    content.slice(0, 8) ++ _bytes(0) ++ content.slice(12, content.length())
+  } else {
+    content
+  }
+}
+
+// The checksum: all numbers of four bytes, added in 32 bits.
+Int _sum(Bytes bytes, Int start, Int before) {
+  if start >= bytes.length() {
+    before % 0x100000000
+  } else {
+    at = (Int index) -> bytes.get(start + index).fold(0, (_, byte) -> Int.fromUInt8(byte))
+    number = ((at(0) * 256 + at(1)) * 256 + at(2)) * 256 + at(3)
+    _sum(bytes, start + 4, before + number)
+  }
+}
+
+Int _number(Bytes bytes) {
+  bytes.toArray().fold(0, (before, byte) -> before * 256 + Int.fromUInt8(byte))
+}
+
+// The number in four bytes, without what is above 32 bits.
+Bytes _bytes(Int number) {
+  Bytes.fromArray(
+    [24, 16, 8, 0].map((bits) -> UInt8.fromInt(number.shiftRight(bits).and(0xFF)).getOr(0))
+  )
+}
+
+// Two fonts in one file, and in the first of them pictures of three sizes.
+_collection[Go, Fail<FileError>](String path) {
+  size = (Int pixels, String picture) ->
+    _bytes(pixels * 65_536 + 72) ++ _bytes(8) ++ Bytes.fromString(picture)
+  sizes = [size(20, "small..."), size(96, "right"), size(160, "large")]
+  sbix =
+    _bytes(65_537) ++
+    _bytes(3) ++
+    _bytes(20) ++
+    _bytes(36) ++
+    _bytes(49) ++
+    sizes.fold(Empty.empty(), (before, one) -> before ++ one)
+  head = _bytes(0x10000) ++ _bytes(7) ++ _bytes(99) ++ _bytes(0x5F0F3CF5)
+  name = Bytes.fromString("Emoji")
+  entry = (String of, Int place, Bytes content) ->
+    Bytes.fromString(of) ++ _bytes(0) ++ _bytes(place) ++ _bytes(content.length())
+  beginning = _bytes(0x10000) ++ _bytes(3 * 65_536) ++ _bytes(0)
+  // Behind the names of the two fonts comes the list of the first.
+  at = 20 + 12 + 48
+  list = entry("head", at, head) ++ entry("name", at + 16, name) ++ entry("sbix", at + 24, sbix)
+  File.writeBytes(
+    path,
+    Bytes.fromString("ttcf") ++
+      _bytes(0x20000) ++
+      _bytes(2) ++
+      _bytes(20) ++
+      _bytes(0) ++
+      beginning ++
+      list ++
+      head ++
+      _padded(name) ++
+      sbix
+  )
+}
+
+// The tables of a font, by their names.
+Map<String, Bytes> _tablesOf(Bytes font) {
+  Map.fromArray(Array.range(0, _number(font.slice(4, 6))).map((index) -> {
+    entry = font.slice(12 + 16 * index, 28 + 16 * index)
+    place = _number(entry.slice(8, 12))
+    content = font.slice(place, place + _number(entry.slice(12, 16)))
+    (String.fromBytes(entry.slice(0, 4)).getOr(""), content)
+  }))
+}
+
+theCopyHasTheFirstFontWithOneSizeOfItsPictures[Test, Go, Async]() {
+  Result<FileError, ()> tried = try(() -> {
+    with folder = File.temporary()
+    path = "${folder}/font.ttc"
+    _collection(path)
+    font = copy(path, 96).getOr(Empty.empty())
+    tables = _tablesOf(font)
+    Test.assertEqual(["head", "name", "sbix"], tables.keys())
+    Test.assertEqual(Some(Bytes.fromString("Emoji")), tables.get("name"))
+    Test.assertEqual(
+      Some(
+        _bytes(65_537) ++
+          _bytes(1) ++
+          _bytes(12) ++
+          _bytes(96 * 65_536 + 72) ++
+          _bytes(8) ++
+          Bytes.fromString("right")
+      ),
+      tables.get("sbix")
+    )
+    // Whoever checks the file adds all of it up.
+    Test.assertEqual(0xB1B0AFBA, _sum(font, 0, 0))
+    Test.assertEqual(None, copy(path, 64))
+    File.write(path, "no font at all")
+    Test.assertEqual(None, copy(path, 96))
+  })
+  Test.assertEqual(Ok(()), tried)
+}

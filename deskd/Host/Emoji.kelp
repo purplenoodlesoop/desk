@@ -1,10 +1,8 @@
 /// This Mac's own emoji for the owner's phone, so that desk draws the same ones there. The font never
 /// ships in an app: each Mac makes a copy of its own, once, with one face and one size of its pictures.
 
-import Host.Programs (Run)
-import Host.Login
+import Host.EmojiFont
 import Journal (Journal)
-import Lib.Command (Commands)
 import Lib.Http (Header, MediaType, Response, Status)
 import Lib.Http.Server as Web (Route)
 import Std.Bytes (Bytes)
@@ -18,8 +16,6 @@ import Std.Time (Clock)
 type Emoji(
   /// The font of the system. It is there on a Mac alone.
   String font,
-  /// Makes the copy, `<tool> <font> <copy>`.
-  Option<String> tool,
   String copy,
   /// Whoever has the one thing in it makes the copy, and the others find it.
   Chan<()> turn
@@ -27,21 +23,16 @@ type Emoji(
 
 String systemFont = "/System/Library/Fonts/Apple Color Emoji.ttc"
 
-Emoji new[Async](Option<String> tool, String copy) {
+Emoji new[Async](String copy) {
   turn = Chan.make(1)
   turn.send(())
-  Emoji(font = systemFont, tool, copy, turn)
+  Emoji(font = systemFont, copy, turn)
 }
 
 // The path of the copy, None when this machine has none.
-Option<String> _copy[Go, Async, Commands, Journal](Emoji emoji) {
+Option<String> _copy[Go, Async, Journal](Emoji emoji) {
   with _ = using(() -> { _ = emoji.turn.receive() }, (_) -> emoji.turn.send(()))
-  (isMade, isMac) = (_isFile(emoji.copy), _isFile(emoji.font))
-  match emoji.tool {
-    Some(_) if isMade -> Some(emoji.copy),
-    Some(tool) if isMac -> _made(emoji, tool),
-    else -> None
-  }
+  if _isFile(emoji.copy) || _isFile(emoji.font) && _isMade(emoji) { Some(emoji.copy) } else { None }
 }
 
 Bool _isFile[Go](String path) {
@@ -49,37 +40,25 @@ Bool _isFile[Go](String path) {
   info.toOption().flatMap((found) -> found).any((found) -> !found.isFolder && found.size > 0)
 }
 
-Option<String> _made[Go, Async, Commands, Journal](Emoji emoji, String tool) {
-  part = "${emoji.copy}.part"
+Bool _isMade[Go, Async, Journal](Emoji emoji) {
   made = try(() -> {
     parts = emoji.copy.split("/")
     File.createFolder(String.join(parts.slice(0, parts.length() - 1), "/"))
-    ran = Programs.run(Run(
-      ...Programs.usual,
-      program = tool,
-      arguments = [emoji.font, part],
-      environment = Login.own(),
-      patience = Time.minutes(5)
-    ))
-    if ran.failure == None { File.writePrivate(emoji.copy, File.readBytes(part)) }
-    ran.failure
+    font = EmojiFont.copy(emoji.font, _pixels)
+    // Under another name first, so that nobody finds a part of it.
+    font.forEach((bytes) -> File.writePrivate(emoji.copy, bytes))
+    font != None
   })
-  _ = try(() -> File.remove(part))
-  failure = match made {
-    Ok(failure) -> failure,
-    Err(error) -> Some(File.errorMessage(error))
+  match made {
+    Ok(True) -> Journal.write("emoji: made ${emoji.copy} from ${emoji.font}"),
+    Ok(False) -> Journal.write("emoji: ${emoji.font} has no pictures of ${_pixels} pixels"),
+    Err(error) -> Journal.write("emoji: could not make the copy: ${File.errorMessage(error)}")
   }
-  match failure {
-    None -> {
-      Journal.write("emoji: made ${emoji.copy} from ${emoji.font}")
-      Some(emoji.copy)
-    },
-    Some(why) -> {
-      Journal.write("emoji: could not make the copy: ${why}")
-      None
-    }
-  }
+  made == Ok(True)
 }
+
+// How high the pictures of the copy are.
+Int _pixels = 96
 
 // Which bytes are asked for
 
@@ -118,7 +97,7 @@ type _Headers(
 _Headers _headers = Http.headers()
 
 /// `/emoji/apple.ttf`, whole or from where a download stopped.
-Route<[Go, Commands, Journal, r]> route(Emoji emoji) {
+Route<[Go, Journal, r]> route(Emoji emoji) {
   Web.at("emoji", [
     Web.at("apple.ttf", [
       // Making the copy takes longer than an answer may.
@@ -127,7 +106,7 @@ Route<[Go, Commands, Journal, r]> route(Emoji emoji) {
   ])
 }
 
-Web.Streamed<r> _served[Go, Async, Commands, Journal](Emoji emoji, Option<String> range) {
+Web.Streamed<r> _served[Go, Async, Journal](Emoji emoji, Option<String> range) {
   found = _copy(emoji).flatMap((path) -> {
     Result<FileError, (Option<File.FileInfo>, Bytes)> read =
       try(() -> (File.info(path), File.readBytes(path)))

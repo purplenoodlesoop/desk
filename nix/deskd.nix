@@ -9,7 +9,7 @@
 }:
 let
   inherit (inputs) kelp;
-  inherit (pkgs.stdenv.hostPlatform) system isDarwin;
+  inherit (pkgs.stdenv.hostPlatform) system;
   tools = kelp.packages.${system};
   inherit (kelp.inputs.nixpkgs.legacyPackages.${system}) protobuf;
 
@@ -48,25 +48,6 @@ let
     done
   '';
 
-  # On a Mac, the phone's Apple emoji: one face of the system font with only
-  # its 96 px bitmaps, a tenth of the file; deskd makes it once and serves it
-  # to its peers (Host/Emoji.kelp). Never shipped in an app.
-  emojiTool =
-    pkgs.writers.writePython3 "desk-emoji"
-      {
-        libraries = [ pkgs.python3Packages.fonttools ];
-      }
-      ''
-        import sys
-        from fontTools.ttLib import TTCollection
-
-        font = TTCollection(sys.argv[1]).fonts[0]
-        strikes = font["sbix"].strikes
-        for size in [s for s in strikes if s != 96]:
-            del strikes[size]
-        font.save(sys.argv[2])
-      '';
-
   # A deskd that runs sees by where lib/deskd leads that another one is
   # installed, and by what is in there which of the held programs that one takes
   # up. It starts the desk-shells beside it.
@@ -74,7 +55,6 @@ let
     marks:
     pkgs.runCommandLocal "deskd"
       {
-        nativeBuildInputs = [ pkgs.makeWrapper ];
         meta = {
           description = "The desk backend: Claude sessions and shells behind one gRPC socket";
           mainProgram = "deskd";
@@ -85,8 +65,6 @@ let
         mkdir -p $out/bin $out/lib/deskd
         touch ${lib.concatMapStringsSep " " (mark: "$out/lib/deskd/${mark}") marks}
         cp ${programs.deskd}/bin/deskd ${programs.desk-shells}/bin/desk-shells $out/bin/
-        chmod u+w $out/bin/*
-        ${lib.optionalString isDarwin "wrapProgram $out/bin/deskd --set DESK_EMOJI_TOOL ${emojiTool}"}
       '';
 
   package = packageWith [
