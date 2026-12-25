@@ -1,7 +1,7 @@
 /// The way from deskd to a desk-shells.
 
 import Desk.V1.Holder as Wire (ListHeldRequest)
-import Lib.Rpc (Address, Calling, RpcError, Status, Unary)
+import Lib.Rpc (Address, BidiStreaming, Calling, RpcError, Status, Unary)
 import Journal (Journal)
 import Lib.Program (Program, Variables)
 import Lib.Protobuf (Message)
@@ -47,12 +47,12 @@ a to[Calling, r](String socket, a fn[Calling, r](Reach) action) {
   action(Reach(connection, turn))
 }
 
-/// No limit in time, and messages of 64 MiB.
-Options options = Options(...Client.usual, deadline = None, message = 64 * 1024 * 1024)
+// No limit in time, and messages of 64 MiB.
+Options _options = Options(...Client.usual, deadline = None, message = 64 * 1024 * 1024)
 
 /// Whether it is there. It has a second to say so.
 Bool isThere[Go, Async](Reach reach) {
-  asked = Options(...options, deadline = Some(Time.seconds(1)))
+  asked = Options(..._options, deadline = Some(Time.seconds(1)))
   Result<RpcError, Wire.ListHeldResponse> answer =
     try(() -> reach.connection.call(Wire.holderListHeld, ListHeldRequest, asked))
   answer.toOption() != None
@@ -78,7 +78,56 @@ _appears[Go, Async](Reach reach) {
   }
 }
 
-/// Asks one that is there, and starts none.
-a ask[Calling, Message<q>, Message<a>](Reach reach, Unary<q, a> method, q request) {
-  reach.connection.call(method, request, options)
+/// Calls the method with the messages that one function sends, and runs the other on each answer. The
+/// call ends by the end of what is sent, and not with its task, so that what was sent last arrives.
+exchange[Calling, Clock, Starter, Message<q>, Message<a>, r](
+  Reach reach,
+  BidiStreaming<q, a> method,
+  fn[Calling, Clock, Starter, r](fn[Calling](q)) sending,
+  fn[Calling, Clock, Starter, r](a) hearing
+) {
+  connection = reach.found()
+  isSaid = Chan.make(0)
+  Task.uncancelled(() -> Task.race(
+    () -> connection.exchange(
+      method,
+      _options,
+      (send) -> {
+        sending(send)
+        isSaid.close()
+      },
+      hearing
+    ),
+    // It is cut when it does not end.
+    () -> {
+      _ = isSaid.receive()
+      Task.sleep(Time.seconds(1))
+    }
+  ))
+}
+
+/// The answer of one that is there. It starts none.
+Option<a> asked[Go, Async, Message<q>, Message<a>](Reach reach, Unary<q, a> method, q request) {
+  if reach.isThere() { reach._ask(method, request).toOption() } else { None }
+}
+
+/// Has it end what is named so, which the journal hears of when it fails.
+end[Go, Async, Journal, Message<q>, Message<a>](
+  Reach reach,
+  String name,
+  Unary<q, a> method,
+  q request
+) {
+  match reach._ask(method, request) {
+    Ok(_) -> (),
+    Err(error) -> Journal.write("${name}: not ended: ${error.message}")
+  }
+}
+
+Result<RpcError, a> _ask[Go, Async, Message<q>, Message<a>](
+  Reach reach,
+  Unary<q, a> method,
+  q request
+) {
+  try(() -> reach.connection.call(method, request, _options))
 }

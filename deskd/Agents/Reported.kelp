@@ -49,68 +49,50 @@ Option<Reported> byChoices(Array<Choice> choices) {
       isPresent = own == [] && value.value == choice.current
       Model(value = value.value, name = value.name, efforts = if isPresent { present } else { own })
     })
-    model = models
-      .find((one) -> one.value == choice.current)
-      .getOr(Model(value = choice.current, name = choice.current, efforts = []))
-    Reported(
-      model,
-      provider = _providerOf(model.value, model.name),
-      models,
-      choice = Some(choice.id),
-      effort
-    )
+    _reported(choice.current, models, Some(choice.id), effort)
   })
 }
 
 // Kiro tells the efforts of each of its models beside the protocol.
 Array<String> _effortsOf(ChoiceValue value) {
-  told = value.meta.flatMap((meta) -> Fields.field(meta, "kiro"))
-  told.map((kiro) -> _texts(kiro, "effortLevels")).getOr([])
+  value.meta
+    .flatMap((meta) -> Fields.field(meta, "kiro"))
+    .flatMap((kiro) -> Fields.maybe(kiro, "effortLevels"))
+    .getOr([])
 }
 
-Array<String> _texts(Json json, String name) {
-  Fields.items(json, name).traverse(Fields.asText).getOr([])
+Reported _reported(
+  String current,
+  Array<Model> models,
+  Option<String> choice,
+  Option<EffortChoice> effort
+) {
+  model = models
+    .find((one) -> one.value == current)
+    .getOr(Model(value = current, name = current, efforts = []))
+  Reported(model, provider = _providerOf(model.value, model.name), models, choice, effort)
 }
 
 /// The older way, as Kiro has it: `models` in the answer to the opening of a session. Such an agent
 /// takes its model when it starts.
 Option<Reported> byModels(Json answer) {
-  models = Fields.field(answer, "models")
-  current = models.flatMap((told) -> Fields.text(told, "currentModelId"))
-  offered = models.map((told) -> Fields.items(told, "availableModels")).getOr([])
-  known = offered.traverse((one) -> match (Fields.text(one, "modelId"), Fields.text(one, "name")) {
-    (Some(value), Some(name)) -> Some(Model(value, name, efforts = [])),
-    else -> None
-  })
-  match (current, known) {
-    (Some(value), Some(all)) -> {
-      model = all.find((one) -> one.value == value).getOr(Model(value, name = value, efforts = []))
-      Some(Reported(
-        model,
-        provider = _providerOf(model.value, model.name),
-        models = all,
-        choice = None,
-        effort = None
-      ))
-    },
-    else -> None
-  }
+  try(() -> {
+    told = Fields.given(answer, "models")
+    models = Fields.items(told, "availableModels").map((one) ->
+      Model(value = Fields.given(one, "modelId"), name = Fields.given(one, "name"), efforts = [])
+    )
+    _reported(Fields.given(told, "currentModelId"), models, None, None)
+  }).toOption()
 }
 
 /// The effort that a session runs at, and those that its model takes, as Kiro tells it in a
 /// notification of its own.
-type Reasoning(String effort, Array<String> efforts)
+type Reasoning(String effort, Array<String> efforts as "effortLevels")
 
 Option<Reasoning> reasoning(Json params) {
-  told = Fields.field(params, "reasoning")
-  effort = told.flatMap((one) -> Fields.text(one, "effort"))
-  levels = told.flatMap((one) -> match Fields.field(one, "effortLevels") {
-    Some(JsonArray(all)) -> all.traverse(Fields.asText),
-    else -> None
-  })
-  match (effort, levels) {
-    (Some(level), Some(efforts)) if level != "" -> Some(Reasoning(effort = level, efforts)),
-    else -> None
+  match Fields.maybe(params, "reasoning") {
+    Some(Reasoning(effort = "", ...)) -> None,
+    else told -> told
   }
 }
 

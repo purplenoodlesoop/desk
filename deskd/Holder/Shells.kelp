@@ -3,6 +3,7 @@
 
 import Border.Tail (Tail)
 import Holder.Endless
+import Holder.Reading
 import Holder.Text (Rest)
 import Lib.Program (ProcessId, Program, Running, Screen, Signal, Size, Unfinished, Variables)
 import Std.Bytes (Bytes)
@@ -31,7 +32,7 @@ type News =
 /// The way to one shell.
 opaque type Held(Chan<_Event> events, Chan<_Typed> typed, Chan<()> release)
 
-type _Event = _Showed(Bytes) | _InFront(String) | _Ended(Int) | _Listens(Chan<News>)
+type _Event = _Says(News) | _Listens(Chan<News>)
 
 type _Typed = _Keys(Bytes) | _Resized(Size)
 
@@ -49,17 +50,12 @@ a run[Go, Async, r](a fn[Shells, r]() action) {
     Shells.tabs() -> Map.keys(State.get()),
     Shells.shell(tab, shell) -> {
       fresh = Held(events = Chan.make(16), typed = Chan.make(1024), release = Chan.make(1))
-      held = State.modify((Map<String, Held> all) -> match all.get(tab) {
-        Some(found) -> ((found, False), all),
-        None -> ((fresh, True), all.insert(tab, fresh))
+      (held, isFound) = State.modify((Map<String, Held> all) -> match all.get(tab) {
+        Some(found) -> ((found, True), all),
+        None -> ((fresh, False), all.insert(tab, fresh))
       })
-      match held {
-        (new, True) -> {
-          Task.start(() -> _hold(new, shell))
-          new
-        },
-        (found, False) -> found
-      }
+      if !isFound { Task.start(() -> _hold(held, shell)) }
+      held
     },
     Shells.release(tab) -> State.modify((Map<String, Held> all) ->
       (all.get(tab), all.remove(tab))
@@ -110,20 +106,18 @@ Array<Chan<News>> _tell[Async](Chan<_Event> events, _Shown shown, Array<Chan<New
       listener.send(Joined(shown = tail.contents(), foreground, ended))
       _tell(events, shown, listeners ++ [listener])
     },
-    Some(_Showed(bytes)) -> {
-      left = listeners.filter((listener) -> listener.offer(Output(bytes)))
-      _tell(events, _Shown(...shown, tail = shown.tail.append(bytes)), left)
-    },
-    Some(_InFront(foreground)) -> if foreground == shown.foreground {
-      _tell(events, shown, listeners)
-    } else {
-      left = listeners.filter((listener) -> listener.offer(Foreground(foreground)))
-      _tell(events, _Shown(...shown, foreground), left)
-    },
-    Some(_Ended(status)) -> {
-      left = listeners.filter((listener) -> listener.offer(Ended(status)))
-      _tell(events, _Shown(...shown, ended = Some(status)), left)
-    }
+    Some(_Says(Foreground(name))) if name == shown.foreground -> _tell(events, shown, listeners),
+    Some(_Says(news)) ->
+      _tell(events, shown._after(news), listeners.filter((listener) -> listener.offer(news)))
+  }
+}
+
+_Shown _after(_Shown shown, News news) {
+  match news {
+    Output(bytes) -> _Shown(...shown, tail = shown.tail.append(bytes)),
+    Foreground(foreground) -> _Shown(...shown, foreground),
+    Ended(status) -> _Shown(...shown, ended = Some(status)),
+    Joined(...) -> shown
   }
 }
 
@@ -152,38 +146,34 @@ _runs[Go, Async](Held held, Shell shell) {
   })
   // One that did not start is a shell that ended with 1. One that a signal ended has no status, which
   // reads as 0.
-  held.events.send(_Ended(match ended {
+  held.events.send(_Says(Ended(match ended {
     Ok(status) -> status,
     Err(Program.CommandKilled(...)) -> 0,
     Err(_) -> 1
-  }))
+  })))
 }
 
 // Until the shell has ended.
 Int _attend[Go, Async, Fail<Unfinished>](Held held, Shell shell, Running<Screen> running) {
   isRead = Chan.make(0)
-  ending = () -> {
-    status = running.ended()
-    // What it wrote last may still come, and what it left behind may keep the terminal open.
-    last = Chan.onTimeout(Time.milliseconds(200), () -> ())
-    Chan.select([isRead.onReceive((Option<()> _) -> ()), last])
-    status
-  }
-  (status, _) = runState(True, () -> Task.race(ending, () -> {
-    Task.scope(() -> {
-      Task.start(() -> {
-        _read(held, running, Empty.empty())
-        isRead.close()
+  (status, _) = runState(True, () -> Task.race(
+    () -> Reading.endOf(running, isRead),
+    () -> {
+      Task.scope(() -> {
+        Task.start(() -> {
+          _read(held, running, Empty.empty())
+          isRead.close()
+        })
+        Task.start(() -> held.typed.forEach((typed) -> _type(running, typed)))
+        Task.start(() -> _watch(held, shell, running, None))
+        Task.start(() -> {
+          _ = held.release.receive()
+          running.signal(HungUp)
+        })
       })
-      Task.start(() -> held.typed.forEach((typed) -> _type(running, typed)))
-      Task.start(() -> _watch(held, shell, running, None))
-      Task.start(() -> {
-        _ = held.release.receive()
-        running.signal(HungUp)
-      })
-    })
-    Task.forever()
-  }))
+      Task.forever()
+    }
+  ))
   status
 }
 
@@ -195,10 +185,10 @@ _read[_Watched](Held held, Running<Screen> running, Rest rest) {
     Some(bytes) -> {
       State.update((_) -> True)
       (characters, next) = Text.whole(rest, bytes)
-      if !characters.isEmpty() { held.events.send(_Showed(characters)) }
+      if !characters.isEmpty() { held.events.send(_Says(Output(characters))) }
       _read(held, running, next)
     },
-    None -> if !rest.end().isEmpty() { held.events.send(_Showed(rest.end())) }
+    None -> if !rest.end().isEmpty() { held.events.send(_Says(Output(rest.end()))) }
   }
 }
 
@@ -216,7 +206,7 @@ _watch[_Watched](Held held, Shell shell, Running<Screen> running, Option<Process
   front = running.foreground()
   hasMoved = State.modify((Bool moved) -> (moved, front != before))
   if hasMoved || front != before {
-    held.events.send(_InFront(front.flatMap(Program.nameOf).getOr(shell._name())))
+    held.events.send(_Says(Foreground(front.flatMap(Program.nameOf).getOr(shell._name()))))
   }
   Task.sleep(Time.seconds(1))
   _watch(held, shell, running, front)

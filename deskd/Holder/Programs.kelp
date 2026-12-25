@@ -113,12 +113,7 @@ Int _attend[Go, Async, Clock, Fail<Unfinished>](Held held, Running<Pipes> runnin
   areRead = Chan.make(0)
   living = () -> {
     Reading.lines(running, (line) -> says(Line(line)))
-    status = running.ended()
-    // Its last complaints may still come, and what it left behind may keep them open.
-    Chan.select(
-      [areRead.onReceive((Option<()> _) -> ()), Chan.onTimeout(Time.milliseconds(200), () -> ())]
-    )
-    status
+    Reading.endOf(running, areRead)
   }
   Task.race(living, () -> {
     Task.scope(() -> {

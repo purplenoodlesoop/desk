@@ -21,28 +21,19 @@ type Consent(
 )
 
 Option<Consent> parse(Option<Json> meta) {
-  kiro = meta.flatMap((json) -> Fields.field(json, "kiro"))
-  asked = kiro.flatMap((json) -> Fields.field(json, "consent"))
-  match (kiro, asked) {
-    (Some(told), Some(consent)) -> {
-      text = (String name) -> Fields.text(consent, name)
-      match (Fields.text(told, "toolId"), text("capability"), text("resource"), text("askType")) {
-        (Some(tool), Some(capability), Some(resource), Some(kind)) -> {
-          isImplicit = kind == "implicit"
-          Some(Consent(
-            tool,
-            command = Fields.text(told, "command"),
-            capability,
-            resource,
-            isImplicit,
-            isOrdinary = isImplicit && text("workspaceRoot") != None
-          ))
-        },
-        else -> None
-      }
-    },
-    else -> None
-  }
+  try(() -> {
+    told = Fields.given(meta.getOr(JsonNull), "kiro")
+    consent = Fields.given(told, "consent")
+    isImplicit = Fields.given(consent, "askType") == "implicit"
+    Consent(
+      tool = Fields.given(told, "toolId"),
+      command = Fields.maybe(told, "command"),
+      capability = Fields.given(consent, "capability"),
+      resource = Fields.given(consent, "resource"),
+      isImplicit,
+      isOrdinary = isImplicit && Fields.text(consent, "workspaceRoot") != None
+    )
+  }).toOption()
 }
 
 Bool isOfFile(Consent consent) {

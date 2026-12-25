@@ -86,11 +86,12 @@ Incoming _request(Json id, String method, Json params) {
 
 Incoming _notification[Fail<JsonError>](String method, Json params) {
   match method {
-    "session/update" -> Says(
-      Updated(session = _given(params, "sessionId"), update = _update(_field(params, "update")))
-    ),
+    "session/update" -> Says(Updated(
+      session = Fields.given(params, "sessionId"),
+      update = _update(Fields.given(params, "update"))
+    )),
     "$/cancel_request" -> {
-      id = _field(params, "requestId")
+      id = Fields.given(params, "requestId")
       if _isId(id) { Withdraws(_named(id)) } else { MeansNothing }
     },
     else -> Says(Notified(method, params))
@@ -115,31 +116,10 @@ Json _failed(Json id, Failure failure) {
   _message([("id", id), ("error", error)])
 }
 
-// Its fields
-
-Json _field[Fail<JsonError>](Json json, String name) {
-  Fields.field(json, name).orFail(JsonMismatch(path = name, message = "is missing"))
-}
-
-// One that has to be there.
-a _given[FromJson<a>, Fail<JsonError>](Json json, String name) {
-  FromJson.fromJson(_field(json, name), Json.defaults)
-}
-
-// None also when it is something else.
-Option<a> _maybe[FromJson<a>](Json json, String name) {
-  try(() -> _given(json, name)).toOption()
-}
-
-// The items that can be read.
-Array<a> _readable(Array<Json> items, a fn[Fail<JsonError>](Json) read) {
-  items.filterMap((item) -> try(() -> read(item)).toOption())
-}
-
 // What it says of its session
 
 Update _update(Json update) {
-  kind = _maybe(update, "sessionUpdate").getOr("")
+  kind = Fields.maybe(update, "sessionUpdate").getOr("")
   try(() -> _known(kind, update)).toOption().getOr(OtherUpdate(kind))
 }
 
@@ -149,46 +129,53 @@ Update _known[Fail<JsonError>](String kind, Json update) {
     "agent_message_chunk" -> ReplyChunk(_chunk(update)),
     "agent_thought_chunk" -> ThoughtChunk(_chunk(update)),
     "tool_call" | "tool_call_update" -> ToolTold(_tool(update)),
-    "plan" -> Planned(_readable(Fields.items(update, "entries"), _entry)),
+    "plan" -> Planned(Fields.readable(Fields.items(update, "entries"), _entry)),
     "config_option_update" -> ChoicesChanged(choices(update)),
     // Here 5.0 is a whole number too.
     "usage_update" -> match (Fields.number(update, "used"), Fields.number(update, "size")) {
       (Some(used), Some(most)) -> ContextUsed(used, most),
       else -> OtherUpdate(kind)
     },
-    "available_commands_update" -> AgentCommands(
-      names = _readable(Fields.items(update, "availableCommands"), (one) -> _given(one, "name"))
+    "available_commands_update" -> AgentCommands(names = Fields.readable(
+      Fields.items(update, "availableCommands"),
+      (one) -> Fields.given(one, "name")
+    )),
+    "session_info_update" if Fields.maybe(update, "title") != Some("") ->
+      Titled(Fields.given(update, "title")),
+    "notice" -> Noticed(
+      title = Fields.given(update, "title"),
+      description = Fields.maybe(update, "description")
     ),
-    "session_info_update" if _maybe(update, "title") != Some("") -> Titled(_given(update, "title")),
-    "notice" ->
-      Noticed(title = _given(update, "title"), description = _maybe(update, "description")),
     else -> OtherUpdate(kind)
   }
 }
 
 Chunk _chunk[Fail<JsonError>](Json update) {
-  Chunk(message = _maybe(update, "messageId"), text = _textOf(_field(update, "content")))
+  Chunk(
+    message = Fields.maybe(update, "messageId"),
+    text = _textOf(Fields.given(update, "content"))
+  )
 }
 
 // The text of a link is its address, and of a picture or a sound nothing.
 String _textOf(Json block) {
   resource = Fields.field(block, "resource").getOr(JsonNull)
-  uri = _maybe(resource, "uri").getOr("")
-  match _maybe(block, "type") {
-    Some("text") -> _maybe(block, "text").getOr(""),
-    Some("resource_link") -> _maybe(block, "uri").getOr(""),
-    Some("resource") -> _maybe(resource, "text").getOr(uri),
+  uri = Fields.maybe(resource, "uri").getOr("")
+  match Fields.maybe(block, "type") {
+    Some("text") -> Fields.maybe(block, "text").getOr(""),
+    Some("resource_link") -> Fields.maybe(block, "uri").getOr(""),
+    Some("resource") -> Fields.maybe(resource, "text").getOr(uri),
     else -> ""
   }
 }
 
 ToolNews _tool[Fail<JsonError>](Json update) {
   ToolNews(
-    id = _given(update, "toolCallId"),
-    title = _maybe(update, "title"),
-    name = _maybe(update, "name"),
-    kind = _maybe(update, "kind"),
-    status = _maybe(update, "status"),
+    id = Fields.given(update, "toolCallId"),
+    title = Fields.maybe(update, "title"),
+    name = Fields.maybe(update, "name"),
+    kind = Fields.maybe(update, "kind"),
+    status = Fields.maybe(update, "status"),
     content = match Fields.field(update, "content") {
       Some(JsonArray(parts)) -> Some(parts.map(_content)),
       else -> None
@@ -199,35 +186,36 @@ ToolNews _tool[Fail<JsonError>](Json update) {
 }
 
 ToolContent _content(Json part) {
-  kind = _maybe(part, "type").getOr("")
-  match (kind, _maybe(part, "path"), _maybe(part, "newText")) {
+  kind = Fields.maybe(part, "type").getOr("")
+  match (kind, Fields.maybe(part, "path"), Fields.maybe(part, "newText")) {
     ("content", _, _) -> ContentText(_textOf(Fields.field(part, "content").getOr(JsonNull))),
-    ("diff", Some(path), Some(after)) -> ContentDiff(path, before = _maybe(part, "oldText"), after),
+    ("diff", Some(path), Some(after)) ->
+      ContentDiff(path, before = Fields.maybe(part, "oldText"), after),
     else -> OtherContent(kind)
   }
 }
 
 PlanEntry _entry[Fail<JsonError>](Json entry) {
-  PlanEntry(content = _given(entry, "content"), status = _given(entry, "status"))
+  PlanEntry(content = Fields.given(entry, "content"), status = Fields.given(entry, "status"))
 }
 
 /// What may be chosen from lists, in an update or in an answer.
 Array<Choice> choices(Json holder) {
-  _readable(Fields.items(holder, "configOptions"), _choice)
+  Fields.readable(Fields.items(holder, "configOptions"), _choice)
 }
 
 Choice _choice[Fail<JsonError>](Json option) {
-  if _given(option, "type") != "select" {
+  if Fields.given(option, "type") != "select" {
     fail(JsonMismatch(path = "type", message = "is no list"))
   }
-  id = _given(option, "id")
+  id = Fields.given(option, "id")
   Choice(
     id,
-    name = _maybe(option, "name").getOr(id),
-    category = _maybe(option, "category"),
-    current = _given(option, "currentValue"),
+    name = Fields.maybe(option, "name").getOr(id),
+    category = Fields.maybe(option, "category"),
+    current = Fields.given(option, "currentValue"),
     // Some stand in groups.
-    values = _readable(
+    values = Fields.readable(
       Fields.items(option, "options").flatMap((one) ->
         if Fields.field(one, "group") == None { [one] } else { Fields.items(one, "options") }
       ),
@@ -237,10 +225,10 @@ Choice _choice[Fail<JsonError>](Json option) {
 }
 
 ChoiceValue _value[Fail<JsonError>](Json option) {
-  value = _given(option, "value")
+  value = Fields.given(option, "value")
   ChoiceValue(
     value,
-    name = _maybe(option, "name").getOr(value),
+    name = Fields.maybe(option, "name").getOr(value),
     meta = Fields.field(option, "_meta")
   )
 }
@@ -248,14 +236,14 @@ ChoiceValue _value[Fail<JsonError>](Json option) {
 PermissionQuestion _question[Fail<JsonError>](Json id, Json params) {
   PermissionQuestion(
     id = _named(id),
-    session = _given(params, "sessionId"),
-    tool = _tool(_field(params, "toolCall")),
-    options = _readable(Fields.items(params, "options"), (option) -> {
-      name = _given(option, "optionId")
+    session = Fields.given(params, "sessionId"),
+    tool = _tool(Fields.given(params, "toolCall")),
+    options = Fields.readable(Fields.items(params, "options"), (option) -> {
+      name = Fields.given(option, "optionId")
       PermissionOption(
         id = name,
-        name = _maybe(option, "name").getOr(name),
-        kind = _given(option, "kind")
+        name = Fields.maybe(option, "name").getOr(name),
+        kind = Fields.given(option, "kind")
       )
     }),
     meta = Fields.field(params, "_meta")
@@ -264,7 +252,7 @@ PermissionQuestion _question[Fail<JsonError>](Json id, Json params) {
 
 /// None for a word that the protocol does not have.
 Option<StopReason> stopReason(Json answer) {
-  _maybe(answer, "stopReason")
+  Fields.maybe(answer, "stopReason")
 }
 
 // What desk says
