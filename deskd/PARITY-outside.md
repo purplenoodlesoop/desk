@@ -46,29 +46,29 @@ backend. It goes into PARITY.md under "Outside" when both sides stand.
 |---|---|---|---|
 | `main.ts` | makes the home folder for its owner alone, listens on `shells.sock`, says so | `DeskShells` | tried by hand |
 | | ends on SIGTERM and SIGINT, and hangs up its shells | `DeskShells`, `Holder.Shells.run` | tried by hand |
-| | looks every minute whether another package is installed, and ends when it holds nothing | `DeskShells._untilNewer` | no test |
+| | looks every minute whether another package is installed, and ends when it holds nothing | `Holder.Newer` | `Holder.NewerTests.itStaysWhileItHoldsSomethingOrIsTheNewest` |
 | | "desk-shells failed to start: …" and status 1 | `DeskShells._refuse` | tried by hand |
 | `holder.ts` | the first call for a tab opens its shell, the next ones find it, and it stays when a call ends | `Holder.Shells` `shell`, `listen` | `Holder.TerminalsTests.aShellOutlivesTheDeskdThatOpenedIt`; the old deskd's own tests against this holder: tried by hand |
 | | the first answer is what it has shown, who is in front, and how it ended | `News.Joined` | the same |
 | | release ends the shell and the calls that listen to it | `release` | `aClosedTabEndsItsShellAndAnEndedOneKeepsItsStatus` |
-| | a call that does not begin with `open` is let go | `Holder.Service._askShell` | no test |
+| | a call that does not begin with `open` is let go | `Holder.Service._askShell` | `Holder.EndsTests.aCallThatDoesNotBeginWithItsShellIsLetGo` |
 | | messages of up to 64 MiB, a socket that only its account opens | `Holder.Service.serve` | |
 | `shells.ts` | asks whether a holder answers, for a second; else starts one and asks every 50 ms for ten seconds | `Holder.Reach.found` | `aShellOutlivesTheDeskdThatOpenedIt` |
 | | tabs opened together start one holder | `Holder.Reach.found` | `aClosedTabEndsItsShellAndAnEndedOneKeepsItsStatus` |
 | | what is typed before the shell is there arrives, in order | `Holder.Terminals` `attach`, `write` | `aShellOutlivesTheDeskdThatOpenedIt` |
 | | letting go ends the call by its input, and cuts it after a second | `_follow` | the same |
 | | closing waits for the call and then ends the shell; a failure is logged | `close`, `_release` | `aClosedTabEndsItsShellAndAnEndedOneKeepsItsStatus` |
-| | a shell that is lost is logged, and ended with -1; an end is told once | `_follow` | no test yet |
+| | a shell that is lost is logged, and ended with -1; an end is told once | `_follow` | `Holder.TerminalsTests.aShellThatIsLostHasEndedAndTheLogSaysSo` |
 | | tabs that are gone lose their shells, and none is started for that | `held`, and INSIDE closes them | the same |
 | | it works with a holder of the old backend | | `aShellOfTheOldHolderDoesToo`, `theOldHolderClosesToo` (old) |
 | `tail.ts` | the last 2 MiB | `Border.Tail` | `Border.Tail.theLastPartIsKept` |
 | `terminal.ts` | a login shell (`-l`), or `-l -c command` | `Holder.Shells._runs` | |
-| | 120 by 32; TERM, COLORTERM, TERM_PROGRAM, and node-pty's PWD | the same | no test |
+| | 120 by 32; TERM, COLORTERM, TERM_PROGRAM, and node-pty's PWD | the same | `Holder.EndsTests.aShellHasItsTerminalAndItsVariables` |
 | | who is in front, once a second, by its name alone, and the shell's own when nobody is | `_watch` | `Lib.Program` in Kelp |
 | | whole characters, and `�` for what is no text (node-pty's encoding) | `Holder.Text` | `Holder.TextTests` |
 | | the end is told when the output has ended or 200 ms after the program | `_attend` | |
-| | a signal's end reads as status 0, a shell that cannot start as 1 | `_runs` | no test |
-| | a size without columns or rows is passed over | `resize` | no test |
+| | a signal's end reads as status 0, a shell that cannot start as 1 | `_runs` | `Holder.EndsTests.aShellThatASignalEndedHasStatusZeroAndOneThatCannotStartOne` |
+| | a size without columns or rows is passed over | `resize` | `Holder.EndsTests.aSizeWithoutColumnsOrRowsIsPassedOver` |
 | | closing sends SIGHUP and no more | `_attend` | `aClosedTabEndsItsShellAndAnEndedOneKeepsItsStatus` |
 
 ### claude, status
@@ -90,8 +90,8 @@ backend. It goes into PARITY.md under "Outside" when both sides stand.
 
 | What | Here | Test |
 |---|---|---|
-| waits for the first answer, 660 s at most, and refuses a session that does not confirm its settings | `Claude.Sessions._open` | `aSessionWithoutItsSettingsIsEnded`; the 660 s: no test |
-| closes the input, asks after 2 s, kills after 5 more | `Holder.Programs._end` | no test |
+| waits for the first answer, 660 s at most, and refuses a session that does not confirm its settings | `Claude.Sessions._open` | `aSessionWithoutItsSettingsIsEnded`, `aSessionThatNeverAnswersIsEndedAfterElevenMinutes` |
+| closes the input, asks after 2 s, kills after 5 more | `Holder.Programs._end` | `Holder.EndsTests`: the two of a released program |
 | passes over a line that is no JSON | `Claude.Lines.read` | `aLineThatCannotBeReadIsPassedOver` |
 | answers requests that desk has no part in | `Claude.Lines` `AsksInVain` | `whatDeskHasNoPartInIsAnsweredAsTheSdkDoes` |
 | frees who waits when the process ends | `Claude.Sessions._take` | `theEndIsHeardAndFreesWhoWaits` |
@@ -99,7 +99,7 @@ backend. It goes into PARITY.md under "Outside" when both sides stand.
 | `forkSession` | `Claude.Fork`, `Provenance` | `aCopyIsThatOfTheSdk` (old): the same 1500 |
 | `listSessions`, `getSessionInfo` | `Claude.Listing`, `Files` | `theListIsThatOfTheSdk`, `aConversationIsCalledAsTheSdkCallsIt` (old) |
 | the other worktrees of a repository | `Claude.Files` | `Claude.FilesTests.aConversationOfAnotherWorktreeIsFoundToo` |
-| the name of a project's folder, and the one folder for all that the owner may name | `Files.projectName`, `sharedName` | `aProjectIsCalledByItsPath`, `allProjectsMayHaveOneFolder`; that the variables are read: no test |
+| the name of a project's folder, and the one folder for all that the owner may name | `Files.projectName`, `sharedFolder` | `aProjectIsCalledByItsPath`, `allProjectsMayHaveOneFolder` |
 
 ### agent
 
@@ -108,16 +108,16 @@ backend. It goes into PARITY.md under "Outside" when both sides stand.
 | `connection.ts` | the agent runs in its folder with the variables it is given and no others | `Acp.Agents` `_runs` | `Acp.AgentsTests.anAgentHasTheVariablesItIsGivenAlone` |
 | | what it says of its session, and what Kiro says beside the protocol | `Acp.Lines.read` | `aTurnIsHeardInItsOrder`, `whatAnAgentTellsBesideTheProtocolIsHeard` |
 | | its questions, and their answers with what stands beside them | `_hear`, `_reply` | `aQuestionTakesTheAnswerWithWhatIsBesideIt` |
-| | its errors, trimmed, 500 characters of each piece | `_attend` | no test |
+| | its errors, trimmed, 500 characters of each piece | `_attend` | `whatAnAgentComplainsOfIsCut` |
 | | why it ended, told once: its status, its signal, or that it closed the connection | `_attend` | `anAgentThatEndsFreesWhoWaits` |
 | | one that cannot start says why | `_start` | `anAgentThatCannotStartSaysWhy` |
-| | one that is stopped gets a SIGTERM and is not heard any more | `_end`, `_attend` | `anAgentThatIsStoppedIsNotHeard`; the kill after 5 s: no test |
-| `session.ts`, `judge.ts` | the requests that they send, and 60 s for the first two | `Acp.Agents.run` | `aTurnIsCancelled`, `anEarlierSessionIsLoadedOrSaidToBeLost`, `aChoiceChangesWhatElseMayBeChosen`; the 60 s: no test |
+| | one that is stopped gets a SIGTERM and is not heard any more | `_end`, `_attend` | `anAgentThatIsStoppedIsNotHeard`, `anAgentThatDoesNotEndIsKilledWithAllThatItStarted` |
+| `session.ts`, `judge.ts` | the requests that they send, and 60 s for the first two | `Acp.Agents.run` | `aTurnIsCancelled`, `anEarlierSessionIsLoadedOrSaidToBeLost`, `aChoiceChangesWhatElseMayBeChosen`, `anAgentHasAMinuteToStartAndAMinuteToOpen` |
 | | an agent that needs a sign-in (-32000) | `_hear` | `anAgentThatNeedsASignInSaysSo` |
-| | a session that is not there counts as deleted (-32002) | `Acp.Agents.run` | no test |
+| | a session that is not there counts as deleted (-32002) | `Acp.Agents.run` | `aSessionThatIsNotThereIsDeleted` |
 | the ACP library | answers what is no JSON, a batch, no request, and a method that desk does not have | `Acp.Lines.read` | `Acp.LinesTests.whatCannotBeUnderstoodIsAnsweredAsJsonRpcSays` |
 | | an answer is a result or an error | `Acp.Lines` `_answer` | `anAnswerIsAResultOrAnErrorAndNotBoth` |
-| | a question that the agent takes back is answered as cancelled | `_hear` | the reading: `aQuestionThatTheAgentTakesBackIsNamedAsItAsked`; the answer: no test |
+| | a question that the agent takes back is answered as cancelled | `_hear` | `aQuestionThatTheAgentTakesBackIsNamedAsItAsked`, `Acp.AgentsTests.aQuestionThatIsTakenBackIsAnsweredAsCancelled` |
 
 ## Tests of `backend/test`
 

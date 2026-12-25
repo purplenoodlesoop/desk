@@ -3,6 +3,7 @@
 /// by a desk-shells that is older than that. deskd starts both where a child outlives its parent (a
 /// Mac). On NixOS each is a unit of its own, since stopping deskd's would end everything deskd started.
 
+import Holder.Newer
 import Holder.Programs (Programs)
 import Holder.Service
 import Holder.Shells (Shells)
@@ -53,14 +54,7 @@ _refuse[Go, Journal](String why) {
 // Until another one is installed and nothing is held. Without a place to look at that is never.
 _untilNewer[Go, Async, Clock, Shells, Programs]() {
   match Process.variable("DESK_INSTALLED") {
-    Some(link) -> _untilOther("${link}/lib/deskd", Paths.leadsTo("${Paths.package()}/lib/deskd")),
+    Some(link) -> Newer.awaited("${link}/lib/deskd", Paths.leadsTo("${Paths.package()}/lib/deskd")),
     None -> Task.forever()
   }
-}
-
-_untilOther[Go, Clock, Shells, Programs](String installed, Option<String> running) {
-  Clock.sleep(Time.minutes(1))
-  isEmpty = Shells.tabs() == [] && Programs.names() == []
-  found = Paths.leadsTo(installed)
-  if !isEmpty || found == None || found == running { _untilOther(installed, running) }
 }

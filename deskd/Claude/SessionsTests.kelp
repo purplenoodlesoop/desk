@@ -66,7 +66,11 @@ Opening opening = Opening(
 )
 
 withStand[Test, Go, Async](Stand stand, fn[Claude, Testing]() action) {
-  _ = runState(stand, () -> Time.runClock(() -> Task.scope(() -> match _speaking(action) {
+  Time.runClock(() -> _standing(stand, action))
+}
+
+_standing[Test, Go, Async, Clock](Stand stand, fn[Claude, Testing]() action) {
+  _ = runState(stand, () -> Task.scope(() -> match _speaking(action) {
     Ways.held() -> if State.get().before == [] { [] } else { [TabId("a")] },
     Ways.to(_, _) -> {
       talk = Talk(asks = Chan.make(64), news = Chan.make(1024))
@@ -88,7 +92,7 @@ withStand[Test, Go, Async](Stand stand, fn[Claude, Testing]() action) {
       before = [],
       answers = Map.remove(one.answers, "initialize")
     ))
-  })))
+  }))
 }
 
 _speaking[Testing](fn[Claude, Testing]() action) {
@@ -238,6 +242,22 @@ aSessionWithoutItsSettingsIsEnded[Test, Go, Async]() {
   })
   Test.assertEqual(1, State.get().released)
   Test.assert(Claude.say(tab, _saying("Hi")) != Ok(()))
+}
+
+aSessionThatNeverAnswersIsEndedAfterElevenMinutes[Test, Go, Async]() {
+  silent = Stand(...stand, answers = Map.fromArray([("initialize", "silence")]))
+  (_, waited) = runState([], () -> match _standing(silent, () -> {
+    Test.assert(match Claude.open(tab, opening) {
+      Err(Border.Refused(why)) -> why.contains("did not answer initialize"),
+      else -> False
+    })
+    Test.assertEqual(1, State.get().released)
+    Test.assert(Claude.say(tab, _saying("Hi")) != Ok(()))
+  }) {
+    Clock.now() -> Time.fromUnix(0),
+    Clock.sleep(duration) -> State.update((all) -> all ++ [duration])
+  })
+  Test.assertEqual([Time.minutes(11)], waited)
 }
 
 aSessionThatEndsAtOnceSaysWhy[Test, Go, Async]() {

@@ -51,6 +51,7 @@ Option<Int> _shellEnds[Async](Chan<Shells.News> listener) {
 }
 
 itHoldsUpNoProgram[Test, Go, Async]() {
+  with Time.runClock()
   with Programs.run()
   program = Program(
     program = "/bin/sh",

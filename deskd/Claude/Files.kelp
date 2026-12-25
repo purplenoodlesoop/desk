@@ -66,30 +66,26 @@ String projectName(String path) {
   }
 }
 
-/// The one folder for all projects that the owner may name with `CLAUDE_CODE_PROJECT_DIR_NAME`. None for
-/// what Claude Code does not take as a name.
-Option<String> sharedName(String given) {
-  plain = given.replace("_", "")
+/// The one folder for all projects that the owner may name with `CLAUDE_CODE_PROJECT_DIR_NAME`. Claude
+/// Code asks for it only where `CLAUDE_CONFIG_DIR` gives its own folder too, and does not take every
+/// name.
+Option<String> sharedFolder(Option<String> home, Option<String> given) {
+  name = given.getOr("")
+  plain = name.replace("_", "")
   device =
-    ["con", "prn", "aux", "nul"].contains(given.toLower()) ||
-    given.length() == 4 &&
-      ["com", "lpt"].contains(given.toLower().slice(0, 3)) &&
-      Int.parse(given.slice(3, 4)) != None
-  if given == "" || given.length() > 64 || projectName(plain) != plain || device {
-    None
-  } else {
-    Some(given)
-  }
+    ["con", "prn", "aux", "nul"].contains(name.toLower()) ||
+    name.length() == 4 &&
+      ["com", "lpt"].contains(name.toLower().slice(0, 3)) &&
+      Int.parse(name.slice(3, 4)) != None
+  isName = name != "" && name.length() <= 64 && projectName(plain) == plain && !device
+  if home.getOr("") != "" && isName { Some(name) } else { None }
 }
 
-// Claude Code asks for the name only where its own folder is given too.
 String _folderOf[Go](String place) {
-  shared = match Process.variable("CLAUDE_CONFIG_DIR") {
-    Some(home) if home != "" ->
-      Process.variable("CLAUDE_CODE_PROJECT_DIR_NAME").flatMap(sharedName),
-    else -> None
-  }
-  shared.getOr(projectName(place))
+  sharedFolder(
+    Process.variable("CLAUDE_CONFIG_DIR"),
+    Process.variable("CLAUDE_CODE_PROJECT_DIR_NAME")
+  ).getOr(projectName(place))
 }
 
 // A mark over the letter before it. Claude Code takes both as one letter, which a Mac may keep as two.

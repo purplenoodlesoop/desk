@@ -14,6 +14,7 @@ import Holder.Programs
 import Holder.Reach (Reach, Starter)
 import Holder.Talk (Asked, Talk)
 import Journal (Journal)
+import Limit
 import Std.Bytes (Bytes)
 import Std.Chan (Chan)
 import Std.Json (Json)
@@ -222,7 +223,7 @@ Result<ClaudeError, Opened> _open[_Speaking, r](
     _listen(hearing, talk.news, tell)
     found.close()
   })
-  answer = Task.timeout(Time.seconds(660), () ->
+  answer = Limit.within(Time.seconds(660), () ->
     _askAs(session, first, Launch.initialize(opening.instructions))
   )
   match (answer, found.receive()) {

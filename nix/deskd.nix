@@ -40,6 +40,8 @@ let
       inherit parity;
       old-desk-shells = "${oldDeskd}/bin/desk-shells";
       fake-agent = "${fakeAgent}/fake-agent";
+      # A build on Linux has no programs but its shell.
+      tools = "${pkgs.coreutils}/bin";
     };
   };
 
