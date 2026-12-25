@@ -21,6 +21,19 @@ export const meant: readonly Meant[] = [
    the end, by the names of its tabs. */
 export const cut: Readonly<Record<"old" | "kelp", Readonly<Record<string, readonly string[]>>>> = {
   old: {
+    c: [
+      "userText: take a moment",
+      "assistantText: Wait.",
+      "assistantText: There it is.",
+      "workedMs",
+      "userText: take longer",
+      "assistantText: Slowly.",
+      "workedMs",
+      "interrupted: deskd stopped during this turn.",
+      "userText: deskd was restarted while this turn was running, which cut it short. Carry on from where you stopped.",
+      "assistantText: Yes.",
+      "workedMs",
+    ],
     a: [
       "userText: hello",
       "assistantText: Good morning",
@@ -44,6 +57,7 @@ export const cut: Readonly<Record<"old" | "kelp", Readonly<Record<string, readon
     ],
   },
   kelp: {
+    c: ["userText: take a moment", "assistantText: Wait.", "assistantText: There it is.", "workedMs", "userText: take longer", "assistantText: Slowly.", "assistantText: At last.", "workedMs"],
     a: ["userText: hello", "assistantText: Good morning", "workedMs", "userText: take a moment", "assistantText: Wait.", "assistantText: There it is.", "workedMs"],
     /* The question waits still, and takes its answer. */
     b: ["userText: make a file", "toolCall", "permission", "assistantText: It is made.", "workedMs"],

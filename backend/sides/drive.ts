@@ -289,6 +289,10 @@ const none: Answer = { status: 0, body: {} };
 
 const special = async (step: ReturnType<typeof storyOf>[number], child: Child): Promise<{ readonly child: Child; readonly told?: unknown }> => {
   switch (step.call) {
+    case "rest": {
+      await wait(Number((step.with as { readonly ms: number }).ms));
+      return { child };
+    }
     case "stop": {
       await end(child);
       return { child };

@@ -134,13 +134,14 @@ export const turns: Readonly<Record<string, readonly Step[]>> = {
     reply("m29", [{ type: "text", text: "Edited." }]),
   ],
   "take a moment": [reply("m30", [{ type: "text", text: "Wait." }]), { rest: 4000 }, reply("m31", [{ type: "text", text: "There it is." }])],
+  "take longer": [reply("m32", [{ type: "text", text: "Slowly." }]), { rest: 9000 }, reply("m33", [{ type: "text", text: "At last." }])],
   else: [reply("m0", [{ type: "text", text: "Yes." }])],
 };
 
 /** A call, or what happens to deskd beside the calls. `$name` stands for what
     an earlier call called `name` gave. */
 export type Call = {
-  /** Or one of these: `stop`, then `start`; `install`, by which deskd hands
+  /** Or one of these: `rest`; `stop`, then `start`; `install`, by which deskd hands
       over to the next package; `mark` keeps the number of the last event, and
       `catch up` listens once more from there; `forget` has a number that
       nobody has any more. */
@@ -361,15 +362,22 @@ const cut: readonly Call[] = [
   ...project,
   open("a"),
   open("b"),
+  open("c"),
   send("$a", "hello", idle),
   send("$b", "make a file", waiting),
+  // Its first turn ends, and the second, which was queued, runs at the stop.
+  send("$c", "take a moment", working),
+  { call: "Claude/Send", with: { tabId: "$c", text: "take longer", priority: "PRIORITY_NEXT" } },
+  { call: "rest", with: { ms: 3500 } },
   send("$a", "take a moment", working),
   { call: "stop" },
   { call: "start" },
   { call: "Workspace/Get" },
   { call: "Claude/Answer", with: { tabId: "$b", requestId: "$question", allow: {} } },
+  { call: "rest", with: { ms: 7000 } },
   history("$a"),
   history("$b"),
+  history("$c"),
 ];
 
 const agentTab = (name: string, agentId: string, more: object = {}): Call => ({ call: "Tabs/Open", with: { projectId: "$project", newAgent: { agentId }, placement: alone, ...more }, keep: { [name]: "tabId" } });

@@ -60,7 +60,7 @@ const isMeant = (difference: string): boolean => {
   return found !== undefined;
 };
 
-/* The last two calls of `cut` read its conversations. */
+/* The last three calls of `cut` read its conversations. */
 const inShort = (step: Step | undefined): readonly string[] =>
   ((step?.["answer"] as { readonly body?: { readonly items?: readonly Step[] } } | undefined)?.body?.items ?? []).map((item) => {
     const [kind = "", value] = Object.entries(item).find(([key]) => !["at", "id", "parentToolUseId"].includes(key)) ?? [];
@@ -69,7 +69,7 @@ const inShort = (step: Step | undefined): readonly string[] =>
 
 if (story === "cut") {
   const wrong = ([["old", old], ["kelp", now]] as const).flatMap(([side, steps]) =>
-    (["a", "b"] as const).flatMap((tab, at) => differences(cut[side][tab], inShort(steps.at(at - 2)), `${side}.${tab}`)),
+    (["a", "b", "c"] as const).flatMap((tab, at) => differences(cut[side][tab], inShort(steps.at(at - 3)), `${side}.${tab}`)),
   );
   process.stdout.write(`${wrong.join("\n")}\ncut: ${wrong.length === 0 ? "each as it is meant" : "not as it is meant"}\n`);
   process.exit(wrong.length === 0 ? 0 : 1);
