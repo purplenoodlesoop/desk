@@ -8,8 +8,7 @@ import Layout.Tree (Axis, BranchId, Split, Tree)
 import Layout.Workspace (Kind, Project, ProjectId, Session, Sidebar, Tab, Window, Workspace)
 import Lib.Protobuf (ProtobufError)
 import Lib.Sqlite (Column, Document, OneTable, Sqlite, SqliteError, Table)
-import State.Before (Before)
-import State.Rows (AttachmentRow, AxisName, DraftRow, ItemRow, KindName, MemoryRow, MigrationRow, NodeKind, NodeRow, ProjectRow, QueuedRow, SpendRow, TabRow, WindowRow)
+import State.Rows (AttachmentRow, AxisName, DraftRow, EndRow, ItemRow, KindName, MemoryRow, NodeKind, NodeRow, ProjectRow, QueuedRow, SpendRow, TabRow, WindowRow)
 import Status.Spend (Owner, Spend, Spends)
 import Std.Array
 import Std.Map (Map)
@@ -43,7 +42,6 @@ effect Store {
 /// Keeps it all in the file.
 a run[Go, Async, Fail<SqliteError>, r](String path, a fn[Store, Fail<SqliteError>, r]() action) {
   with Sqlite.open(path, Rows.schema)
-  if Rows.migrations.count() == 0 { _migrated.forEach((row) -> Rows.migrations.insert(row)) }
   (result, _) = runState(_read(), () -> match action() {
     Store.load() -> State.get()._stored(),
     Store.save(stored) -> try(() -> {
@@ -81,18 +79,6 @@ a run[Go, Async, Fail<SqliteError>, r](String path, a fn[Store, Fail<SqliteError
   result
 }
 
-// With these the first deskd, in TypeScript, finds the tables of a new file as it would have made them.
-Array<MigrationRow> _migrated = [
-  ("edff7307889978418b509a42a07d8eb9ba3ca5f630d0ef7785d8b9678653eb79", 1_797_202_727_422),
-  ("a4380bd6fdf6c7e025eb9f6486f77b1caa15733ec9ba10db9367cbeefc7d25cf", 1_797_253_797_075),
-  ("2dc0f28bdf0703a91a91437985931cf1d7ca3507652772ff29a21328ea28c4ee", 1_797_297_199_020),
-  ("58b5ad2294224ca75033a8ff9e19a9ddce4324b946f02d3a68e8d722a8990e6a", 1_797_660_000_000),
-  ("489c2c0f5704533a9b24898f5f3e63d3983bd3d31449cd0ae8d75604040b3cfd", 1_797_800_000_000),
-  ("206e22f36bf95bd84b3a63913b5285b7e542df7c8a1af12c8adb35ae59fa4915", 1_797_810_000_000),
-  ("719d1d3f7f77554ef731e103ded644d0ab3dfafa7e35c69ba713969086f08d46", 1_797_820_000_000),
-  ("c7b39be63a5dfdf2ccac164f1b815176a9b1d9f013376b8ca7275039ec182149", 1_797_950_863_605)
-].map(((hash, createdAt)) -> MigrationRow(id = None, hash, createdAt))
-
 // Conversations
 
 Array<Item> _conversation[Sqlite, Fail<SqliteError>](TabId tab) {
@@ -125,6 +111,7 @@ a _content(Option<Document<a>> document, a fallback) {
 type _Tables(
   Map<ProjectId, ProjectRow> projects,
   Map<TabId, TabRow> tabs,
+  Map<TabId, EndRow> ends,
   Map<String, NodeRow> nodes,
   Map<Int, WindowRow> windows,
   Map<TabId, DraftRow> drafts,
@@ -138,6 +125,7 @@ _Tables _read[Sqlite, Fail<SqliteError>]() {
     projects =
       _by(Rows.projects.sortedBy((row) -> [row.position.ascending()]).all(), (row) -> row.id),
     tabs = _by(Rows.tabs.sortedBy((row) -> [row.position.ascending()]).all(), (row) -> row.id),
+    ends = _by(Rows.ends.all(), (row) -> row.tabId),
     nodes = _by(Rows.nodes.sortedBy((row) -> [row.slot.ascending()]).all(), (row) -> row.id),
     windows = _by(Rows.windows.all(), (row) -> row.id),
     drafts = _by(Rows.drafts.all(), (row) -> row.tabId),
@@ -158,6 +146,7 @@ Map<key, row> _by[Hash<key>](Array<row> rows, key fn(row) key) {
 _become[Sqlite, Fail<SqliteError>](_Tables before, _Tables after) {
   _put(Rows.projects, before.projects, after.projects)
   _put(Rows.tabs, before.tabs, after.tabs)
+  _put(Rows.ends, before.ends, after.ends)
   _put(Rows.nodes, before.nodes, after.nodes)
   _put(Rows.windows, before.windows, after.windows)
   _put(Rows.drafts, before.drafts, after.drafts)
@@ -166,6 +155,7 @@ _become[Sqlite, Fail<SqliteError>](_Tables before, _Tables after) {
   _put(Rows.spends, before.spends, after.spends)
   _drop(Rows.projects, before.projects, after.projects)
   _drop(Rows.tabs, before.tabs, after.tabs)
+  _drop(Rows.ends, before.ends, after.ends)
   _drop(Rows.nodes, before.nodes, after.nodes)
   _drop(Rows.windows, before.windows, after.windows)
   _drop(Rows.drafts, before.drafts, after.drafts)
@@ -219,6 +209,16 @@ _Tables _tables(Stored stored) {
       ),
       (row) -> row.id
     ),
+    ends = _by(
+      workspace
+        .tabs()
+        .filterMap((tab) -> match tab.session() {
+          Some(Session(id = Some(session), until = Some(message), ...)) ->
+            Some(EndRow(tabId = tab.id, session, message)),
+          else -> None
+        }),
+      (row) -> row.tabId
+    ),
     nodes =
       _by(workspace.window.root.fold([], (_, root) -> _nodeRows(root, None, 0)), (row) -> row.id),
     windows = Map.fromArray([(1, _windowRow(workspace))]),
@@ -261,7 +261,7 @@ ProjectRow _projectRow(Project project, Int position) {
 }
 
 TabRow _tabRow(Tab tab, ProjectId projectId, Int position) {
-  Session(id, model, effort, permissionMode, isRunning) = tab.session().getOr(Workspace.fresh)
+  Session(id, model, effort, permissionMode, isRunning, ...) = tab.session().getOr(Workspace.fresh)
   TabRow(
     id = tab.id,
     projectId,
@@ -359,13 +359,13 @@ Workspace _workspace(_Tables tables) {
       id = row.id,
       folder = row.folder,
       name = row.name,
-      tabs = tabs.get(row.id).getOr([]).map(_tab),
+      tabs = tabs.get(row.id).getOr([]).map((tab) -> _tab(tab, tables.ends.get(tab.id))),
       focused = row.focusedTab,
       folding = row.folding
     ))
   window = tables.windows.values().get(0)
   root = tables._roots(_window).get(0)
-  workspace = Workspace(
+  Workspace(
     projects,
     window = Window(
       root,
@@ -378,32 +378,15 @@ Workspace _workspace(_Tables tables) {
       foldedMachines = _content(window.flatMap((row) -> row.foldedMachines), [])
     )
   )
-  isProject = (TabId(leaf)) -> tables.projects.contains(ProjectId(leaf))
-  isFromBefore =
-    tables.nodes.values().any((row) -> row.owner != _window) ||
-    root.any((tree) -> tree.tabs().any(isProject)) ||
-    window.any((row) -> row.focusedTab == None && row.focusedProject != None)
-  if isFromBefore {
-    Before.brought(Before(
-      workspace,
-      splits = Map.fromArray(projects.map((project) -> {
-        ProjectId(owner) = project.id
-        (project.id, tables._roots(owner))
-      })),
-      zoomedTabs = Map.fromArray(
-        tables.projects.values().filterMap((row) -> row.zoomedTab.map((tab) -> (row.id, tab)))
-      ),
-      focusedProject = window.flatMap((row) -> row.focusedProject),
-      zoomedProject = window.flatMap((row) -> row.zoomedProject)
-    ))
-  } else {
-    workspace
-  }
 }
 
-Tab _tab(TabRow row) {
+// The end of another conversation than the one that the tab has now means nothing.
+Tab _tab(TabRow row, Option<EndRow> end) {
   session = Session(
     id = row.sessionId,
+    until = end.flatMap((one) ->
+      if Some(one.session) == row.sessionId { Some(one.message) } else { None }
+    ),
     model = row.model,
     effort = row.effort,
     permissionMode = row.permissionMode,

@@ -129,15 +129,31 @@ back until=a:reset {"tabId":"$a","text":"edit it"}
   $a historyReset {"tabId":"$a"}
   $a.context is gone
   $a.runs is gone
-  $a.sessionId = "id 14"
-  workspace.projects[$project].tabs[$a].sessionId = "id 14"
 Claude/History {"tabId":"$a"}
-  = {"items":[{"id":"id 15","at":"<time>","userText":"look around"},"m2#0 as told","t1 as told","t2 as told","m4#0 as told",{"id":"worked:id 15","at":"<time>","workedMs":"<a while>"},{"id":"id 16","at":"<time>","userText":"see this","userImageCount":1,"userImageKeys":["$picture"]},"m0#0 as told",{"id":"worked:id 16","at":"<time>","workedMs":"<a while>"}],"state":"as told"}
+  = {"items":["id 5 as told","m2#0 as told","t1 as told","t2 as told","m4#0 as told","worked:id 5 as told","id 7 as told","m0#0 as told","worked:id 7 as told"],"state":"as told"}
+stop
+start
+  resync {}
+  $a.mcpServers is gone
+  $a.slashCommands is gone
+  workspace.projects[$project].attention = "ATTENTION_NONE"
+  workspace.projects[$project].tabs[$a].attention = "ATTENTION_NONE"
+  workspace.projects[$project].tabs[$a].attentionSince is gone
+Claude/History {"tabId":"$a"}
+  = {"items":["id 5 as told","m2#0 as told","t1 as told","t2 as told","m4#0 as told","worked:id 5 as told","id 7 as told","m0#0 as told","worked:id 7 as told"],"state":"as told"}
 Claude/Send until=a:idle {"tabId":"$a","text":"and on","priority":"PRIORITY_NEXT"}
-  $a item id 17 = {"id":"id 17","at":"<time>","userText":"and on"}
+  $a item id 14 = {"id":"id 14","at":"<time>","userText":"and on"}
   $a item m0#1 = {"id":"m0#1","at":"<time>","assistantText":"Yes."}
-  $a item worked:id 17 = {"id":"worked:id 17","at":"<time>","workedMs":"<a while>"}
+  $a item worked:id 14 = {"id":"worked:id 14","at":"<time>","workedMs":"<a while>"}
+  $a notify {"tabId":"$a","title":"look around","body":"Claude finished in work"}
   $a.context = {"usedTokens":"1234","maxTokens":"200000"}
+  $a.mcpServers = [{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}]
+  $a.sessionId = "id 15"
+  $a.slashCommands = ["compact","cost"]
+  workspace.projects[$project].attention = "ATTENTION_UNSEEN"
+  workspace.projects[$project].tabs[$a].attention = "ATTENTION_UNSEEN"
+  workspace.projects[$project].tabs[$a].attentionSince = "<time>"
+  workspace.projects[$project].tabs[$a].sessionId = "id 15"
 back until=a:reset {"tabId":"$a","text":"look around"}
   $a historyReset {"tabId":"$a"}
   $a.context is gone
@@ -146,20 +162,20 @@ back until=a:reset {"tabId":"$a","text":"look around"}
 Claude/History {"tabId":"$a"}
   = {"state":"as told"}
 Claude/ListSessions old=sessions.0.sessionId {"projectId":"$project"}
-  = {"sessions":[{"sessionId":"id 14","title":"look around","lastModified":"<time>"},{"sessionId":"id 6","title":"look around","lastModified":"<time>"}]}
+  = {"sessions":[{"sessionId":"id 15","title":"look around","lastModified":"<time>"},{"sessionId":"id 6","title":"look around","lastModified":"<time>"}]}
 Tabs/Open taken=tabId {"projectId":"$project","attachClaude":{"sessionId":"$old"},"placement":{"offscreen":{}}}
   = {"tabId":"$taken"}
-  $taken = {"tabId":"$taken","sessionId":"id 14","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","tasks":[{"content":"Read","status":"TASK_STATUS_COMPLETED","activeForm":"Reading"},{"content":"Write","status":"TASK_STATUS_IN_PROGRESS","activeForm":"Writing"}],"draft":{}}
+  $taken = {"tabId":"$taken","sessionId":"id 15","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","tasks":[{"content":"Read","status":"TASK_STATUS_COMPLETED","activeForm":"Reading"},{"content":"Write","status":"TASK_STATUS_IN_PROGRESS","activeForm":"Writing"}],"draft":{}}
   workspace.projects[$project].tabs = ["$a","$quiet","$taken"]
   workspace.projects[$project].tabs[$a].sessionId is gone
-  workspace.projects[$project].tabs[$taken] = {"id":"$taken","projectId":"$project","name":"look around","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","sessionId":"id 14","activity":"ACTIVITY_IDLE"}
+  workspace.projects[$project].tabs[$taken] = {"id":"$taken","projectId":"$project","name":"look around","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","sessionId":"id 15","activity":"ACTIVITY_IDLE"}
 Claude/History {"tabId":"$taken"}
-  = {"items":[{"id":"id 15","at":"<time>","userText":"look around"},"m2#0 as told","t1 as told","t2 as told","m4#0 as told",{"id":"worked:id 15","at":"<time>","workedMs":"<a while>"},{"id":"id 16","at":"<time>","userText":"see this","userImageCount":1,"userImageKeys":["$picture"]},"m0#0 as told",{"id":"worked:id 16","at":"<time>","workedMs":"<a while>"},"id 17 as told","m0#1 as told","worked:id 17 as told"],"state":"as told"}
+  = {"items":["id 5 as told","m2#0 as told","t1 as told","t2 as told","m4#0 as told","worked:id 5 as told","id 7 as told","m0#0 as told","worked:id 7 as told","id 14 as told","m0#1 as told","worked:id 14 as told"],"state":"as told"}
 Claude/Send until=taken:idle {"tabId":"$taken","text":"hello","priority":"PRIORITY_NEXT"}
-  $taken item id 19 = {"id":"id 19","at":"<time>","userText":"hello"}
+  $taken item id 17 = {"id":"id 17","at":"<time>","userText":"hello"}
   $taken item m1#0 = {"id":"m1#0","at":"<time>","assistantText":""}
   $taken item m1#0 goes on: "Good morning"
-  $taken item worked:id 19 = {"id":"worked:id 19","at":"<time>","workedMs":"<a while>"}
+  $taken item worked:id 17 = {"id":"worked:id 17","at":"<time>","workedMs":"<a while>"}
   $taken notify {"tabId":"$taken","title":"look around","body":"Claude finished in work"}
   $taken.context = {"usedTokens":"1234","maxTokens":"200000"}
   $taken.mcpServers = [{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}]
@@ -169,18 +185,18 @@ Claude/Send until=taken:idle {"tabId":"$taken","text":"hello","priority":"PRIORI
 stop
 start
   resync {}
-  $taken item id 15 = {"id":"id 15","at":"<time>","userText":"look around"}
+  $taken item id 5 = {"id":"id 5","at":"<time>","userText":"look around"}
   $taken item m2#0 = {"id":"m2#0","at":"<time>","assistantText":"I look."}
   $taken item t1 = {"id":"t1","at":"<time>","toolCall":{"toolUseId":"t1","name":"Read","summary":"/work/a.txt","inputJson":"{\n  \"file_path\": \"/work/a.txt\"\n}","result":"1\tfirst line","done":true}}
   $taken item t2 = {"id":"t2","at":"<time>","toolCall":{"toolUseId":"t2","name":"TodoWrite","inputJson":"{\n  \"todos\": [\n    {\n      \"content\": \"Read\",\n      \"status\": \"completed\",\n      \"activeForm\": \"Reading\"\n    },\n    {\n      \"content\": \"Write\",\n      \"status\": \"in_progress\",\n      \"activeForm\": \"Writing\"\n    }\n  ]\n}","result":"ok","done":true}}
   $taken item m4#0 = {"id":"m4#0","at":"<time>","assistantText":"Done looking."}
-  $taken item worked:id 15 = {"id":"worked:id 15","at":"<time>","workedMs":"<a while>"}
-  $taken item id 16 = {"id":"id 16","at":"<time>","userText":"see this","userImageCount":1,"userImageKeys":["$picture"]}
+  $taken item worked:id 5 = {"id":"worked:id 5","at":"<time>","workedMs":"<a while>"}
+  $taken item id 7 = {"id":"id 7","at":"<time>","userText":"see this","userImageCount":1,"userImageKeys":["$picture"]}
   $taken item m0#0 = {"id":"m0#0","at":"<time>","assistantText":"Yes."}
-  $taken item worked:id 16 = {"id":"worked:id 16","at":"<time>","workedMs":"<a while>"}
-  $taken item id 17 = {"id":"id 17","at":"<time>","userText":"and on"}
+  $taken item worked:id 7 = {"id":"worked:id 7","at":"<time>","workedMs":"<a while>"}
+  $taken item id 14 = {"id":"id 14","at":"<time>","userText":"and on"}
   $taken item m0#1 = {"id":"m0#1","at":"<time>","assistantText":"Yes."}
-  $taken item worked:id 17 = {"id":"worked:id 17","at":"<time>","workedMs":"<a while>"}
+  $taken item worked:id 14 = {"id":"worked:id 14","at":"<time>","workedMs":"<a while>"}
   $a.mcpServers is gone
   $a.slashCommands is gone
   $taken.slashCommands is gone
@@ -192,13 +208,13 @@ start
 Workspace/Get
   = {"workspace":"as told"}
 Claude/History {"tabId":"$taken"}
-  = {"items":["id 15 as told","m2#0 as told","t1 as told","t2 as told","m4#0 as told","worked:id 15 as told","id 16 as told","m0#0 as told","worked:id 16 as told","id 17 as told","m0#1 as told","worked:id 17 as told","id 19 as told","m1#0 as told","worked:id 19 as told"],"state":"as told"}
+  = {"items":["id 5 as told","m2#0 as told","t1 as told","t2 as told","m4#0 as told","worked:id 5 as told","id 7 as told","m0#0 as told","worked:id 7 as told","id 14 as told","m0#1 as told","worked:id 14 as told","id 17 as told","m1#0 as told","worked:id 17 as told"],"state":"as told"}
 Claude/Send until=taken:idle {"tabId":"$taken","text":"hello","priority":"PRIORITY_NEXT"}
-  $taken item id 20 = {"id":"id 20","at":"<time>","userText":"hello"}
+  $taken item id 18 = {"id":"id 18","at":"<time>","userText":"hello"}
   $taken item m1#0.assistantText = ""
   $taken item m1#0 goes on: "Good morning"
   $taken item m1#1 = {"id":"m1#1","at":"<time>","assistantText":"Good morning"}
-  $taken item worked:id 20 = {"id":"worked:id 20","at":"<time>","workedMs":"<a while>"}
+  $taken item worked:id 18 = {"id":"worked:id 18","at":"<time>","workedMs":"<a while>"}
   $taken notify {"tabId":"$taken","title":"look around","body":"Claude finished in work"}
   $taken.slashCommands = ["compact","cost"]
   workspace.projects[$project].attention = "ATTENTION_UNSEEN"

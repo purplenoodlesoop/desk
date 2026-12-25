@@ -14,6 +14,9 @@ type ProjectId(String)
 /// The conversation of a tab, and what it runs on. What nobody chose is `None`.
 type Session(
   Option<String> id,
+  /// The owner has gone back to this message of it: what follows does not count, and the next message
+  /// goes on from there in a conversation of its own.
+  Option<String> until,
   Option<String> model,
   Option<String> effort,
   Option<String> permissionMode,
@@ -21,8 +24,14 @@ type Session(
   Bool isRunning
 )
 
-Session fresh =
-  Session(id = None, model = None, effort = None, permissionMode = None, isRunning = False)
+Session fresh = Session(
+  id = None,
+  until = None,
+  model = None,
+  effort = None,
+  permissionMode = None,
+  isRunning = False
+)
 
 type Kind =
   | Claude(Session)

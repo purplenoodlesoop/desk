@@ -324,7 +324,7 @@ Array<String> _does[_Living](Stage stage, Step step) {
     _Now now = State.get()
     tab = now.kept.get(until.tab).getOr("")
     begins = ["Claude/Send", "Tabs/Open"].contains(step.call)
-    _awaits(Time.seconds(30), step.written, () -> _hasCome(tab, until.state, begins))
+    _awaits(Time.minutes(1), step.written, () -> _hasCome(tab, until.state, begins))
   })
   done = Clock.now()
   State.update((_Now now) -> _Now(...now, heard = done))

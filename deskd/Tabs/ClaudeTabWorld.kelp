@@ -1,8 +1,8 @@
 /// Claude Code and its files in memory, for tests of a Claude tab. It does what the tab wants, and
 /// keeps what that was.
 
-import Border.Claude (Account, Answer, Beginning, ClaudeError, ContextUse, ConversationId, Heard, Mark, Opened, Opening, Question, QuestionId, RateLimit, Said, Turn, TurnEnd, TurnResult)
-import Border.Conversations (Kept, Listed)
+import Border.Claude (Claude, Account, Answer, Beginning, ClaudeError, ContextUse, ConversationId, Heard, Mark, Opened, Opening, Question, QuestionId, RateLimit, Said, Turn, TurnEnd, TurnResult)
+import Border.Conversations (Conversations, Kept, Listed)
 import Border.Message (Block, Message, ToolUseId)
 import Border.Tab (TabId)
 import Conversation.Queue (Attachment, Queue)
@@ -140,20 +140,7 @@ a _around[r](World world, a fn[Around, Clock, Random, r]() action) {
     LimitIs(limit) -> (World(...world, limits = world.limits ++ [limit]), []),
     Spent(total, isResumed) -> (World(...world, spent = world.spent ++ [(total, isResumed)]), []),
     AccountSeen | ReadEnd(...) -> (world, []),
-    FindName(id) -> {
-      name = "about ${_nameOf(id)}"
-      (world, [NameFound(Some(Listed(id, title = name, changedAt = world.now)))])
-    },
     Prepare -> (world, [ReadyTo(host = world.host)]),
-    ReadHistory(id, agents) -> {
-      uses = agents.map(((_, use)) -> Some(use))
-      below = world.below.filter((kept) -> match kept.message {
-        FromClaude(reply) -> uses.contains(reply.parent),
-        FromUser(prompt) -> uses.contains(prompt.parent)
-      })
-      (world, [HistoryIs(messages = Ok(world.saved.get(id).getOr([])), below)])
-    },
-    CutBefore(call, id, message) -> world._cut(call, id, message),
     Open(number, opening) -> (
       World(...world, openings = world.openings ++ [opening]),
       [Of(number, outcome = Opens(world.opened))]
@@ -167,20 +154,56 @@ a _around[r](World world, a fn[Around, Clock, Random, r]() action) {
       ending = of(TurnIsEnding(call, result = Ok(())))
       (told(Stopped), if world.isSlow { [] } else { ending })
     },
-    ChooseModel(call, model) ->
-      (told(Chose(model)), of(ModelIsChosen(call, model, result = Ok(())))),
-    ChooseMode(call, mode) -> (world, of(ModeIsChosen(call, result = Ok(Textual.toText(mode))))),
-    ChooseEffort(call, effort) -> (world, of(EffortIsChosen(call, effort, result = Ok(())))),
-    AskContext -> {
-      use = ContextUse(used = 10, most = 100, model = "claude-opus-5-5")
-      (world, of(ContextIs(Ok(use))))
+    Ask(question) -> {
+      (goesOn, after) = runState(world, () -> _answering(question))
+      (after, [Then(goesOn)])
     },
-    AskServers(call) -> (world, of(ServersAre(call, servers = Ok([])))),
-    Reconnect(call, ...) | Toggle(call, ...) -> (world, of(ServerIsChanged(call, result = Ok(())))),
-    EndRun(call, ...) -> (world, of(RunIsEnding(call, result = Ok(())))),
     Forget(mark) -> (World(...world, forgotten = world.forgotten ++ [mark]), []),
     Close -> (World(...world, closed = world.closed + 1), []),
     After(rest, input) -> (World(...world, later = world.later ++ [(rest, input)]), [])
+  }
+}
+
+// The session does all that it is asked, and its files are those that are kept.
+a _answering[State<World>, r](a fn[Claude, Conversations, r]() action) {
+  match action() {
+    Conversations.list(_) -> Ok([]),
+    Conversations.below(_, _, agents) -> {
+      uses = agents.map(((_, use)) -> Some(use))
+      Ok(State.get().below.filter((kept) -> match kept.message {
+        FromClaude(reply) -> uses.contains(reply.parent),
+        FromUser(prompt) -> uses.contains(prompt.parent)
+      }))
+    },
+    Conversations.find(_, id) ->
+      Ok(Some(Listed(id, title = "about ${_nameOf(id)}", changedAt = State.get().now))),
+    Conversations.messages(_, id, until) -> {
+      all = State.get().saved.get(id).getOr([])
+      match until.map((last) -> (last, all.findIndex((one) -> one.uuid == last))) {
+        None -> Ok(all),
+        Some((_, Some(place))) -> Ok(all.slice(0, place + 1)),
+        Some((uuid, None)) -> Err(Conversations.NoMessage(uuid))
+      }
+    },
+    Claude.setModel(_, model) -> {
+      State.update((world) -> World(...world, told = world.told ++ [Chose(model)]))
+      Ok(())
+    },
+    Claude.setMode(_, mode) -> Ok(Textual.toText(mode)),
+    Claude.setEffort(_, _) -> Ok(()),
+    Claude.contextUse(_) -> Ok(ContextUse(used = 10, most = 100, model = "claude-opus-5-5")),
+    Claude.servers(_) -> Ok([]),
+    Claude.reconnect(_, _) -> Ok(()),
+    Claude.toggle(_, _, _) -> Ok(()),
+    Claude.stopTask(_, _) -> Ok(()),
+    Claude.held() -> Ok([]),
+    Claude.open(_, _) -> abort unreachable("a wish of its own"),
+    Claude.say(_, _) -> Ok(()),
+    Claude.answer(_, _, _) -> Ok(()),
+    Claude.interrupt(_) -> Ok(()),
+    Claude.limits(_) -> Ok(None),
+    Claude.done(_, _) -> (),
+    Claude.close(_) -> ()
   }
 }
 
@@ -191,23 +214,6 @@ World _heard(World world, News news) {
     Answered(answer = Err(why), ...) -> World(...noted, refusals = noted.refusals ++ [why]),
     else -> noted
   }
-}
-
-// The copy has names of its own for its messages.
-(World, Array<Input>) _cut(World world, CallId call, ConversationId id, String message) {
-  kept = world.saved.get(id).getOr([])
-  copy = match kept.findIndex((one) -> one.uuid == message) {
-    None -> Err(Asked.beforeCompaction),
-    Some(0) -> Ok(None),
-    Some(_) -> Ok(Some(ConversationId("copy of ${_nameOf(id)}")))
-  }
-  before = kept.slice(0, kept.findIndex((one) -> one.uuid == message).getOr(0))
-  saved = match copy {
-    Ok(Some(name)) ->
-      world.saved.insert(name, before.map((one) -> Kept(...one, uuid = "copy of ${one.uuid}"))),
-    else -> world.saved
-  }
-  (World(...world, saved), [WentBack(call, from = id, copy)])
 }
 
 String _nameOf(ConversationId id) {

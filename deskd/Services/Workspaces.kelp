@@ -19,64 +19,42 @@ Array<Route<[Living, r]>> routes = [
   Server.unary(Wire.workspaceGet, (_, _) -> Desk.alone(() ->
     Wire.GetResponse(workspace = Some(Desk.snapshot()), sequence = Counts.large(Bus.last()))
   )),
-  Server.unary(Wire.workspaceAddProject, (_, request) -> {
-    with Refusals.answered("AddProject")
+  Refusals.answers(Wire.workspaceAddProject, (request) -> {
     ProjectId(projectId) = Asks.addProject(request.folder)
     Wire.AddProjectResponse(projectId)
   }),
-  Server.unary(Wire.workspaceRenameProject, (_, request) -> {
-    with Refusals.answered("RenameProject")
+  Refusals.does(Wire.workspaceRenameProject, (request) ->
     Asks.arrange((all, _) -> all.renameProject(ProjectId(request.projectId), request.name))
-    Wire.RenameProjectResponse
-  }),
-  Server.unary(Wire.workspaceReorderProjects, (_, request) -> {
-    with Refusals.answered("ReorderProjects")
+  ),
+  Refusals.does(Wire.workspaceReorderProjects, (request) ->
     Asks.arrange((all, _) -> all.reorderProjects(request.projectIds.map(ProjectId)))
-    Wire.ReorderProjectsResponse
-  }),
-  Server.unary(Wire.workspaceRemoveProject, (_, request) -> {
-    with Refusals.answered("RemoveProject")
+  ),
+  Refusals.does(Wire.workspaceRemoveProject, (request) ->
     Asks.removeProject(ProjectId(request.projectId))
-    Wire.RemoveProjectResponse
-  }),
-  Server.unary(Wire.workspaceShowProject, (_, request) -> {
-    with Refusals.answered("ShowProject")
+  ),
+  Refusals.does(Wire.workspaceShowProject, (request) ->
     Asks.arrange((all, branch) -> all.showProject(ProjectId(request.projectId), branch))
-    Wire.ShowProjectResponse
-  }),
-  Server.unary(Wire.workspaceHideProject, (_, request) -> {
-    with Refusals.answered("HideProject")
+  ),
+  Refusals.does(Wire.workspaceHideProject, (request) ->
     Asks.arrange((all, _) -> all.hideProject(ProjectId(request.projectId)))
-    Wire.HideProjectResponse
-  }),
-  Server.unary(Wire.workspaceResize, (_, request) -> {
-    with Refusals.answered("Resize")
+  ),
+  Refusals.does(Wire.workspaceResize, (request) ->
     Asks.arrange((all, _) -> all.resize(BranchId(request.branchId), request.ratio))
-    Wire.ResizeResponse
-  }),
-  Server.unary(Wire.workspaceSetSidebar, (_, request) -> {
-    with Refusals.answered("SetSidebar")
+  ),
+  Refusals.does(Wire.workspaceSetSidebar, (request) ->
     Asks.arrange((all, _) -> all.setSidebar(_sidebar(request.sidebar)))
-    Wire.SetSidebarResponse
-  }),
-  Server.unary(Wire.workspaceFoldProject, (_, request) -> {
-    with Refusals.answered("FoldProject")
+  ),
+  Refusals.does(Wire.workspaceFoldProject, (request) -> {
     folding = _folding(request.folding)
     Asks.arrange((all, _) -> all.foldProject(ProjectId(request.projectId), folding))
-    Wire.FoldProjectResponse
   }),
-  Server.unary(Wire.workspaceShowNextNeedingYou, (_, _) -> {
-    with Refusals.answered("ShowNextNeedingYou")
+  Refusals.answers(Wire.workspaceShowNextNeedingYou, (_) ->
     Wire.ShowNextNeedingYouResponse(tabId = Asks.showNext().fold("", (_, TabId(id)) -> id))
-  }),
-  Server.unary(Wire.workspaceMarkSeen, (_, request) -> {
-    Asks.markSeen(request.tabIds.map(TabId))
-    Wire.MarkSeenResponse
-  }),
-  Server.unary(Wire.workspaceReportView, (_, request) -> {
+  ),
+  Refusals.does(Wire.workspaceMarkSeen, (request) -> Asks.markSeen(request.tabIds.map(TabId))),
+  Refusals.does(Wire.workspaceReportView, (request) ->
     Asks.reportView(request.windowFocused, request.shownTabIds.map(TabId))
-    Wire.ReportViewResponse
-  })
+  )
 ]
 
 Sidebar _sidebar(Option<Wire.Sidebar> told) {
