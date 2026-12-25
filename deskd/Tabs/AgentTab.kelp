@@ -34,6 +34,7 @@ import Tabs.AgentTools
 import Tabs.Asked (CallId, Decision, News, Paging, Request)
 import Tabs.Memory (Context, Memory, Refused, Running, Turn)
 import Tabs.Snapshot (Snapshot)
+import Tabs.Talk (Talk, Talking)
 
 /// What it wants done.
 type Wish =
@@ -143,8 +144,7 @@ type _Text(WrittenBlock kind, String id, Option<String> message, String text)
 
 opaque type AgentTab(
   Setup setup,
-  /// What is stored of it.
-  Layout.Session session,
+  Talk talk,
   /// Whether its tools run unasked, as whoever opened it said.
   Bool isTrusting,
   _Phase phase,
@@ -158,17 +158,12 @@ opaque type AgentTab(
   Array<Array<Choice>> early,
   /// What an earlier session says again is in the conversation already.
   Bool skipsReplay,
-  Bool isWorking,
   Bool isCut,
   /// The agent's own model is waited for, which it lists late.
   Bool awaitsModels,
   Option<String> model,
   Option<String> effort,
   String mode,
-  Option<Liveness> liveness,
-  Queue queue,
-  Draft draft,
-  Transcript transcript,
   Option<_Text> text,
   /// The conversation of before has been read, if it was kept.
   Bool isRecalled,
@@ -190,7 +185,7 @@ opaque type AgentTab(
 AgentTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Option<Memory> memory) {
   AgentTab(
     setup,
-    session,
+    talk = Talk.new(setup.id, session, queue, draft, memory.any((one) -> one.isHeld)),
     isTrusting = Registry.isTrusting(session.permissionMode),
     phase = if memory == None { _Closed } else { _Returning },
     memory = memory.getOr(Empty.empty()),
@@ -199,16 +194,11 @@ AgentTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Opti
     choosing = [],
     early = [],
     skipsReplay = False,
-    isWorking = False,
     isCut = session.isRunning && memory == None,
     awaitsModels = False,
     model = session.model,
     effort = session.effort,
     mode = session.permissionMode.getOr("default"),
-    liveness = None,
-    queue,
-    draft,
-    transcript = Empty.empty(),
     text = None,
     isRecalled = False,
     isWhole = False,
@@ -232,11 +222,11 @@ effect Around {
   Array<Item> kept()
 }
 
-type _Working = [State<AgentTab>, State<Array<Wish>>, Around, Clock, Random]
+type _Working = [Talking, State<AgentTab>, State<Array<Wish>>, Around, Clock, Random]
 
 /// The tab after the input, and what it wants done, in this order.
 (Array<Wish>, AgentTab) step[Around, Clock, Random](AgentTab tab, Input input) {
-  ((_, after), wishes) = runState([], () -> runState(tab, () -> _handle(input)))
+  ((_, after), wishes) = runState([], () -> runState(tab, () -> _talking(() -> _handle(input))))
   // The conversation is kept before anything counts on it, and what an agent is told is known before it
   // has heard it.
   isKept = (Wish wish) -> match wish {
@@ -248,8 +238,22 @@ type _Working = [State<AgentTab>, State<Array<Wish>>, Around, Clock, Random]
   (wishes.filter(isKept) ++ news ++ wishes.filter((wish) -> !isKept(wish)), after)
 }
 
+a _talking[State<AgentTab>, State<Array<Wish>>, r](
+  a fn[Talking, State<AgentTab>, State<Array<Wish>>, r]() action
+) {
+  match action() {
+    Talking.now() -> _tab().talk,
+    Talking.change(change) -> State.update((tab) -> AgentTab(...tab, talk = change(tab.talk))),
+    Talking.tell(news) -> _do(Tell(news))
+  }
+}
+
 Option<Memory> _remembered(AgentTab tab) {
-  if tab.phase == _Open || tab.phase == _Returning { Some(tab.memory) } else { None }
+  if tab.phase == _Open || tab.phase == _Returning {
+    Some(Memory(...tab.memory, isHeld = tab.talk.isHeld))
+  } else {
+    None
+  }
 }
 
 _learn[State<AgentTab>](Memory fn(Memory) change) {
@@ -280,56 +284,31 @@ _do[State<Array<Wish>>](Wish wish) {
   State.update((wishes) -> wishes ++ [wish])
 }
 
-_news[State<Array<Wish>>](News news) {
-  _do(Tell(news))
-}
-
-_note[State<AgentTab>, State<Array<Wish>>](String what) {
-  _news(Noted("agent tab ${Asked.tabName(_tab().setup.id)}: ${what}"))
+_note[Talking, State<AgentTab>](String what) {
+  Talking.tell(Noted("agent tab ${Asked.tabName(_tab().setup.id)}: ${what}"))
 }
 
 // `tab … refused: …`
-_noteThat[State<AgentTab>, State<Array<Wish>>](String verb, String what) {
-  _news(Noted("agent tab ${Asked.tabName(_tab().setup.id)} ${verb}: ${what}"))
-}
-
-// What became of a turn that a stop of deskd cut.
-_noteCut[State<AgentTab>, State<Array<Wish>>](String what) {
-  _news(Noted("tab ${Asked.tabName(_tab().setup.id)}: ${what}"))
-}
-
-_answer[State<Array<Wish>>](CallId call, Result<Refusal, Asked.Answer> answer) {
-  _news(Answered(call, answer))
-}
-
-_done[State<Array<Wish>>](CallId call) {
-  _answer(call, Ok(Asked.Done))
-}
-
-_store[State<AgentTab>, State<Array<Wish>>](Layout.Session session) {
-  if _tab().session != session {
-    State.update((tab) -> AgentTab(...tab, session))
-    _news(SessionIs(session))
-  }
+_noteThat[Talking, State<AgentTab>](String verb, String what) {
+  Talking.tell(Noted("agent tab ${Asked.tabName(_tab().setup.id)} ${verb}: ${what}"))
 }
 
 // Puts items into the conversation and gives them. They are kept a moment later.
 Array<Item> _put[_Working]((Array<Item>, Transcript) fn(Transcript, Instant) change) {
   _recall()
   now = Clock.now()
-  (items, transcript) = change(_tab().transcript, now)
-  State.update((tab) -> AgentTab(
-    ...tab,
-    transcript,
-    changed = items.fold(tab.changed, (all, item) -> all.insert(item.id))
-  ))
+  (items, transcript) = change(Talking.now().transcript, now)
+  State.update((tab) ->
+    AgentTab(...tab, changed = items.fold(tab.changed, (all, item) -> all.insert(item.id)))
+  )
+  Talking.change((talk) -> Talk(...talk, transcript))
   _keepSoon()
   items
 }
 
 _show[_Working](String id, Content content) {
   _put((transcript, now) -> transcript.put(id, None, content, [], now)).forEach((item) ->
-    _news(ItemIs(item))
+    Talking.tell(ItemIs(item))
   )
 }
 
@@ -355,7 +334,7 @@ _keep[_Working]() {
   tab = _tab()
   if tab.isWhole {
     if !tab.changed.isEmpty() {
-      items = tab.transcript
+      items = tab.talk.transcript
         .all()
         .indexed()
         .filterMap(((position, item)) ->
@@ -366,7 +345,7 @@ _keep[_Working]() {
     }
     // While a turn runs its lines are needed still.
     isQuiet =
-      !tab.isWorking &&
+      !tab.talk.isWorking &&
       tab.text == None &&
       tab.questions.isEmpty() &&
       tab.judged.isEmpty() &&
@@ -388,9 +367,8 @@ _recall[_Working]() {
     if _tab().setup.isKept {
       items = Around.kept()
       if !items.isEmpty() {
-        State.update((tab) ->
-          AgentTab(...tab, isWhole = True, transcript = tab.transcript.restore(items))
-        )
+        State.update((tab) -> AgentTab(...tab, isWhole = True))
+        Talking.change((talk) -> Talk(...talk, transcript = talk.transcript.restore(items)))
       }
     }
   }
@@ -409,7 +387,7 @@ Bool isOpen(AgentTab tab) {
 
 /// Whether its turn runs.
 Bool isWorking(AgentTab tab) {
-  tab.isWorking
+  tab.talk.isWorking
 }
 
 /// Whether it still hears what its agent said while deskd was away.
@@ -429,26 +407,20 @@ Bool isToGoOn(AgentTab tab) {
 
 /// Whether it does nothing, and nothing waits in it.
 Bool isIdle(AgentTab tab) {
-  tab._turn() == TurnStateIdle && tab.queue.isEmpty() && tab.runs.isEmpty()
+  tab._turn() == TurnStateIdle && tab.talk.queue.isEmpty() && tab.runs.isEmpty()
 }
 
 /// The conversation as far as it is known without starting the agent.
 (Array<Item>, AgentTab) read[Around, Clock, Random](AgentTab tab) {
-  ((_, after), _) = runState([], () -> runState(tab, () -> _recall()))
-  (after.transcript.all(), after)
+  ((_, after), _) = runState([], () -> runState(tab, () -> _talking(_recall)))
+  (after.talk.transcript.all(), after)
 }
 
 TurnState _turn(AgentTab tab) {
   match tab.phase {
     _Failed(...) -> TurnStateFailed,
     _Starting(...) | _Returning -> TurnStateStarting,
-    _Closed | _Open -> if !tab.questions.isEmpty() {
-      TurnStateWaitingForYou
-    } else if tab.isWorking {
-      TurnStateWorking
-    } else {
-      TurnStateIdle
-    }
+    _Closed | _Open -> Talk.turn(tab.talk, !tab.questions.isEmpty())
   }
 }
 
@@ -457,7 +429,7 @@ Wire.ClaudeTabState state[Around](AgentTab tab) {
   hasModes = tab.isTrusting || agent.any((one) -> one.spec.judge != None)
   Snapshot.state(Snapshot(
     tab = tab.setup.id,
-    session = tab.session.id,
+    session = tab.talk.session.id,
     turn = tab._turn(),
     model = _or(tab.memory.reported.map((told) -> told.model.value), tab.model),
     effort = tab._effortShown(agent),
@@ -465,15 +437,15 @@ Wire.ClaudeTabState state[Around](AgentTab tab) {
     context = tab.memory.context.map((Context(used, most)) -> (used, most)),
     servers = [],
     tasks = tab.memory.tasks,
-    queue = tab.queue,
-    draft = tab.draft,
+    queue = tab.talk.queue,
+    draft = tab.talk.draft,
     failure = match tab.phase {
       _Failed(why, ...) -> Some(why),
       else -> None
     },
     commands = tab.memory.commands,
     suggestion = "",
-    liveness = tab.liveness,
+    liveness = tab.talk.liveness,
     background = [],
     runs = tab.runs,
     weekShare = 0.0,
@@ -493,24 +465,18 @@ Option<a> _or(Option<a> one, Option<a> other) {
 }
 
 _tell[_Working]() {
-  _news(StateIs(_tab().state()))
+  Talking.tell(StateIs(_tab().state()))
 }
 
 _live[_Working](Liveness fn(Liveness) change) {
-  _tab().liveness.forEach((live) -> {
-    State.update((tab) -> AgentTab(...tab, liveness = Some(change(live))))
+  Talking.now().liveness.forEach((live) -> {
+    Talking.change((talk) -> Talk(...talk, liveness = Some(change(live))))
     _tell()
   })
 }
 
 _setWorking[_Working](Bool isWorking) {
-  tab = _tab()
-  if tab.isWorking != isWorking {
-    liveness = if isWorking { Some(Liveness.begun(Clock.now())) } else { None }
-    State.update((one) -> AgentTab(...one, isWorking, liveness))
-    if !isWorking { _learn((memory) -> Memory(...memory, turn = None)) }
-    _store(Layout.Session(...tab.session, isRunning = isWorking))
-  }
+  if Talk.works(isWorking) && !isWorking { _learn((memory) -> Memory(...memory, turn = None)) }
 }
 
 // The model and the effort
@@ -584,7 +550,7 @@ _admitWaiting[_Working]() {
     else -> False
   })
   if tab.choosing.isEmpty() {
-    if needsNew && tab._isDue(Around.agent()) && !tab.isWorking && tab.runs.isEmpty() {
+    if needsNew && tab._isDue(Around.agent()) && !tab.talk.isWorking && tab.runs.isEmpty() {
       State.update((one) -> AgentTab(...one, phase = _Closed))
       _do(Stop)
       _start()
@@ -603,19 +569,20 @@ _admitWaiting[_Working]() {
 
 _admit[_Working](_Entry entry) {
   match entry {
-    _Sends(call, text, images) -> _answer(call, _send(text, images)),
+    _Sends(call, text, images) -> Talk.answer(call, _send(text, images)),
     _SendsNext -> _sendNext(),
     _GoesOn -> {
       _ = _send(Asked.carryOn, [])
-      _noteCut("its turn was cut by the restart; told to carry on")
+      Talk.noteCut("its turn was cut by the restart; told to carry on")
     },
     _SetsModel(call, model) -> _setsModel(call, model),
     _SetsEffort(call, effort) -> _setsEffort(call, effort),
-    _ListsModels(call) -> _answer(call, Ok(Asked.Models(Some(_tab()._offered(Around.agent()))))),
+    _ListsModels(call) ->
+      Talk.answer(call, Ok(Asked.Models(Some(_tab()._offered(Around.agent()))))),
     _Reads(call, paging) -> _page(call, paging),
     _Answers(call) -> {
       _tell()
-      _done(call)
+      Talk.done(call)
     }
   }
 }
@@ -624,7 +591,7 @@ _refuseWaiting[_Working](String why) {
   waiting = _tab().waiting
   calls = _tab().choosing.filterMap((choosing) -> choosing.call)
   State.update((tab) -> AgentTab(...tab, waiting = [], choosing = []))
-  calls.forEach((call) -> _answer(call, Err(NotNow(why))))
+  calls.forEach((call) -> Talk.answer(call, Err(NotNow(why))))
   waiting.forEach((entry) -> match entry {
     // What was kept or told again is there all the same.
     _Reads(call, paging) -> _page(call, paging),
@@ -632,9 +599,9 @@ _refuseWaiting[_Working](String why) {
       | _SetsModel(call, ...)
       | _SetsEffort(call, ...)
       | _ListsModels(call)
-      | _Answers(call) -> _answer(call, Err(NotNow(why))),
+      | _Answers(call) -> Talk.answer(call, Err(NotNow(why))),
     _SendsNext -> _note("not started again: ${why}"),
-    _GoesOn -> _noteCut("could not be told to carry on: ${why}")
+    _GoesOn -> Talk.noteCut("could not be told to carry on: ${why}")
   })
 }
 
@@ -672,7 +639,7 @@ _begin[_Working](Map<String, String> environment) {
         early = [],
         choosing = [],
         replying = [],
-        skipsReplay = !tab.transcript.items.isEmpty()
+        skipsReplay = !tab.talk.transcript.items.isEmpty()
       ))
       launch = Launch(
         program = agent.path.getOr(""),
@@ -689,7 +656,7 @@ _begin[_Working](Map<String, String> environment) {
       plan = Starting.Plan(
         agent = AgentId("${Asked.tabName(tab.setup.id)} ${number}"),
         launch,
-        previous = tab.session.id.map(AgentSessionId),
+        previous = tab.talk.session.id.map(AgentSessionId),
         isByFlags = model != None || effort != None
       )
       _do(Begin(number, plan))
@@ -721,7 +688,7 @@ _begun[_Working](Begun begun) {
       _line(Notice(
         notice = "${_name()} could not reload the earlier session (${why}); this is a new one."
       ))
-      _note("session ${tab.session.id.getOr("")} not loaded: ${why}")
+      _note("session ${tab.talk.session.id.getOr("")} not loaded: ${why}")
     },
     WasNone | IsLoaded -> ()
   }
@@ -747,7 +714,7 @@ _begun[_Working](Begun begun) {
   isLate = tab.early.filterMap(Reported.byChoices).last()
   _or(isLate, told).forEach((reported) -> { _ = _reports(reported) })
   if _tab().phase == _Starting(isBegun = True) {
-    _store(Layout.Session(..._tab().session, id = Some(id)))
+    Talk.store(Layout.Session(...Talking.now().session, id = Some(id)))
     usual = if begun.before == IsLoaded { None } else { agent.flatMap((one) -> one.spec.model) }
     wanted = _or(tab.model, usual)
     isLive = agent.any((one) -> one.spec.liveArgs != None) && tab._flagged(agent) == None
@@ -775,11 +742,11 @@ _opened[_Working]() {
   _keepSoon()
   _do(Look)
   model = tab.memory.reported.map((told) -> ", model ${told.model.value}").getOr("")
-  _note("${_name()} session ${tab.session.id.getOr("")} open${model}")
+  _note("${_name()} session ${tab.talk.session.id.getOr("")} open${model}")
   if tab.isCut {
     State.update((one) -> AgentTab(...one, isCut = False))
     _line(Interrupted(interrupted = "deskd stopped during this turn."))
-    _store(Layout.Session(..._tab().session, isRunning = False))
+    Talk.store(Layout.Session(...Talking.now().session, isRunning = False))
   }
   _tell()
   _admitWaiting()
@@ -803,14 +770,11 @@ _return[_Working]() {
 
 // All of it counts, as if deskd had been there, and the app is told only what has come of it.
 _wasSaid[_Working](Array<(Int, AgentSaid)> all) {
-  before = _tab().transcript
-  State.update((tab) -> AgentTab(
-    ...tab,
-    phase = _Open,
-    isWhole = True,
-    isWorking = tab.memory.turn != None,
-    liveness = tab.memory.turn.map((turn) -> Liveness.begun(turn.since))
-  ))
+  before = Talking.now().transcript
+  State.update((tab) -> AgentTab(...tab, phase = _Open, isWhole = True))
+  turn = _tab().memory.turn
+  liveness = turn.map((one) -> Liveness.begun(one.since))
+  Talking.change((talk) -> Talk(...talk, isWorking = turn != None, liveness))
   (_, wishes) = runState([], () -> {
     all.forEach(((line, said)) -> _hears(line, said))
     _missed(all.any(((_, said)) -> match said {
@@ -824,10 +788,10 @@ _wasSaid[_Working](Array<(Int, AgentSaid)> all) {
       else -> True
     })
     .forEach(_do)
-  _tab().transcript
+  Talking.now().transcript
     .all()
     .filter((item) -> before.item(item.id) != Some(item))
-    .forEach((item) -> _news(ItemIs(item)))
+    .forEach((item) -> Talking.tell(ItemIs(item)))
   _tell()
   if _tab().isOpen() {
     _do(Look)
@@ -863,7 +827,7 @@ _fail[_Working](String why, Bool needsSignIn) {
   isThere = _isThere()
   State.update((tab) -> AgentTab(...tab, phase = _Failed(why, needsSignIn), awaitsModels = False))
   _isGone("The agent stopped during this turn.")
-  _store(Layout.Session(..._tab().session, isRunning = False))
+  Talk.store(Layout.Session(...Talking.now().session, isRunning = False))
   if isThere { _do(Stop) }
   _noteThat("refused", "${why.split("\n").get(0).getOr("")}")
   _tell()
@@ -871,7 +835,7 @@ _fail[_Working](String why, Bool needsSignIn) {
 }
 
 _isGone[_Working](String why) {
-  if _tab().isWorking { _line(Interrupted(interrupted = why)) }
+  if Talking.now().isWorking { _line(Interrupted(interrupted = why)) }
   _setWorking(False)
   State.update((tab) -> AgentTab(...tab, runs = [], processes = []))
   _cancelAll()
@@ -956,7 +920,7 @@ _chosen[_Working](Option<CallId> call) {
     None -> _opened(),
     Some(one) -> {
       _tell()
-      _done(one)
+      Talk.done(one)
       if _tab().choosing.isEmpty() { _admitWaiting() } else { _choose() }
     }
   }
@@ -973,7 +937,7 @@ _isChosen[_Working](Result<AgentError, Array<Choice>> result) {
     },
     (Err(error), [_Choosing(call = Some(call), ...), ...rest]) -> {
       State.update((tab) -> AgentTab(...tab, choosing = rest))
-      _answer(call, Err(Broken(error.errorMessage())))
+      Talk.answer(call, Err(Broken(error.errorMessage())))
       _admitWaiting()
     },
     (Err(SignInNeeded(...)), _) -> _fail(_signInReason(), True),
@@ -991,13 +955,13 @@ _setsModel[_Working](CallId call, String value) {
   match choice {
     Some(model) if canChange || takesFlag -> if Reported.isAnthropics(model) {
       why = Reported.refusal(_name(), model).split("\n").get(0).getOr("")
-      _answer(call, Err(NotNow(why)))
+      Talk.answer(call, Err(NotNow(why)))
     } else {
       State.update((one) -> AgentTab(...one, model = Some(value)))
-      _store(Layout.Session(..._tab().session, model = Some(value)))
+      Talk.store(Layout.Session(...Talking.now().session, model = Some(value)))
       _change(call, Some(value), canChange)
     },
-    else -> _answer(call, Err(Invalid("${_name()} does not offer ${value}")))
+    else -> Talk.answer(call, Err(Invalid("${_name()} does not offer ${value}")))
   }
 }
 
@@ -1007,13 +971,13 @@ _setsEffort[_Working](CallId call, String value) {
   levels = own.getOr(tab._flagEfforts(Around.agent()))
   if levels.contains(value) {
     State.update((one) -> AgentTab(...one, effort = Some(value)))
-    _store(Layout.Session(..._tab().session, effort = Some(value)))
+    Talk.store(Layout.Session(...Talking.now().session, effort = Some(value)))
     _tell()
     _change(call, None, own != None)
   } else if levels.isEmpty() {
-    _answer(call, Err(_notHere("effort setting for this model")))
+    Talk.answer(call, Err(_notHere("effort setting for this model")))
   } else {
-    _answer(call, Err(Invalid("${_name()} does not take the effort ${value}")))
+    Talk.answer(call, Err(Invalid("${_name()} does not take the effort ${value}")))
   }
 }
 
@@ -1055,15 +1019,12 @@ Array<Claude.Model> _offered(AgentTab tab, Option<Known> agent) {
 _asked[_Working](CallId call, Request request) {
   match request {
     Send(text, images, ...) -> _enter(_Sends(call, text, images)),
-    EditQueued(id, text) -> _changeQueued(call, id, (queue) -> Queue.edit(queue, id, text)),
-    DropQueued(id) -> _changeQueued(call, id, (queue) -> Queue.drop(queue, id)),
-    ReorderQueued(ids) -> match Queue.reorder(_tab().queue, ids) {
-      None -> _answer(call, Err(Queue.wrongOrder)),
-      Some(queue) -> {
-        _queueIs(queue)
-        _tell()
-        _done(call)
+    AtOnce(request = small) -> {
+      match small {
+        Asked.ReadItem(_) -> _recall(),
+        else -> ()
       }
+      Talk.atOnce(call, small, _tell)
     },
     Interrupt -> _interrupt(call),
     Settle(request = id, decision) -> _settle(call, id, decision),
@@ -1071,42 +1032,29 @@ _asked[_Working](CallId call, Request request) {
     SetModel(model) -> _enter(_SetsModel(call, model)),
     SetEffort(effort) -> _enter(_SetsEffort(call, effort)),
     ListModels -> _enter(_ListsModels(call)),
-    SaveDraft(draft) -> {
-      State.update((tab) -> AgentTab(...tab, draft))
-      _news(DraftIs(draft))
-      _tell()
-      _done(call)
-    },
     Read(paging) -> {
       _recall()
       tab = _tab()
-      if tab.isWhole || (tab.session.id == None && !tab.isCut) {
+      if tab.isWhole || (tab.talk.session.id == None && !tab.isCut) {
         _page(call, paging)
       } else {
         _enter(_Reads(call, paging))
       }
     },
-    ReadItem(id) -> {
-      _recall()
-      _answer(call, match _tab().transcript.item(id) {
-        Some(item) -> Ok(Asked.OneItem(item)),
-        None -> Err(NotFound("item"))
-      })
-    },
     ListPrompts -> {
       _recall()
-      _answer(call, Ok(Asked.Prompts(_tab().transcript.prompts())))
+      Talk.answer(call, Ok(Asked.Prompts(Talking.now().transcript.prompts())))
     },
-    GoBack(_) -> _answer(call, Err(_notHere("a way back"))),
-    ReconnectServer(_) | ToggleServer(...) -> _answer(call, Err(_notHere("MCP servers"))),
-    ReadRunOutput(_) -> _answer(call, Err(_notHere("runs"))),
+    GoBack(_) -> Talk.answer(call, Err(_notHere("a way back"))),
+    ReconnectServer(_) | ToggleServer(...) -> Talk.answer(call, Err(_notHere("MCP servers"))),
+    ReadRunOutput(_) -> Talk.answer(call, Err(_notHere("runs"))),
     StopRun(run) -> _stopRun(call, run)
   }
 }
 
 _page[_Working](CallId call, Option<Paging> paging) {
   tab = _tab()
-  _answer(call, Asked.page(tab.transcript.all(), paging, tab.state()))
+  Talk.answer(call, Asked.page(tab.talk.transcript.all(), paging, tab.state()))
 }
 
 _stopRun[_Working](CallId call, String run) {
@@ -1115,86 +1063,62 @@ _stopRun[_Working](CallId call, String run) {
   match Commands.processOf(run) {
     Some(process) if isThere -> {
       _do(End(processes = Commands.tree(tab.processes, process)))
-      _done(call)
+      Talk.done(call)
     },
-    else -> _answer(call, Err(_notHere("runs")))
+    else -> Talk.answer(call, Err(_notHere("runs")))
   }
-}
-
-_changeQueued[_Working](CallId call, MessageId id, Queue fn(Queue) change) {
-  queue = _tab().queue
-  if Queue.contains(queue, id) {
-    _queueIs(change(queue))
-    _tell()
-    _done(call)
-  } else {
-    _answer(call, Err(Missing("That message is no longer queued")))
-  }
-}
-
-_queueIs[_Working](Queue queue) {
-  State.update((tab) -> AgentTab(...tab, queue))
-  _news(QueueIs(queue))
 }
 
 _setMode[_Working](CallId call, String mode) {
   if _tab().isTrusting {
     why = "The program that opened this tab lets its tools run unasked"
-    _answer(call, Err(NotNow(why)))
+    Talk.answer(call, Err(NotNow(why)))
   } else if !Around.agent().any((agent) -> agent.spec.judge != None) {
-    _answer(call, Err(_notHere("permission modes")))
+    Talk.answer(call, Err(_notHere("permission modes")))
   } else if mode != "default" && mode != "auto" {
-    _answer(call, Err(Invalid("${_name()} tabs ask, or run on auto")))
+    Talk.answer(call, Err(Invalid("${_name()} tabs ask, or run on auto")))
   } else {
     State.update((tab) -> AgentTab(...tab, mode))
-    _store(Layout.Session(..._tab().session, permissionMode = Some(mode)))
+    Talk.store(Layout.Session(...Talking.now().session, permissionMode = Some(mode)))
     _tell()
-    _done(call)
+    Talk.done(call)
   }
 }
 
 _interrupt[_Working](CallId call) {
   tab = _tab()
   match tab.memory.running {
-    Some(running) if tab.isOpen() && tab.isWorking -> {
-      _learn((memory) -> Memory(...memory, isHeld = True))
+    Some(running) if tab.isOpen() && tab.talk.isWorking -> {
+      Talking.change((talk) -> Talk(...talk, isHeld = True))
       _cancelAll()
       _do(EndTurn(call, session = running.session))
     },
-    else -> _done(call)
+    else -> Talk.done(call)
   }
 }
 
 // What is said to the agent
 
 Result<Refusal, Asked.Answer> _send[_Working](String text, Array<Attachment> images) {
-  tab = _tab()
-  if !images.isEmpty() && !tab.memory.running.any((running) -> running.takesImages) {
+  if !images.isEmpty() && !_tab().memory.running.any((running) -> running.takesImages) {
     Err(Invalid("${_name()} does not take images"))
-  } else if tab.isWorking || (tab.memory.isHeld && !tab.queue.isEmpty()) {
-    id = MessageId(Ids.uuid())
-    _queueIs(tab.queue ++ [Queued(id, text, images)])
-    _learn((memory) -> Memory(...memory, isHeld = False))
-    _sendNext()
-    _tell()
-    Ok(Asked.Sent(if Queue.contains(_tab().queue, id) { Some(id) } else { None }))
   } else {
-    _learn((memory) -> Memory(...memory, isHeld = False))
-    _push(text, images)
-    Ok(Asked.Sent(None))
+    match Talk.takes(text, images) {
+      None -> {
+        _push(text, images)
+        Ok(Asked.Sent(None))
+      },
+      Some(id) -> {
+        _sendNext()
+        _tell()
+        Ok(Asked.Sent(if Queue.contains(Talking.now().queue, id) { Some(id) } else { None }))
+      }
+    }
   }
 }
 
 _sendNext[_Working]() {
-  tab = _tab()
-  isFree = !tab.memory.isHeld && !tab.isWorking && tab.isOpen()
-  match tab.queue {
-    [head, ...rest] if isFree -> {
-      _queueIs(rest)
-      _push(head.text, Queue.sendable(head.images))
-    },
-    else -> ()
-  }
+  if _tab().isOpen() { Talk.next().forEach((head) -> _push(head.text, head.images)) }
 }
 
 _push[_Working](String text, Array<Attachment> images) {
@@ -1202,7 +1126,7 @@ _push[_Working](String text, Array<Attachment> images) {
   id = Ids.uuid()
   keys = images.map((image) -> image.key)
   _put((transcript, now) -> transcript.said(id, text, keys, now)).forEach((item) ->
-    _news(ItemIs(item))
+    Talking.tell(ItemIs(item))
   )
   _setWorking(True)
   _tell()
@@ -1253,7 +1177,7 @@ _turnEnded[_Working](String ending) {
   _setWorking(False)
   _keepSoon()
   if ending != "" { _line(Notice(notice = ending)) }
-  _news(TurnFinished)
+  Talking.tell(TurnFinished)
   _tell()
   _enter(_SendsNext)
 }
@@ -1277,9 +1201,9 @@ _outcome[_Working](Outcome outcome) {
     TurnIsEnding(call, result) -> match result {
       Ok(_) -> {
         _line(Interrupted(interrupted = "Interrupted by the owner."))
-        _done(call)
+        Talk.done(call)
       },
-      Err(error) -> _answer(call, Err(Broken(error.errorMessage())))
+      Err(error) -> Talk.answer(call, Err(Broken(error.errorMessage())))
     },
     IsChosen(result) -> _isChosen(result),
     IsJudged(question, verdict) -> _isJudged(question, verdict),
@@ -1317,7 +1241,7 @@ _processesAre[_Working](Array<Process> processes) {
 
 _hears[_Working](Int line, AgentSaid said) {
   State.update((tab) -> AgentTab(...tab, line = tab.line.max(line)))
-  if !_tab().isWorking { _keepSoon() }
+  if !Talking.now().isWorking { _keepSoon() }
   match said {
     Updated(session, update) -> _isUpdated(session, update),
     PermissionAsked(asked) -> _isAskedBy(_Question(line, asked)),
@@ -1331,7 +1255,7 @@ _hears[_Working](Int line, AgentSaid said) {
       }
     ),
     Notified(...) -> (),
-    AgentComplained(text) -> _news(
+    AgentComplained(text) -> Talking.tell(
       Noted("agent tab ${Asked.tabName(_tab().setup.id)} stderr: ${text.trim().slice(0, 500)}")
     ),
     AgentGarbled(why) -> _note("a line of the agent's could not be read: ${why}"),
@@ -1350,7 +1274,8 @@ _isUpdated[_Working](AgentSessionId session, Update update) {
   tab = _tab()
   AgentSessionId(id) = session
   isOwn =
-    tab.session.id == Some(id) || tab.memory.running.any((running) -> running.session == session)
+    tab.talk.session.id == Some(id) ||
+    tab.memory.running.any((running) -> running.session == session)
   match update {
     ChoicesChanged(choices)
         if tab.phase == _Starting(isBegun = True) && tab.memory.running == None ->
@@ -1399,7 +1324,7 @@ _update[_Working](Update update) {
       _learn((memory) -> Memory(...memory, commands = names))
       _tell()
     },
-    Titled(title) -> if title != "" { _news(NameIs(title)) },
+    Titled(title) -> if title != "" { Talking.tell(NameIs(title)) },
     Noticed(title, description) -> {
       _breakText()
       parts = [title, description.getOr("")].filter((part) -> part != "")
@@ -1429,9 +1354,9 @@ _chunk[_Working](WrittenBlock kind, Chunk chunk) {
         State.update((tab) -> AgentTab(...tab, text = Some(_Text(...before, text))))
         items = _put((transcript, at) -> transcript.put(before.id, None, content(text), [], at))
         if kind == WritesText {
-          _news(TextCame(item = before.id, text = chunk.text))
+          Talking.tell(TextCame(item = before.id, text = chunk.text))
         } else {
-          items.forEach((item) -> _news(ItemIs(item)))
+          items.forEach((item) -> Talking.tell(ItemIs(item)))
         }
       },
       else -> {
@@ -1454,7 +1379,7 @@ _chunk[_Working](WrittenBlock kind, Chunk chunk) {
 _tool[_Working](ToolNews news) {
   now = Clock.now()
   _breakText()
-  before = _tab().transcript.call(Message.ToolUseId(news.id))
+  before = Talking.now().transcript.call(Message.ToolUseId(news.id))
   call = AgentTools.told(before, news)
   _show(news.id, ContentToolCall(toolCall = call))
   if call.done {
@@ -1494,7 +1419,7 @@ _isAskedBy[_Working](_Question question) {
   tab = _tab()
   asked = question.asked
   id = tab._idOf(question.line)
-  isShown = match tab.transcript.item(id).flatMap((item) -> item.content) {
+  isShown = match tab.talk.transcript.item(id).flatMap((item) -> item.content) {
     Some(Permission(permission)) -> !permission.answered,
     else -> False
   }
@@ -1515,7 +1440,7 @@ _isAskedBy[_Working](_Question question) {
 
 _waitsFor[_Working](String id, _Question question) {
   State.update((tab) -> AgentTab(...tab, questions = tab.questions.insert(id, question)))
-  _news(Waits(True))
+  Talking.tell(Waits(True))
   _tell()
 }
 
@@ -1552,14 +1477,14 @@ _judgeIt[_Working](Known agent, _Question wanted) {
   if needsNoWord {
     _reply(wanted, True, None)
   } else {
-    prompts = tab.transcript.prompts()
+    prompts = tab.talk.transcript.prompts()
     prompted = prompts.length()
     // A new message of the owner's begins the count again.
     if prompted != tab.memory.prompted {
       _learn((memory) -> Memory(...memory, prompted, refusals = 0))
     }
     given = _inputOf(question)
-    call = tab.transcript.call(Message.ToolUseId(question.tool.id))
+    call = tab.talk.transcript.call(Message.ToolUseId(question.tool.id))
     input = if given == "" { call.map((one) -> one.inputJson).getOr("") } else { given }
     command = consent.flatMap((asked) -> asked.command).getOr("")
     whole = String.join([command, input].filter((part) -> part != ""), "\n\nCalled with: ")
@@ -1631,7 +1556,7 @@ String _withoutEnd(String text) {
 
 // What is asked, with the file that it is about: Kiro's own title is only "Read File".
 String _titleOf(AgentTab tab, PermissionQuestion question) {
-  call = tab.transcript.call(Message.ToolUseId(question.tool.id))
+  call = tab.talk.transcript.call(Message.ToolUseId(question.tool.id))
   title = question.tool.title.getOr(call.map((one) -> one.summary).getOr(""))
   match Consent.parse(question.meta) {
     Some(consent) if consent.isOfFile() && !title.contains(consent.resource) ->
@@ -1660,7 +1585,7 @@ _askOwner[_Working](_Question wanted, String remark) {
   question = wanted.asked
   tab = _tab()
   requestId = tab._idOf(wanted.line)
-  call = tab.transcript.call(Message.ToolUseId(question.tool.id))
+  call = tab.talk.transcript.call(Message.ToolUseId(question.tool.id))
   input = _inputOf(question)
   name = _or(question.tool.name, call.map((one) -> one.name)).getOr("Tool")
   parts = [tab._titleOf(question), remark].filter((part) -> part != "")
@@ -1680,20 +1605,21 @@ _askOwner[_Working](_Question wanted, String remark) {
 
 _settle[_Working](CallId call, String request, Decision decision) {
   match (_tab().questions.get(request), decision) {
-    (None, _) -> _answer(call, Err(Missing("That request is no longer waiting"))),
-    (Some(_), Asked.Chosen(...)) -> _answer(call, Err(Invalid("This request takes allow or deny"))),
+    (None, _) -> Talk.answer(call, Err(Missing("That request is no longer waiting"))),
+    (Some(_), Asked.Chosen(...)) ->
+      Talk.answer(call, Err(Invalid("This request takes allow or deny"))),
     (Some(question), Allowed | Denied(...)) -> {
       isAllowed = decision == Allowed
       _reply(question, isAllowed, None)
       _settled(request, isAllowed)
-      _done(call)
+      Talk.done(call)
     }
   }
 }
 
 _settled[_Working](String request, Bool isAllowed) {
   State.update((tab) -> AgentTab(...tab, questions = tab.questions.remove(request)))
-  match _tab().transcript.item(request).flatMap((item) -> item.content) {
+  match Talking.now().transcript.item(request).flatMap((item) -> item.content) {
     Some(Permission(permission)) -> _show(
       request,
       Permission(
@@ -1702,7 +1628,7 @@ _settled[_Working](String request, Bool isAllowed) {
     ),
     else -> ()
   }
-  _news(Waits(!_tab().questions.isEmpty()))
+  Talking.tell(Waits(!_tab().questions.isEmpty()))
   _tell()
 }
 

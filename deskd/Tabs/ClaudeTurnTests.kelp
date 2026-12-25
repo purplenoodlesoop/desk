@@ -311,7 +311,7 @@ _Told _pieceComes(_Told before, (Int, Bool) piece) {
   ready = before.due.filter((one) -> one.at <= now).map((one) -> one.input)
   after = before.world.through(ready)
   next = if isTyped {
-    after.asks(SaveDraft(Draft(text = "${place}", images = [])))
+    after.asks(AtOnce(request = Asked.SaveDraft(Draft(text = "${place}", images = []))))
   } else {
     after.hears([_writes(ThinkingCame(text = "word ${place}"))])
   }

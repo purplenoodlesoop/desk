@@ -1,0 +1,158 @@
+/// What is the same in every tab with a session, whoever speaks there: the conversation, what waits to be
+/// sent, the draft, and whether a turn runs. The rules here are the owner's; how a session is spoken to is
+/// for each kind of tab.
+
+import Border.Tab (TabId)
+import Conversation.Liveness (Liveness)
+import Conversation.Queue (Attachment, Draft, MessageId, Queue, Queued)
+import Conversation.Transcript (Transcript)
+import Desk.V1.Claude as Wire (Item, TurnState)
+import Ids
+import Layout.Workspace as Layout
+import Refusal (Refusal)
+import Std.Random (Random)
+import Std.Time (Clock)
+import Tabs.Asked (Answer, CallId, News, Small)
+
+type Talk(
+  TabId id,
+  /// What is stored of its session.
+  Layout.Session session,
+  Queue queue,
+  Draft draft,
+  Transcript transcript,
+  Bool isWorking,
+  /// While a turn runs.
+  Option<Liveness> liveness,
+  /// The owner has ended a turn, and what is queued waits for their next message.
+  Bool isHeld
+)
+
+Talk new(TabId id, Layout.Session session, Queue queue, Draft draft, Bool isHeld) {
+  Talk(
+    id,
+    session,
+    queue,
+    draft,
+    transcript = Empty.empty(),
+    isWorking = False,
+    liveness = None,
+    isHeld
+  )
+}
+
+/// The talk of the tab that decides.
+effect Talking {
+  Talk now(),
+  change(Talk fn(Talk) change),
+  tell(News news)
+}
+
+answer[Talking](CallId call, Result<Refusal, Answer> answer) {
+  Talking.tell(Answered(call, answer))
+}
+
+done[Talking](CallId call) {
+  answer(call, Ok(Done))
+}
+
+/// What became of a turn that a stop of deskd cut.
+noteCut[Talking](String what) {
+  Talking.tell(Noted("tab ${Asked.tabName(Talking.now().id)}: ${what}"))
+}
+
+store[Talking](Layout.Session session) {
+  if Talking.now().session != session {
+    Talking.change((talk) -> Talk(...talk, session))
+    Talking.tell(SessionIs(session))
+  }
+}
+
+/// A turn begins or is over. Whether that is news.
+Bool works[Talking, Clock](Bool isWorking) {
+  talk = Talking.now()
+  if talk.isWorking == isWorking {
+    False
+  } else {
+    liveness = if isWorking { Some(Liveness.begun(Clock.now())) } else { None }
+    Talking.change((one) -> Talk(...one, isWorking, liveness))
+    store(Layout.Session(...talk.session, isRunning = isWorking))
+    True
+  }
+}
+
+/// `isAsking` when something waits for the owner.
+TurnState turn(Talk talk, Bool isAsking) {
+  if isAsking {
+    TurnStateWaitingForYou
+  } else if talk.isWorking {
+    TurnStateWorking
+  } else {
+    TurnStateIdle
+  }
+}
+
+// What waits to be sent
+
+/// A new message of the owner's: the name under which it waits, or None when it is to go out at once. With
+/// it goes on what was held.
+Option<MessageId> takes[Talking, Random](String text, Array<Attachment> images) {
+  talk = Talking.now()
+  Talking.change((one) -> Talk(...one, isHeld = False))
+  if talk.isWorking || (talk.isHeld && !talk.queue.isEmpty()) {
+    id = MessageId(Ids.uuid())
+    _queueIs(talk.queue ++ [Queued(id, text, images)])
+    Some(id)
+  } else {
+    None
+  }
+}
+
+/// The message that goes out next, when nothing holds it up.
+Option<Queued> next[Talking]() {
+  talk = Talking.now()
+  match talk.queue {
+    [head, ...rest] if !talk.isHeld && !talk.isWorking -> {
+      _queueIs(rest)
+      Some(Queued(...head, images = Queue.sendable(head.images)))
+    },
+    else -> None
+  }
+}
+
+_queueIs[Talking](Queue queue) {
+  Talking.change((talk) -> Talk(...talk, queue))
+  Talking.tell(QueueIs(queue))
+}
+
+/// The app is told when it has changed something.
+atOnce[Talking, r](CallId call, Small request, fn[Talking, r]() tell) {
+  before = Talking.now()
+  result = try(() -> _does(request))
+  if Talking.now() != before { tell() }
+  answer(call, result)
+}
+
+Answer _does[Talking, Fail<Refusal>](Small request) {
+  match request {
+    EditQueued(id, text) -> _changeQueued(id, (queue) -> Queue.edit(queue, id, text)),
+    DropQueued(id) -> _changeQueued(id, (queue) -> Queue.drop(queue, id)),
+    ReorderQueued(ids) -> {
+      _queueIs(Queue.reorder(Talking.now().queue, ids).orFail(Queue.wrongOrder))
+      Done
+    },
+    SaveDraft(draft) -> {
+      Talking.change((talk) -> Talk(...talk, draft))
+      Talking.tell(DraftIs(draft))
+      Done
+    },
+    ReadItem(id) -> OneItem(Talking.now().transcript.item(id).orFail(NotFound("item")))
+  }
+}
+
+Answer _changeQueued[Talking, Fail<Refusal>](MessageId id, Queue fn(Queue) change) {
+  queue = Talking.now().queue
+  if !Queue.contains(queue, id) { fail(Missing("That message is no longer queued")) }
+  _queueIs(change(queue))
+  Done
+}

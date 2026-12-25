@@ -210,20 +210,30 @@ queuedMessagesAreSentInTheirOrder[Test]() {
       None -> (world, shown, []),
       Some(message) -> {
         edited = shown.set(pick(number), "e${number}").getOr(shown)
-        (world.asks(EditQueued(id = MessageId(message.id), text = "e${number}")), edited, [])
+        (
+          world.asks(
+            AtOnce(request = Asked.EditQueued(id = MessageId(message.id), text = "e${number}"))
+          ),
+          edited,
+          []
+        )
       }
     },
     Reorders(number) -> {
       at = pick(number)
       messages = queue.slice(at, queue.length()) ++ queue.slice(0, at)
       ids = messages.map((message) -> MessageId(message.id))
-      (world.asks(ReorderQueued(ids)), messages.map((message) -> message.text), [])
+      (
+        world.asks(AtOnce(request = Asked.ReorderQueued(ids))),
+        messages.map((message) -> message.text),
+        []
+      )
     },
     Drops(number) -> match queue.get(pick(number)) {
       None -> (world, shown, []),
       Some(message) -> {
         left = shown.slice(0, pick(number)) ++ shown.slice(pick(number) + 1, shown.length())
-        (world.asks(DropQueued(MessageId(message.id))), left, [])
+        (world.asks(AtOnce(request = Asked.DropQueued(MessageId(message.id)))), left, [])
       }
     }
   }
