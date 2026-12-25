@@ -1,13 +1,42 @@
-/// How a refusal reaches whoever asked.
+/// How a method is answered, and how a refusal reaches whoever asked.
 
 import Engine.Life (Living)
 import Journal (Journal)
-import Lib.Rpc (Calling, RpcError)
+import Lib.Protobuf (Described, Message, ProtobufError)
+import Lib.Rpc (Calling, RpcError, Unary)
+import Lib.Rpc.Server (Route)
 import Refusal (Refusal)
+import Std.Array
+import Std.Bytes (Bytes)
 import Std.File
+import Std.String
 
-/// What answering takes, besides what every call does.
-type Serving = [Living]
+/// Answers the method, or refuses with a code of its own. What went wrong in deskd is in the log too.
+Route<[Living, r]> answers[Message<q>, Described<q>, Message<a>, Described<a>](
+  Unary<q, a> method,
+  a fn[Fail<Refusal>, Living, Calling, r](q) answer
+) {
+  Unary(path) = method
+  Server.unary(method, (_, request) -> {
+    with answered(path.split("/").last().getOr(path))
+    answer(request)
+  })
+}
+
+/// Answers a method that is only to do something. Its answer has no fields.
+Route<[Living, r]> does[Message<q>, Described<q>, Message<a>, Described<a>](
+  Unary<q, a> method,
+  fn[Fail<Refusal>, Living, Calling, r](q) action
+) {
+  answers(method, (request) -> {
+    action(request)
+    Result<ProtobufError, a> done = try(() -> Protobuf.decode(Bytes.fromArray([])))
+    match done {
+      Ok(empty) -> empty,
+      Err(why) -> unreachable(Protobuf.errorMessage(why))
+    }
+  })
+}
 
 /// The answer, or its refusal with a code of its own. What went wrong in deskd is in the log too, by
 /// the name of the method.

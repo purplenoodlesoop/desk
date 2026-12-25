@@ -14,8 +14,7 @@ import Services.Refusals
 import Std.Array
 
 Array<Route<[Living, r]>> routes = [
-  Server.unary(Wire.tabsOpen, (_, request) -> {
-    with Refusals.answered("Open")
+  Refusals.answers(Wire.tabsOpen, (request) -> {
     text = (String value) -> if value == "" { None } else { Some(value) }
     what = _what(request.what)
     placement = _placement(request.placement)
@@ -31,57 +30,36 @@ Array<Route<[Living, r]>> routes = [
     TabId(tabId) = Asks.openTab(ProjectId(request.projectId), what, placement, options)
     Wire.OpenResponse(tabId)
   }),
-  Server.unary(Wire.tabsSetLabels, (_, request) -> {
-    with Refusals.answered("SetLabels")
+  Refusals.does(Wire.tabsSetLabels, (request) ->
     Asks.setLabels(TabId(request.tabId), request.labels)
-    Wire.SetLabelsResponse
-  }),
-  Server.unary(Wire.tabsClose, (_, request) -> {
-    with Refusals.answered("Close")
-    Wire.CloseResponse(
-      needsConfirmation = Asks.closeTab(TabId(request.tabId), request.duringTurnConfirmed)
-    )
-  }),
-  Server.unary(Wire.tabsRename, (_, request) -> {
-    with Refusals.answered("Rename")
+  ),
+  Refusals.answers(Wire.tabsClose, (request) -> Wire.CloseResponse(
+    needsConfirmation = Asks.closeTab(TabId(request.tabId), request.duringTurnConfirmed)
+  )),
+  Refusals.does(Wire.tabsRename, (request) ->
     Asks.arrange((all, _) -> all.renameTab(TabId(request.tabId), request.name))
-    Wire.RenameResponse
-  }),
-  Server.unary(Wire.tabsReorder, (_, request) -> {
-    with Refusals.answered("Reorder")
-    Asks.arrange((all, _) ->
-      all.reorderTabs(ProjectId(request.projectId), request.tabIds.map(TabId))
-    )
-    Wire.ReorderResponse
-  }),
-  Server.unary(Wire.tabsFocus, (_, request) -> {
-    with Refusals.answered("Focus")
+  ),
+  Refusals.does(Wire.tabsReorder, (request) -> Asks.arrange((all, _) ->
+    all.reorderTabs(ProjectId(request.projectId), request.tabIds.map(TabId))
+  )),
+  Refusals.does(Wire.tabsFocus, (request) ->
     Asks.arrange((all, branch) -> all.focusTab(TabId(request.tabId), branch))
-    Wire.FocusResponse
-  }),
-  Server.unary(Wire.tabsSplitInto, (_, request) -> {
-    with Refusals.answered("SplitInto")
+  ),
+  Refusals.does(Wire.tabsSplitInto, (request) -> {
     edge = _edge(request.edge)
     Asks.arrange((all, branch) ->
       all.splitInto(TabId(request.tabId), TabId(request.targetTabId), edge, branch)
     )
-    Wire.SplitIntoResponse
   }),
-  Server.unary(Wire.tabsUnsplit, (_, request) -> {
-    with Refusals.answered("Unsplit")
+  Refusals.does(Wire.tabsUnsplit, (request) ->
     Asks.arrange((all, _) -> all.unsplit(TabId(request.tabId)))
-    Wire.UnsplitResponse
-  }),
-  Server.unary(Wire.tabsHide, (_, request) -> {
-    with Refusals.answered("Hide")
+  ),
+  Refusals.does(Wire.tabsHide, (request) ->
     Asks.arrange((all, _) -> all.hideTab(TabId(request.tabId)))
-    Wire.HideResponse
-  }),
-  Server.unary(Wire.tabsZoom, (_, request) -> {
-    with Refusals.answered("Zoom")
+  ),
+  Refusals.does(Wire.tabsZoom, (request) ->
     Asks.arrange((all, branch) -> all.zoomTab(TabId(request.tabId), branch))
-    Wire.ZoomResponse
-  })
+  )
 ]
 
 What _what[Fail<Refusal>](Option<Wire.What> what) {
