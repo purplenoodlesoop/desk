@@ -36,15 +36,16 @@ Bool editsFiles(String tool) {
 /// What the tool is about to change.
 String asked(String tool, Json input) {
   given = (String name) -> Fields.text(input, name).getOr("")
-  head = _head(given("file_path")) ++ ["@@"]
   match tool {
-    "Edit" -> {
-      changed = _marked("-", given("old_string")) ++ _marked("+", given("new_string"))
-      String.join(head ++ changed, "\n")
-    },
-    "Write" -> String.join(head ++ _marked("+", given("content")), "\n"),
+    "Edit" -> between(given("file_path"), given("old_string"), given("new_string")),
+    "Write" -> between(given("file_path"), "", given("content")),
     else -> ""
   }
+}
+
+/// A text of the file, and the one that takes its place.
+String between(String file, String before, String after) {
+  String.join(_head(file) ++ ["@@"] ++ _marked("-", before) ++ _marked("+", after), "\n")
 }
 
 Array<String> _head(String file) {

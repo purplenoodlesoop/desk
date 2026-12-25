@@ -81,11 +81,13 @@ Bool isInNotes(Consent consent, Array<String> folders) {
 
 // Without `.` and `..`.
 String _plain(String path) {
-  parts = path.split("/").fold([], (kept, part) -> match part {
-    "." -> kept,
-    ".." -> kept.slice(0, kept.length() - 1),
-    else -> kept ++ [part]
-  })
+  parts = path
+    .split("/")
+    .fold([], (kept, part) -> match part {
+      "." -> kept,
+      ".." -> kept.slice(0, kept.length() - 1),
+      else -> kept ++ [part]
+    })
   String.join(parts, "/")
 }
 

@@ -3,6 +3,7 @@
 import Std.Array
 import Std.Float
 import Std.Json (Json)
+import Std.Map
 import Std.String
 
 Option<Json> field(Json json, String name) {
@@ -43,6 +44,10 @@ Array<Json> items(Json json, String name) {
     Some(JsonArray(all)) -> all,
     else -> []
   }
+}
+
+Json object(Array<(String, Json)> fields) {
+  JsonObject(Map.fromArray(fields))
 }
 
 /// The JSON over several lines, for people.

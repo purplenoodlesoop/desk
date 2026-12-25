@@ -47,11 +47,7 @@ Option<Reported> byChoices(Array<Choice> choices) {
     models = choice.values.map((value) -> {
       own = _effortsOf(value)
       isPresent = own == [] && value.value == choice.current
-      Model(
-        value = value.value,
-        name = value.name,
-        efforts = if isPresent { present } else { own }
-      )
+      Model(value = value.value, name = value.name, efforts = if isPresent { present } else { own })
     })
     model = models
       .find((one) -> one.value == choice.current)

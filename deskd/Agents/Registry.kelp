@@ -129,7 +129,8 @@ Result<String, Array<Spec>> withFile(Array<Spec> known, String text) {
 Option<String> _wrongIn(_Entry entry) {
   isLetter = (Char letter) -> letter >= 'a' && letter <= 'z' || letter >= '0' && letter <= '9'
   characters = entry.id.toArray()
-  isId = characters.get(0).any(isLetter) &&
+  isId =
+    characters.get(0).any(isLetter) &&
     characters.length() <= 32 &&
     characters.all((one) -> isLetter(one) || one == '_' || one == '-')
   texts = [
@@ -148,12 +149,15 @@ Option<String> _wrongIn(_Entry entry) {
   } else if !reads.toArray().all(((command, does)) -> _isCommand(command) && does != "") {
     Some("reads of ${entry.id} names no command, or not what it does")
   } else {
-    texts.find(((_, text)) -> text == Some("")).map(((name, _)) -> "${name} of ${entry.id} is empty")
+    texts
+      .find(((_, text)) -> text == Some(""))
+      .map(((name, _)) -> "${name} of ${entry.id} is empty")
   }
 }
 
 Bool _isCommand(String name) {
-  isPlain = (Char one) -> one >= 'a' && one <= 'z' ||
+  isPlain = (Char one) ->
+    one >= 'a' && one <= 'z' ||
     one >= 'A' && one <= 'Z' ||
     one >= '0' && one <= '9' ||
     ['_', '.', '-'].contains(one)
@@ -239,11 +243,12 @@ Array<String> arguments(
     (Some(own), Some(chosen)) -> [own, chosen],
     else -> []
   }
-  spec.args ++ if isByFlags(spec, mode) {
-    flag(spec.modelFlag, model) ++
-      flag(spec.effortFlag, effort) ++
-      (if isTrusting(mode) { spec.trustArgs } else { [] })
-  } else {
-    spec.liveArgs.getOr([])
-  }
+  spec.args ++
+    if isByFlags(spec, mode) {
+      flag(spec.modelFlag, model) ++
+        flag(spec.effortFlag, effort) ++
+        (if isTrusting(mode) { spec.trustArgs } else { [] })
+    } else {
+      spec.liveArgs.getOr([])
+    }
 }

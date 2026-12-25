@@ -1,0 +1,55 @@
+/// Starts an agent for a tab, and opens the session that the tab goes on with.
+
+import Border.Agents (Agent, AgentError, AgentId, AgentSession, AgentSessionId, Agents, Launch)
+
+type Plan(
+  AgentId agent,
+  Launch launch,
+  /// The session that the tab had before.
+  Option<AgentSessionId> previous,
+  /// The model or the effort is on its command line, which the agent spends on the first session that
+  /// it opens.
+  Bool isByFlags
+)
+
+type Begun(
+  /// The one that runs, which is another one after a session that could not be loaded.
+  AgentId agent,
+  Agent facts,
+  AgentSession session,
+  Before before
+)
+
+/// What became of the session of before.
+type Before =
+  | WasNone
+  | IsLoaded
+  /// The agent cannot load any.
+  | CannotLoad
+  | IsLost(String why)
+
+Begun begin[Agents, Fail<AgentError>](Plan plan) {
+  facts = Agents.start(plan.agent, plan.launch).orRaise()
+  folder = plan.launch.folder
+  open = (Before before) ->
+    Begun(agent = plan.agent, facts, session = Agents.open(plan.agent, folder).orRaise(), before)
+  match plan.previous {
+    None -> open(WasNone),
+    Some(_) if !facts.canLoad -> open(CannotLoad),
+    Some(id) -> match Agents.load(plan.agent, id, folder) {
+      Ok(session) -> Begun(agent = plan.agent, facts, session, before = IsLoaded),
+      Err(SignInNeeded(why)) -> fail(SignInNeeded(why)),
+      Err(error) -> {
+        lost = IsLost(why = error.errorMessage())
+        if plan.isByFlags {
+          Agents.stop(plan.agent)
+          AgentId(name) = plan.agent
+          again = begin(Plan(...plan, agent = AgentId("${name} again"), previous = None))
+          Begun(...again, before = lost)
+        } else {
+          open(lost)
+        }
+      }
+    }
+  }
+}

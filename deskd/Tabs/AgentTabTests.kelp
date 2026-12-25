@@ -1,0 +1,470 @@
+import Agents.Registry (Known, Spec)
+import Border.Agents (AgentError, Chunk, PlanEntry, PlanStatus, ToolContent, ToolNews, ToolStatus, Update)
+import Border.Claude (Effort)
+import Conversation.Samples
+import Desk.V1.Claude as Wire (Content, TurnState)
+import Layout.Workspace (Session)
+import Refusal (Refusal)
+import Std.Array
+import Std.String
+import Tabs.AgentTab (Input, Setup)
+import Tabs.AgentTabWorld as Worlds (Deed, Models, World)
+import Tabs.Asked (Answer, Decision, News, Request)
+
+Models _plain = Plain("abliteration/abliterated-model")
+
+World _world(Spec spec, Models models, Array<Deed> script) {
+  Worlds.world(spec, models, Workspace.fresh, (_, _) -> script)
+}
+
+// Turns
+
+aTurnBecomesTheItemsOfAConversation[Test]() {
+  call = ToolNews(
+    ...Worlds.news("call-1"),
+    title = Some("ls src"),
+    kind = Some("execute"),
+    status = Some(ToolPending),
+    input = Some(Samples.json("{\"command\": \"ls src\"}"))
+  )
+  done = ToolNews(
+    ...Worlds.news("call-1"),
+    status = Some(ToolCompleted),
+    content = Some([ContentText("main.ts")])
+  )
+  plan = Planned([
+    PlanEntry(content = "Read main.ts", status = PlanCompleted),
+    PlanEntry(content = "Answer", status = PlanInProgress)
+  ])
+  world = _world(Worlds.spec, _plain, [
+    Tells(ThoughtChunk(Chunk(message = None, text = "Looking at the files"))),
+    Tells(ToolTold(call)),
+    Tells(ToolTold(done)),
+    Tells(plan),
+    Tells(Worlds.says("There is ")),
+    Tells(Worlds.says("one file."))
+  ]).sends("what is in src?")
+  Test.assertEqual(
+    [
+      "owner: what is in src?",
+      "thought: Looking at the files",
+      "tool: Run done",
+      "Claude: There is one file."
+    ],
+    world.inShort()
+  )
+  Test.assertEqual(
+    [("ls src", "main.ts")],
+    world
+      .items()
+      .filterMap((item) -> match item.content {
+        Some(ContentToolCall(toolCall = one)) -> Some((one.summary, one.result)),
+        else -> None
+      })
+  )
+  state = world.state()
+  Test.assertEqual(["Read main.ts", "Answer"], state.tasks.map((task) -> task.content))
+  Test.assertEqual(
+    (TurnStateIdle, "abliteration/abliterated-model", "abliteration"),
+    (state.turn, state.model, state.provider)
+  )
+  // The first part comes as an item, and each other as more of its text.
+  Test.assertEqual(
+    ["one file."],
+    world.news.filterMap((news) -> match news {
+      TextCame(text, ...) -> Some(text),
+      else -> None
+    })
+  )
+  Test.assert(world.news.contains(TurnFinished))
+}
+
+theOwnersAnswerReachesTheAgent[Test]() {
+  asked = _world(
+    Worlds.spec,
+    _plain,
+    [Wants(use = "c", title = "rm -rf build", file = None)]
+  ).sends("clean up")
+  Test.assertEqual(TurnStateWaitingForYou, asked.state().turn)
+  request = asked.items().last().map((item) -> item.id).getOr("")
+  answered = (Decision decision) -> {
+    world = asked.asks(Settle(request, decision))
+    (
+      world.said(),
+      world.permissions().map(((isAnswered, isAllowed, _, _)) -> (isAnswered, isAllowed))
+    )
+  }
+  Test.assertEqual(("chose yes; ", [(True, True)]), answered(Allowed))
+  Test.assertEqual(("chose no; ", [(True, False)]), answered(Denied(message = "")))
+  Test.assertEqual(
+    [Invalid("This request takes allow or deny")],
+    asked.asks(Settle(request, decision = Chosen(answers = Empty.empty()))).refusals
+  )
+}
+
+theOwnerEndsATurn[Test]() {
+  started = _world(Worlds.spec, _plain, [Tells(Worlds.says("working")), Worlds.Waits]).sends("go")
+  Test.assertEqual((TurnStateWorking, "working"), (started.state().turn, started.said()))
+  ended = started.asks(Interrupt)
+  Test.assertEqual(TurnStateIdle, ended.state().turn)
+  Test.assertEqual(Some("interrupted: Interrupted by the owner."), ended.inShort().last())
+}
+
+messagesWaitForTheEndOfTheTurn[Test]() {
+  world = Worlds.world(Worlds.spec, _plain, Workspace.fresh, (_, text) ->
+    if text == "one" { [Worlds.Waits] } else { [Tells(Worlds.says("${text};"))] }
+  )
+  queued = world.sends("one").sends("two").sends("three")
+  Test.assertEqual(["two", "three"], queued.state().queue.map((message) -> message.text))
+  // After an interrupt they wait for the owner.
+  held = queued.asks(Interrupt)
+  Test.assertEqual("", held.said())
+  Test.assertEqual("two;three;four;", held.sends("four").said())
+}
+
+aFailedTurnSaysWhy[Test]() {
+  error = AgentRefused(code = -1, message = "no credits", data = None)
+  world = _world(Worlds.spec, _plain, [Fails(error)]).sends("hello")
+  Test.assertEqual(Some("notice: The turn failed: no credits"), world.inShort().last())
+  Test.assertEqual(TurnStateIdle, world.state().turn)
+}
+
+// The gate
+
+aModelOfAnthropicsIsRefusedBeforeAnythingIsSent[Test]() {
+  world = _world(Worlds.spec, Plain("anthropic/claude-sonnet-4"), []).sends("hello")
+  Test.assertEqual((TurnStateFailed, [], []), (world.state().turn, world.prompts, world.inShort()))
+  Test.assert(world.state().failure.contains("billed by Anthropic per use"))
+  Test.assertEqual((1, 1), (world.stopped, world.refusals.length()))
+}
+
+anAgentThatNeedsASignInSaysHow[Test]() {
+  start = World(..._world(Worlds.spec, _plain, []), refusal = Some(SignInNeeded(why = "login")))
+  world = start.sends("hello")
+  Test.assertEqual(
+    ("/bin/fake login", "Fake needs you to sign in"),
+    (world.state().signIn, world.state().failure)
+  )
+  later = _world(Worlds.spec, _plain, [Fails(SignInNeeded(why = "login"))]).sends("hello")
+  Test.assertEqual("/bin/fake login", later.state().signIn)
+}
+
+anAgentThatIsNotHereSaysSo[Test]() {
+  world = _world(Worlds.spec, _plain, [])
+  gone = World(...world, agent = Known(...world.agent, path = None)).sends("hello")
+  Test.assertEqual([NotNow("Fake (fake) was not found on deskd's PATH")], gone.refusals)
+}
+
+// Who decides
+
+World _auto(Array<Deed> script) {
+  _world(Spec(...Worlds.spec, judge = Some(Worlds.judge)), _plain, script).asks(SetMode("auto"))
+}
+
+Array<Deed> _cleans = [Wants(use = "c", title = "rm -rf build", file = None)]
+
+whatTheJudgeAllowsRunsWithALineOfWhy[Test]() {
+  world = _auto(_cleans).sends("clean up")
+  Test.assertEqual(("chose yes; ", TurnStateIdle), (world.said(), world.state().turn))
+  Test.assertEqual([(True, True, "Haiku: it said so.", "rm -rf build")], world.permissions())
+  Test.assertEqual(
+    [("/work", ["clean up"], "rm -rf build")],
+    world.judged.map((action) -> (action.folder, action.wanted, action.input))
+  )
+}
+
+whatItDoesNotAllowIsRefusedWithItsReason[Test]() {
+  world = World(..._auto(_cleans), isAllowing = False).sends("clean up")
+  Test.assert(
+    world
+      .said()
+      .startsWith(
+        "chose no {\"kiro\":{\"rejectionReason\":\"It was not the user who refused this but Haiku, " ++
+          "the automatic safety check: it said so. Do not"
+      )
+  )
+  Test.assertEqual([(True, False, "Haiku: it said so.", "rm -rf build")], world.permissions())
+  // The owner answers to it, so they are asked when it is refused once more.
+  again = world.sends("yes, do it")
+  Test.assertEqual(TurnStateWaitingForYou, again.state().turn)
+  Test.assertEqual([[], ["rm -rf build"]], again.judged.map((action) -> action.refused))
+  Test.assertEqual([Invalid("Fake tabs ask, or run on auto")], again.asks(SetMode("plan")).refusals)
+}
+
+theThirdRefusalInARowComesToTheOwner[Test]() {
+  thrice = ["a", "b", "c"].map((use) -> Wants(use, title = "rm -rf build", file = None))
+  world = World(..._auto(thrice), isAllowing = False).sends("clean up")
+  Test.assertEqual((TurnStateWaitingForYou, 3), (world.state().turn, world.judged.length()))
+  Test.assertEqual(
+    Some((False, False, "Run", "rm -rf build\n\nHaiku: it said so.")),
+    world.permissions().last()
+  )
+}
+
+inATabThatAsksNothingIsJudged[Test]() {
+  spec = Spec(...Worlds.spec, judge = Some(Worlds.judge))
+  world = _world(spec, _plain, _cleans).sends("clean up")
+  Test.assertEqual((TurnStateWaitingForYou, []), (world.state().turn, world.judged))
+}
+
+anOrdinaryFileOfTheProjectNeedsNoWord[Test]() {
+  spec = Spec(...Worlds.spec, judge = Some(Worlds.judge))
+  start = Worlds.world(spec, _plain, Workspace.fresh, (_, path) ->
+    [Wants(use = path, title = "Read File", file = Some(path))]
+  )
+  read = start.asks(SetMode("auto")).sends("lib/notes.txt")
+  Test.assertEqual(("chose yes; ", [], []), (read.said(), read.permissions(), read.judged))
+  secret = read.sends("app/.env")
+  Test.assertEqual([True], secret.judged.map((action) -> action.namesSecret))
+  Test.assertEqual(
+    [(True, True, "Haiku: it said so.", "Read File: app/.env")],
+    secret.permissions()
+  )
+  note = read.sends("/home/me/.notes/api.md")
+  Test.assertEqual([], note.judged)
+}
+
+theJudgeReadsTheOwnersLastThreeMessages[Test]() {
+  world = ["one", "two", "three", "four"].fold(_auto(_cleans), (before, text) -> before.sends(text))
+  Test.assertEqual(Some(["two", "three", "four"]), world.judged.last().map((one) -> one.wanted))
+}
+
+theFolderOfACommandJustAllowedIsNotJudgedAgain[Test]() {
+  world = _auto([
+    Wants(use = "c6", title = "date", file = None),
+    Wants(use = "c6", title = "List Directory", file = Some(".")),
+    Wants(use = "c7", title = "List Directory", file = Some("."))
+  ]).sends("what time is it")
+  Test.assertEqual("chose yes; chose yes; chose yes; ", world.said())
+  Test.assertEqual(
+    ["date", "List Directory: ."],
+    world.permissions().map(((_, _, _, summary)) -> summary)
+  )
+}
+
+whatAGuardAsksIsForAPerson[Test]() {
+  guards = [Wants(use = "hook-ask-1", title = "rm -rf build", file = None)]
+  auto = _auto(guards).sends("clean up")
+  Test.assertEqual((TurnStateWaitingForYou, []), (auto.state().turn, auto.judged))
+  trusting = Session(...Workspace.fresh, permissionMode = Some("bypassPermissions"))
+  alone = (Array<Deed> script) ->
+    Worlds.world(Worlds.spec, _plain, trusting, (_, _) -> script).sends("clean up")
+  Test.assertEqual("chose no; ", alone(guards).said())
+  // Anything else is allowed at once, without a line.
+  Test.assertEqual(("chose yes; ", []), (alone(_cleans).said(), alone(_cleans).permissions()))
+  Test.assertEqual(
+    [NotNow("The program that opened this tab lets its tools run unasked")],
+    alone([]).asks(SetMode("auto")).refusals
+  )
+}
+
+anAgentWithoutAJudgeAlwaysAsks[Test]() {
+  world = _world(Worlds.spec, _plain, []).asks(SetMode("auto"))
+  Test.assertEqual([Invalid("Fake tabs have no permission modes")], world.refusals)
+  Test.assertEqual("", world.state().permissionMode)
+}
+
+// What the agent is started with
+
+theInstructionsLeadTheFirstPromptOnly[Test]() {
+  start = _world(Worlds.spec, _plain, [])
+  told = start
+    .with(Workspace.fresh, (setup) -> Setup(...setup, instructions = Some("Work the ticket.")))
+    .sends("Ticket 7.")
+    .sends("Go on.")
+  Test.assertEqual([["Work the ticket.", "Ticket 7."], ["Go on."]], told.prompts)
+}
+
+Spec _flags = Spec(
+  ...Worlds.spec,
+  modelFlag = Some("--model"),
+  effortFlag = Some("--effort"),
+  effort = Some("high")
+)
+
+// Its effort is an argument, and it tells of it beside the protocol.
+World _kiro() {
+  Worlds.world(_flags, Older, Workspace.fresh, (_, _) -> [Tells(Worlds.says("ok;"))])
+}
+
+aTabWithoutAnEffortHasTheAgentsUsualOne[Test]() {
+  Test.assertEqual("high", _kiro().state().effort)
+  world = _kiro().sends("one")
+  Test.assertEqual([["--effort", "high"]], world.starts)
+  Test.assertEqual(("high", "claude-opus-5.5"), (world.state().effort, world.state().model))
+}
+
+anotherChoiceStartsTheAgentAgainOnTheSameConversation[Test]() {
+  known = _reasoned(_kiro().sends("one"))
+  Test.assertEqual(
+    [[Low, High, Max], [Low, High, Max]],
+    known
+      .asks(ListModels).answers
+      .filterMap((answer) -> match answer {
+        Asked.Models(Some(models)) -> Some(models.map((model) -> model.efforts)),
+        else -> None
+      })
+      .flatMap((all) -> all)
+  )
+  chosen = known.asks(SetEffort("max"))
+  Test.assertEqual("max", chosen.state().effort)
+  other = _reasoned(chosen).asks(SetModel("auto")).sends("two")
+  Test.assertEqual(
+    [["--effort", "high"], ["--effort", "max"], ["--model", "auto", "--effort", "max"]],
+    other.starts
+  )
+  Test.assertEqual(("auto", "fake-session"), (other.state().model, other.state().sessionId))
+  Test.assertEqual(["owner: one", "Claude: ok;", "owner: two", "Claude: ok;"], other.inShort())
+  Test.assertEqual(
+    [Invalid("Fake does not take the effort medium")],
+    _reasoned(other).asks(SetEffort("medium")).refusals
+  )
+}
+
+World _reasoned(World world) {
+  params = Samples.json(
+    "{\"reasoning\": {\"effort\": \"high\", \"effortLevels\": [\"low\", \"high\", \"max\"]}}"
+  )
+  world.through([
+    AgentTab.Of(
+      number = world.starts.length(),
+      outcome = AgentTab.Hears(Agents.Notified(method = "_kiro.dev/metadata", params))
+    )
+  ])
+}
+
+aChoiceDuringATurnWaitsForItsEnd[Test]() {
+  world = Worlds.world(_flags, Older, Workspace.fresh, (_, text) ->
+    if text == "one" { [Worlds.Waits] } else { [Tells(Worlds.says("ok;"))] }
+  )
+  working = _reasoned(world.sends("one").sends("two")).asks(SetEffort("low"))
+  Test.assertEqual(("low", 1), (working.state().effort, working.starts.length()))
+  ended =
+    working.through([AgentTab.Of(number = 1, outcome = AgentTab.TurnIsOver(Ok(Agents.EndTurn)))])
+  Test.assertEqual([["--effort", "high"], ["--effort", "low"]], ended.starts)
+  Test.assertEqual("ok;", ended.said())
+}
+
+Spec _live = Spec(..._flags, liveArgs = Some(["--live"]), model = Some("big"))
+
+World _liveWorld(Models models, Session session) {
+  Worlds.world(_live, models, session, (world, _) ->
+    [Tells(Worlds.says("${world.model} ${world.effort};"))]
+  )
+}
+
+anAgentThatChangesWhileItRunsStartsWithoutFlags[Test]() {
+  [False, True].forEach((isLate) -> {
+    world = _liveWorld(Live(isLate), Workspace.fresh).sends("one")
+    Test.assertEqual(([["--live"]], "big high;"), (world.starts, world.said()))
+    Test.assertEqual(("big", "high"), (world.state().model, world.state().effort))
+  })
+  offered = _liveWorld(Live(isLate = False), Workspace.fresh).asks(ListModels).answers.last()
+  Test.assertEqual(
+    Some([("auto", []), ("big", [Low, Medium, High]), ("small", [Low, Medium, High])]),
+    offered.flatMap((answer) -> match answer {
+      Asked.Models(models) -> models.map((all) -> all.map((model) -> (model.value, model.efforts))),
+      else -> None
+    })
+  )
+}
+
+theEffortHoldsThroughOtherModels[Test]() {
+  start = _liveWorld(Live(isLate = False), Workspace.fresh)
+  small = start.asks(SetEffort("low")).asks(SetModel("small")).sends("one")
+  auto = small.asks(SetModel("auto"))
+  Test.assertEqual("", auto.state().effort)
+  Test.assertEqual(
+    [Invalid("Fake tabs have no effort setting for this model")],
+    auto.asks(SetEffort("high")).refusals
+  )
+  big = auto.asks(SetModel("big")).sends("two")
+  Test.assertEqual("small low;big low;", big.said())
+  Test.assertEqual(1, big.starts.length())
+  Test.assertEqual(
+    [Invalid("Fake does not take the effort huge"), Invalid("Fake does not offer gone")],
+    big.asks(SetEffort("huge")).asks(SetModel("gone")).refusals
+  )
+}
+
+aReloadedTabKeepsTheModelOfItsSession[Test]() {
+  session = Session(...Workspace.fresh, id = Some("fake-session"))
+  world = _liveWorld(Live(isLate = False), session).sends("one")
+  Test.assertEqual("auto", world.state().model)
+}
+
+aProgramsTabIsStartedWithTheFlags[Test]() {
+  session = Session(
+    ...Workspace.fresh,
+    model = Some("small"),
+    effort = Some("low"),
+    permissionMode = Some("bypassPermissions")
+  )
+  spec = Spec(..._live, trustArgs = ["--trust"])
+  world = Worlds.world(spec, Older, session, (_, _) -> []).sends("one")
+  Test.assertEqual([["--model", "small", "--effort", "low", "--trust"]], world.starts)
+}
+
+// Over a restart
+
+aTabAtRestGoesOnWithTheNextMessage[Test]() {
+  rested = _kiro().sends("one").through([Rest])
+  Test.assertEqual((1, False), (rested.stopped, rested.tab.isOpen()))
+  next = rested.sends("two")
+  Test.assertEqual("fake-session", next.state().sessionId)
+  Test.assertEqual(["owner: one", "Claude: ok;", "owner: two", "Claude: ok;"], next.inShort())
+}
+
+aSessionThatCannotBeLoadedGivesWayToANewOne[Test]() {
+  session = Session(...Workspace.fresh, id = Some("gone"))
+  start = _kiro().with(session, (setup) -> setup)
+  world = World(...start, losesSessions = True).sends("one")
+  Test.assertEqual(
+    Some(
+      "notice: Fake could not reload the earlier session (Session not found); this is a new one."
+    ),
+    world.inShort().get(0)
+  )
+  Test.assertEqual("fake-session", world.state().sessionId)
+  other = World(...start, canLoad = False).sends("one")
+  Test.assertEqual(
+    Some("notice: Fake cannot reload earlier sessions; this is a new one."),
+    other.inShort().get(0)
+  )
+}
+
+aKeptConversationIsReadWithoutTheAgent[Test]() {
+  first = _kiro().sends("what is in src?").through([Rest])
+  said = first.items()
+  Test.assertEqual(said, first.kept)
+  // As after a restart: the same tab, and its agent does not run.
+  session = Session(...Workspace.fresh, id = Some("earlier"))
+  again = World(..._kiro().with(session, (setup) -> Setup(...setup, isKept = True)), kept = said)
+  read = again.asks(Read(None))
+  Test.assertEqual((said, []), (read.items(), read.starts))
+  // The next message starts it, and nothing is there twice.
+  next = read.sends("and now?")
+  Test.assertEqual(
+    ["owner: what is in src?", "Claude: ok;", "owner: and now?", "Claude: ok;"],
+    next.inShort()
+  )
+}
+
+aTurnThatWasCutCarriesOn[Test]() {
+  session = Session(...Workspace.fresh, id = Some("fake-session"), isRunning = True)
+  world = _kiro().with(session, (setup) -> setup).through([GoOn])
+  Test.assertEqual([[Asked.carryOn]], world.prompts)
+  Test.assertEqual(Some("interrupted: deskd stopped during this turn."), world.inShort().get(0))
+}
+
+whatOnlyClaudeHasIsRefused[Test]() {
+  world = _kiro().asks(GoBack("x")).asks(ReconnectServer("x")).asks(ReadRunOutput("x"))
+  Test.assertEqual(
+    [
+      Invalid("Fake tabs have no a way back"),
+      Invalid("Fake tabs have no MCP servers"),
+      Invalid("Fake tabs have no runs")
+    ],
+    world.refusals
+  )
+}

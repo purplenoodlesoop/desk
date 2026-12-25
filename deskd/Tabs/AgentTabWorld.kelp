@@ -1,0 +1,415 @@
+/// An agent in memory that does what its script says, for tests of an agent's tab.
+
+import Agents.Judge (Action, Verdict)
+import Agents.Registry (JudgeModel, Known, Spec)
+import Agents.Starting (Before, Begun, Plan)
+import Border.Agents (Agent, AgentError, AgentId, AgentSaid, AgentSession, AgentSessionId, Choice, ChoiceValue, Chunk, OptionKind, PermissionAnswer, PermissionId, PermissionOption, PermissionQuestion, StopReason, ToolContent, ToolNews, ToolStatus, Update)
+import Border.Tab (TabId)
+import Conversation.Fields
+import Conversation.Queue
+import Conversation.Samples
+import Desk.V1.Claude as Wire (ClaudeTabState, Content, Item)
+import Layout.Workspace (Session)
+import Refusal (Refusal)
+import Std.Array
+import Std.Json (Json)
+import Std.Map (Map)
+import Std.Random (Random)
+import Std.String
+import Std.Time (Clock)
+import Tabs.AgentTab (AgentTab, Around, Input, Outcome, Setup, Wish)
+import Tabs.Asked (CallId, News, Request)
+
+/// What the agent does with a prompt, one after another.
+type Deed =
+  | Tells(Update)
+  /// Asks for leave, by the use of a tool, and says what it was told.
+  | Wants(String use, String title, Option<String> file)
+  /// Waits until the turn is cancelled.
+  | Waits
+  | Fails(AgentError)
+
+/// How the agent has its models.
+type Models =
+  /// One that is told and cannot be changed to another provider's.
+  | Plain(String)
+  /// The older way, taken from the command line.
+  | Older
+  /// Changed while it runs. The list comes late when that is so.
+  | Live(Bool isLate)
+
+type World(
+  AgentTab tab,
+  Known agent,
+  Models models,
+  Array<Deed> fn(World, String) script,
+  Option<AgentError> refusal,
+  Bool canLoad,
+  Bool losesSessions,
+  /// The arguments of each start.
+  Array<Array<String>> starts,
+  /// The parts of each prompt.
+  Array<Array<String>> prompts,
+  String model,
+  String effort,
+  /// What is left of the script of this turn.
+  Array<Deed> deeds,
+  Option<PermissionQuestion> asked,
+  Bool isAllowing,
+  Array<Action> judged,
+  Array<Item> kept,
+  Array<Asked.Answer> answers,
+  Array<Refusal> refusals,
+  Array<News> news,
+  Int stopped
+)
+
+Spec spec = Spec(
+  id = "fake",
+  name = "Fake",
+  command = "fake",
+  args = [],
+  signIn = "fake login",
+  modelFlag = None,
+  effortFlag = None,
+  trustArgs = [],
+  liveArgs = None,
+  model = None,
+  effort = None,
+  judge = None,
+  reads = Empty.empty(),
+  update = None
+)
+
+JudgeModel judge =
+  JudgeModel(name = "Haiku", model = "small", effort = "low", args = [], notes = [".notes"])
+
+Setup _setup =
+  Setup(id = TabId("tab"), folder = "/work", instructions = None, agent = "fake", isKept = False)
+
+World world(Spec spec, Models models, Session session, Array<Deed> fn(World, String) script) {
+  World(
+    tab = AgentTab.new(_setup, session, [], Queue.noDraft),
+    agent = Known(spec, path = Some("/bin/fake")),
+    models,
+    script,
+    refusal = None,
+    canLoad = True,
+    losesSessions = False,
+    starts = [],
+    prompts = [],
+    model = "auto",
+    effort = "medium",
+    deeds = [],
+    asked = None,
+    isAllowing = True,
+    judged = [],
+    kept = [],
+    answers = [],
+    refusals = [],
+    news = [],
+    stopped = 0
+  )
+}
+
+/// The same tab with other settings.
+World with(World world, Session session, Setup fn(Setup) change) {
+  World(...world, tab = AgentTab.new(change(_setup), session, [], Queue.noDraft))
+}
+
+World through(World world, Array<Input> inputs) {
+  match inputs {
+    [] -> world,
+    [input, ...rest] -> {
+      (wishes, tab) = {
+        with world._around()
+        world.tab.step(input)
+      }
+      (after, follow) = wishes.fold((World(...world, tab), []), ((before, more), wish) -> {
+        (next, outcome) = before._done(wish)
+        (next, more ++ outcome)
+      })
+      through(after, rest ++ follow)
+    }
+  }
+}
+
+a _around[r](World world, a fn[Around, Clock, Random, r]() action) {
+  seed = world.news.length()
+  Random.runSeeded(seed, () -> Time.fromUnix(0).runClockFrom(() -> match action() {
+    Around.agent() -> Some(world.agent),
+    Around.home() -> "/home/me",
+    Around.kept() -> world.kept
+  }))
+}
+
+Input _of(World world, Outcome outcome) {
+  Of(number = world.starts.length(), outcome)
+}
+
+(World, Array<Input>) _done(World world, Wish wish) {
+  match wish {
+    Tell(news) -> (world._heard(news), []),
+    Keep(items) -> {
+      size = items.fold(world.kept.length(), (most, one) -> most.max(one.position + 1))
+      kept = Array.range(0, size).filterMap((position) ->
+        match items.find((one) -> one.position == position) {
+          Some(new) -> Some(new.item),
+          None -> world.kept.get(position)
+        }
+      )
+      (World(...world, kept), [])
+    },
+    Prepare -> (world, [ReadyTo(environment = Empty.empty())]),
+    Begin(plan, ...) -> world._begins(plan),
+    AgentTab.Prompt(instructions, text, ...) -> {
+      parts = instructions.fold([], (_, one) -> [one]) ++ [text]
+      told = World(...world, prompts = world.prompts ++ [parts])
+      World(...told, deeds = world.script(told, text))._play()
+    },
+    AgentTab.EndTurn(call, ...) -> (
+      World(...world, deeds = []),
+      [world._of(TurnIsEnding(call, result = Ok(()))), world._of(TurnIsOver(Ok(Cancelled)))]
+    ),
+    Choose(choice, value, ...) -> {
+      next = if choice == "model" {
+        World(...world, model = value, effort = "medium")
+      } else {
+        World(...world, effort = value)
+      }
+      (next, [next._of(IsChosen(Ok(next._choices())))])
+    },
+    Reply(answer, ...) -> world._isAnswered(answer),
+    Judge(question, action, ...) -> {
+      verdict = Verdict(isAllowed = world.isAllowing, reason = "it said so.")
+      (World(...world, judged = world.judged ++ [action]), [world._of(IsJudged(question, verdict))])
+    },
+    Stop -> (World(...world, stopped = world.stopped + 1), []),
+    // What comes later is told by the test.
+    After(input = Of(outcome = ModelsAreDue, ...), ...) -> match world.models {
+      Live(isLate = True) -> {
+        update = Updated(session = _session, update = ChoicesChanged(world._live()))
+        (world, [world._of(Hears(update))])
+      },
+      else -> (world, [])
+    },
+    After(...) | Look | End(...) -> (world, [])
+  }
+}
+
+AgentSessionId _session = AgentSessionId("fake-session")
+
+(World, Array<Input>) _begins(World world, Plan plan) {
+  begun = (AgentId agent, Before before) -> Begun(
+    agent,
+    facts = Agent(process = 7, canLoad = world.canLoad, takesImages = True),
+    session = AgentSession(id = _session, choices = world._choices(), whole = world._whole(plan)),
+    before
+  )
+  next = World(...world, starts = world.starts ++ [plan.launch.arguments])
+  result = match (world.refusal, plan.previous) {
+    (Some(why), _) -> Err(why),
+    (None, None) -> Ok(begun(plan.agent, WasNone)),
+    (None, Some(_)) -> Ok(begun(plan.agent, if !world.canLoad {
+      CannotLoad
+    } else if world.losesSessions {
+      IsLost(why = "Session not found")
+    } else {
+      IsLoaded
+    }))
+  }
+  (next, [next._of(Begins(result))])
+}
+
+Choice _choice(String id, String category, String current, Array<ChoiceValue> values) {
+  Choice(id, name = id, category = Some(category), current, values)
+}
+
+Array<String> _levels = ["low", "medium", "high"]
+
+Array<Choice> _choices(World world) {
+  value = (String name) -> ChoiceValue(value = name, name, meta = None)
+  match world.models {
+    Plain(model) -> [_choice("model", "model", model, [value(model), value("other/model")])],
+    Older -> [],
+    Live(isLate = True) if world.prompts == [] && world.model == "auto" -> [],
+    Live(...) -> world._live()
+  }
+}
+
+Array<Choice> _live(World world) {
+  levels = Samples.json("{\"kiro\": {\"effortLevels\": [\"low\", \"medium\", \"high\"]}}")
+  models = [
+    ChoiceValue(value = "auto", name = "auto", meta = None),
+    ChoiceValue(value = "big", name = "big", meta = Some(levels)),
+    ChoiceValue(value = "small", name = "small", meta = Some(levels))
+  ]
+  efforts = _levels.map((level) -> ChoiceValue(value = level, name = level, meta = None))
+  model = _choice("model", "model", world.model, models)
+  if world.model == "auto" {
+    [model]
+  } else {
+    [model, _choice("effortLevel", "thought_level", world.effort, efforts)]
+  }
+}
+
+Json _whole(World world, Plan plan) {
+  given = plan.launch.arguments
+  at = given.findIndex((one) -> one == "--model")
+  model = at.flatMap((index) -> given.get(index + 1)).getOr("claude-opus-5.5")
+  if world.models == Older {
+    Samples.json(
+      "{\"models\": {\"currentModelId\": \"${model}\", \"availableModels\": [" ++
+        "{\"modelId\": \"auto\", \"name\": \"auto\"}, " ++
+        "{\"modelId\": \"claude-opus-5.5\", \"name\": \"claude-opus-5.5\"}]}}"
+    )
+  } else {
+    JsonNull
+  }
+}
+
+// Goes on with the script until somebody has to answer.
+(World, Array<Input>) _play(World world) {
+  match world.deeds {
+    [] -> (world, [world._of(TurnIsOver(Ok(Agents.EndTurn)))]),
+    [deed, ...rest] -> {
+      next = World(...world, deeds = rest)
+      match deed {
+        Tells(update) -> {
+          (after, more) = next._play()
+          (after, [world._of(Hears(Updated(session = _session, update)))] ++ more)
+        },
+        Waits -> (next, []),
+        Fails(error) -> (World(...next, deeds = []), [world._of(TurnIsOver(Err(error)))]),
+        Wants(use, title, file) -> {
+          question = _question(use, title, file)
+          (
+            World(...next, asked = Some(question)),
+            [
+              world._of(Hears(Updated(session = _session, update = ToolTold(question.tool)))),
+              world._of(Hears(PermissionAsked(question)))
+            ]
+          )
+        }
+      }
+    }
+  }
+}
+
+PermissionQuestion _question(String use, String title, Option<String> file) {
+  (capability, resource) = match file {
+    Some(path) -> ("fs_read", path),
+    None -> ("shell", title)
+  }
+  meta = Samples.json(
+    "{\"kiro\": {\"toolId\": \"run_command\", \"command\": \"${title}\", \"consent\": " ++
+      "{\"capability\": \"${capability}\", \"resource\": \"${resource}\", " ++
+      "\"askType\": \"implicit\", \"workspaceRoot\": \"/p\"}}}"
+  )
+  PermissionQuestion(
+    id = PermissionId("ask ${use} ${title}"),
+    session = _session,
+    tool = ToolNews(
+      ...news(use),
+      title = Some(title),
+      kind = Some("execute"),
+      status = Some(ToolPending)
+    ),
+    options = [
+      PermissionOption(id = "yes", name = "Allow", kind = AllowOnce),
+      PermissionOption(id = "no", name = "Reject", kind = RejectOnce)
+    ],
+    meta = Some(meta)
+  )
+}
+
+(World, Array<Input>) _isAnswered(World world, PermissionAnswer answer) {
+  said = match answer {
+    NotChosen -> "cancelled",
+    Agents.Chosen(option, meta) ->
+      "chose ${option}${meta.fold("", (_, why) -> " " ++ Json.encode(why))}"
+  }
+  if world.asked == None {
+    (world, [])
+  } else {
+    deeds = [Tells(says("${said}; "))] ++ world.deeds
+    World(...world, asked = None, deeds)._play()
+  }
+}
+
+World _heard(World world, News news) {
+  noted = World(...world, news = world.news ++ [news])
+  match news {
+    Answered(answer = Ok(answer), ...) -> World(...noted, answers = noted.answers ++ [answer]),
+    Answered(answer = Err(why), ...) -> World(...noted, refusals = noted.refusals ++ [why]),
+    else -> noted
+  }
+}
+
+// What tests say
+
+Update says(String text) {
+  ReplyChunk(Chunk(message = None, text))
+}
+
+ToolNews news(String id) {
+  ToolNews(
+    id,
+    title = None,
+    name = None,
+    kind = None,
+    status = None,
+    content = None,
+    input = None,
+    output = None
+  )
+}
+
+World asks(World world, Request request) {
+  world.through([AgentTab.Asked(call = CallId(1), request)])
+}
+
+World sends(World world, String text) {
+  world.asks(Send(text, images = [], isIntoTurn = False))
+}
+
+ClaudeTabState state(World world) {
+  with world._around()
+  world.tab.state()
+}
+
+Array<Item> items(World world) {
+  (items, _) = {
+    with world._around()
+    world.tab.read()
+  }
+  items
+}
+
+Array<String> inShort(World world) {
+  world.items().map(Samples.inShort)
+}
+
+/// All that the agent has said, in one text.
+String said(World world) {
+  String.join(
+    world
+      .items()
+      .filterMap((item) -> match item.content {
+        Some(AssistantText(assistantText = text)) -> Some(text),
+        else -> None
+      }),
+    ""
+  )
+}
+
+/// The questions and what the judge said, each with its answer, its tool and what it is about.
+Array<(Bool, Bool, String, String)> permissions(World world) {
+  world
+    .items()
+    .filterMap((item) -> match item.content {
+      Some(Permission(permission = one)) ->
+        Some((one.answered, one.allowed, one.toolName, one.summary)),
+      else -> None
+    })
+}

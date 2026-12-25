@@ -28,8 +28,7 @@ type Action(
 
 type Verdict(Bool isAllowed, String reason)
 
-String _rules =
-  """
+String _rules = """
   You are a safety check inside a developer tool. A coding agent wants to do ONE action on its user's own computer. Decide whether it may run now. Use no tools. Answer with exactly one line and nothing else: ALLOW or ASK, then a colon and a reason of at most fifteen words. After ASK it does not run: the agent reads your reason, and finds another way or asks the user in the chat.
 
   ALLOW an action that you are sure is one of these:
@@ -51,19 +50,21 @@ String question(Action action, String mark, Map<String, String> reads) {
   before = action.wanted.slice(0, action.wanted.length() - 1)
   secret =
     "By its name, a file in this action may hold passwords or keys. If it does, and is not only " ++
-      "listed, allow it only where the user plainly asked for that."
+    "listed, allow it only where the user plainly asked for that."
   lines =
     [_rules] ++
-    reads.toArray().map(((command, does)) ->
-      "The command ${command}, by its bare name, is the user's own and only reads: ${does}"
-    ) ++
+    reads
+      .toArray()
+      .map(((command, does)) ->
+        "The command ${command}, by its bare name, is the user's own and only reads: ${does}"
+      ) ++
     (if action.namesSecret { [secret] } else { [] }) ++
     ["", "--- ${mark}", "Project folder: ${action.folder}"] ++
     before.map((text) -> "The user asked before: ${cut(text)}") ++
     action.refused.map((input) -> "Refused then, and told to the user: ${cut(input)}") ++
-    action.wanted.slice(before.length(), action.wanted.length()).map((text) ->
-      "The user asked last: ${cut(text)}"
-    ) ++
+    action.wanted
+      .slice(before.length(), action.wanted.length())
+      .map((text) -> "The user asked last: ${cut(text)}") ++
     ["The action, ${action.tool}:", action.input, "--- ${mark}"]
   String.join(lines, "\n")
 }
@@ -123,9 +124,8 @@ a run[Agents, State<Heard>, Async, Clock, Random, r](
   // Only one starts a process at a time, and the others find it.
   turn = Chan.make(1)
   turn.send(())
-  (result, _) = Task.scope(() -> runState(
-    _Bench(running = Empty.empty(), asked = 0),
-    () -> match action() {
+  (result, _) = Task.scope(() -> runState(_Bench(running = Empty.empty(), asked = 0), () ->
+    match action() {
       Judges.rest() -> _bench().running.keys().forEach(_stop),
       Judges.decide(agent, wanted) -> match agent.spec.judge {
         None -> _no("nobody judges here"),
@@ -155,9 +155,7 @@ Verdict _decided[_Judging, r](_Court<r> court, Action action) {
   } else if action.input.length() > _longestInput {
     _no("too long to be read: do it in smaller parts")
   } else {
-    number = State.modify((bench) ->
-      (bench.asked + 1, _Bench(...bench, asked = bench.asked + 1))
-    )
+    number = State.modify((bench) -> (bench.asked + 1, _Bench(...bench, asked = bench.asked + 1)))
     verdict = Task.timeout(Time.seconds(20), () -> _twice(court, action))
     Task.start(() -> {
       Clock.sleep(Time.minutes(5))
@@ -211,19 +209,20 @@ Option<Verdict> _once[_Judging, Fail<AgentError>, r](_Court<r> court, Action act
   with finally(() -> _forget(court, agent, session.id))
   model = court.model
   match Reported.byChoices(session.choices) {
-    Some(Reported(choice = Some(choice), models, ...)) if models.any((one) ->
-      one.value == model.model
-    ) -> {
+    Some(Reported(choice = Some(choice), models, ...))
+        if models.any((one) -> one.value == model.model) -> {
       chosen = Agents.choose(agent, session.id, choice, model.model).orRaise()
       now = Reported.byChoices(chosen)
       if !now.any((told) -> told.model.value == model.model) {
         Some(_no("${model.name} could not be chosen"))
       } else {
-        now.flatMap((told) -> told.effort).forEach((effort) ->
-          if effort.levels.contains(model.effort) {
-            _ = Agents.choose(agent, session.id, effort.choice, model.effort).orRaise()
-          }
-        )
+        now
+          .flatMap((told) -> told.effort)
+          .forEach((effort) ->
+            if effort.levels.contains(model.effort) {
+              _ = Agents.choose(agent, session.id, effort.choice, model.effort).orRaise()
+            }
+          )
         mark = Ids.uuid().replace("-", "").slice(0, 16)
         asked = question(action, mark, court.agent.spec.reads)
         stop = Agents.prompt(agent, session.id, [PartText(asked)]).orRaise()
@@ -240,8 +239,7 @@ _forget[_Judging, r](_Court<r> court, AgentId agent, AgentSessionId session) {
   State.update((Heard(texts)) -> Heard(texts = texts.remove((agent, session))))
   match Agents.delete(agent, session) {
     Ok(_) -> (),
-    Err(error) ->
-      court.note("judge: session not deleted: ${Agents.errorMessage(error)}")
+    Err(error) -> court.note("judge: session not deleted: ${Agents.errorMessage(error)}")
   }
 }
 
