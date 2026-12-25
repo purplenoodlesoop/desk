@@ -189,7 +189,8 @@ type Said =
   /// So many lines were lost, since nobody took them for too long.
   | Lost(Int lines)
   /// All of before has been heard, for a session that was found. Its mark is `Opened.found`.
-  | CaughtUp
+  /// Of the questions that were heard, only these wait still for an answer.
+  | CaughtUp(Array<QuestionId> open)
   /// Something that deskd does not know, by the names of its type and subtype.
   | Unknown(String kind, Json whole)
   /// The process ended, by itself or by a fault. Nothing more is heard.

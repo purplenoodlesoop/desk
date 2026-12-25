@@ -22,12 +22,14 @@ if (args[0] === "--version") {
 
 const after = (flag: string): string | undefined => {
   const at = args.indexOf(flag);
-  return at === -1 ? undefined : args[at + 1];
+  return at === -1 ? args.find((arg) => arg.startsWith(`${flag}=`))?.slice(flag.length + 1) : args[at + 1];
 };
 
 const session = after("--resume") ?? after("--session-id") ?? randomUUID();
 const self = { model: after("--model") ?? "claude-opus-5-6", mode: after("--permission-mode") ?? "default", interrupted: false, asked: 0 };
 const answers = new Map<string, (answer: unknown) => void>();
+/* The questions that have no answer yet, as they were asked. */
+const open = new Map<string, object>();
 
 const write = (line: object): void => {
   process.stdout.write(`${JSON.stringify(line)}\n`);
@@ -37,8 +39,9 @@ const write = (line: object): void => {
 const file = join(process.env["CLAUDE_CONFIG_DIR"] ?? join(process.env["HOME"] ?? "", ".claude"), "projects", process.cwd().replaceAll(/[^a-zA-Z0-9]/gu, "-"), `${session}.jsonl`);
 const before = ((): string | null => {
   try {
-    const lines = readFileSync(file, "utf8").trim().split("\n");
-    return JSON.parse(lines.at(-1) ?? "").uuid ?? null;
+    /* A title has no uuid. */
+    const lines = readFileSync(file, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+    return lines.findLast((line) => line.uuid !== undefined && line.parentUuid !== undefined)?.uuid ?? null;
   } catch {
     return null;
   }
@@ -85,7 +88,8 @@ const ask = (question: Line): Promise<unknown> => {
   const answered = new Promise((resolve) => {
     answers.set(id, resolve);
   });
-  write({ type: "control_request", request_id: id, request: { subtype: "can_use_tool", ...question } });
+  open.set(id, { type: "control_request", request_id: id, request: { subtype: "can_use_tool", ...question } });
+  write(open.get(id) ?? {});
   return answered;
 };
 
@@ -95,6 +99,11 @@ const play = async (message: { readonly uuid?: string; readonly message: { reado
   keep({ type: "user", message: { role: "user", content }, uuid: message.uuid ?? randomUUID() });
   self.interrupted = false;
   begin();
+  /* No turn takes less than a millisecond: whether it took any time decides
+     whether a line says how long. */
+  await new Promise((resolve) => {
+    setTimeout(resolve, 5);
+  });
   for (const step of turns[text] ?? turns["else"] ?? []) {
     if (self.interrupted) {
       break;
@@ -106,6 +115,8 @@ const play = async (message: { readonly uuid?: string; readonly message: { reado
           setTimeout(resolve, 300);
         });
         write({ type: "control_cancel_request", request_id: `ask-${String(self.asked)}` });
+        answers.delete(`ask-${String(self.asked)}`);
+        open.delete(`ask-${String(self.asked)}`);
       } else {
         const given = (await answer) as { readonly behavior?: string; readonly message?: string } | undefined;
         if (given?.behavior === "deny") {
@@ -172,6 +183,13 @@ const control = (request: { readonly subtype: string; readonly model?: string; r
     }
     case "interrupt": {
       self.interrupted = true;
+      /* A question that waits is taken back with the turn. */
+      for (const [id, resolve] of answers) {
+        write({ type: "control_cancel_request", request_id: id });
+        resolve(undefined);
+      }
+      answers.clear();
+      open.clear();
       return {};
     }
     default: {
@@ -189,10 +207,11 @@ createInterface({ input: process.stdin })
     }
     const line = JSON.parse(text);
     if (line.type === "control_request") {
-      write({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: control(line.request) } });
+      write({ type: "control_response", response: { subtype: "success", request_id: line.request_id, response: control(line.request), pending_permission_requests: [...open.values()] } });
     } else if (line.type === "control_response") {
       answers.get(line.response.request_id)?.(line.response.response);
       answers.delete(line.response.request_id);
+      open.delete(line.response.request_id);
     } else if (line.type === "user") {
       work.last = work.last.then(() => play(line));
     }

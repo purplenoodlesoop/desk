@@ -64,7 +64,8 @@ nothingIsSaidBeforeTheAccountIsAdmitted[Test]() {
   ]
   accounts.forEach(((account, isAdmitted)) -> [None, Some(Mark(4))].forEach((found) -> {
     opened = Ok(Opened(account, models = [], found))
-    world = World(...Worlds.fresh(), opened).sends("hello")
+    // One that was held first tells again what it said.
+    world = World(...Worlds.fresh(), opened).sends("hello").hears([CaughtUp(open = [])])
     Test.assertEqual(if isAdmitted { ["hello"] } else { [] }, world.texts())
     Test.assertEqual(if isAdmitted { 0 } else { 1 }, world.closed)
     Test.assertEqual(!isAdmitted, world.state().failure != "")
@@ -448,12 +449,13 @@ aSessionThatWasHeldGoesOnByItself[Test]() {
   held = _restarted(True, Some(Mark(3)))
   start = World(...held, tab = ClaudeTab.new(Worlds.setup, _cut, queue, Queue.noDraft, True))
   opened = start.through([GoOn])
-  Test.assertEqual(([], TurnStateWorking), (opened.texts(), opened.state().turn))
+  Test.assertEqual(([], TurnStateStarting), (opened.texts(), opened.state().turn))
   // The turn is heard again, a part of it known from the file.
   again = opened.hears([
     Worlds.began(Some("none"), "claude-opus-5-6"),
     Replied(Samples.reply("third", "third", [Text("third")])),
-    Worlds.claude("m4", [Text("fourth")])
+    Worlds.claude("m4", [Text("fourth")]),
+    CaughtUp(open = [])
   ])
   Test.assertEqual(["owner: three", "Claude: third", "Claude: fourth"], again.inShort().slice(4, 9))
   Test.assertEqual((TurnStateWorking, []), (again.state().turn, again.texts()))
@@ -465,7 +467,7 @@ aSessionThatWasHeldGoesOnByItself[Test]() {
 aTurnThatEndedWhileDeskdWasAwayIsToldOf[Test]() {
   world = _restarted(True, Some(Mark(2)))
     .through([GoOn])
-    .hears([Worlds.claude("m4", [Text("fourth")]), Worlds.ended(Claude.Done)])
+    .hears([Worlds.claude("m4", [Text("fourth")]), Worlds.ended(Claude.Done), CaughtUp(open = [])])
   Test.assertEqual((TurnStateIdle, []), (world.state().turn, world.texts()))
   Test.assert(world.news.contains(TurnFinished))
   Test.assertEqual(Some(False), _lastRunning(world))
@@ -476,7 +478,7 @@ aTurnThatHadEndedBeforeIsNotToldOfAgain[Test]() {
   opened = Ok(Opened(account = Some(Worlds.subscription), models = [], found = Some(Mark(2))))
   start = World(...Worlds.world(Worlds.setup, idle, [], True), opened)
   writes = Writing(parent = None, written = Claude.MessageBegan(message = "m"))
-  again = start.through([Shown]).hears([writes, Worlds.ended(Claude.Done)])
+  again = start.through([Shown]).hears([writes, Worlds.ended(Claude.Done), CaughtUp(open = [])])
   Test.assert(!again.news.contains(TurnFinished))
   Test.assertEqual(TurnStateIdle, again.state().turn)
   next = again.sends("more").hears([Worlds.ended(Claude.Done)])
