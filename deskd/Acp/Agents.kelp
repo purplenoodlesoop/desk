@@ -5,10 +5,10 @@
 /// nobody was done with, and takes from the numbers of requests what an answer among them is for.
 
 import Acp.Lines (Failure, Incoming)
-import Border.Agents as Border (Agent, AgentError, AgentId, AgentSaid, AgentSession, AgentSessionId, Agents, Choice, Launch, Part, PermissionAnswer, PermissionId)
+import Border.Agents (Agent, AgentError, AgentId, AgentSaid, AgentSession, AgentSessionId, Agents, Launch, Part, PermissionAnswer, PermissionId, StopReason)
 import Conversation.Fields
 import Holder.Lines as Holding (End, Said)
-import Holder.Programs
+import Holder.Programs (News)
 import Holder.Reach (Reach, Starter)
 import Holder.Talk (Asked, Talk)
 import Holder.Ways as Ways (Name, Ways)
@@ -16,14 +16,13 @@ import Journal (Journal)
 import Lib.Program (ProcessId, Program, Variables)
 import Lib.Unix
 import Limit
-import Std.Bytes (Bytes)
 import Std.Chan (Chan)
-import Std.Json (Json)
+import Std.Json (Json, ToJson)
 import Std.Map (Map)
 import Std.Set (Set)
 import Std.String
 import Std.Task
-import Std.Time (Clock, Duration)
+import Std.Time (Clock)
 
 type _Answer = Result<AgentError, Json>
 
@@ -32,6 +31,8 @@ type _Open(
   Int number,
   Name name,
   Talk talk,
+  // Gets its process, or why there is none.
+  Chan<Result<AgentError, ProcessId>> begun,
   // None until it is told, or where it is not known.
   Option<ProcessId> process,
   // The requests that wait, by their numbers.
@@ -40,13 +41,20 @@ type _Open(
 )
 
 type _Running(
-  // The number of the last request. They begin with the time, so that no deskd uses one that another
-  // had, nor one that a tab gave out.
+  // The last number given out. They begin with the time, so that no deskd uses one for a request that
+  // another had, nor one that a tab gave out.
   Int last,
   Map<AgentId, _Open> open
 )
 
-type _Speaking = [Go, Async, Clock, Ways, State<_Running>]
+effect _Telling {
+  // What an agent says, with the number of its line.
+  tell(AgentId agent, Int number, AgentSaid said)
+}
+
+type _Speaking = [Go, Async, Clock, Ways, State<_Running>, _Telling]
+
+type _Asking = [Async, State<_Running>, Fail<AgentError>]
 
 /// Tells all that the agents say, with the numbers of their lines. When the action ends, those that are
 /// held stay, and the others end.
@@ -56,86 +64,75 @@ a run[Go, Async, Clock, Journal, Starter, r](
   a fn[Agents, Go, Async, Clock, Journal, Starter, r]() action
 ) {
   with Ways.run(reach)
-  none =
-    _Running(last = Time.fromUnix(0).elapsed(Clock.now()).toMilliseconds(), open = Empty.empty())
-  (result, _) = runState(none, () -> Task.scope(() -> finally(_leaveAll, () -> match action() {
-    Agents.start(agent, launch) -> _start(agent, launch, tell),
-    Agents.open(agent, folder) -> _patiently(agent, "session/new", _place(folder)).flatMap(
-      (answer) -> match Fields.text(answer, "sessionId") {
-        Some(id) -> Ok(_session(AgentSessionId(id), answer)),
-        None -> Err(_unclear("session/new"))
-      }
-    ),
-    Agents.load(agent, session, folder) -> {
-      AgentSessionId(id) = session
-      _ask(agent, "session/load", [("sessionId", JsonString(id))] ++ _place(folder)).map((answer) ->
-        _session(session, answer)
-      )
-    },
-    Agents.prompt(agent, session, parts) ->
-      _ended(_ask(agent, "session/prompt", _prompt(session, parts))),
-    Agents.begin(agent, request, session, parts) -> {
-      fields = Fields.object(_prompt(session, parts))
-      _write(agent, Lines.request(request, "session/prompt", fields))
-    },
-    Agents.held() -> Ways.held().filterMap((name) -> name.stripPrefix(_held)).map(AgentId),
-    Agents.takeUp(agent, after) -> _takeUp(agent, after, tell),
-    Agents.done(agent, line) -> _find(agent).forEach((open) -> open.talk.asks.send(IsDone(line))),
-    Agents.cancel(agent, session) -> {
-      json = Lines.notification("session/cancel", Fields.object(_of(session)))
-      _write(agent, json)
-    },
-    Agents.choose(agent, session, choice, value) -> _ask(
-      agent,
-      "session/set_config_option",
-      _of(session) ++ [("configId", JsonString(choice)), ("value", JsonString(value))]
-    ).map(Lines.choices),
-    Agents.delete(agent, session) -> match _ask(agent, "session/delete", _of(session)) {
-      // It is not there, which was wanted.
-      Ok(_) | Err(AgentRefused(code = -32002, ...)) -> Ok(()),
-      Err(error) -> Err(error)
-    },
-    Agents.answer(agent, question, answer) -> _reply(agent, question, answer),
-    Agents.stop(agent) -> _end(agent)
-  })))
+  now = Time.fromUnix(0).elapsed(Clock.now()).toMilliseconds()
+  (result, _) = runState(_Running(last = now, open = Empty.empty()), () ->
+    match Task.scope(() -> finally(_leaveAll, () -> _serve(action))) {
+      _Telling.tell(agent, number, said) -> tell(agent, number, said)
+    }
+  )
   result
+}
+
+a _serve[_Speaking, r](a fn[Agents, Go, Async, Clock, r]() action) {
+  match action() {
+    Agents.start(agent, launch) -> try(() -> _start(agent, launch)),
+    Agents.open(agent, folder) -> try(() -> {
+      whole = _patiently(agent, "session/new", (cwd = folder, mcpServers = _noServers))
+      id = Fields.text(whole, "sessionId").orFail(_unclear("session/new"))
+      AgentSession(id = AgentSessionId(id), choices = Lines.choices(whole), whole)
+    }),
+    Agents.load(agent, session, folder) -> try(() -> {
+      place = (sessionId = session, cwd = folder, mcpServers = _noServers)
+      whole = _ask(agent, "session/load", place)
+      AgentSession(id = session, choices = Lines.choices(whole), whole)
+    }),
+    Agents.prompt(agent, session, parts) ->
+      try(() -> _reason(_ask(agent, _prompt, _turn(session, parts)))),
+    Agents.begin(agent, request, session, parts) ->
+      try(() -> _write(agent, Lines.request(request, _prompt, _turn(session, parts)))),
+    Agents.held() -> Ways.held().filterMap((name) -> name.stripPrefix(_held)).map(AgentId),
+    Agents.takeUp(agent, after) -> {
+      // It runs only if the agent is there no more, and ends at once.
+      nothing = _shell("exit 0", [], Empty.empty(), "/")
+      _ = _join(agent, Held(_name(agent)), nothing, after, Some([]))
+    },
+    Agents.done(agent, line) -> _find(agent).forEach((open) -> open.talk.asks.send(IsDone(line))),
+    Agents.cancel(agent, session) ->
+      try(() -> _write(agent, Lines.notification("session/cancel", (sessionId = session)))),
+    Agents.choose(agent, session, choice, value) -> try(() -> {
+      chosen = (sessionId = session, configId = choice, value = value)
+      Lines.choices(_ask(agent, "session/set_config_option", chosen))
+    }),
+    Agents.delete(agent, session) ->
+      match try(() -> _ask(agent, "session/delete", (sessionId = session))) {
+        // It is not there, which was wanted.
+        Ok(_) | Err(AgentRefused(code = -32002, ...)) -> Ok(()),
+        Err(error) -> Err(error)
+      },
+    Agents.answer(agent, question, answer) -> try(() -> _reply(agent, question, answer)),
+    Agents.stop(agent) -> _end(agent)
+  }
 }
 
 // What is asked
 
-Array<(String, Json)> _place(String folder) {
-  [("cwd", JsonString(folder)), ("mcpServers", JsonArray([]))]
+String _prompt = "session/prompt"
+
+(AgentSessionId sessionId, Array<Json> prompt) _turn(AgentSessionId session, Array<Part> parts) {
+  (sessionId = session, prompt = parts.map(Lines.part))
 }
 
-Array<(String, Json)> _of(AgentSessionId session) {
-  AgentSessionId(id) = session
-  [("sessionId", JsonString(id))]
-}
+Array<Json> _noServers = []
 
-Array<(String, Json)> _prompt(AgentSessionId session, Array<Part> parts) {
-  _of(session) ++ [("prompt", JsonArray(parts.map(Lines.part)))]
-}
-
-Result<AgentError, Border.StopReason> _ended(_Answer answer) {
-  answer.flatMap((json) -> match Lines.stopReason(json) {
-    Some(reason) -> Ok(reason),
-    None -> Err(_unclear("session/prompt"))
-  })
-}
-
-AgentSession _session(AgentSessionId id, Json whole) {
-  AgentSession(id, choices = Lines.choices(whole), whole)
+StopReason _reason[Fail<AgentError>](Json answer) {
+  Lines.stopReason(answer).orFail(_unclear(_prompt))
 }
 
 AgentError _unclear(String method) {
   AgentRefused(code = -32600, message = "Invalid answer to ${method}", data = None)
 }
 
-AgentError _gone(String why) {
-  AgentGone(why)
-}
-
-String _closed = "ACP connection closed"
+AgentError _closed = AgentGone(why = "ACP connection closed")
 
 Option<_Open> _find[State<_Running>](AgentId agent) {
   State.get().open.get(agent)
@@ -145,60 +142,47 @@ _change[State<_Running>](AgentId agent, _Open fn(_Open) change) {
   State.update((all) -> _Running(...all, open = all.open.update(agent, (open) -> open.map(change))))
 }
 
-Result<AgentError, ()> _write[Async, State<_Running>](AgentId agent, Json json) {
+Int _next[State<_Running>]() {
+  State.modify((_Running all) -> (all.last + 1, _Running(...all, last = all.last + 1)))
+}
+
+_write[_Asking](AgentId agent, Json json) {
   isSent = _find(agent).any((open) -> open.talk.asks.offer(Write(Lines.line(json))))
-  if isSent { Ok(()) } else { Err(_gone(_closed)) }
+  if !isSent { fail(_closed) }
 }
 
 // The number of the request, and where its answer comes.
-(Int, Chan<_Answer>) _send[Async, State<_Running>](
-  AgentId agent,
-  String method,
-  Array<(String, Json)> fields
-) {
+(Int, Chan<_Answer>) _send[_Asking, ToJson<a>](AgentId agent, String method, a params) {
+  id = _next()
   reply = Chan.make(1)
-  id = State.modify((_Running all) -> (all.last + 1, _Running(...all, last = all.last + 1)))
   _change(agent, (open) -> _Open(...open, waiting = open.waiting.insert(id, reply)))
-  if _write(agent, Lines.request(id, method, Fields.object(fields))) != Ok(()) { reply.close() }
+  _write(agent, Lines.request(id, method, params))
   (id, reply)
 }
 
-_Answer _ask[Async, State<_Running>](AgentId agent, String method, Array<(String, Json)> fields) {
-  (_, reply) = _send(agent, method, fields)
-  reply.receive().getOr(Err(_gone(_closed)))
+Json _ask[_Asking, ToJson<a>](AgentId agent, String method, a params) {
+  (_, reply) = _send(agent, method, params)
+  reply.receive().getOr(Err(_closed)).orRaise()
 }
 
-Duration _patience = Time.minutes(1)
-
 // For what an agent does while it starts. It is told when nobody waits any more.
-_Answer _patiently[Async, Clock, State<_Running>](
-  AgentId agent,
-  String method,
-  Array<(String, Json)> fields
-) {
-  (number, reply) = _send(agent, method, fields)
-  match Limit.within(_patience, () -> reply.receive()) {
-    Some(answer) -> answer.getOr(Err(_gone(_closed))),
+Json _patiently[_Asking, Clock, ToJson<a>](AgentId agent, String method, a params) {
+  (id, reply) = _send(agent, method, params)
+  match Limit.within(Time.minutes(1), () -> reply.receive()) {
+    Some(answer) -> answer.getOr(Err(_closed)).orRaise(),
     None -> {
-      about = Fields.object([("requestId", JsonInt(number))])
-      _ = _write(agent, Lines.notification("$/cancel_request", about))
-      Err(AgentSilent)
+      _ = try(() -> _write(agent, Lines.notification("$/cancel_request", (requestId = id))))
+      fail(AgentSilent)
     }
   }
 }
 
-Result<AgentError, ()> _reply[Async, State<_Running>](
-  AgentId agent,
-  PermissionId question,
-  PermissionAnswer answer
-) {
-  isOpen = _find(agent).any((open) -> open.questions.contains(question))
-  _change(agent, (open) -> _Open(...open, questions = open.questions.remove(question)))
-  if isOpen {
-    _write(agent, Lines.answer(question, answer))
-  } else {
-    Err(AgentRefused(code = -32600, message = "That request is no longer waiting", data = None))
+_reply[_Asking](AgentId agent, PermissionId question, PermissionAnswer answer) {
+  if !_find(agent).any((open) -> open.questions.contains(question)) {
+    fail(AgentRefused(code = -32600, message = "That request is no longer waiting", data = None))
   }
+  _change(agent, (open) -> _Open(...open, questions = open.questions.remove(question)))
+  _write(agent, Lines.answer(question, answer))
 }
 
 // How an agent begins and ends
@@ -206,87 +190,70 @@ Result<AgentError, ()> _reply[Async, State<_Running>](
 // What the names of those that are held begin with.
 String _held = "agent "
 
-// The shell says which process it is, and becomes the agent. Whoever holds the agent does not tell.
-Program _program(Launch launch) {
-  says = "printf '{\"jsonrpc\":\"2.0\",\"method\":\"${_process}\",\"params\":{\"id\":%s}}\\n' $$; exec \"$0\" \"$@\""
-  Program(
-    program = "/bin/sh",
-    arguments = ["-c", says, launch.program] ++ launch.arguments,
-    variables = Only(launch.environment),
-    folder = Some(launch.folder)
-  )
+String _name(AgentId agent) {
+  AgentId(id) = agent
+  _held ++ id
 }
 
 String _process = "_desk/process"
 
-Result<AgentError, Agent> _start[_Speaking, r](
-  AgentId agent,
-  Launch launch,
-  fn[_Speaking, r](AgentId, Int, AgentSaid) tell
+Program _shell(
+  String script,
+  Array<String> arguments,
+  Map<String, String> variables,
+  String folder
 ) {
-  _end(agent)
-  if !Unix.mayExecute(launch.program) {
-    Err(_gone("${launch.program} is not on this machine"))
-  } else {
-    AgentId(id) = agent
-    name = if launch.isHeld { Ways.Held(_held ++ id) } else { Ways.Own(id) }
-    begun = Chan.make(1)
-    open = _joins(agent, name, _program(launch))
-    Task.start(() -> {
-      _listen(
-        _Hearing(agent, number = open.number, begun = Some(begun), after = 0, old = None),
-        open.talk,
-        tell
-      )
-      begun.close()
-    })
-    match begun.receive() {
-      None -> Err(_gone(_closed)),
-      Some(Err(why)) -> Err(_gone(why)),
-      Some(Ok(ProcessId(process))) -> _patiently(agent, "initialize", Lines.hello).map((answer) -> {
-        able = Fields.field(answer, "agentCapabilities").getOr(JsonNull)
-        prompts = Fields.field(able, "promptCapabilities").getOr(JsonNull)
-        Agent(
-          process,
-          canLoad = Fields.isTrue(able, "loadSession"),
-          takesImages = Fields.isTrue(prompts, "image")
-        )
-      })
-    }
-  }
-}
-
-_Open _joins[_Speaking](AgentId agent, Name name, Program program) {
-  talk = Ways.to(name, program, [])
-  State.modify((_Running all) -> {
-    open = _Open(
-      number = all.last + 1,
-      name,
-      talk,
-      process = None,
-      waiting = Empty.empty(),
-      questions = Empty.empty()
-    )
-    (open, _Running(last = open.number, open = all.open.insert(agent, open)))
-  })
-}
-
-_takeUp[_Speaking, r](AgentId agent, Int after, fn[_Speaking, r](AgentId, Int, AgentSaid) tell) {
-  AgentId(id) = agent
-  // It runs only if the agent is there no more, and ends at once.
-  nothing = Program(
+  Program(
     program = "/bin/sh",
-    arguments = ["-c", "exit 0"],
-    variables = Only(Empty.empty()),
-    folder = Some("/")
+    arguments = ["-c", script] ++ arguments,
+    variables = Only(variables),
+    folder = Some(folder)
   )
-  open = _joins(agent, Ways.Held(_held ++ id), nothing)
-  hearing = _Hearing(agent, number = open.number, begun = None, after, old = Some((0, [])))
-  Task.start(() -> _listen(hearing, open.talk, tell))
+}
+
+Agent _start[_Speaking, Fail<AgentError>](AgentId agent, Launch launch) {
+  Launch(program, arguments, folder, environment, isHeld) = launch
+  _end(agent)
+  if !Unix.mayExecute(program) { fail(AgentGone(why = "${program} is not on this machine")) }
+  name = if isHeld { Held(_name(agent)) } else { Own(_name(agent)) }
+  // The shell says which process it is, and becomes the agent. Whoever holds the agent does not tell.
+  script = "printf '{\"jsonrpc\":\"2.0\",\"method\":\"${_process}\",\"params\":{\"id\":%s}}\\n' $$; exec \"$0\" \"$@\""
+  open = _join(agent, name, _shell(script, [program] ++ arguments, environment, folder), 0, None)
+  ProcessId(process) = open.begun.receive().getOr(Err(_closed)).orRaise()
+  answer = _patiently(agent, "initialize", Lines.hello)
+  able = Fields.field(answer, "agentCapabilities").getOr(JsonNull)
+  prompts = Fields.field(able, "promptCapabilities").getOr(JsonNull)
+  Agent(
+    process,
+    canLoad = Fields.isTrue(able, "loadSession"),
+    takesImages = Fields.isTrue(prompts, "image")
+  )
+}
+
+_Open _join[_Speaking](
+  AgentId agent,
+  Name name,
+  Program program,
+  Int after,
+  Option<Array<(Int, AgentSaid)>> before
+) {
+  open = _Open(
+    number = _next(),
+    name,
+    talk = Ways.to(name, program, []),
+    // For both, its process and later its end, if nobody takes them.
+    begun = Chan.make(2),
+    process = None,
+    waiting = Empty.empty(),
+    questions = Empty.empty()
+  )
+  State.update((all) -> _Running(...all, open = all.open.insert(agent, open)))
+  Task.start(() -> _listen(_Hearing(agent, open, after, last = 0, before)))
+  open
 }
 
 // Takes the agent out, or only the one of this number, and ends all that waits for it.
-Option<_Open> _take[State<_Running>, Async](AgentId agent, Option<Int> number) {
+Option<_Open> _take[Async, State<_Running>](AgentId agent, Option<Int> number) {
   taken = State.modify((_Running all) -> match all.open.get(agent) {
     Some(open) if number.all((one) -> one == open.number) ->
       (Some(open), _Running(...all, open = all.open.remove(agent))),
@@ -301,13 +268,12 @@ Option<_Open> _take[State<_Running>, Async](AgentId agent, Option<Int> number) {
 
 // What it left running is not asked to end, but for one that does not end itself.
 _end[_Speaking](AgentId agent) {
-  AgentId(id) = agent
   match _take(agent, None) {
     Some(open) -> {
       open.process.forEach(Program.terminate)
       Ways.release(open.name)
     },
-    None -> if Ways.held().contains(_held ++ id) { Ways.release(Ways.Held(_held ++ id)) }
+    None -> if Ways.held().contains(_name(agent)) { Ways.release(Held(_name(agent))) }
   }
 }
 
@@ -324,39 +290,31 @@ _leaveAll[_Speaking]() {
 
 type _Hearing(
   AgentId agent,
-  Int number,
-  // Gets its process, or why there is none. Nobody waits for that of one that was held.
-  Option<Chan<Result<String, ProcessId>>> begun,
+  // As it was when it began.
+  _Open open,
   // Nothing up to and with this line is told.
   Int after,
-  // While what was said before is heard again: the number of the last of it, and what it was.
-  Option<(Int, Array<(Int, AgentSaid)>)> old
+  // The last line of before.
+  Int last,
+  // What was said before, while it is heard again.
+  Option<Array<(Int, AgentSaid)>> before
 )
 
-_listen[_Speaking, r](_Hearing hearing, Talk talk, fn[_Speaking, r](AgentId, Int, AgentSaid) tell) {
-  match talk.news.receive() {
-    Some(Ok(Programs.Joined(last, ...))) -> {
-      // What it was done with is not said again, so there may be nothing.
-      joined = _Hearing(...hearing, old = hearing.old.map((_) -> (last, [])))
-      _listen(joined._caughtUp(hearing.after, tell), talk, tell)
+_listen[_Speaking](_Hearing hearing) {
+  match hearing.open.talk.news.receive() {
+    // What it was done with is not said again, so there may be nothing.
+    Some(Ok(Joined(last, ...))) -> _Hearing(...hearing, last)._tell(hearing.after, None)._listen(),
+    Some(Ok(Heard(number, said = Over(end)))) -> hearing._over(number, _why(end)),
+    Some(Ok(Heard(number, said))) -> {
+      isCurrent = _find(hearing.agent).any((open) -> open.number == hearing.open.number)
+      news = if isCurrent && number > hearing.after { _meaning(hearing.agent, said) } else { None }
+      hearing._tell(number, news)._listen()
     },
-    Some(Ok(Programs.Heard(number, said = Over(end)))) -> hearing._over(number, _why(end), tell),
-    Some(Ok(Programs.Heard(number, said))) -> {
-      isCurrent = _find(hearing.agent).any((one) -> one.number == hearing.number)
-      next = if isCurrent && number > hearing.after {
-        hearing._hear(number, said, tell)
-      } else {
-        hearing
-      }
-      _listen(next._caughtUp(number, tell), talk, tell)
-    },
-    Some(Err(why)) -> hearing._over(_afterAll, why, tell),
-    None -> hearing._over(_afterAll, "desk-shells ended it", tell)
+    // The agent does not say these itself.
+    Some(Err(why)) -> hearing._over(0, why),
+    None -> hearing._over(0, "desk-shells ended it")
   }
 }
-
-// Of what the agent does not say itself.
-Int _afterAll = 0
 
 String _why(End end) {
   match end {
@@ -365,105 +323,88 @@ String _why(End end) {
   }
 }
 
-_Hearing _say[r](
-  _Hearing hearing,
-  Int number,
-  AgentSaid said,
-  fn[r](AgentId, Int, AgentSaid) tell
-) {
-  match hearing.old {
-    Some((last, all)) -> _Hearing(...hearing, old = Some((last, all ++ [(number, said)]))),
+// What was said before is told at once, with its last line.
+_Hearing _tell[_Telling](_Hearing hearing, Int number, Option<AgentSaid> said) {
+  match hearing.before {
     None -> {
-      tell(hearing.agent, number, said)
+      said.forEach((one) -> _Telling.tell(hearing.agent, number, one))
       hearing
-    }
-  }
-}
-
-// After the last line of before all of them are told at once.
-_Hearing _caughtUp[r](_Hearing hearing, Int number, fn[r](AgentId, Int, AgentSaid) tell) {
-  match hearing.old {
-    Some((last, all)) if number >= last -> {
-      tell(hearing.agent, last, WasSaid(all))
-      _Hearing(...hearing, old = None)
     },
-    else -> hearing
+    Some(before) -> {
+      all = said.fold(before, (_, one) -> before ++ [(number, one)])
+      if number < hearing.last {
+        _Hearing(...hearing, before = Some(all))
+      } else {
+        _Telling.tell(hearing.agent, number, WasSaid(all))
+        _Hearing(...hearing, before = None)
+      }
+    }
   }
 }
 
 // The name is free before anybody hears of the end, so that a new one can take it.
-_over[_Speaking, r](
-  _Hearing hearing,
-  Int number,
-  String why,
-  fn[_Speaking, r](AgentId, Int, AgentSaid) tell
-) {
-  hearing.begun.forEach((begun) -> begun.send(Err(why)))
-  _take(hearing.agent, Some(hearing.number)).forEach((open) -> {
+_over[_Speaking](_Hearing hearing, Int number, String why) {
+  hearing.open.begun.send(Err(AgentGone(why)))
+  _take(hearing.agent, Some(hearing.open.number)).forEach((open) -> {
     Ways.release(open.name)
-    _ = hearing._say(number, AgentEnded(why), tell)._caughtUp(Bounded.maximum(), tell)
+    _ = _Hearing(...hearing, last = number)._tell(number, Some(AgentEnded(why)))
   })
 }
 
-_Hearing _hear[_Speaking, r](
-  _Hearing hearing,
-  Int number,
-  Holding.Said said,
-  fn[_Speaking, r](AgentId, Int, AgentSaid) tell
-) {
-  agent = hearing.agent
-  say = (AgentSaid one) -> hearing._say(number, one, tell)
+// None where there is nothing to tell.
+Option<AgentSaid> _meaning[_Speaking](AgentId agent, Holding.Said said) {
   match said {
-    Over(_) -> hearing,
+    Over(_) -> None,
     Complaint(bytes) ->
-      say(AgentComplained(String.fromBytes(bytes).getOr("").trim().slice(0, 500))),
+      Some(AgentComplained(String.fromBytes(bytes).getOr("").trim().slice(0, 500))),
     Line(line) -> match Lines.read(line) {
       Says(Notified(method, params)) if method == _process -> {
-        Fields.number(params, "id")
-          .map(ProcessId)
-          .forEach((process) -> {
-            _change(agent, (open) -> _Open(...open, process = Some(process)))
-            hearing.begun.forEach((begun) -> begun.send(Ok(process)))
-          })
-        hearing
+        Fields.number(params, "id").map(ProcessId).forEach((process) -> _hasBegun(agent, process))
+        None
       },
       Says(PermissionAsked(question)) -> {
         _change(agent, (open) -> _Open(...open, questions = open.questions.insert(question.id)))
-        say(PermissionAsked(question))
+        Some(PermissionAsked(question))
       },
-      Says(one) -> say(one),
-      Answers(request, answer) -> {
-        known = match answer {
-          Ok(given) -> Ok(given),
-          Err(failure) -> Err(_errorOf(failure))
-        }
-        match _waiting(agent, request) {
-          Some(reply) -> {
-            reply.send(known)
-            hearing
-          },
-          None -> say(TurnOver(request, result = _ended(known)))
-        }
-      },
-      Withdraws(question) -> say(PermissionWithdrawn(question)),
+      Says(one) -> Some(one),
+      Answers(request, answer) -> _isAnswered(agent, request, answer),
+      Withdraws(question) -> Some(PermissionWithdrawn(question)),
       Wrong(answer, why) -> {
-        _ = _write(agent, answer)
-        why.fold(hearing, (_, reason) -> say(AgentGarbled(why = reason)))
+        _ = try(() -> _write(agent, answer))
+        why.map((reason) -> AgentGarbled(why = reason))
       },
-      MeansNothing -> hearing
+      MeansNothing -> None
     }
   }
 }
 
-AgentError _errorOf(Failure failure) {
-  match failure {
-    Failure(code = -32000, message, ...) -> SignInNeeded(why = message),
-    Failure(code, message, data) -> AgentRefused(code, message, data)
-  }
+_hasBegun[Async, State<_Running>](AgentId agent, ProcessId process) {
+  _find(agent).forEach((open) ->
+    if open.process == None {
+      _change(agent, (one) -> _Open(...one, process = Some(process)))
+      open.begun.send(Ok(process))
+    }
+  )
 }
 
-Option<Chan<_Answer>> _waiting[State<_Running>](AgentId agent, Int request) {
+// An answer that nobody here waits for is the end of a turn.
+Option<AgentSaid> _isAnswered[Async, State<_Running>](
+  AgentId agent,
+  Int request,
+  Result<Failure, Json> answer
+) {
+  known = match answer {
+    Ok(whole) -> Ok(whole),
+    Err(Failure(code = -32000, message, ...)) -> Err(SignInNeeded(why = message)),
+    Err(Failure(code, message, data)) -> Err(AgentRefused(code, message, data))
+  }
   waiting = _find(agent).flatMap((open) -> open.waiting.get(request))
   _change(agent, (open) -> _Open(...open, waiting = open.waiting.remove(request)))
-  waiting
+  match waiting {
+    Some(reply) -> {
+      reply.send(known)
+      None
+    },
+    None -> Some(TurnOver(request, result = try(() -> _reason(known.orRaise()))))
+  }
 }

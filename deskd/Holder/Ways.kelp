@@ -7,7 +7,6 @@ import Holder.Reach (Reach, Starter)
 import Holder.Talk (Talk)
 import Journal (Journal)
 import Lib.Program (Program)
-import Lib.Rpc (RpcError)
 import Std.Task
 import Std.Time (Clock)
 
@@ -29,30 +28,18 @@ a run[Go, Async, Clock, Journal, Starter, r](
 ) {
   with Programs.run()
   Task.scope(() -> match action() {
-    Ways.held() -> _held(reach),
+    Ways.held() -> reach
+      .asked(Wire.holderListPrograms, ListProgramsRequest)
+      .map((answer) -> answer.names)
+      .getOr([]),
     Ways.to(name, program, expendable) -> match name {
       Held(one) -> Talk.far(reach, one, program, expendable),
       Own(one) -> Talk.near(one, program, expendable)
     },
     Ways.release(name) -> match name {
-      Held(one) -> _release(reach, one),
+      Held(one) ->
+        reach.end("program ${one}", Wire.holderReleaseProgram, ReleaseProgramRequest(name = one)),
       Own(one) -> Programs.release(one)
     }
   })
-}
-
-Array<String> _held[Go, Async](Reach reach) {
-  names = try(() ->
-    if reach.isThere() { reach.ask(Wire.holderListPrograms, ListProgramsRequest).names } else { [] }
-  )
-  names.toOption().getOr([])
-}
-
-_release[Go, Async, Journal](Reach reach, String name) {
-  Result<RpcError, Wire.ReleaseProgramResponse> released =
-    try(() -> reach.ask(Wire.holderReleaseProgram, ReleaseProgramRequest(name)))
-  match released {
-    Ok(_) -> (),
-    Err(error) -> Journal.write("program ${name}: not ended: ${error.message}")
-  }
 }

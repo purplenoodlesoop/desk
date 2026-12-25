@@ -109,8 +109,7 @@ Lines _without(Lines lines, Int number, Said said) {
 
 Bool _mayGo(Lines lines, Said said) {
   match said {
-    Line(bytes) ->
-      lines.expendable.any((start) -> !start.isEmpty() && bytes.slice(0, start.length()) == start),
+    Line(bytes) -> lines.expendable.any((start) -> !start.isEmpty() && bytes.startsWith(start)),
     Complaint(_) | Over(_) -> False
   }
 }

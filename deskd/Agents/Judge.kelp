@@ -5,6 +5,7 @@ import Agents.Registry (JudgeModel, Known, Spec)
 import Agents.Reported (Reported)
 import Border.Agents (AgentError, AgentId, AgentSession, AgentSessionId, Agents, Launch, Part, StopReason)
 import Ids
+import Limit
 import Std.Array
 import Std.Chan (Chan)
 import Std.Map (Map)
@@ -85,7 +86,7 @@ Verdict read(String answer) {
 }
 
 Bool _isLine(String text) {
-  text.trim() != "" && !text.trim().contains("\n") && !text.contains("\n")
+  text.trim() != "" && !text.contains("\n")
 }
 
 /// What the judges' models have said, by their agents and sessions, from whoever hears agents.
@@ -149,10 +150,6 @@ b _restAfter[Agents, State<_Bench>, Async](Chan<()> used) {
   _restAfter(used)
 }
 
-_Bench _bench[State<_Bench>]() {
-  State.get()
-}
-
 type _Court<r>(
   Known agent,
   JudgeModel model,
@@ -171,34 +168,22 @@ Verdict _decided[_Judging, r](_Court<r> court, Action action) {
   } else if action.input.length() > _longestInput {
     _no("too long to be read: do it in smaller parts")
   } else {
-    Task.race(
-      () -> _twice(court, action),
-      () -> {
-        Clock.sleep(patience)
-        _no("no answer in time")
-      }
-    )
+    Limit.within(patience, () -> _tried(court, action, False)).getOr(_no("no answer in time"))
   }
 }
 
 // An answer that cannot be read, or a process that ended, is worth another try.
-Verdict _twice[_Judging, r](_Court<r> court, Action action) {
+Verdict _tried[_Judging, r](_Court<r> court, Action action, Bool isLast) {
   match try(() -> _offered(court, action, 3)) {
-    Ok(verdict) if verdict != _unread -> verdict,
-    else first -> {
-      match first {
-        Err(error) -> {
-          court.note("judge: ${Agents.errorMessage(error)}")
-          _stop(court.agent.spec.id)
-        },
-        Ok(_) -> ()
-      }
-      match try(() -> _offered(court, action, 3)) {
-        Ok(verdict) -> verdict,
-        Err(error) -> {
-          _stop(court.agent.spec.id)
-          _no("not judged: ${Agents.errorMessage(error)}")
-        }
+    Ok(verdict) if isLast || verdict != _unread -> verdict,
+    Ok(_) -> _tried(court, action, True),
+    Err(error) -> {
+      _stop(court.agent.spec.id)
+      if isLast {
+        _no("not judged: ${error.errorMessage()}")
+      } else {
+        court.note("judge: ${error.errorMessage()}")
+        _tried(court, action, True)
       }
     }
   }
@@ -223,31 +208,38 @@ Option<Verdict> _once[_Judging, Fail<AgentError>, r](_Court<r> court, Action act
   agent = _running(court)
   session = Agents.open(agent, court.folder).orRaise()
   with finally(() -> _forget(court, agent, session.id))
-  model = court.model
+  JudgeModel(name, model, effort, ...) = court.model
+  choose = (String choice, String value) ->
+    Reported.byChoices(Agents.choose(agent, session.id, choice, value).orRaise())
   match Reported.byChoices(session.choices) {
-    Some(Reported(choice = Some(choice), models, ...))
-        if models.any((one) -> one.value == model.model) -> {
-      chosen = Agents.choose(agent, session.id, choice, model.model).orRaise()
-      now = Reported.byChoices(chosen)
-      if !now.any((told) -> told.model.value == model.model) {
-        Some(_no("${model.name} could not be chosen"))
-      } else {
-        now
-          .flatMap((told) -> told.effort)
-          .forEach((effort) ->
-            if effort.levels.contains(model.effort) {
-              _ = Agents.choose(agent, session.id, effort.choice, model.effort).orRaise()
-            }
+    Some(Reported(choice = Some(choice), models, ...)) if models.any((one) -> one.value == model) ->
+      match choose(choice, model) {
+        Some(now) if now.model.value == model -> {
+          now.effort.forEach((one) ->
+            if one.levels.contains(effort) { _ = choose(one.choice, effort) }
           )
-        mark = Ids.uuid().replace("-", "").slice(0, 16)
-        asked = question(action, mark, court.agent.spec.reads)
-        stop = Agents.prompt(agent, session.id, [PartText(asked)]).orRaise()
-        Heard(texts) = State.get()
-        said = texts.get((agent, session.id)).getOr("")
-        Some(if stop == EndTurn { read(said) } else { _no("it did not finish") })
-      }
-    },
+          Some(_asked(court, action, agent, session.id))
+        },
+        else -> Some(_no("${name} could not be chosen"))
+      },
     else -> None
+  }
+}
+
+Verdict _asked[_Judging, Fail<AgentError>, r](
+  _Court<r> court,
+  Action action,
+  AgentId agent,
+  AgentSessionId session
+) {
+  mark = Ids.uuid().replace("-", "").slice(0, 16)
+  asked = question(action, mark, court.agent.spec.reads)
+  stop = Agents.prompt(agent, session, [PartText(asked)]).orRaise()
+  Heard(texts) = State.get()
+  if stop == EndTurn {
+    read(texts.get((agent, session)).getOr(""))
+  } else {
+    _no("it did not finish")
   }
 }
 
@@ -262,7 +254,8 @@ _forget[_Judging, r](_Court<r> court, AgentId agent, AgentSessionId session) {
 AgentId _running[_Judging, Fail<AgentError>, r](_Court<r> court) {
   Known(spec, path) = court.agent
   with _ = using(() -> { _ = court.turn.receive() }, (_) -> court.turn.send(()))
-  match _bench().running.get(spec.id) {
+  _Bench bench = State.get()
+  match bench.running.get(spec.id) {
     Some(agent) -> agent,
     None -> {
       program = path.orFail(AgentGone(why = "the agent is not here"))
@@ -275,14 +268,15 @@ AgentId _running[_Judging, Fail<AgentError>, r](_Court<r> court) {
         isHeld = False
       )
       _ = Agents.start(agent, launch).orRaise()
-      State.update((bench) -> _Bench(running = bench.running.insert(spec.id, agent)))
+      State.update((now) -> _Bench(running = now.running.insert(spec.id, agent)))
       agent
     }
   }
 }
 
 _stopAll[Agents, State<_Bench>]() {
-  _bench().running.keys().forEach(_stop)
+  _Bench bench = State.get()
+  bench.running.keys().forEach(_stop)
 }
 
 _stop[Agents, State<_Bench>](String id) {
