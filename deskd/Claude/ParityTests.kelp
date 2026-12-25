@@ -1,0 +1,44 @@
+// What the Agent SDK makes of the same files.
+
+import Border.Conversations (Kept)
+import Border.Message (Message)
+import Claude.Messages
+import Claude.Rows
+import Claude.Spoken
+import Conversation.Fields
+import Parity
+import Std.Array
+import Std.Bytes (Bytes)
+import Std.Json (Json)
+import Std.String
+import Std.Time
+
+type _Case(String file, Array<Json> messages)
+
+Kept _expected(Json line) {
+  Kept(
+    uuid = Fields.text(line, "uuid").getOr(""),
+    at = Fields.text(line, "timestamp").flatMap(Time.parse),
+    message = if Fields.text(line, "type") == Some("user") {
+      FromUser(Messages.prompt(line))
+    } else {
+      FromClaude(Messages.reply(line))
+    }
+  )
+}
+
+theMessagesOfAConversationAreThoseOfTheSdk[Test, Go]() {
+  Array<_Case> cases = Parity.read("conversations")
+  Test.assert(cases.length() > 100)
+  cases.forEach((one) -> {
+    found = Spoken.messages(Rows.read(Bytes.fromString(one.file)))
+    expected = one.messages.map(_expected)
+    if found != expected {
+      names = (Array<Kept> all) -> all.map((kept) -> kept.uuid.slice(0, 8))
+      unreachable(
+        "expected ${names(expected)}\nfound ${names(found)}\n" ++
+          "first other: ${expected.zip(found).find(((left, right)) -> left != right)}\n${one.file}"
+      )
+    }
+  })
+}

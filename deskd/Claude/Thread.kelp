@@ -1,0 +1,323 @@
+/// The thread of a conversation. Its rows are a tree, since going back, trying again and tools that run
+/// at once make branches, and a compaction begins anew. This finds the branch that it is on, as the Agent
+/// SDK 0.3.346 does in `getSessionMessages`.
+
+import Claude.Rows (Row)
+import Conversation.Fields
+import Std.Array
+import Std.Json (Json)
+import Std.Map (Map)
+import Std.Set (Set)
+import Std.String
+
+/// The branch, from its beginning on, and what goes with it.
+type Thread(
+  Array<Row> rows,
+  /// The last of it that somebody said.
+  Row last,
+  /// The row that the way to it began at, unless none of the ends of the tree led to one.
+  Option<Row> end,
+  /// All rows by their names, with those that a compaction kept in their new places.
+  Map<String, Row> all
+)
+
+/// None when nothing was said.
+Option<Thread> of(Array<Row> rows) {
+  all = _relinked(Rows.byName(rows))
+  places = Map.fromArray(rows.indexed().map(((place, row)) -> (row.uuid, place)))
+  _last(all, places).map(((last, end)) -> {
+    branch = _back(all, Some(last), Empty.empty(), []).reverse()
+    Thread(rows = _withSiblings(all, branch), last, end, all)
+  })
+}
+
+// What a compaction keeps
+
+type _Links(
+  Map<String, Row> all,
+  // The rows after each of those that something kept is put after.
+  Map<String, Set<String>> after
+)
+
+// A compaction may keep the last messages as they are. Their rows are before it in the file, and are put
+// after it here.
+Map<String, Row> _relinked(Map<String, Row> all) {
+  kept = all.values().filter(Rows.isCompaction)
+  anchors = Set.fromArray(
+    kept.filterMap((row) -> _keeping(row).flatMap((keeping) -> Fields.text(keeping, "anchorUuid")))
+  )
+  if anchors.isEmpty() {
+    all
+  } else {
+    none = Map.fromArray(anchors.toArray().map((anchor) -> (anchor, Set.fromArray([]))))
+    after = all
+      .values()
+      .fold(none, (before, row) -> match row.before {
+        Some(name) if before.contains(name) ->
+          before.update(name, (rows) -> rows.map((set) -> set.insert(row.uuid))),
+        else -> before
+      })
+    kept.fold(_Links(all, after), _keep).all
+  }
+}
+
+Option<Json> _keeping(Row compaction) {
+  how = Fields.field(compaction.json, "compactMetadata").getOr(JsonNull)
+  match (_object(how, "preservedMessages"), _object(how, "preservedSegment")) {
+    (Some(messages), _) -> Some(messages),
+    (None, segment) -> segment
+  }
+}
+
+Option<Json> _object(Json json, String name) {
+  match Fields.field(json, name) {
+    Some(JsonObject(fields)) -> Some(JsonObject(fields)),
+    else -> None
+  }
+}
+
+_Links _keep(_Links links, Row compaction) {
+  how = Fields.field(compaction.json, "compactMetadata").getOr(JsonNull)
+  match (_object(how, "preservedMessages"), _object(how, "preservedSegment")) {
+    (Some(messages), _) -> {
+      names = Fields.items(messages, "uuids").filterMap(Fields.asText)
+      match (names.get(0), Fields.text(messages, "anchorUuid")) {
+        (Some(first), Some(anchor)) if names.all((name) -> links.all.contains(name)) -> {
+          (moved, last) = names.fold((links, anchor), ((before, previous), name) ->
+            (before._put(name, previous), name)
+          )
+          moved._afterwards(anchor, first, last)
+        },
+        else -> links
+      }
+    },
+    (None, Some(segment)) -> {
+      name = (String field) -> Fields.text(segment, field).getOr("")
+      links
+        ._put(name("headUuid"), name("anchorUuid"))
+        ._afterwards(name("anchorUuid"), name("headUuid"), name("tailUuid"))
+    },
+    (None, None) -> links
+  }
+}
+
+// What stood after the anchor stands after the last that was kept.
+_Links _afterwards(_Links links, String anchor, String first, String last) {
+  others = links.after.get(anchor).fold([], (_, set) -> set.toArray())
+  others.filter((name) -> name != first).fold(links, (before, name) -> before._put(name, last))
+}
+
+_Links _put(_Links links, String name, String previous) {
+  match links.all.get(name) {
+    None -> links,
+    Some(row) -> {
+      without = row.before.fold(links.after, (after, old) ->
+        after.update(old, (rows) -> rows.map((set) -> set.remove(name)))
+      )
+      _Links(
+        all = links.all.insert(name, Row(...row, before = Some(previous))),
+        after = without.update(previous, (rows) -> rows.map((set) -> set.insert(name)))
+      )
+    }
+  }
+}
+
+// Where the branch ends
+
+// The last message at the end of the conversation's own branches, the latest in the file first.
+Option<(Row, Option<Row>)> _last(Map<String, Row> all, Map<String, Int> places) {
+  rows = all.values()
+  own = rows.filter(_isStep)
+  followed = Set.fromArray(own.filterMap((row) -> row.before))
+  ends =
+    own.filter((row) -> !followed.contains(row.uuid)).sort((row) -> -places.get(row.uuid).getOr(-1))
+  match _firstSpoken(all, ends, Empty.empty()) {
+    Some((row, end)) -> Some((row, Some(end))),
+    None -> _anyLast(all, places).map((row) -> (row, None))
+  }
+}
+
+Bool _isStep(Row row) {
+  isBriefing =
+    row.kind == "attachment" &&
+    Fields.field(row.json, "attachment").flatMap((attached) -> Fields.text(attached, "type")) ==
+      Some("fork_briefing")
+  Rows.isOwn(row) && row.kind != "progress" && !isBriefing
+}
+
+// `seen` are the rows that lead to no message.
+Option<(Row, Row)> _firstSpoken(Map<String, Row> all, Array<Row> ends, Set<String> seen) {
+  match ends {
+    [] -> None,
+    [end, ...others] -> match _toSpoken(all, Some(end), seen, Empty.empty()) {
+      Ok(row) -> Some((row, end)),
+      Err(passed) -> _firstSpoken(all, others, seen ++ passed)
+    }
+  }
+}
+
+// The first message on the way back, or the names passed when there is none.
+Result<Set<String>, Row> _toSpoken(
+  Map<String, Row> all,
+  Option<Row> at,
+  Set<String> seen,
+  Set<String> passed
+) {
+  match at {
+    Some(row) if !seen.contains(row.uuid) && !passed.contains(row.uuid) -> if Rows.isSpoken(row) {
+      Ok(row)
+    } else {
+      _toSpoken(all, row.before.flatMap((name) -> all.get(name)), seen, passed.insert(row.uuid))
+    },
+    else -> Err(passed)
+  }
+}
+
+// When no branch of its own has a message: the latest of any, one of its own if it can be.
+Option<Row> _anyLast(Map<String, Row> all, Map<String, Int> places) {
+  followed = Set.fromArray(all.values().filterMap((row) -> row.before))
+  none = Empty.empty()
+  spoken = all
+    .values()
+    .filter((row) -> !followed.contains(row.uuid))
+    .filterMap((end) -> _toSpoken(all, Some(end), none, none).toOption())
+  own = spoken.filter((row) -> Rows.isOwn(row) && !Fields.isTrue(row.json, "isMeta"))
+  best = if own.isEmpty() { spoken } else { own }
+  best.sort((row) -> -places.get(row.uuid).getOr(-1)).get(0)
+}
+
+// From the row to the beginning.
+Array<Row> _back(Map<String, Row> all, Option<Row> at, Set<String> seen, Array<Row> passed) {
+  match at {
+    Some(row) if !seen.contains(row.uuid) -> _back(
+      all,
+      row.before.flatMap((name) -> all.get(name)),
+      seen.insert(row.uuid),
+      passed ++ [row]
+    ),
+    else -> passed
+  }
+}
+
+// Tools that ran at once
+
+// One message of Claude's is several rows, and when it uses several tools at once their results follow
+// different ones of these. A branch passes through one of them. The others and their results are put
+// after the last row of that message in the branch.
+type _Answers(
+  // The rows of each message of Claude's.
+  Map<String, Array<Row>> parts,
+  // The row that uses the tool, None when several messages claim to.
+  Map<String, Option<Row>> uses,
+  // The results that belong to each row of Claude's.
+  Map<String, Array<Row>> results,
+  Map<String, Int> places
+)
+
+Array<Row> _withSiblings(Map<String, Row> all, Array<Row> branch) {
+  said = branch.filterMap((row) -> Rows.answer(row).map((name) -> (name, row)))
+  if said.isEmpty() {
+    branch
+  } else {
+    answers = _answers(all)
+    // The last row of each message, and the messages in the order of their first ones.
+    last = Map.fromArray(said)
+    known = Set.fromArray(branch.flatMap((row) -> _resultsOf(row)))
+    names = Set.fromArray(branch.map((row) -> row.uuid))
+    Map<String, Array<Row>> none = Empty.empty()
+    (_, added) = last
+      .keys()
+      .fold((names, none), ((there, before), name) -> {
+        missing = answers._missing(name, there, known)
+        after = missing.fold(there, (set, row) -> set.insert(row.uuid))
+        place = last.get(name).fold("", (_, row) -> row.uuid)
+        (after, if missing.isEmpty() { before } else { before.insert(place, missing) })
+      })
+    branch.flatMap((row) -> [row] ++ added.get(row.uuid).getOr([]))
+  }
+}
+
+Array<String> _resultsOf(Row row) {
+  Rows.named(row, "tool_result", "tool_use_id")
+}
+
+Bool _isResult(Row row) {
+  row.kind == "user" && row.before != None && _hasResult(row)
+}
+
+Bool _hasResult(Row row) {
+  blocks = Rows.message(row).fold([], (_, said) -> Fields.items(said, "content"))
+  blocks.any((block) -> Fields.text(block, "type") == Some("tool_result"))
+}
+
+_Answers _answers(Map<String, Row> all) {
+  rows = all.values()
+  spoken = rows.filterMap((row) -> Rows.answer(row).map((name) -> (name, row)))
+  parts = spoken.fold(Empty.empty(), (Map<String, Array<Row>> before, (String, Row) one) -> {
+    (name, row) = one
+    before.update(name, (known) -> Some(known.getOr([]) ++ [row]))
+  })
+  uses = spoken.fold(Empty.empty(), (Map<String, Option<Row>> before, (String, Row) one) -> {
+    (name, row) = one
+    Rows.named(row, "tool_use", "id").fold(before, (known, use) -> known.update(use, (old) ->
+      match old {
+        None -> Some(Some(row)),
+        Some(Some(other)) if Rows.answer(other) == Some(name) -> Some(Some(row)),
+        Some(_) -> Some(None)
+      }
+    ))
+  })
+  pairs =
+    rows.filter(_isResult).flatMap((row) -> _ownersOf(row, all, uses).map((owner) -> (owner, row)))
+  results = pairs.fold(Empty.empty(), (Map<String, Array<Row>> before, (String, Row) one) -> {
+    (owner, row) = one
+    before.update(owner, (known) -> {
+      told = known.getOr([])
+      Some(if told.any((other) -> other.uuid == row.uuid) { told } else { told ++ [row] })
+    })
+  })
+  places = Map.fromArray(all.keys().indexed().map(((place, name)) -> (name, place)))
+  _Answers(parts, uses, results, places)
+}
+
+// The rows that a result may belong to: the one before it, the one that it names, and those that used
+// its tools.
+Array<String> _ownersOf(Row row, Map<String, Row> all, Map<String, Option<Row>> uses) {
+  isBeside = (Row other) ->
+    Fields.isTrue(row.json, "isSidechain") == Fields.isTrue(other.json, "isSidechain") &&
+    Fields.text(row.json, "agentId") == Fields.text(other.json, "agentId")
+  source = Fields.text(row.json, "sourceToolAssistantUUID")
+    .flatMap((name) -> all.get(name))
+    .fold([], (_, other) -> [other])
+  users = _resultsOf(row).filterMap((use) -> uses.get(use).flatMap((other) -> other))
+  row.before.fold([], (_, name) -> [name]) ++
+    (source ++ users).filter(isBeside).map((other) -> other.uuid)
+}
+
+// The rows of the message and the results of its tools that are not there.
+Array<Row> _missing(_Answers answers, String name, Set<String> there, Set<String> known) {
+  parts = answers.parts.get(name).getOr([])
+  own = Set.fromArray(parts.map((row) -> row.uuid))
+  results = parts.flatMap((row) -> answers.results.get(row.uuid).getOr([]))
+  found = _once(results.filter((row) -> !there.contains(row.uuid)))
+  (direct, others) = (
+    found.filter((row) -> row.before.any((before) -> own.contains(before))),
+    found.filter((row) -> !row.before.any((before) -> own.contains(before)))
+  )
+  told = direct.fold(known, (set, row) -> set ++ Set.fromArray(_resultsOf(row)))
+  (_, all) = others
+    .sort((row) -> answers.places.get(row.uuid).getOr(Bounded.maximum()))
+    .fold((told, direct), ((set, before), row) -> {
+      isNews = _resultsOf(row).any((use) ->
+        !set.contains(use) &&
+        answers.uses.get(use).flatMap((user) -> user).any((user) -> own.contains(user.uuid))
+      )
+      if isNews { (set ++ Set.fromArray(_resultsOf(row)), before ++ [row]) } else { (set, before) }
+    })
+  byTime = (Array<Row> rows) -> rows.sort((row) -> Fields.text(row.json, "timestamp").getOr(""))
+  byTime(parts.filter((row) -> !there.contains(row.uuid))) ++ byTime(all)
+}
+
+Array<Row> _once(Array<Row> rows) {
+  Rows.byName(rows).values()
+}
