@@ -18,19 +18,12 @@ import Std.Int
 import Std.Int32
 
 Array<Route<[Living, r]>> routes = [
-  Server.unary(Shells.shellWrite, (_, request) -> {
-    with Refusals.answered("Write")
-    Asks.write(TabId(request.tabId), request.data)
-    Shells.WriteResponse
-  }),
-  Server.unary(Shells.shellResizeTerminal, (_, request) -> {
-    with Refusals.answered("ResizeTerminal")
+  Refusals.does(Shells.shellWrite, (request) -> Asks.write(TabId(request.tabId), request.data)),
+  Refusals.does(Shells.shellResizeTerminal, (request) -> {
     size = Size(columns = Int.fromUInt32(request.columns), rows = Int.fromUInt32(request.rows))
     Asks.resize(TabId(request.tabId), size)
-    Shells.ResizeTerminalResponse
   }),
-  Server.unary(Shells.shellRead, (_, request) -> {
-    with Refusals.answered("Read")
+  Refusals.answers(Shells.shellRead, (request) -> {
     (data, status, last) = Asks.readShell(TabId(request.tabId))
     Shells.ReadResponse(
       data,
