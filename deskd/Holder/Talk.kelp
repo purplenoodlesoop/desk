@@ -1,0 +1,131 @@
+/// The way to one program that speaks in lines, whether a desk-shells holds it or this process itself.
+
+import Desk.V1.Holder as Wire (Ask, AttachProgramRequest, ProgramLine, StartProgram)
+import Holder.Lines (End, Said)
+import Holder.Programs (News, Programs)
+import Holder.Reach (Reach, Starter)
+import Lib.Program (Program, Variables)
+import Lib.Rpc (RpcError)
+import Std.Chan (Chan)
+import Std.Int
+import Std.Int32
+import Std.Map (Map)
+import Std.Task
+import Std.Time (Clock)
+import Std.UInt64
+import Std.Bytes (Bytes)
+
+type Asked =
+  /// For its standard input.
+  | Write(Bytes)
+  /// What it said up to and with this number is not needed again.
+  | IsDone(Int)
+
+/// Close `asks` to let go of it: what was asked before still arrives. `news` is closed when it is over,
+/// after an error when the way to the program was lost.
+type Talk(Chan<Asked> asks, Chan<Result<String, News>> news)
+
+Talk _talk[Async]() {
+  Talk(asks = Chan.make(1024), news = Chan.make(64))
+}
+
+/// With a program of this process, which ends with it.
+Talk near[Go, Async, Programs](String name, Program program, Array<String> expendable) {
+  talk = _talk()
+  (held, isFound) = Programs.program(name, program, expendable)
+  listener = Chan.make(64)
+  Task.start(() -> {
+    listener.forEach((news) -> talk.news.send(Ok(news)))
+    talk.news.close()
+  })
+  Task.start(() -> {
+    talk.asks.forEach((asked) -> match asked {
+      Write(bytes) -> Programs.write(held, bytes),
+      IsDone(number) -> Programs.done(held, number)
+    })
+    listener.close()
+  })
+  Programs.listen(held, listener, isFound)
+  talk
+}
+
+/// With a program that a desk-shells holds, which is started when it is not there.
+Talk far[Go, Async, Clock, Starter](
+  Reach reach,
+  String name,
+  Program program,
+  Array<String> expendable
+) {
+  talk = _talk()
+  Task.start(() -> {
+    Result<RpcError, ()> ended = try(() -> {
+      connection = reach.found()
+      isLeft = Chan.make(0)
+      // It ends by the end of what is asked, and not with its task, so that what was asked last
+      // arrives.
+      Task.uncancelled(() -> Task.race(
+        () -> connection.exchange(
+          Wire.holderAttachProgram,
+          Reach.options,
+          (send) -> {
+            send(AttachProgramRequest(ask = Some(Start(start = _start(name, program, expendable)))))
+            talk.asks.forEach((asked) -> send(AttachProgramRequest(ask = Some(_ask(asked)))))
+            isLeft.close()
+          },
+          (answer) -> answer.news.flatMap(_news).forEach((news) -> talk.news.send(Ok(news)))
+        ),
+        () -> {
+          _ = isLeft.receive()
+          Task.sleep(Time.seconds(1))
+        }
+      ))
+    })
+    match ended {
+      Ok(_) -> (),
+      Err(error) -> talk.news.send(Err(error.message))
+    }
+    talk.news.close()
+  })
+  talk
+}
+
+StartProgram _start(String name, Program program, Array<String> expendable) {
+  environment = match program.variables {
+    Only(all) | Besides(all) -> all
+  }
+  StartProgram(
+    name,
+    program = program.program,
+    arguments = program.arguments,
+    folder = program.folder.getOr(""),
+    environment,
+    expendable
+  )
+}
+
+Ask _ask(Asked asked) {
+  match asked {
+    Write(write) -> Wire.Write(write),
+    IsDone(number) -> Wire.Done(done = UInt64.fromInt(number).getOr(0))
+  }
+}
+
+Option<News> _news(Wire.News news) {
+  number = (UInt64 one) -> Int.fromUInt64(one).getOr(0)
+  match news {
+    Wire.Known(known) -> Some(
+      Joined(isFound = known.found, last = number(known.last), dropped = number(known.dropped))
+    ),
+    Wire.Line(line) -> Some(Heard(number = number(line.number), said = Line(line.text))),
+    Wire.Complaint(complaint) ->
+      Some(Heard(number = number(complaint.number), said = Complaint(complaint.text))),
+    Wire.End(end) -> Some(Heard(
+      number = number(end.number),
+      said = Over(if end.failure == "" {
+        WithStatus(Int.fromInt32(end.status))
+      } else {
+        WithoutStatus(why = end.failure)
+      })
+    ))
+  }
+}

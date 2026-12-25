@@ -1,0 +1,116 @@
+/// The messages of a conversation, as Claude Code writes them in its lines and in its files alike.
+
+import Border.Message (Block, Origin, Prompt, Reply, ToolUseId, Voice)
+import Conversation.Fields
+import Lib.Base64
+import Std.Array
+import Std.Json (Json)
+import Std.String
+
+/// `line` is all that surrounds the message.
+Reply reply(Json line) {
+  message = Fields.field(line, "message").getOr(JsonNull)
+  Reply(
+    uuid = Fields.text(line, "uuid").getOr(""),
+    parent = parent(line),
+    message = Fields.text(message, "id"),
+    model = Fields.text(message, "model"),
+    blocks = _blocks(message),
+    error = Fields.text(line, "error")
+  )
+}
+
+Prompt prompt(Json line) {
+  Prompt(
+    uuid = Fields.text(line, "uuid"),
+    parent = parent(line),
+    blocks = _blocks(Fields.field(line, "message").getOr(JsonNull)),
+    outcome = Fields.field(line, "tool_use_result"),
+    voice = Voice(
+      origin = Fields.field(line, "origin").flatMap(_origin),
+      isHidden = ["is_meta", "isMeta", "isSynthetic"].any((mark) -> Fields.isTrue(line, mark)),
+      isSummary = Fields.isTrue(line, "isCompactSummary")
+    )
+  )
+}
+
+/// The use of a tool whose subagent says it.
+Option<ToolUseId> parent(Json line) {
+  match Fields.text(line, "parent_tool_use_id") {
+    Some("") | None -> None,
+    Some(id) -> Some(ToolUseId(id))
+  }
+}
+
+Option<Origin> _origin(Json origin) {
+  Fields.text(origin, "kind").map((kind) -> Origin(
+    kind,
+    run = Fields.text(origin, "runId"),
+    body = Fields.text(origin, "body"),
+    isHandback = Fields.isTrue(origin, "handback"),
+    report = Fields.text(origin, "handbackReportText")
+  ))
+}
+
+Array<Block> _blocks(Json message) {
+  match Fields.field(message, "content") {
+    Some(JsonString(text)) -> [Text(text)],
+    Some(JsonArray(blocks)) -> blocks.map(_block),
+    else -> []
+  }
+}
+
+Block _block(Json block) {
+  kind = Fields.text(block, "type").getOr("")
+  read = match kind {
+    "text" -> Fields.text(block, "text").map(Text),
+    "thinking" -> Fields.text(block, "thinking").map(Thinking),
+    "tool_use" | "server_tool_use" | "mcp_tool_use" -> _use(block),
+    "tool_result" -> _result(block),
+    "image" -> _image(block),
+    else -> None
+  }
+  read.getOr(OtherBlock(kind))
+}
+
+Option<Block> _use(Json block) {
+  match (Fields.text(block, "id"), Fields.text(block, "name")) {
+    (Some(id), Some(name)) ->
+      Some(ToolUse(id = ToolUseId(id), name, input = Fields.field(block, "input").getOr(JsonNull))),
+    else -> None
+  }
+}
+
+Option<Block> _result(Json block) {
+  text = match Fields.field(block, "content") {
+    None -> Some(""),
+    Some(JsonString(whole)) -> Some(whole),
+    Some(JsonArray(parts)) -> parts.traverse(_part).map((texts) -> String.join(texts, "\n")),
+    Some(_) -> None
+  }
+  match (Fields.text(block, "tool_use_id"), text) {
+    (Some(id), Some(whole)) -> Some(
+      ToolResult(id = ToolUseId(id), text = whole, isError = Fields.isTrue(block, "is_error"))
+    ),
+    else -> None
+  }
+}
+
+Option<String> _part(Json part) {
+  match (Fields.field(part, "text"), Fields.text(part, "type")) {
+    (Some(JsonString(text)), Some(_)) -> Some(text),
+    (None, Some(kind)) -> Some("[${kind}]"),
+    else -> None
+  }
+}
+
+Option<Block> _image(Json block) {
+  source = Fields.field(block, "source").getOr(JsonNull)
+  if Fields.text(source, "type") == Some("base64") {
+    Fields.text(source, "data")
+      .flatMap(Base64.decode)
+      .map((bytes) -> Image(mediaType = Fields.text(source, "media_type").getOr(""), bytes))
+  } else {
+    None
+  }
+}
