@@ -23,13 +23,20 @@ backend. It goes into PARITY.md under "Outside" when both sides stand.
 - `session ended: …` is logged for a session that ended by itself with status 0 too.
 - The records of what data a conversation touched go into its copy as they stand, where the SDK puts
   them together first. Claude Code puts them together when it reads them.
+- An agent that has not ended 5 seconds after its SIGTERM is killed with all that it started. The old
+  backend sent the SIGTERM and looked no further.
+- A line of an agent that is no JSON is answered as the ACP library does, and told to the tab's side
+  too (`AgentGarbled`), which writes it into the log. The library answered and said nothing.
+- An update of a kind that is known, but without what belongs to it, is told as `OtherUpdate`. The
+  library refused it with a word in deskd's own errors.
 
 ### Not carried over, and why
 
 - Of `getSessionMessages`: rows of tools that a host ran (`host-row`, `ranByToolUseId`,
   `hostHiddenToolUseIds`) and of voice calls. desk has neither.
 - Of `listSessions`: folders whose path is longer than 200 characters are found by the name that the
-  SDK gives them, and not by a search for others that begin alike; `CLAUDE_CODE_PROJECT_DIR_NAME`.
+  SDK gives them, and not by a search for others that begin alike.
+- Of the ACP library: its limit of 32 MiB for a line. A longer one is read.
 
 ## Files
 
@@ -92,3 +99,35 @@ backend. It goes into PARITY.md under "Outside" when both sides stand.
 | `forkSession` | `Claude.Fork`, `Provenance` | `aCopyIsThatOfTheSdk` (old): the same 1500 |
 | `listSessions`, `getSessionInfo` | `Claude.Listing`, `Files` | `theListIsThatOfTheSdk`, `aConversationIsCalledAsTheSdkCallsIt` (old) |
 | the other worktrees of a repository | `Claude.Files` | `Claude.FilesTests.aConversationOfAnotherWorktreeIsFoundToo` |
+| the name of a project's folder, and the one folder for all that the owner may name | `Files.projectName`, `sharedName` | `aProjectIsCalledByItsPath`, `allProjectsMayHaveOneFolder`; that the variables are read: no test |
+
+### agent
+
+| File | Behaviour | Here | Test |
+|---|---|---|---|
+| `connection.ts` | the agent runs in its folder with the variables it is given and no others | `Acp.Agents` `_runs` | `Acp.AgentsTests.anAgentHasTheVariablesItIsGivenAlone` |
+| | what it says of its session, and what Kiro says beside the protocol | `Acp.Lines.read` | `aTurnIsHeardInItsOrder`, `whatAnAgentTellsBesideTheProtocolIsHeard` |
+| | its questions, and their answers with what stands beside them | `_hear`, `_reply` | `aQuestionTakesTheAnswerWithWhatIsBesideIt` |
+| | its errors, trimmed, 500 characters of each piece | `_attend` | no test |
+| | why it ended, told once: its status, its signal, or that it closed the connection | `_attend` | `anAgentThatEndsFreesWhoWaits` |
+| | one that cannot start says why | `_start` | `anAgentThatCannotStartSaysWhy` |
+| | one that is stopped gets a SIGTERM and is not heard any more | `_end`, `_attend` | `anAgentThatIsStoppedIsNotHeard`; the kill after 5 s: no test |
+| `session.ts`, `judge.ts` | the requests that they send, and 60 s for the first two | `Acp.Agents.run` | `aTurnIsCancelled`, `anEarlierSessionIsLoadedOrSaidToBeLost`, `aChoiceChangesWhatElseMayBeChosen`; the 60 s: no test |
+| | an agent that needs a sign-in (-32000) | `_hear` | `anAgentThatNeedsASignInSaysSo` |
+| | a session that is not there counts as deleted (-32002) | `Acp.Agents.run` | no test |
+| the ACP library | answers what is no JSON, a batch, no request, and a method that desk does not have | `Acp.Lines.read` | `Acp.LinesTests.whatCannotBeUnderstoodIsAnsweredAsJsonRpcSays` |
+| | an answer is a result or an error | `Acp.Lines` `_answer` | `anAnswerIsAResultOrAnErrorAndNotBoth` |
+| | a question that the agent takes back is answered as cancelled | `_hear` | the reading: `aQuestionThatTheAgentTakesBackIsNamedAsItAsked`; the answer: no test |
+
+## Tests of `backend/test`
+
+| File | Old test | Here |
+|---|---|---|
+| `shells.test.ts` | a shell outlives the deskd that opened it: ... | `Holder.TerminalsTests.aShellOutlivesTheDeskdThatOpenedIt`. The old test itself passed against the new desk-shells: by hand |
+| `shells.test.ts` | closing a tab ends its shell, a tab gone meanwhile loses its own, and an ended command keeps its exit code | `Holder.TerminalsTests.aClosedTabEndsItsShellAndAnEndedOneKeepsItsStatus`. The old one: the same, by hand |
+| `transcript.test.ts` | a user message's images come back as the keys of the bytes it carried, in order | INSIDE's; that the message carries them first: `Claude.LinesTests.aMessageHasItsPicturesFirst` |
+| `session.test.ts` | every session is opened with the installed claude, ... | the program, its arguments and variables: `Claude.LaunchTests`, `Claude.SessionsTests.everyRequestHasTheFormOfTheSdk` |
+| `session.test.ts` | the other five | INSIDE's; what they hear and ask: `Claude.SessionsTests`, `Claude.LinesTests` |
+| `voice.test.ts` | live: ... the stamp on the owner's words | `Claude.LinesTests` |
+| `agent.test.ts` | agent processes never see an Anthropic or Claude credential or endpoint | that the process gets what it is given and nothing else: `Acp.AgentsTests.anAgentHasTheVariablesItIsGivenAlone` |
+| `agent.test.ts` | the other tests with `fake-agent.ts` | INSIDE's, against a stand-in for `Border.Agents`; what goes over the wire: `Acp.AgentsTests` with the old `fake-agent.ts` itself |
