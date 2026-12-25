@@ -1,0 +1,116 @@
+/// The service `Tabs`: opening and closing them, and where they stand.
+
+import Border.Claude (ConversationId)
+import Border.Tab (TabId)
+import Desk.V1.Layout as WireLayout
+import Desk.V1.Tabs as Wire
+import Engine.Asks (Options, What)
+import Engine.Life (Living)
+import Layout.Tree (Edge)
+import Layout.Workspace (Placement, ProjectId)
+import Lib.Rpc.Server (Route)
+import Refusal (Refusal)
+import Services.Refusals
+import Std.Array
+
+Array<Route<[Living, r]>> routes = [
+  Server.unary(Wire.tabsOpen, (_, request) -> {
+    with Refusals.answered("Open")
+    text = (String value) -> if value == "" { None } else { Some(value) }
+    what = _what(request.what)
+    placement = _placement(request.placement)
+    options = Options(
+      labels = request.labels,
+      instructions = text(request.instructions),
+      model = text(request.model),
+      mode = text(request.permissionMode),
+      effort = text(request.effort),
+      folder = text(request.cwd),
+      prompt = text(request.prompt)
+    )
+    TabId(tabId) = Asks.openTab(ProjectId(request.projectId), what, placement, options)
+    Wire.OpenResponse(tabId)
+  }),
+  Server.unary(Wire.tabsSetLabels, (_, request) -> {
+    with Refusals.answered("SetLabels")
+    Asks.setLabels(TabId(request.tabId), request.labels)
+    Wire.SetLabelsResponse
+  }),
+  Server.unary(Wire.tabsClose, (_, request) -> {
+    with Refusals.answered("Close")
+    Wire.CloseResponse(
+      needsConfirmation = Asks.closeTab(TabId(request.tabId), request.duringTurnConfirmed)
+    )
+  }),
+  Server.unary(Wire.tabsRename, (_, request) -> {
+    with Refusals.answered("Rename")
+    Asks.arrange((all, _) -> all.renameTab(TabId(request.tabId), request.name))
+    Wire.RenameResponse
+  }),
+  Server.unary(Wire.tabsReorder, (_, request) -> {
+    with Refusals.answered("Reorder")
+    Asks.arrange((all, _) ->
+      all.reorderTabs(ProjectId(request.projectId), request.tabIds.map(TabId))
+    )
+    Wire.ReorderResponse
+  }),
+  Server.unary(Wire.tabsFocus, (_, request) -> {
+    with Refusals.answered("Focus")
+    Asks.arrange((all, branch) -> all.focusTab(TabId(request.tabId), branch))
+    Wire.FocusResponse
+  }),
+  Server.unary(Wire.tabsSplitInto, (_, request) -> {
+    with Refusals.answered("SplitInto")
+    edge = _edge(request.edge)
+    Asks.arrange((all, branch) ->
+      all.splitInto(TabId(request.tabId), TabId(request.targetTabId), edge, branch)
+    )
+    Wire.SplitIntoResponse
+  }),
+  Server.unary(Wire.tabsUnsplit, (_, request) -> {
+    with Refusals.answered("Unsplit")
+    Asks.arrange((all, _) -> all.unsplit(TabId(request.tabId)))
+    Wire.UnsplitResponse
+  }),
+  Server.unary(Wire.tabsHide, (_, request) -> {
+    with Refusals.answered("Hide")
+    Asks.arrange((all, _) -> all.hideTab(TabId(request.tabId)))
+    Wire.HideResponse
+  }),
+  Server.unary(Wire.tabsZoom, (_, request) -> {
+    with Refusals.answered("Zoom")
+    Asks.arrange((all, branch) -> all.zoomTab(TabId(request.tabId), branch))
+    Wire.ZoomResponse
+  })
+]
+
+What _what[Fail<Refusal>](Option<Wire.What> what) {
+  match what {
+    Some(Wire.WhatNewClaude(...)) -> NewClaude,
+    Some(Wire.WhatAttachClaude(attachClaude = Wire.AttachClaude(sessionId))) ->
+      AttachClaude(ConversationId(sessionId)),
+    Some(Wire.WhatNewShell(newShell = Wire.NewShell(command))) ->
+      NewShell(command = if command == "" { None } else { Some(command) }),
+    Some(Wire.WhatNewAgent(newAgent = Wire.NewAgent(agentId))) -> NewAgent(id = agentId),
+    None -> fail(Invalid("Say what the tab opens"))
+  }
+}
+
+Placement _placement[Fail<Refusal>](Option<Wire.Placement> placement) {
+  match placement.flatMap((told) -> told.where) {
+    Some(Wire.WhereBeside(beside = Wire.Beside(tabId, edge))) ->
+      Beside(tab = TabId(tabId), edge = _edge(edge)),
+    Some(Wire.WhereOffscreen(...)) -> OffScreen,
+    Some(Wire.WhereAlone(...)) | None -> Alone
+  }
+}
+
+Edge _edge[Fail<Refusal>](WireLayout.Edge edge) {
+  match edge {
+    WireLayout.EdgeRight -> Right,
+    WireLayout.EdgeBelow -> Below,
+    WireLayout.EdgeLeft -> Left,
+    WireLayout.EdgeAbove -> Above,
+    WireLayout.EdgeUnspecified | WireLayout.UnknownEdge(_) -> fail(Invalid("Unknown edge"))
+  }
+}

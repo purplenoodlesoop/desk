@@ -41,11 +41,7 @@ type Asking = [Deciding, Outside, Terminals, Fail<Refusal>]
 /// Asks a tab with a session, and waits for its answer. It comes with the number of the last event.
 (Answer, Int) ask[Deciding, Fail<Refusal>](TabId id, Request request) {
   (call, Caller(answers, ...)) = Desk.alone(() -> {
-    desk = Desk.now()
-    if !desk.claudes.contains(id) && !desk.agentTabs.contains(id) {
-      why = "Not a Claude tab"
-      fail(if Desk.workspace().tab(id) == None { Missing(why) } else { Invalid(why) })
-    }
+    demandSession(id)
     entered = Desk.enter(id)
     (call, _) = entered
     Claudes.step(id, ClaudeTab.Asked(call, request))
@@ -55,6 +51,15 @@ type Asking = [Deciding, Outside, Terminals, Fail<Refusal>]
   with finally(() -> Desk.leave(call))
   (answer, number) = answers.receive().getOr((Err(Broken("nobody answered")), 0))
   (answer.orRaise(), number)
+}
+
+/// Refuses unless the tab is one of Claude's or of another agent's.
+demandSession[State<Desk>, Fail<Refusal>](TabId id) {
+  desk = Desk.now()
+  if !desk.claudes.contains(id) && !desk.agentTabs.contains(id) {
+    why = "Not a Claude tab"
+    fail(if desk.stored.workspace.tab(id) == None { Missing(why) } else { Invalid(why) })
+  }
 }
 
 BranchId _branch[Deciding]() {

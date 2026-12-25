@@ -3,6 +3,7 @@
 import Border.Claude (Limit, LimitKind, RateLimit)
 import Gate.Limit (Stop)
 import Status.Spend
+import Stamp
 import Std.Array
 import Std.Map (Map)
 import Std.String
@@ -166,6 +167,6 @@ Option<Instant> nextReset(Usage usage) {
 (Option<String>, Float) week(Usage usage) {
   match usage.periods.get(weekly) {
     None -> (None, 0.0),
-    Some(period) -> (period.resetsAt.map(Spend.weekOf), period.used)
+    Some(period) -> (period.resetsAt.map(Stamp.of), period.used)
   }
 }

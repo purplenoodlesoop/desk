@@ -1,0 +1,61 @@
+/// Files that come from other machines, and long texts that were pasted.
+
+import Ids
+import Stamp
+import Std.Array
+import Std.Bytes (Bytes)
+import Std.File (FileError)
+import Std.Random (Random)
+import Std.String
+import Std.Time (Clock)
+
+/// Keeps a file that has come whole, under its own name in a folder of its own, so that two of one
+/// name never meet. Gives its path.
+String keep[Go, Random, Fail<FileError>](String folder, String name, Bytes bytes) {
+  own = "${folder}/${_short()}"
+  File.createPrivateFolder(own)
+  path = "${own}/${plainName(name)}"
+  File.writePrivate(path, bytes)
+  path
+}
+
+/// The file's own name, and nothing else of what it was called: never a way out of its folder.
+String plainName(String name) {
+  parts = name.replace("\\", "/").split("/").filter((part) -> part != "")
+  last = parts.last().getOr("").replace("\0", "")
+  if last == "" || last == "." || last == ".." { "file" } else { last }
+}
+
+/// Keeps a text in a file, and gives its path.
+String keepPaste[Go, Clock, Random, Fail<FileError>](String folder, String text) {
+  File.createPrivateFolder(folder)
+  path = "${folder}/${_moment()}-${_short()}.txt"
+  File.writePrivate(path, Bytes.fromString(text))
+  path
+}
+
+String _short[Random]() {
+  Ids.uuid().slice(0, 8)
+}
+
+// `2026-12-19T22-00-00.000Z`
+String _moment[Clock]() {
+  Stamp.of(Clock.now()).replace(":", "-")
+}
+
+aFileKeepsItsOwnNameAndStaysInItsFolder[Test, Go]() {
+  Test.assertEqual("b.txt", plainName("a\\..\\b.txt"))
+  Test.assertEqual("passwd", plainName("../../etc/passwd"))
+  Test.assertEqual("file", plainName(".."))
+  Test.assertEqual("file", plainName("\0"))
+  Result<FileError, ()> done = try(() -> File.temporary((folder) -> Random.runSeeded(1, () -> {
+    bytes = Bytes.fromArray([0, 255, 10])
+    path = keep(folder, "видео ролик.mp4", bytes)
+    Test.assertEqual(bytes, File.readBytes(path))
+    Test.assertEqual("видео ролик.mp4", path.split("/").last().getOr(""))
+    other = keep(folder, "видео ролик.mp4", Empty.empty())
+    Test.assertEqual(2, File.list(folder).length())
+    Test.assertNotEqual(path, other)
+  })))
+  Test.assertEqual(Ok(()), done)
+}

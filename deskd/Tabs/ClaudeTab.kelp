@@ -23,6 +23,7 @@ import Ids
 import Layout.Workspace as Layout
 import Refusal (Refusal)
 import Status.Spend
+import Stamp
 import Std.Array
 import Std.Json (Json)
 import Std.Map (Map)
@@ -704,7 +705,7 @@ _serve[_Working](_Reader reader) {
 
 Refusal _limited(Stop stop) {
   NotNow(match stop.until {
-    Some(until) -> "Limit reached, resets ${Spend.weekOf(until)}",
+    Some(until) -> "Limit reached, resets ${Stamp.of(until)}",
     None -> "Limit reached, the reset time is not known yet"
   })
 }

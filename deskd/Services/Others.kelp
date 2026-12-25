@@ -1,0 +1,49 @@
+/// The services `Shell`, `Status` and `Events`.
+
+import Border.Tab (TabId)
+import Border.Terminals (Size)
+import Conversation.Counts
+import Desk.V1.Events as Events
+import Desk.V1.Shell as Shells
+import Desk.V1.Status as Status
+import Engine.Asks
+import Engine.Claudes
+import Engine.Desk
+import Engine.Life (Living)
+import Events.Bus (Bus)
+import Lib.Rpc.Server (Route)
+import Services.Refusals
+import Std.Int
+import Std.Int32
+
+Array<Route<[Living, r]>> routes = [
+  Server.unary(Shells.shellWrite, (_, request) -> {
+    with Refusals.answered("Write")
+    Asks.write(TabId(request.tabId), request.data)
+    Shells.WriteResponse
+  }),
+  Server.unary(Shells.shellResizeTerminal, (_, request) -> {
+    with Refusals.answered("ResizeTerminal")
+    size = Size(columns = Int.fromUInt32(request.columns), rows = Int.fromUInt32(request.rows))
+    Asks.resize(TabId(request.tabId), size)
+    Shells.ResizeTerminalResponse
+  }),
+  Server.unary(Shells.shellRead, (_, request) -> {
+    with Refusals.answered("Read")
+    (data, status, last) = Asks.readShell(TabId(request.tabId))
+    Shells.ReadResponse(
+      data,
+      sequence = Counts.large(last),
+      exited = status != None,
+      exitCode = status.flatMap(Int32.fromInt).getOr(0)
+    )
+  }),
+  Server.unary(Status.statusGetStatus, (_, _) -> Desk.alone(() -> Status.GetStatusResponse(
+    status = Some(Claudes.status()),
+    sequence = Counts.large(Bus.last())
+  ))),
+  Server.streaming(Events.eventsSubscribe, (_, request, send) -> {
+    after = Int.fromUInt64(request.afterSequence).getOr(Bounded.maximum())
+    Bus.follow(after, (event) -> send(Events.SubscribeResponse(event = Some(event))))
+  })
+]

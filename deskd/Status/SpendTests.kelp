@@ -74,9 +74,3 @@ aTabsShareIsItsPartOfWhatDeskSpent[Test]() {
   Test.assertEqual(None, kept.get(Of(_b)))
   Test.assertEqual(share(spends, Some("w")), share(kept, Some("w")))
 }
-
-aWeekIsNamedByItsEnd[Test]() {
-  end = Time.fromUnix(1_797_717_600)
-  Test.assertEqual("2026-12-19T22:00:00.000Z", Spend.weekOf(end))
-  Test.assertEqual("2026-12-19T22:00:00.250Z", Spend.weekOf(end.add(Time.milliseconds(250))))
-}

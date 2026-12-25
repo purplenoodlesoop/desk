@@ -1,0 +1,101 @@
+/// The service `Workspace`: the projects, and what is on screen.
+
+import Border.Tab (TabId)
+import Desk.V1.Workspace as Wire
+import Engine.Asks
+import Engine.Claudes
+import Engine.Desk
+import Engine.Life (Living)
+import Events.Bus (Bus)
+import Conversation.Counts
+import Layout.Tree (BranchId)
+import Layout.Workspace (Folding, ProjectId, Sidebar)
+import Lib.Rpc.Server (Route)
+import Refusal (Refusal)
+import Services.Refusals
+import Std.Array
+
+Array<Route<[Living, r]>> routes = [
+  Server.unary(Wire.workspaceGet, (_, _) -> Desk.alone(() -> Wire.GetResponse(
+    workspace = Some(Desk.snapshot()),
+    sequence = Counts.large(Bus.last())
+  ))),
+  Server.unary(Wire.workspaceAddProject, (_, request) -> {
+    with Refusals.answered("AddProject")
+    ProjectId(projectId) = Asks.addProject(request.folder)
+    Wire.AddProjectResponse(projectId)
+  }),
+  Server.unary(Wire.workspaceRenameProject, (_, request) -> {
+    with Refusals.answered("RenameProject")
+    Asks.arrange((all, _) -> all.renameProject(ProjectId(request.projectId), request.name))
+    Wire.RenameProjectResponse
+  }),
+  Server.unary(Wire.workspaceReorderProjects, (_, request) -> {
+    with Refusals.answered("ReorderProjects")
+    Asks.arrange((all, _) -> all.reorderProjects(request.projectIds.map(ProjectId)))
+    Wire.ReorderProjectsResponse
+  }),
+  Server.unary(Wire.workspaceRemoveProject, (_, request) -> {
+    with Refusals.answered("RemoveProject")
+    Asks.removeProject(ProjectId(request.projectId))
+    Wire.RemoveProjectResponse
+  }),
+  Server.unary(Wire.workspaceShowProject, (_, request) -> {
+    with Refusals.answered("ShowProject")
+    Asks.arrange((all, branch) -> all.showProject(ProjectId(request.projectId), branch))
+    Wire.ShowProjectResponse
+  }),
+  Server.unary(Wire.workspaceHideProject, (_, request) -> {
+    with Refusals.answered("HideProject")
+    Asks.arrange((all, _) -> all.hideProject(ProjectId(request.projectId)))
+    Wire.HideProjectResponse
+  }),
+  Server.unary(Wire.workspaceResize, (_, request) -> {
+    with Refusals.answered("Resize")
+    Asks.arrange((all, _) -> all.resize(BranchId(request.branchId), request.ratio))
+    Wire.ResizeResponse
+  }),
+  Server.unary(Wire.workspaceSetSidebar, (_, request) -> {
+    with Refusals.answered("SetSidebar")
+    Asks.arrange((all, _) -> all.setSidebar(_sidebar(request.sidebar)))
+    Wire.SetSidebarResponse
+  }),
+  Server.unary(Wire.workspaceFoldProject, (_, request) -> {
+    with Refusals.answered("FoldProject")
+    folding = _folding(request.folding)
+    Asks.arrange((all, _) -> all.foldProject(ProjectId(request.projectId), folding))
+    Wire.FoldProjectResponse
+  }),
+  Server.unary(Wire.workspaceShowNextNeedingYou, (_, _) -> {
+    with Refusals.answered("ShowNextNeedingYou")
+    Wire.ShowNextNeedingYouResponse(tabId = Asks.showNext().fold("", (_, TabId(id)) -> id))
+  }),
+  Server.unary(Wire.workspaceMarkSeen, (_, request) -> {
+    Asks.markSeen(request.tabIds.map(TabId))
+    Wire.MarkSeenResponse
+  }),
+  Server.unary(Wire.workspaceReportView, (_, request) -> {
+    Asks.reportView(request.windowFocused, request.shownTabIds.map(TabId))
+    Wire.ReportViewResponse
+  })
+]
+
+Sidebar _sidebar(Option<Wire.Sidebar> told) {
+  match told {
+    None -> Sidebar(width = None, isUnpinned = False, foldedMachines = []),
+    Some(Wire.Sidebar(width, collapsed, foldedMachines)) -> Sidebar(
+      width = if width > 0.0 { Some(width) } else { None },
+      isUnpinned = collapsed,
+      foldedMachines
+    )
+  }
+}
+
+Folding _folding[Fail<Refusal>](Wire.Folding folding) {
+  match folding {
+    Wire.FoldingUnspecified | Wire.FoldingAuto -> Auto,
+    Wire.FoldingOpen -> Open,
+    Wire.FoldingClosed -> Closed,
+    Wire.UnknownFolding(_) -> fail(Invalid("Unknown folding"))
+  }
+}

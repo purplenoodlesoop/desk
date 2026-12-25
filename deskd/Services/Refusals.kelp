@@ -1,0 +1,36 @@
+/// How a refusal reaches whoever asked.
+
+import Engine.Life (Living)
+import Journal (Journal)
+import Lib.Rpc (Calling, RpcError)
+import Refusal (Refusal)
+import Std.File
+
+/// What answering takes, besides what every call does.
+type Serving = [Living]
+
+/// The answer, or its refusal with a code of its own. What went wrong in deskd is in the log too, by
+/// the name of the method.
+a answered[Calling, Journal, r](String method, a fn[Fail<Refusal>, Journal, r]() answer) {
+  match try(answer) {
+    Ok(value) -> value,
+    Err(why) -> {
+      message = why.errorMessage()
+      status = match why {
+        NotFound(_) | Missing(_) -> Rpc.NotFound,
+        Invalid(_) -> Rpc.InvalidArgument,
+        NotNow(_) -> Rpc.FailedPrecondition,
+        Broken(_) -> {
+          Journal.write("${method} failed: ${message}")
+          Rpc.Internal
+        }
+      }
+      fail(RpcError(status, message))
+    }
+  }
+}
+
+/// A file could not be read or written.
+Refusal ofFile(File.FileError error) {
+  Broken(File.errorMessage(error))
+}

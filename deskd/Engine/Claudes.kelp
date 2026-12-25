@@ -20,6 +20,7 @@ import State.Store (Stored)
 import Status.Models
 import Status.Spend
 import Status.Usage
+import Stamp
 import Std.Array
 import Std.Map (Map)
 import Std.Time (Clock, Duration, Instant)
@@ -121,7 +122,7 @@ signInIs[Deciding](SignIn signIn) {
     Admitted -> "admitted",
     Refused(why) -> "refused (${why})"
   }
-  ends = signIn.expiresAt.fold("", (_, end) -> ", expires ${Spend.weekOf(end)}")
+  ends = signIn.expiresAt.fold("", (_, end) -> ", expires ${Stamp.of(end)}")
   Journal.write("sign-in: ${verdict}${ends}")
   tellStatus()
 }

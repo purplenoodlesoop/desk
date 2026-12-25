@@ -1,0 +1,169 @@
+/// This Mac's own emoji for the owner's phone, so that desk draws the same ones there. The font never
+/// ships in an app: each Mac makes a copy of its own, once, with one face and one size of its pictures.
+
+import Host.Programs (Run)
+import Host.Login
+import Journal (Journal)
+import Lib.Command (Commands)
+import Lib.Http (Header, MediaType, Response, Status)
+import Lib.Http.Server as Web (Route)
+import Std.Bytes (Bytes)
+import Std.Chan (Chan)
+import Std.File (FileError)
+import Std.Int
+import Std.String
+import Std.Task
+import Std.Time (Clock)
+
+type Emoji(
+  /// The font of the system. It is there on a Mac alone.
+  String font,
+  /// Makes the copy, `<tool> <font> <copy>`.
+  Option<String> tool,
+  String copy,
+  /// Whoever has the one thing in it makes the copy, and the others find it.
+  Chan<()> turn
+)
+
+String systemFont = "/System/Library/Fonts/Apple Color Emoji.ttc"
+
+Emoji new[Async](Option<String> tool, String copy) {
+  turn = Chan.make(1)
+  turn.send(())
+  Emoji(font = systemFont, tool, copy, turn)
+}
+
+// The path of the copy, None when this machine has none.
+Option<String> _copy[Go, Async, Commands, Journal](Emoji emoji) {
+  with _ = using(() -> { _ = emoji.turn.receive() }, (_) -> emoji.turn.send(()))
+  (isMade, isMac) = (_isFile(emoji.copy), _isFile(emoji.font))
+  match emoji.tool {
+    Some(_) if isMade -> Some(emoji.copy),
+    Some(tool) if isMac -> _made(emoji, tool),
+    else -> None
+  }
+}
+
+Bool _isFile[Go](String path) {
+  Result<FileError, Option<File.FileInfo>> info = try(() -> File.info(path))
+  info.toOption().flatMap((found) -> found).any((found) -> !found.isFolder && found.size > 0)
+}
+
+Option<String> _made[Go, Async, Commands, Journal](Emoji emoji, String tool) {
+  part = "${emoji.copy}.part"
+  made = try(() -> {
+    parts = emoji.copy.split("/")
+    File.createFolder(String.join(parts.slice(0, parts.length() - 1), "/"))
+    ran = Programs.run(Run(
+      ...Programs.usual,
+      program = tool,
+      arguments = [emoji.font, part],
+      environment = Login.own(),
+      patience = Time.minutes(5)
+    ))
+    if ran.failure == None { File.writePrivate(emoji.copy, File.readBytes(part)) }
+    ran.failure
+  })
+  _ = try(() -> File.remove(part))
+  failure = match made {
+    Ok(failure) -> failure,
+    Err(error) -> Some(File.errorMessage(error))
+  }
+  match failure {
+    None -> {
+      Journal.write("emoji: made ${emoji.copy} from ${emoji.font}")
+      Some(emoji.copy)
+    },
+    Some(why) -> {
+      Journal.write("emoji: could not make the copy: ${why}")
+      None
+    }
+  }
+}
+
+// Which bytes are asked for
+
+type _Part = _All | _Some(Int start, Int end) | _Nowhere
+
+// `bytes=5-` and `bytes=5-9`, of so many. The end is the last one that is wanted.
+_Part _partOf(Option<String> range, Int size) {
+  asked = range.map((text) -> text.trim().stripPrefix("bytes=").flatMap((rest) -> rest.splitOnce("-")))
+  match asked {
+    None -> _All,
+    Some(None) -> _Nowhere,
+    Some(Some((from, to))) -> {
+      last = if to == "" { Some(size - 1) } else { _number(to).map((end) -> end.min(size - 1)) }
+      match (_number(from), last) {
+        (Some(start), Some(end)) if start <= end && start < size -> _Some(start, end),
+        else -> _Nowhere
+      }
+    }
+  }
+}
+
+Option<Int> _number(String text) {
+  isNumber = text != "" && text.toArray().all((one) -> one >= '0' && one <= '9')
+  if isNumber { Int.parse(text) } else { None }
+}
+
+type _Headers(
+  Header<String> range,
+  Header<Int> contentLength as "content-length",
+  Header<String> contentRange as "content-range",
+  Header<String> acceptRanges as "accept-ranges",
+  Header<String> etag
+)
+
+_Headers _headers = Http.headers()
+
+/// `/emoji/apple.ttf`, whole or from where a download stopped.
+Route<[Go, Commands, Journal, r]> route(Emoji emoji) {
+  Web.at("emoji", [Web.at("apple.ttf", [
+    // Making the copy takes longer than an answer may.
+    Web.streaming(Http.Get, (request, _) -> _served(emoji, request.valueOf(_headers.range)))
+  ])])
+}
+
+Web.Streamed<r> _served[Go, Async, Commands, Journal](Emoji emoji, Option<String> range) {
+  found = _copy(emoji).flatMap((path) -> {
+    Result<FileError, (Option<File.FileInfo>, Bytes)> read =
+      try(() -> (File.info(path), File.readBytes(path)))
+    match read {
+      Ok((Some(info), bytes)) -> Some((info, bytes)),
+      else -> None
+    }
+  })
+  match found {
+    None -> _bytes(NotFound, Empty.empty()),
+    Some((info, bytes)) -> {
+      size = bytes.length()
+      milliseconds = Time.fromUnix(0).elapsed(info.modified).toMilliseconds()
+      common = (Web.Streamed<r> answer) -> answer
+        .with(_headers.acceptRanges, "bytes")
+        .with(_headers.etag, "\"${size}-${milliseconds}\"")
+      match _partOf(range, size) {
+        _All -> common(_bytes(Okay, bytes)),
+        _Some(start, end) -> common(_bytes(PartialContent, bytes.slice(start, end + 1)))
+          .with(_headers.contentRange, "bytes ${start}-${end}/${size}"),
+        _Nowhere ->
+          _bytes(RangeNotSatisfiable, Empty.empty()).with(_headers.contentRange, "bytes */${size}")
+      }
+    }
+  }
+}
+
+Web.Streamed<r> _bytes(Status status, Bytes bytes) {
+  Web.inParts(status, (send) -> send(bytes))
+    .with(Http.contentType, Http.mediaType("font", "ttf"))
+    .with(_headers.contentLength, bytes.length())
+}
+
+aRangeIsReadAsTheBytesThatItAsksFor[Test]() {
+  Test.assertEqual(_All, _partOf(None, 10))
+  Test.assertEqual(_Some(start = 5, end = 9), _partOf(Some("bytes=5-"), 10))
+  Test.assertEqual(_Some(start = 5, end = 7), _partOf(Some("bytes=5-7"), 10))
+  Test.assertEqual(_Some(start = 5, end = 9), _partOf(Some("bytes=5-70"), 10))
+  ["bytes=10-", "bytes=6-5", "items=0-1", "bytes=-5", "bytes=a-"].forEach((range) ->
+    Test.assertEqual(_Nowhere, _partOf(Some(range), 10))
+  )
+}

@@ -29,13 +29,6 @@ instance Textual<Owner> {
   }
 }
 
-/// The name of the week that ends then, `2026-12-19T22:00:00.000Z`.
-String weekOf(Instant end) {
-  second = Time.fromUnix(end.toUnix())
-  rest = "${second.elapsed(end).toMilliseconds()}".padStart(3, '0')
-  "${second.format().stripSuffix("Z").getOr("")}.${rest}Z"
-}
-
 /// A turn has ended, and the session has cost `total` so far. A total below the last one is that of
 /// a new conversation. What a resumed session had cost before desk saw it is of other weeks.
 Spends record(Spends spends, TabId tab, Float total, Bool isResumed, String week) {
