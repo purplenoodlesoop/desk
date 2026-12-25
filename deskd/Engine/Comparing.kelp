@@ -71,15 +71,16 @@ Array<String> _compare[_Comparing](Place place) {
   _ofOpened(opened) ++
     _ofTurn(all) ++
     match now {
-      None -> ["It does not name the conversation."],
-      Some(id) if id == old -> ["After going back it writes on in the old conversation."],
+      None -> ["it doesn't say which conversation it is in"],
+      Some(id) if id == old ->
+        ["after going back to an earlier message it writes on in the old conversation"],
       Some(id) ->
         _ofFile(place.folder, id, kept ++ [(uuid, _words)] ++ _replies(all)) ++
         _ofResumed(place, id)
     } ++
     _unless(
       _lookAt(place, old) == before,
-      "Going back to an earlier message changes the old conversation."
+      "going back to an earlier message changes the old conversation"
     ) ++
     _ofNoMessage(place, old)
 }
@@ -116,7 +117,8 @@ Opened _open[_Comparing](
     Some(Ok(opened)) -> {
       match Account.judge(opened.account) {
         Admitted -> (),
-        Verdict.Refused(why) -> _differs("desk refuses the sign-in of its sessions: ${why}.")
+        Verdict.Refused(why) ->
+          _differs("its sessions' sign-in isn't one that desk accepts (${why})")
       }
       opened
     },
@@ -124,11 +126,11 @@ Opened _open[_Comparing](
     Some(Err(error)) -> {
       why = _reason(place, session, error)
       _differs(match until {
-        Some(_) -> "A session does not start as desk starts it: ${why}",
-        None -> "A conversation cannot be taken up again: ${why}"
+        Some(_) -> "a session doesn't start the way desk starts it: ${why}",
+        None -> "a conversation can't be resumed: ${why}"
       })
     },
-    None -> _differs("It does not answer the first request of desk.")
+    None -> _differs("it doesn't answer desk's first request")
   }
 }
 
@@ -171,8 +173,8 @@ a _differs[Fail<Outcome>](String what) {
 }
 
 Array<String> _ofOpened(Opened opened) {
-  _unless(opened.models != [], "It does not list its models.") ++
-    _unless(opened.tellsOpen, "It does not say which of its questions wait for an answer.")
+  _unless(opened.models != [], "it doesn't list its models") ++
+    _unless(opened.tellsOpen, "it doesn't say which of its questions still wait for an answer")
 }
 
 Array<String> _unless(Bool isSo, String difference) {
@@ -199,7 +201,7 @@ Array<Heard> _turn[_Comparing](Place place, Session session, String uuid) {
     }
   })
   if !all.any(_isEnd) {
-    if _replies(all) != [] { _differs("The end of a turn is not told.") }
+    if _replies(all) != [] { _differs("it doesn't say when a turn has ended") }
     fail(CouldNot(why = "Claude did not answer within three minutes", hasAsked = True))
   }
   all
@@ -245,7 +247,7 @@ _obey[Claude, Fail<Outcome>](Session session, Heard heard) {
   match heard.said {
     Border.Began(beginning) -> match Account.judgeKey(beginning.apiKeySource) {
       Admitted -> (),
-      Verdict.Refused(why) -> _differs("desk refuses the sign-in of its sessions: ${why}.")
+      Verdict.Refused(why) -> _differs("its sessions' sign-in isn't one that desk accepts (${why})")
     },
     Border.Asked(question) -> {
       _ = Claude.answer(session, question.id, Border.Deny(message = "No tool is needed."))
@@ -280,7 +282,7 @@ Array<String> _ofTurn(Array<Heard> all) {
     else -> None
   })
   unread = said.filterMap((one) -> match one {
-    Border.Garbled(why) -> Some("desk cannot read a line of it: ${why}"),
+    Border.Garbled(why) -> Some("it writes a line that desk can't read: ${why}"),
     else -> None
   })
   beginnings = said.filterMap((one) -> match one {
@@ -288,17 +290,15 @@ Array<String> _ofTurn(Array<Heard> all) {
     else -> None
   })
   [
-    beginnings
-      .last()
-      .fold(["It does not say when it begins a turn."], (_, one) -> _ofBeginning(one)),
-    _unless(hasPieces, "A reply is not told while it is written."),
-    _unless(_replies(all) != [], "The reply is not told."),
-    _unless(hasCost, "The cost of a turn is not told."),
+    beginnings.last().fold(["it doesn't say when it begins a turn"], (_, one) -> _ofBeginning(one)),
+    _unless(hasPieces, "it doesn't send a reply while it is being written"),
+    _unless(_replies(all) != [], "it doesn't send its reply"),
+    _unless(hasCost, "it doesn't say what a turn cost"),
     match pauses.last() {
-      None -> ["Its hook at the end of a turn does not speak."],
+      None -> ["it doesn't call desk's hook at the end of a turn"],
       Some((timers, tasks)) ->
-        _unless(timers != None, "At the end of a turn it does not tell which timers are set.") ++
-        _unless(tasks != None, "At the end of a turn it does not tell what runs in the background.")
+        _unless(timers != None, "at the end of a turn it doesn't say which timers are set") ++
+        _unless(tasks != None, "at the end of a turn it doesn't say what runs in the background")
     },
     unread.slice(0, 1)
   ].flatMap((part) -> part)
@@ -307,11 +307,11 @@ Array<String> _ofTurn(Array<Heard> all) {
 Array<String> _ofBeginning(Beginning beginning) {
   _unless(
     beginning.model.contains("haiku"),
-    "It runs on ${beginning.model} when it is told to run on haiku."
+    "it runs on ${beginning.model} when it is told to run on haiku"
   ) ++
     _unless(
       beginning.mode == Border.Default.toText(),
-      "It runs in the mode ${beginning.mode} when it is told to ask before it acts."
+      "it runs in the mode ${beginning.mode} when it is told to ask before it acts"
     )
 }
 
@@ -352,21 +352,21 @@ Array<String> _read[Conversations, Clock](
   Int tries
 ) {
   differences = match Conversations.messages(folder, id, None) {
-    Err(error) -> ["The file of the conversation cannot be read: ${error.errorMessage()}."],
-    Ok([]) -> ["The file of the conversation is not where it was."],
+    Err(error) -> ["the conversation's file can't be read (${error.errorMessage()})"],
+    Ok([]) -> ["the conversation's file isn't where it was"],
     Ok(kept) -> {
       // A hook of the owner's may have put something between.
       texts = kept.map(_asSaid)
       isWhole = texts.slice(0, 2) == said.slice(0, 2) && said.all((one) -> texts.contains(one))
-      _unless(isWhole, "The file of the conversation does not have what was said.")
+      _unless(isWhole, "the conversation's file doesn't have what was said")
     }
   }
   listed = Conversations.find(folder, id).toOption().flatMap((found) -> found)
   ofList = match listed {
-    None -> ["The conversation is not in the list of the folder."],
+    None -> ["the conversation isn't in the folder's list"],
     Some(one) -> _unless(
       one.title.contains(_title),
-      "A title is lost when one goes back to an earlier message: it is ${one.title} now."
+      "going back to an earlier message loses the conversation's title: it is ${one.title} now."
     )
   }
   all = differences ++ ofList
@@ -392,8 +392,8 @@ Array<String> _ofResumed[_Comparing](Place place, ConversationId id) {
   _ = _open(place, session, Some(id), None)
   match Limit.within(Time.minutes(1), () -> Claude.contextUse(session)) {
     Some(Ok(use)) if use.used > 0 -> [],
-    Some(Err(Border.Gone(why))) -> ["A conversation cannot be taken up again: ${why}"],
-    else -> ["It does not tell how full the context is."]
+    Some(Err(Border.Gone(why))) -> ["a conversation can't be resumed: ${why}"],
+    else -> ["it doesn't say how full the context is"]
   }
 }
 
@@ -407,9 +407,9 @@ Array<String> _ofNoMessage[_Comparing](Place place, ConversationId id) {
       why = _reason(place, session, error)
       _unless(
         why.contains("No message found with message.uuid"),
-        "Going back to a message that is not there fails otherwise: ${why}"
+        "going back to a message that isn't there fails in another way: ${why}"
       )
     },
-    Some(Ok(_)) | None -> ["Going back to a message that is not there is not refused."]
+    Some(Ok(_)) | None -> ["going back to a message that isn't there isn't refused"]
   }
 }

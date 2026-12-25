@@ -18,7 +18,7 @@ Checks _check(Checks checks, String version, Int hours, Outcome outcome) {
 
 Outcome _good = Compared(differences = [])
 
-Outcome _strange = Compared(differences = ["The end of a turn is not told."])
+Outcome _strange = Compared(differences = ["it doesn't say when a turn has ended"])
 
 Outcome _offline = CouldNot(why = "offline", hasAsked = False)
 

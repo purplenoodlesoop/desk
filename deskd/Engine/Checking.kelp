@@ -38,7 +38,7 @@ Outcome _check[Deciding, Outside]() {
   signIn = Machine.signIn()
   match (Machine.claude(), signIn.verdict) {
     (_, Refused(why)) if signIn.isStrange ->
-      Compared(differences = ["desk cannot read the sign-in: ${why}."]),
+      Compared(differences = ["it doesn't tell the sign-in in a way that desk can read (${why})"]),
     (_, Refused(why)) -> CouldNot(why, hasAsked = False),
     (None, _) -> CouldNot(why = "Claude Code was not found", hasAsked = False),
     (_, Admitted) if isStopped ->
@@ -56,7 +56,7 @@ _note[Journal](String version, Outcome outcome) {
   Journal.write(
     "claude check: ${version} ${match outcome {
       Compared(differences = []) -> "is as expected",
-      Compared(differences) -> "is otherwise: ${String.join(differences, " ")}",
+      Compared(differences) -> "has changed: ${String.join(differences, "; ")}",
       CouldNot(why, ...) -> "could not be checked, tried again later: ${why}"
     }}"
   )

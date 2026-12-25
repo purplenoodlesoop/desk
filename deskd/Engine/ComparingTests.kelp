@@ -236,28 +236,28 @@ whatIsMissingInATurnIsNamed[Test, Async]() {
     found
   }
   Test.assertEqual(
-    _differs("It does not say when it begins a turn."),
+    _differs("it doesn't say when it begins a turn"),
     outcome((said) -> match said {
       Border.Began(_) -> True,
       else -> False
     })
   )
   Test.assertEqual(
-    _differs("A reply is not told while it is written."),
+    _differs("it doesn't send a reply while it is being written"),
     outcome((said) -> match said {
       Border.Writing(...) -> True,
       else -> False
     })
   )
   Test.assertEqual(
-    _differs("Its hook at the end of a turn does not speak."),
+    _differs("it doesn't call desk's hook at the end of a turn"),
     outcome((said) -> match said {
       Border.Pausing(...) -> True,
       else -> False
     })
   )
   Test.assertEqual(
-    _differs("The end of a turn is not told."),
+    _differs("it doesn't say when a turn has ended"),
     outcome((said) -> match said {
       Border.TurnEnded(_) -> True,
       else -> False
@@ -273,12 +273,12 @@ timersThatAreNotToldAreNamed[Test, Async]() {
       else -> [said]
     }
   ))
-  Test.assertEqual(_differs("At the end of a turn it does not tell which timers are set."), outcome)
+  Test.assertEqual(_differs("at the end of a turn it doesn't say which timers are set"), outcome)
 }
 
 aLineThatCannotBeReadIsNamed[Test, Async]() {
   (outcome, _) = _checked(_with(Border.Garbled(why = "no JSON")))
-  Test.assertEqual(_differs("desk cannot read a line of it: no JSON"), outcome)
+  Test.assertEqual(_differs("it writes a line that desk can't read: no JSON"), outcome)
 }
 
 itsFirstAnswerIsLookedAt[Test, Async]() {
@@ -286,8 +286,8 @@ itsFirstAnswerIsLookedAt[Test, Async]() {
   (outcome, _) = _checked(Tomorrow(..._today, opened = Ok(opened)))
   Test.assertEqual(
     Compared(differences = [
-      "It does not list its models.",
-      "It does not say which of its questions wait for an answer."
+      "it doesn't list its models",
+      "it doesn't say which of its questions still wait for an answer"
     ]),
     outcome
   )
@@ -295,7 +295,10 @@ itsFirstAnswerIsLookedAt[Test, Async]() {
 
 aSessionThatDoesNotStartIsNamedAndSaysNothing[Test, Async]() {
   (outcome, now) = _checked(Tomorrow(..._today, opened = Err(Border.Gone(why = "unknown option"))))
-  Test.assertEqual(_differs("A session does not start as desk starts it: unknown option"), outcome)
+  Test.assertEqual(
+    _differs("a session doesn't start the way desk starts it: unknown option"),
+    outcome
+  )
   Test.assertEqual((0, []), (now.said, now.open))
 }
 
@@ -303,8 +306,8 @@ nothingIsSaidOnAnAccountThatIsNotTold[Test, Async]() {
   (outcome, now) = _checked(Tomorrow(..._today, opened = Ok(Opened(..._opened, account = None))))
   Test.assertEqual(
     _differs(
-      "desk refuses the sign-in of its sessions: " ++
-        "Claude Code did not report which account it uses."
+      "its sessions' sign-in isn't one that desk accepts (" ++
+        "Claude Code did not report which account it uses)"
     ),
     outcome
   )
@@ -322,8 +325,8 @@ aKeyEndsItAtOnce[Test, Async]() {
   ))
   Test.assertEqual(
     _differs(
-      "desk refuses the sign-in of its sessions: " ++
-        "The session reported an API key from ANTHROPIC_API_KEY."
+      "its sessions' sign-in isn't one that desk accepts (" ++
+        "The session reported an API key from ANTHROPIC_API_KEY)"
     ),
     outcome
   )
@@ -371,34 +374,34 @@ aLimitOrAFailedTurnIsNoFinding[Test, Async]() {
 
 theFileIsReadBack[Test, Async]() {
   (gone, _) = _checked(Tomorrow(..._today, keeps = (_) -> []))
-  Test.assertEqual(_differs("The file of the conversation is not where it was."), gone)
+  Test.assertEqual(_differs("the conversation's file isn't where it was"), gone)
   (other, _) = _checked(
     Tomorrow(..._today, keeps = (kept) -> kept.map((one) -> Kept(...one, uuid = "another")))
   )
-  Test.assertEqual(_differs("The file of the conversation does not have what was said."), other)
+  Test.assertEqual(_differs("the conversation's file doesn't have what was said"), other)
 }
 
 aConversationThatCannotGoOnIsNamed[Test, Async]() {
   (outcome, now) = _checked(Tomorrow(..._today, resumed = Err(Border.Gone(why = "no such id"))))
-  Test.assertEqual(_differs("A conversation cannot be taken up again: no such id"), outcome)
+  Test.assertEqual(_differs("a conversation can't be resumed: no such id"), outcome)
   Test.assertEqual([], now.open)
 }
 
 goingBackLeavesTheOldConversationAndItsTitle[Test, Async]() {
   (spoilt, _) = _checked(Tomorrow(..._today, isInPlace = True))
   Test.assertEqual(
-    _differs("Going back to an earlier message changes the old conversation."),
+    _differs("going back to an earlier message changes the old conversation"),
     spoilt
   )
   (untitled, _) = _checked(Tomorrow(..._today, titled = (_) -> "one"))
   Test.assertEqual(
-    _differs("A title is lost when one goes back to an earlier message: it is one now."),
+    _differs("going back to an earlier message loses the conversation's title: it is one now."),
     untitled
   )
 }
 
 goingBackToWhereNothingIsIsRefused[Test, Async]() {
   (taken, now) = _checked(Tomorrow(..._today, astray = Ok(_opened)))
-  Test.assertEqual(_differs("Going back to a message that is not there is not refused."), taken)
+  Test.assertEqual(_differs("going back to a message that isn't there isn't refused"), taken)
   Test.assertEqual((1, []), (now.said, now.open))
 }

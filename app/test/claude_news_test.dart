@@ -37,7 +37,7 @@ ClaudeNews _news(String id, [ClaudeNewsKind? kind]) => ClaudeNews(
   id: id,
   kind: kind ?? ClaudeNewsKind.CLAUDE_NEWS_KIND_DIFFERENT,
   version: "2.2.0",
-  findings: ["The end of a turn is not told."],
+  findings: ["it doesn't say when a turn has ended"],
 );
 
 StatusSnapshot _status(List<ClaudeNews> news) => StatusSnapshot(
@@ -119,14 +119,14 @@ void main() {
   test("the last check is told in a line, and one that never ran too", () {
     final now = DateTime(2026, 12, 25, 18);
     final at = Timestamp.fromDateTime(DateTime(2026, 12, 25, 14, 3));
-    expect(ClaudeCheck().line(now), "Not checked with Claude Code yet");
+    expect(ClaudeCheck().line(now), "Claude Code not checked yet");
     expect(
       ClaudeCheck(
         version: "2.1.0",
         checkedAt: at,
         isAsExpected: true,
       ).line(now),
-      "Checked with Claude Code 2.1.0, 14:03: as expected",
+      "Claude Code 2.1.0 checked 14:03: as expected",
     );
     expect(
       ClaudeCheck(
@@ -135,8 +135,8 @@ void main() {
         waitingVersion: "2.2.0",
         waitingFor: "a limit of the plan is reached",
       ).line(now),
-      "Checked with Claude Code 2.1.0, 14:03: not as expected · "
-      "2.2.0 waits to be checked: a limit of the plan is reached",
+      "Claude Code 2.1.0 checked 14:03: something changed · "
+      "2.2.0 still to be checked: a limit of the plan is reached",
     );
   });
 
@@ -167,11 +167,14 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining("Version 2.2.0 does something"), findsOneWidget);
+    expect(
+      find.textContaining("Claude Code 2.2.0 no longer does"),
+      findsOneWidget,
+    );
     await tester.tap(find.text("Dismiss"));
     await tester.pumpAndSettle();
     expect(asked, ["dismiss it"]);
-    await tester.tap(find.textContaining("Checked with Claude Code 2.2.0"));
+    await tester.tap(find.textContaining("Claude Code 2.2.0 checked"));
     await tester.pumpAndSettle();
     await tester.tap(find.text("Show a trial finding"));
     await tester.pumpAndSettle();

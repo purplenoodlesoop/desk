@@ -719,8 +719,8 @@ conversation that is written for it, so that it shows all that matters most: the
 answer, a turn with its pieces, its end and its cost, the hook that tells of timers and tasks, going back to an earlier
 message, the conversation's file with its title, and taking it up again by ID.
 
-- **All as expected:** a line in the log, and on the card of the limits: "Checked with Claude Code
-  2.1.0, 14:03: as expected". Before the first check the card says that there was none.
+- **All as expected:** a line in the log, and on the card of the limits: "Claude Code 2.1.0
+  checked 14:03: as expected". Before the first check the card says that there was none.
 - **Something is otherwise:** each device tells it once as a notification of the system, and in a line at
   the top of the Mac's window and of the phone's home, with the machine, the version and what is different.
   Dismissed on one device it is dismissed on all. It is gone by itself when a later check is good; a newer deskd

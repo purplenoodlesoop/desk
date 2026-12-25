@@ -19,6 +19,8 @@ import "package:desk/gen/desk/v1/status.pb.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/link/model/link.dart";
+import "package:desk/link/store/calls.dart";
+import "package:desk/link/store/desk.dart";
 import "package:desk/link/store/link.dart";
 import "package:desk/machine/model/machine.dart";
 import "package:desk/machine/store/machines.dart";
@@ -60,7 +62,16 @@ final class Shots {
   static final String out =
       Platform.environment["DESK_SHOTS"] ?? Directory.systemTemp.path;
 
+  /// What waits for an idle moment is done at once. Flutter asks for that
+  /// moment again and again while something moves, and in a test no time
+  /// passes meanwhile: a terminal that packs its history would wait for ever.
+  void idle() => tester.binding.schedulingStrategy = ({
+    required priority,
+    required scheduler,
+  }) => true;
+
   Future<void> fonts() async {
+    idle();
     for (final (family, files) in [
       (
         "Inter",
@@ -212,6 +223,9 @@ void main() {
       ),
     ),
     notifier.overrideWith(Store.accum((_) => 0)),
+    // A tap here must not reach the deskd of whoever takes the shots.
+    desk.overrideWith(Store.accum((_) => Desk.remote("127.0.0.1", 1))),
+    fault.overrideWith(Store.accum((_) => null)),
     // Nothing here is told by the system.
     claudeNews.overrideWith(Store.accum((_) => const ISetConst({}))),
     installedBuild.overrideWith(Store.accum((_) => const Build(running: "1"))),
@@ -324,6 +338,8 @@ void main() {
       "machines-forge",
       base(others: machineShot),
       act: () async {
+        await tester.ensureVisible(find.text("#41 · verify"));
+        await tester.pump(const Duration(milliseconds: 50));
         await tester.tap(find.text("#41 · verify"));
         await tester.pump(const Duration(milliseconds: 50));
         await tester.pump(const Duration(milliseconds: 400));

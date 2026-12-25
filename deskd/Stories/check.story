@@ -11,7 +11,7 @@ stop
 start
   resync {}
 Status/TryClaudeNews {}
-  status.claudeCheck.news = [{"id":"id 2","kind":"CLAUDE_NEWS_KIND_TRIAL","version":"2.1.0","since":"<time>","findings":["The end of a turn is not told."]}]
+  status.claudeCheck.news = [{"id":"id 2","kind":"CLAUDE_NEWS_KIND_TRIAL","version":"2.1.0","since":"<time>","findings":["it doesn't say when a turn has ended"]}]
 Status/GetStatus trial=status.claudeCheck.news.0.id {}
   = {"status":"as told"}
 Status/DismissClaudeNews {"id":"$trial"}
@@ -21,7 +21,7 @@ set DESK_CHECK_AFTER=0 STAND_VERSION=2.2.0
 start
   resync {}
   status.claudeCheck.isAsExpected is gone
-  status.claudeCheck.news = [{"id":"id 3","kind":"CLAUDE_NEWS_KIND_DIFFERENT","version":"2.2.0","since":"<time>","findings":["At the end of a turn it does not tell which timers are set."]}]
+  status.claudeCheck.news = [{"id":"id 3","kind":"CLAUDE_NEWS_KIND_DIFFERENT","version":"2.2.0","since":"<time>","findings":["at the end of a turn it doesn't say which timers are set"]}]
   status.claudeCheck.version = "2.2.0"
 Status/GetStatus news=status.claudeCheck.news.0.id {}
   = {"status":"as told"}

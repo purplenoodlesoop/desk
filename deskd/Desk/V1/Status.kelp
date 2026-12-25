@@ -183,7 +183,8 @@ type ClaudeNews(
   ClaudeNewsKind kind,
   String version,
   Option<Time.Instant> since,
-  /// What is different, or why it could not be checked, each a line for people.
+  /// What Claude Code no longer does, or why it could not be checked, each as
+  /// the end of a sentence.
   Array<String> findings
 )
 

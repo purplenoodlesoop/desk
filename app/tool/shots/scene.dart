@@ -219,23 +219,22 @@ final class Scene {
   );
 
   /// Claude Code as the owner has it told when it has changed.
-  StatusSnapshot get changedClaude =>
-      status.deepCopy()
-        ..claudeCheck = ClaudeCheck(
+  StatusSnapshot get changedClaude => status.deepCopy()
+    ..claudeCheck = ClaudeCheck(
+      version: "2.1.359",
+      checkedAt: ago(60),
+      news: [
+        ClaudeNews(
+          id: "a",
+          kind: ClaudeNewsKind.CLAUDE_NEWS_KIND_DIFFERENT,
           version: "2.1.359",
-          checkedAt: ago(60),
-          news: [
-            ClaudeNews(
-              id: "a",
-              kind: ClaudeNewsKind.CLAUDE_NEWS_KIND_DIFFERENT,
-              version: "2.1.359",
-              since: ago(60),
-              findings: [
-                "At the end of a turn it does not tell which timers are set.",
-              ],
-            ),
+          since: ago(60),
+          findings: [
+            "at the end of a turn it doesn't say which timers are set",
           ],
-        );
+        ),
+      ],
+    );
 
   ClaudeTabState state(String tab, TurnState turn, String mode, int percent) =>
       ClaudeTabState(

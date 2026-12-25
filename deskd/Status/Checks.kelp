@@ -25,7 +25,7 @@ type Checked(
   Instant at,
   /// The package of deskd that made it. Another one may know better.
   String deskd,
-  /// What is otherwise than desk needs it, each in a line for people. Empty when all is as expected.
+  /// What is otherwise than desk needs it, each as the end of a sentence. Empty when all is as expected.
   Array<String> differences
 )
 
@@ -170,7 +170,7 @@ Array<ClaudeNews> _ofExample(Checks checks) {
       kind = Wire.ClaudeNewsKindTrial,
       version = checks.last.fold("", (_, last) -> last.version),
       since = Some(example.at),
-      findings = ["The end of a turn is not told."]
+      findings = ["it doesn't say when a turn has ended"]
     )
   ])
 }

@@ -13,13 +13,14 @@ extension ClaudeNewsWords on ClaudeNews {
   };
 
   String get body {
-    final all = findings.join(" ");
+    final all = findings.join("; ");
     return switch (kind) {
       ClaudeNewsKind.CLAUDE_NEWS_KIND_UNCHECKED =>
-        "Version $version could not be checked for a day: $all",
+        "Claude Code $version couldn't be checked for a day: $all.",
       ClaudeNewsKind.CLAUDE_NEWS_KIND_TRIAL =>
-        "Nothing has changed, this only shows how it looks. $all",
-      _ => "Version $version does something else than desk needs. $all",
+        "Nothing has changed, this only shows what it would look like: $all.",
+      _ =>
+        "Claude Code $version no longer does something desk relies on: $all.",
     };
   }
 }
@@ -29,14 +30,14 @@ extension ClaudeNewsWords on ClaudeNews {
 extension ClaudeCheckWords on ClaudeCheck {
   String line(DateTime now) {
     final at = checkedAt.time;
-    final how = isAsExpected ? "as expected" : "not as expected";
+    final how = isAsExpected ? "as expected" : "something changed";
     final last = at == null
-        ? "Not checked with Claude Code yet"
-        : "Checked with Claude Code $version, ${at.sent(now)}: $how";
+        ? "Claude Code not checked yet"
+        : "Claude Code $version checked ${at.sent(now)}: $how";
     return switch ((waitingVersion, waitingFor)) {
       ("", _) => last,
       (final next, "") => "$last · $next is being checked",
-      (final next, final why) => "$last · $next waits to be checked: $why",
+      (final next, final why) => "$last · $next still to be checked: $why",
     };
   }
 }
