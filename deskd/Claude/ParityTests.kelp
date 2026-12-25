@@ -5,6 +5,7 @@ import Border.Conversations (Conversations, Kept)
 import Border.Message (Message)
 import Claude.Files
 import Claude.Fork (Copy, NoFork)
+import Claude.Latest (Limits)
 import Claude.Listing (Ends)
 import Claude.Messages
 import Claude.Rows
@@ -27,6 +28,8 @@ type _Case(
   String id,
   String file,
   Array<Json> messages,
+  /// Of an SDK that takes a file for a large one from 2500 bytes on.
+  Array<Json> latest,
   Option<String> title,
   /// Where the copy ends, and what the SDK wrote or said.
   String upTo,
@@ -64,6 +67,23 @@ theMessagesOfAConversationAreThoseOfTheSdk[Test, Go]() {
       )
     }
   })
+}
+
+ofALargeFileWhatIsStillNeededIsReadAsTheSdkDoes[Test, Go]() {
+  cases = _compared().cases
+  limits = Limits(large = 2500, first = 1000, most = 9000)
+  read = cases.map((one) -> {
+    file = Bytes.fromString(one.file)
+    (rows, parts) = runState(0, () -> Latest.rows(file.length(), limits, (start, length) -> {
+      State.update((parts) -> parts + length)
+      file.slice(start, start + length)
+    }))
+    (found, expected) = (Spoken.messages(rows), one.latest.map(_expected))
+    if found != expected { unreachable("expected ${expected}\nfound ${found}\n${one.file}") }
+    parts < file.length()
+  })
+  // It is worth it.
+  Test.assert(read.filter((isLess) -> isLess).length() > 50)
 }
 
 aCopyIsThatOfTheSdk[Test, Go]() {

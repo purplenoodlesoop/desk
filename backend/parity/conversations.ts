@@ -5,6 +5,7 @@ import { forkSession, getSessionInfo, getSessionMessages, listSessions } from "@
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
 
 const count = 1500;
 
@@ -241,6 +242,23 @@ const conversation = (sessionId: string): readonly Row[] => {
   return rows;
 };
 
+/* Of a file of more than 5 MB the SDK reads only what is still needed. Here it
+   takes a small one for that. */
+const small = async (): Promise<{ getSessionMessages: typeof getSessionMessages }> => {
+  const sizes = [["iw=5242880", "iw=2500"], ["ZB=1048576", "ZB=700"], ["Nje=2097152", "Nje=1000"], ["Mje=67108864", "Mje=9000"]] as const;
+  const source = readFileSync(fileURLToPath(import.meta.resolve("@anthropic-ai/claude-agent-sdk")), "utf8");
+  const changed = sizes.reduce((text, [usual, less]) => {
+    if (text.split(usual).length !== 2) {
+      throw new Error(`the SDK has no ${usual}`);
+    }
+    return text.replace(usual, less);
+  }, source);
+  const path = join(process.cwd(), "small-sdk.mjs");
+  writeFileSync(path, changed);
+  return import(pathToFileURL(path).href);
+};
+const reader = await small();
+
 const home = realpathSync(mkdtempSync(join(tmpdir(), "parity-")));
 const folder = join(home, "project");
 mkdirSync(folder);
@@ -255,6 +273,7 @@ for (let index = 0; index < count; index += 1) {
   const file = `${(chance(0.1) ? [...lines.slice(0, 2), "{\"type\":\"user\",\"uu", ...lines.slice(2)] : lines).join("\n")}\n`;
   writeFileSync(join(kept, `${id}.jsonl`), file);
   const messages = await getSessionMessages(id, { dir: folder });
+  const latest = await reader.getSessionMessages(id, { dir: folder });
   const names = [...file.matchAll(/"(?:source_)?uuid":"([^"]+)"/gu)].map((found) => found[1] ?? "");
   const upTo = chance(0.03) ? uuid() : pick(names);
   const copy = await forkSession(id, { dir: folder, upToMessageId: upTo, title: "A copy" }).then(
@@ -262,7 +281,7 @@ for (let index = 0; index < count; index += 1) {
     (error: unknown) => (error instanceof Error ? error.message.replaceAll(id, "it").replaceAll(upTo, "the message") : ""),
   );
   const title = (await getSessionInfo(id, { dir: folder }))?.summary;
-  cases.push({ id, file, messages, title: title ?? null, upTo, ...(typeof copy === "string" ? { refused: copy } : { copy }) });
+  cases.push({ id, file, messages, latest, title: title ?? null, upTo, ...(typeof copy === "string" ? { refused: copy } : { copy }) });
 }
 
 /* Some of them once more, as the conversations of the folder "/", for a list

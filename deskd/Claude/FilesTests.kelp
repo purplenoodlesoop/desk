@@ -146,3 +146,29 @@ allProjectsMayHaveOneFolder[Test]() {
   Test.assertEqual(None, Files.sharedFolder(None, Some("all")))
   Test.assertEqual(None, Files.sharedFolder(Some(""), Some("all")))
 }
+
+// As a file is left when the Mac stops while Claude Code writes.
+aRowThatIsCutWithinACharacterSpoilsNoOther[Test, Go, Async]() {
+  with (home, project) = _trying([])
+  path = _keep(home, project, "")
+  cut = Bytes.fromString("{\"type\":\"user\",\"uuid\":\"x\",\"message\":\"é")
+  half = cut.slice(0, cut.length() - 1) ++ Bytes.fromString("\n")
+  File.writeBytes(path, half ++ Bytes.fromString(_said))
+  Test.assertEqual(4, _texts(Conversations.messages(project, _id)).length())
+}
+
+aLargeFileIsReadToItsEnd[Test, Go, Async]() {
+  with (home, project) = _trying([])
+  closed = _row("user", "old", "", "x".repeat(6 * 1024 * 1024))
+  compaction =
+    "{\"type\":\"system\",\"subtype\":\"compact_boundary\",\"uuid\":\"p\",\"parentUuid\":null," ++
+    "\"compactMetadata\":{\"trigger\":\"auto\"}}\n"
+  _ = _keep(
+    home,
+    project,
+    closed ++ compaction ++ _said.replace("\"parentUuid\":null", "\"parentUuid\":\"p\"")
+  )
+  Test.assertEqual(4, _texts(Conversations.messages(project, _id)).length())
+  _ = _keep(home, project, closed ++ _said.replace("\"parentUuid\":null", "\"parentUuid\":\"old\""))
+  Test.assertEqual(5, _texts(Conversations.messages(project, _id)).length())
+}
