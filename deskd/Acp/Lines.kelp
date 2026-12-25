@@ -1,12 +1,11 @@
 /// The lines of the Agent Client Protocol, version 1: JSON-RPC 2.0, one message each, in both
 /// directions. What an agent says that is not known is told by its name and is no failure.
 
-import Border.Agents (AgentSaid, AgentSessionId, Choice, ChoiceValue, Chunk, OptionKind, Part, PermissionAnswer, PermissionId, PermissionOption, PermissionQuestion, PlanEntry, PlanStatus, StopReason, ToolContent, ToolNews, ToolStatus, Update)
+import Border.Agents (AgentSaid, AgentSessionId, Choice, ChoiceValue, Chunk, Part, PermissionAnswer, PermissionId, PermissionOption, PermissionQuestion, PlanEntry, StopReason, ToolContent, ToolNews, Update)
 import Conversation.Fields
 import Lib.Base64
-import Std.Array
 import Std.Bytes (Bytes)
-import Std.Json (Json, JsonError)
+import Std.Json (FromJson, Json, JsonError, JsonOptions, JsonVariants, ToJson)
 import Std.String
 
 /// Why a request failed, as JSON-RPC tells it.
@@ -22,34 +21,37 @@ type Incoming =
 
 Incoming read(Bytes line) {
   text = String.fromBytes(line).getOr("").trim()
-  Result<JsonError, Json> read = try(() -> Json.decode(text))
-  match read {
+  match try(() -> Json.decode(text)) {
     Err(_) if text == "" -> MeansNothing,
     Err(error) -> Wrong(
-      answer = _failed(JsonNull, -32700, "Parse error", None),
-      why = Some(error.errorMessage())
+      answer = _failed(JsonNull, Failure(code = -32700, message = "Parse error", data = None)),
+      why = Some(Json.errorMessage(error))
     ),
-    Ok(JsonObject(fields)) -> _message(JsonObject(fields)),
-    Ok(JsonArray(_)) -> Wrong(
-      answer =
-        _failed(JsonNull, -32600, "Invalid request: JSON-RPC batches are not supported", None),
-      why = None
-    ),
-    Ok(other) ->
-      Wrong(answer = _failed(JsonNull, -32600, "Invalid request", Some(other)), why = None)
+    Ok(JsonArray(_)) -> {
+      message = "Invalid request: JSON-RPC batches are not supported"
+      _refused(JsonNull, Failure(code = -32600, message, data = None))
+    },
+    Ok(json) -> _meaning(json)
   }
 }
 
 // Which of the three kinds it is
 
-Json _with(Json id, Array<(String, Json)> fields) {
-  Fields.object([("jsonrpc", JsonString("2.0")), ("id", id)] ++ fields)
-}
-
-Json _failed(Json id, Int code, String message, Option<Json> data) {
-  about = data.fold([], (_, one) -> [("data", one)])
-  error = Fields.object([("code", JsonInt(code)), ("message", JsonString(message))] ++ about)
-  _with(id, [("error", error)])
+Incoming _meaning(Json json) {
+  isOurs = Fields.text(json, "jsonrpc") == Some("2.0")
+  params = Fields.field(json, "params").getOr(JsonNull)
+  match (Fields.field(json, "method"), Fields.field(json, "id")) {
+    (Some(JsonString(method)), Some(id)) if isOurs && _isId(id) -> _request(id, method, params),
+    (Some(JsonString(method)), None) if isOurs ->
+      try(() -> _notification(method, params)).toOption().getOr(MeansNothing),
+    (None, Some(JsonInt(request))) ->
+      Answers(request, answer = if isOurs { _answer(json) } else { Err(_invalid(json)) }),
+    // An answer to nobody.
+    (None, Some(_)) -> MeansNothing,
+    (None, None) if Fields.field(json, "result") != None || Fields.field(json, "error") != None ->
+      MeansNothing,
+    else -> _refused(JsonNull, _invalid(json))
+  }
 }
 
 Bool _isId(Json id) {
@@ -59,69 +61,37 @@ Bool _isId(Json id) {
   }
 }
 
-Incoming _message(Json json) {
-  isOurs = Fields.text(json, "jsonrpc") == Some("2.0")
-  params = Fields.field(json, "params").getOr(JsonNull)
-  match (Fields.field(json, "method"), Fields.field(json, "id")) {
-    (Some(JsonString(method)), Some(id)) if isOurs && _isId(id) -> _request(id, method, params),
-    (Some(JsonString(method)), None) if isOurs -> _notification(method, params),
-    (None, Some(JsonInt(id))) ->
-      Answers(request = id, answer = if isOurs { _answer(json) } else { Err(_unclear(json)) }),
-    // An answer to nobody.
-    (None, Some(_)) -> MeansNothing,
-    (None, None) if Fields.field(json, "result") != None || Fields.field(json, "error") != None ->
-      MeansNothing,
-    else -> Wrong(answer = _failed(JsonNull, -32600, "Invalid request", Some(json)), why = None)
-  }
-}
-
-Failure _unclear(Json json) {
-  Failure(code = -32600, message = "Invalid request", data = Some(json))
-}
-
 Result<Failure, Json> _answer(Json json) {
-  error = Fields.field(json, "error")
-  known = error.flatMap((one) -> match (Fields.field(one, "code"), Fields.text(one, "message")) {
-    (Some(JsonInt(code)), Some(message)) ->
-      Some(Failure(code, message, data = Fields.field(one, "data"))),
-    else -> None
-  })
-  match (Fields.field(json, "result"), error, known) {
-    (Some(result), None, _) -> Ok(result),
-    (None, Some(_), Some(failure)) -> Err(failure),
-    else -> Err(_unclear(json))
+  match (Fields.field(json, "result"), Fields.field(json, "error")) {
+    (Some(result), None) -> Ok(result),
+    (None, Some(error)) -> {
+      failure = try(() -> FromJson.fromJson(error, Json.defaults))
+      Err(failure.toOption().getOr(_invalid(json)))
+    },
+    else -> Err(_invalid(json))
   }
 }
 
 Incoming _request(Json id, String method, Json params) {
   if method == "session/request_permission" {
-    match _question(id, params) {
-      Some(question) -> Says(PermissionAsked(question)),
-      None -> Wrong(answer = _failed(id, -32602, "Invalid params", None), why = None)
+    match try(() -> _question(id, params)) {
+      Ok(question) -> Says(PermissionAsked(question)),
+      Err(_) -> _refused(id, Failure(code = -32602, message = "Invalid params", data = None))
     }
   } else {
-    Wrong(
-      answer = _failed(
-        id,
-        -32601,
-        "\"Method not found\": ${method}",
-        Some(Fields.object([("method", JsonString(method))]))
-      ),
-      why = None
-    )
+    message = "\"Method not found\": ${method}"
+    _refused(id, Failure(code = -32601, message, data = Some(_json((method = method)))))
   }
 }
 
-Incoming _notification(String method, Json params) {
+Incoming _notification[Fail<JsonError>](String method, Json params) {
   match method {
-    "session/update" -> match (Fields.text(params, "sessionId"), Fields.field(params, "update")) {
-      (Some(session), Some(update)) ->
-        Says(Updated(session = AgentSessionId(session), update = _update(update))),
-      else -> MeansNothing
-    },
-    "$/cancel_request" -> match Fields.field(params, "requestId") {
-      Some(id) if _isId(id) -> Withdraws(_named(id)),
-      else -> MeansNothing
+    "session/update" -> Says(
+      Updated(session = _given(params, "sessionId"), update = _update(_field(params, "update")))
+    ),
+    "$/cancel_request" -> {
+      id = _field(params, "requestId")
+      if _isId(id) { Withdraws(_named(id)) } else { MeansNothing }
     },
     else -> Says(Notified(method, params))
   }
@@ -132,160 +102,169 @@ PermissionId _named(Json id) {
   PermissionId(Json.encode(id))
 }
 
+Failure _invalid(Json json) {
+  Failure(code = -32600, message = "Invalid request", data = Some(json))
+}
+
+Incoming _refused(Json id, Failure failure) {
+  Wrong(answer = _failed(id, failure), why = None)
+}
+
+Json _failed(Json id, Failure failure) {
+  error = _with((code = failure.code, message = failure.message), "data", failure.data)
+  _message([("id", id), ("error", error)])
+}
+
+// Its fields
+
+Json _field[Fail<JsonError>](Json json, String name) {
+  Fields.field(json, name).orFail(JsonMismatch(path = name, message = "is missing"))
+}
+
+// One that has to be there.
+a _given[FromJson<a>, Fail<JsonError>](Json json, String name) {
+  FromJson.fromJson(_field(json, name), Json.defaults)
+}
+
+// None also when it is something else.
+Option<a> _maybe[FromJson<a>](Json json, String name) {
+  try(() -> _given(json, name)).toOption()
+}
+
+// The items that can be read.
+Array<a> _readable(Array<Json> items, a fn[Fail<JsonError>](Json) read) {
+  items.filterMap((item) -> try(() -> read(item)).toOption())
+}
+
 // What it says of its session
 
 Update _update(Json update) {
-  kind = Fields.text(update, "sessionUpdate").getOr("")
-  chunk = (Update fn(Chunk) change) -> Fields.field(update, "content").map((content) ->
-    change(Chunk(message = Fields.text(update, "messageId"), text = _textOf(content)))
-  )
-  told = match kind {
-    "user_message_chunk" -> chunk(UserChunk),
-    "agent_message_chunk" -> chunk(ReplyChunk),
-    "agent_thought_chunk" -> chunk(ThoughtChunk),
-    "tool_call" | "tool_call_update" -> _tool(update).map(ToolTold),
-    "plan" -> Some(Planned(Fields.items(update, "entries").filterMap(_entry))),
-    "config_option_update" -> Some(ChoicesChanged(choices(update))),
+  kind = _maybe(update, "sessionUpdate").getOr("")
+  try(() -> _known(kind, update)).toOption().getOr(OtherUpdate(kind))
+}
+
+Update _known[Fail<JsonError>](String kind, Json update) {
+  match kind {
+    "user_message_chunk" -> UserChunk(_chunk(update)),
+    "agent_message_chunk" -> ReplyChunk(_chunk(update)),
+    "agent_thought_chunk" -> ThoughtChunk(_chunk(update)),
+    "tool_call" | "tool_call_update" -> ToolTold(_tool(update)),
+    "plan" -> Planned(_readable(Fields.items(update, "entries"), _entry)),
+    "config_option_update" -> ChoicesChanged(choices(update)),
+    // Here 5.0 is a whole number too.
     "usage_update" -> match (Fields.number(update, "used"), Fields.number(update, "size")) {
-      (Some(used), Some(most)) -> Some(ContextUsed(used, most)),
-      else -> None
+      (Some(used), Some(most)) -> ContextUsed(used, most),
+      else -> OtherUpdate(kind)
     },
-    "available_commands_update" -> {
-      commands = Fields.items(update, "availableCommands")
-      Some(AgentCommands(names = commands.filterMap((one) -> Fields.text(one, "name"))))
-    },
-    "session_info_update" -> match Fields.text(update, "title") {
-      Some(title) if title != "" -> Some(Titled(title)),
-      else -> None
-    },
-    "notice" -> Fields.text(update, "title").map((title) ->
-      Noticed(title, description = Fields.text(update, "description"))
+    "available_commands_update" -> AgentCommands(
+      names = _readable(Fields.items(update, "availableCommands"), (one) -> _given(one, "name"))
     ),
-    else -> None
+    "session_info_update" if _maybe(update, "title") != Some("") -> Titled(_given(update, "title")),
+    "notice" ->
+      Noticed(title = _given(update, "title"), description = _maybe(update, "description")),
+    else -> OtherUpdate(kind)
   }
-  told.getOr(OtherUpdate(kind))
+}
+
+Chunk _chunk[Fail<JsonError>](Json update) {
+  Chunk(message = _maybe(update, "messageId"), text = _textOf(_field(update, "content")))
 }
 
 // The text of a link is its address, and of a picture or a sound nothing.
 String _textOf(Json block) {
   resource = Fields.field(block, "resource").getOr(JsonNull)
-  uri = Fields.text(resource, "uri").getOr("")
-  match Fields.text(block, "type") {
-    Some("text") -> Fields.text(block, "text").getOr(""),
-    Some("resource_link") -> Fields.text(block, "uri").getOr(""),
-    Some("resource") -> Fields.text(resource, "text").getOr(uri),
+  uri = _maybe(resource, "uri").getOr("")
+  match _maybe(block, "type") {
+    Some("text") -> _maybe(block, "text").getOr(""),
+    Some("resource_link") -> _maybe(block, "uri").getOr(""),
+    Some("resource") -> _maybe(resource, "text").getOr(uri),
     else -> ""
   }
 }
 
-Option<ToolNews> _tool(Json update) {
-  status = match Fields.text(update, "status") {
-    Some("pending") -> Some(ToolPending),
-    Some("in_progress") -> Some(ToolRunning),
-    Some("completed") -> Some(ToolCompleted),
-    Some("failed") -> Some(ToolFailed),
-    else -> None
-  }
-  content = match Fields.field(update, "content") {
-    Some(JsonArray(parts)) -> Some(parts.map(_part)),
-    else -> None
-  }
-  Fields.text(update, "toolCallId").map((id) -> ToolNews(
-    id,
-    title = Fields.text(update, "title"),
-    name = Fields.text(update, "name"),
-    kind = Fields.text(update, "kind"),
-    status,
-    content,
+ToolNews _tool[Fail<JsonError>](Json update) {
+  ToolNews(
+    id = _given(update, "toolCallId"),
+    title = _maybe(update, "title"),
+    name = _maybe(update, "name"),
+    kind = _maybe(update, "kind"),
+    status = _maybe(update, "status"),
+    content = match Fields.field(update, "content") {
+      Some(JsonArray(parts)) -> Some(parts.map(_content)),
+      else -> None
+    },
     input = Fields.field(update, "rawInput"),
     output = Fields.field(update, "rawOutput")
-  ))
+  )
 }
 
-ToolContent _part(Json part) {
-  kind = Fields.text(part, "type").getOr("")
-  match (kind, Fields.text(part, "path"), Fields.text(part, "newText")) {
+ToolContent _content(Json part) {
+  kind = _maybe(part, "type").getOr("")
+  match (kind, _maybe(part, "path"), _maybe(part, "newText")) {
     ("content", _, _) -> ContentText(_textOf(Fields.field(part, "content").getOr(JsonNull))),
-    ("diff", Some(path), Some(after)) ->
-      ContentDiff(path, before = Fields.text(part, "oldText"), after),
+    ("diff", Some(path), Some(after)) -> ContentDiff(path, before = _maybe(part, "oldText"), after),
     else -> OtherContent(kind)
   }
 }
 
-Option<PlanEntry> _entry(Json entry) {
-  status = match Fields.text(entry, "status") {
-    Some("pending") -> Some(PlanPending),
-    Some("in_progress") -> Some(PlanInProgress),
-    Some("completed") -> Some(PlanCompleted),
-    else -> None
-  }
-  match (Fields.text(entry, "content"), status) {
-    (Some(content), Some(one)) -> Some(PlanEntry(content, status = one)),
-    else -> None
-  }
+PlanEntry _entry[Fail<JsonError>](Json entry) {
+  PlanEntry(content = _given(entry, "content"), status = _given(entry, "status"))
 }
 
 /// What may be chosen from lists, in an update or in an answer.
 Array<Choice> choices(Json holder) {
-  Fields.items(holder, "configOptions").filterMap((option) ->
-    match (Fields.text(option, "id"), Fields.text(option, "currentValue")) {
-      (Some(id), Some(current)) if Fields.text(option, "type") == Some("select") -> Some(Choice(
-        id,
-        name = Fields.text(option, "name").getOr(id),
-        category = Fields.text(option, "category"),
-        current,
-        // Some stand in groups.
-        values = Fields.items(option, "options")
-          .flatMap((one) ->
-            if Fields.field(one, "group") == None { [one] } else { Fields.items(one, "options") }
-          )
-          .filterMap(_value)
-      )),
-      else -> None
-    }
+  _readable(Fields.items(holder, "configOptions"), _choice)
+}
+
+Choice _choice[Fail<JsonError>](Json option) {
+  if _given(option, "type") != "select" {
+    fail(JsonMismatch(path = "type", message = "is no list"))
+  }
+  id = _given(option, "id")
+  Choice(
+    id,
+    name = _maybe(option, "name").getOr(id),
+    category = _maybe(option, "category"),
+    current = _given(option, "currentValue"),
+    // Some stand in groups.
+    values = _readable(
+      Fields.items(option, "options").flatMap((one) ->
+        if Fields.field(one, "group") == None { [one] } else { Fields.items(one, "options") }
+      ),
+      _value
+    )
   )
 }
 
-Option<ChoiceValue> _value(Json option) {
-  Fields.text(option, "value").map((value) -> ChoiceValue(
+ChoiceValue _value[Fail<JsonError>](Json option) {
+  value = _given(option, "value")
+  ChoiceValue(
     value,
-    name = Fields.text(option, "name").getOr(value),
+    name = _maybe(option, "name").getOr(value),
     meta = Fields.field(option, "_meta")
-  ))
+  )
 }
 
-Option<PermissionQuestion> _question(Json id, Json params) {
-  options = Fields.items(params, "options").filterMap((option) -> {
-    kind = match Fields.text(option, "kind") {
-      Some("allow_once") -> Some(AllowOnce),
-      Some("allow_always") -> Some(AllowAlways),
-      Some("reject_once") -> Some(RejectOnce),
-      Some("reject_always") -> Some(RejectAlways),
-      else -> None
-    }
-    match (Fields.text(option, "optionId"), kind) {
-      (Some(name), Some(one)) -> Some(
-        PermissionOption(id = name, name = Fields.text(option, "name").getOr(name), kind = one)
-      ),
-      else -> None
-    }
-  })
-  session = Fields.text(params, "sessionId").map(AgentSessionId)
-  match (session, Fields.field(params, "toolCall").flatMap(_tool)) {
-    (Some(known), Some(tool)) -> Some(PermissionQuestion(
-      id = _named(id),
-      session = known,
-      tool,
-      options,
-      meta = Fields.field(params, "_meta")
-    )),
-    else -> None
-  }
+PermissionQuestion _question[Fail<JsonError>](Json id, Json params) {
+  PermissionQuestion(
+    id = _named(id),
+    session = _given(params, "sessionId"),
+    tool = _tool(_field(params, "toolCall")),
+    options = _readable(Fields.items(params, "options"), (option) -> {
+      name = _given(option, "optionId")
+      PermissionOption(
+        id = name,
+        name = _maybe(option, "name").getOr(name),
+        kind = _given(option, "kind")
+      )
+    }),
+    meta = Fields.field(params, "_meta")
+  )
 }
 
 /// None for a word that the protocol does not have.
 Option<StopReason> stopReason(Json answer) {
-  Fields.text(answer, "stopReason").flatMap(Textual.parse)
+  _maybe(answer, "stopReason")
 }
 
 // What desk says
@@ -294,53 +273,53 @@ Bytes line(Json json) {
   Bytes.fromString(Json.encode(json) ++ "\n")
 }
 
-Json request(Int id, String method, Json params) {
-  _with(JsonInt(id), [("method", JsonString(method)), ("params", params)])
+Json request[ToJson<a>](Int id, String method, a params) {
+  _message([("id", JsonInt(id)), ("method", JsonString(method)), ("params", _json(params))])
 }
 
-Json notification(String method, Json params) {
-  Fields.object(
-    [("jsonrpc", JsonString("2.0")), ("method", JsonString(method)), ("params", params)]
-  )
+Json notification[ToJson<a>](String method, a params) {
+  _message([("method", JsonString(method)), ("params", _json(params))])
 }
 
 Json answer(PermissionId question, PermissionAnswer answer) {
   PermissionId(text) = question
-  Result<JsonError, Json> id = try(() -> Json.decode(text))
+  id = try(() -> Json.decode(text)).toOption().getOr(JsonNull)
   result = match answer {
-    Chosen(option, meta) -> {
-      outcome =
-        Fields.object([("outcome", JsonString("selected")), ("optionId", JsonString(option))])
-      Fields.object([("outcome", outcome)] ++ meta.fold([], (_, one) -> [("_meta", one)]))
-    },
-    NotChosen -> Fields.object([("outcome", Fields.object([("outcome", JsonString("cancelled"))]))])
+    Chosen(option, meta) ->
+      _with((outcome = (outcome = "selected", optionId = option)), "_meta", meta),
+    NotChosen -> _json((outcome = (outcome = "cancelled")))
   }
-  _with(id.toOption().getOr(JsonNull), [("result", result)])
+  _message([("id", id), ("result", result)])
 }
 
 /// Who asks, and that it does nothing for the agent: no files and no terminals.
-Array<(String, Json)> hello = [
-  ("protocolVersion", JsonInt(1)),
-  (
-    "clientCapabilities",
-    Fields.object([
-      (
-        "fs",
-        Fields.object([("readTextFile", JsonBool(False)), ("writeTextFile", JsonBool(False))])
-      ),
-      ("terminal", JsonBool(False))
-    ])
-  ),
-  ("clientInfo", Fields.object([("name", JsonString("desk")), ("version", JsonString("0.1.0"))]))
-]
+Json hello = _json((
+  protocolVersion = 1,
+  clientCapabilities = (fs = (readTextFile = False, writeTextFile = False), terminal = False),
+  clientInfo = (name = "desk", version = "0.1.0")
+))
+
+type _Block = _Text(String text) as "text" | _Image(String mimeType, String data) as "image"
 
 Json part(Part part) {
   match part {
-    PartText(text) -> Fields.object([("type", JsonString("text")), ("text", JsonString(text))]),
-    PartImage(mediaType, bytes) -> Fields.object([
-      ("type", JsonString("image")),
-      ("mimeType", JsonString(mediaType)),
-      ("data", JsonString(Base64.encode(bytes)))
-    ])
+    PartText(text) -> _json(_Text(text)),
+    PartImage(mediaType, bytes) -> _json(_Image(mimeType = mediaType, data = Base64.encode(bytes)))
+  }
+}
+
+Json _message(Array<(String, Json)> fields) {
+  Fields.object([("jsonrpc", JsonString("2.0"))] ++ fields)
+}
+
+Json _json[ToJson<a>](a value) {
+  value.toJson(JsonOptions(...Json.defaults, variants = VariantAsField(name = "type")))
+}
+
+// With one more field, when there is something for it.
+Json _with[ToJson<a>](a value, String name, Option<Json> more) {
+  match (_json(value), more) {
+    (JsonObject(fields), Some(one)) -> JsonObject(fields.insert(name, one)),
+    (json, _) -> json
   }
 }
