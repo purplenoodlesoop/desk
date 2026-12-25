@@ -1,0 +1,107 @@
+/// The tabs of agents of other makers, and which of these agents there are.
+
+import Agents.Registry (Known)
+import Border.Tab (TabId)
+import Conversation.Queue
+import Desk.V1.Claude as WireClaude (Item)
+import Engine.Desk (Deciding, Desk, Work)
+import Engine.Telling
+import Journal (Journal)
+import Layout.Workspace (Project, Tab)
+import State.Store (Store)
+import Std.Array
+import Std.Map
+import Std.Set
+import Std.String
+import Tabs.AgentTab (AgentTab, Around, Input, Setup, Wish)
+
+/// The tab gets a session, which starts when it is needed.
+add[State<Desk>](Tab tab, Project project) {
+  match tab.kind {
+    Workspace.Agent(agent, session) -> {
+      desk = Desk.now()
+      setup = Setup(
+        id = tab.id,
+        folder = tab.folder.getOr(project.folder),
+        instructions = tab.instructions,
+        agent,
+        isKept = desk.kept.contains(tab.id)
+      )
+      queue = desk.stored.queues.get(tab.id).getOr([])
+      draft = desk.stored.drafts.get(tab.id).getOr(Queue.noDraft)
+      _put(tab.id, AgentTab.new(setup, session, queue, draft))
+    },
+    else -> ()
+  }
+}
+
+_put[State<Desk>](TabId id, AgentTab tab) {
+  State.update((desk) -> Desk(...desk, agentTabs = desk.agentTabs.insert(id, tab)))
+}
+
+/// What follows from the input, if the tab is there.
+step[Deciding](TabId id, Input input) {
+  Desk.now().agentTabs.get(id).forEach((tab) -> {
+    (wishes, after) = _around(id, () -> tab.step(input))
+    _put(id, after)
+    wishes.forEach((wish) -> _follow(id, wish))
+  })
+}
+
+/// The conversation as far as it is known without starting the agent.
+Array<Item> read[Deciding](TabId id, AgentTab tab) {
+  (items, after) = _around(id, () -> tab.read())
+  _put(id, after)
+  items
+}
+
+a _around[State<Desk>, Store, Journal, r](TabId id, a fn[Around, r]() action) {
+  match action() {
+    Around.agent() -> _agentOf(id),
+    Around.home() -> Desk.now().given.owner,
+    Around.kept() -> match try(() -> Desk.orBroken(Store.conversation(id))) {
+      Ok(items) -> items,
+      Err(why) -> {
+        TabId(name) = id
+        Journal.write("agent tab ${name}: its conversation is unreadable: ${why.errorMessage()}")
+        []
+      }
+    }
+  }
+}
+
+Option<Known> _agentOf[State<Desk>](TabId id) {
+  match Desk.workspace().tab(id).map((tab) -> tab.kind) {
+    Some(Workspace.Agent(agent, ...)) -> known(agent),
+    else -> None
+  }
+}
+
+/// The agent of this id.
+Option<Known> known[State<Desk>](String agent) {
+  Desk.now().agents.find((one) -> one.spec.id == agent)
+}
+
+_follow[Deciding](TabId id, Wish wish) {
+  match wish {
+    Tell(news) -> Telling.tell(id, news),
+    Keep(items) -> if Desk.workspace().tab(id) != None {
+      Desk.quietly(() -> Desk.orBroken(Store.keep(id, items)))
+      if !Desk.now().kept.contains(id) {
+        State.update((desk) -> Desk(...desk, kept = desk.kept.insert(id)))
+        Desk.tellWorkspace()
+      }
+    },
+    else -> Desk.do(ForAgent(tab = id, wish))
+  }
+}
+
+/// These are the agents of the machine now.
+agentsAre[Deciding](Array<Known> agents) {
+  if agents != Desk.now().agents {
+    State.update((desk) -> Desk(...desk, agents))
+    names = agents.map((agent) -> "${agent.spec.id} ${agent.path.getOr("not found")}")
+    Journal.write("agents: ${String.join(names, ", ")}")
+    Desk.tellWorkspace()
+  }
+}

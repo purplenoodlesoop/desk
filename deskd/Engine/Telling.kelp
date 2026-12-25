@@ -1,0 +1,59 @@
+/// What follows from the news of a tab with a session, whoever's it is.
+
+import Border.Tab (TabId)
+import Desk.V1.Claude as WireClaude (ClaudeTabState, TurnState)
+import Desk.V1.Events as Events (Kind)
+import Desk.V1.Workspace as WireWorkspace (Activity)
+import Engine.Attention
+import Engine.Desk (Desk)
+import Events.Bus (Bus)
+import Journal (Journal)
+import State.Store (Store, Stored)
+import Std.Map
+import Std.Time (Clock)
+import Tabs.Asked (News)
+
+tell[State<Desk>, Store, Bus, Journal, Clock, Async](TabId id, News news) {
+  TabId(tabId) = id
+  match news {
+    StateIs(state) -> {
+      Bus.publish(Events.ClaudeState(claudeState = state))
+      Desk.noteActivity(id, _activity(state))
+    },
+    ItemIs(item) ->
+      Bus.publish(Events.Item(item = Events.ItemChanged(tabId, item = Some(item)))),
+    TextCame(item, text) ->
+      Bus.publish(KindTextDelta(textDelta = Events.TextDelta(tabId, itemId = item, text))),
+    HistoryChanged -> Bus.publish(KindHistoryReset(historyReset = Events.HistoryReset(tabId))),
+    SessionIs(session) -> Desk.keepSession(id, session),
+    QueueIs(queue) -> if !Desk.now().isStopping {
+      _save((stored) -> Stored(...stored, queues = stored.queues.insert(id, queue)))
+    },
+    DraftIs(draft) ->
+      _save((stored) -> Stored(...stored, drafts = stored.drafts.insert(id, draft))),
+    Waits(isWaiting) -> {
+      now = Clock.now()
+      Desk.signal(id, (signals) -> signals.waits(isWaiting, now))
+    },
+    TurnFinished -> {
+      (now, view) = (Clock.now(), Desk.now().view)
+      Desk.signal(id, (signals) -> signals.finished(view, id, now))
+    },
+    NameIs(name) -> Desk.setName(id, name),
+    Answered(call, answer) -> Desk.answer(call, answer),
+    Noted(line) -> Journal.write(line)
+  }
+}
+
+_save[State<Desk>, Store, Journal](Stored fn(Stored) change) {
+  Desk.quietly(() -> Desk.save(change))
+}
+
+// A tab whose commands run on behind its turn is at work.
+Activity _activity(ClaudeTabState state) {
+  match state.turn {
+    TurnStateWorking -> ActivityWorking,
+    TurnStateWaitingForYou -> ActivityWaiting,
+    else -> if state.background.isEmpty() { ActivityIdle } else { ActivityWorking }
+  }
+}

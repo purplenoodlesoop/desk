@@ -1,0 +1,42 @@
+/// What deskd knows of the shell of one tab, which desk-shells holds.
+
+import Border.Tail (Tail)
+import Border.Terminals (TerminalSaid)
+import Std.Bytes (Bytes)
+import Std.Chan (Chan)
+
+opaque type ShellTab(
+  Tail tail,
+  Option<Int> status,
+  /// Closed when it is known what the shell has shown so far.
+  Chan<()> known
+)
+
+/// `known` is a new channel.
+ShellTab new(Chan<()> known) {
+  ShellTab(tail = Empty.empty(), status = None, known)
+}
+
+ShellTab hear(ShellTab shell, TerminalSaid said) {
+  match said {
+    Shown(bytes) -> ShellTab(...shell, tail = Tail.append(Empty.empty(), bytes)),
+    Output(bytes) -> ShellTab(...shell, tail = shell.tail.append(bytes)),
+    Foreground(_) -> shell,
+    // It ends once.
+    Exited(status) -> ShellTab(...shell, status = Some(shell.status.getOr(status)))
+  }
+}
+
+/// The end of what it has shown.
+Bytes shown(ShellTab shell) {
+  shell.tail.contents()
+}
+
+/// What it ended with, if it has.
+Option<Int> status(ShellTab shell) {
+  shell.status
+}
+
+Chan<()> known(ShellTab shell) {
+  shell.known
+}
