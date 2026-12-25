@@ -1,0 +1,7 @@
+{"type":"last-prompt","lastPrompt":"A title","sessionId":"bdc2a130-35b1-4df5-8dee-0d0d6d07fe01"}
+{"type":"api-request-route","provider":"anthropic","credential":"new","sessionId":"bdc2a130-35b1-4df5-8dee-0d0d6d07fe01"}
+{"type":"user","uuid":"fa462c89-387a-4ecf-8727-843b18ac1146","parentUuid":null,"sessionId":"bdc2a130-35b1-4df5-8dee-0d0d6d07fe01","timestamp":"2026-12-01T10:00:00.653Z","message":{"role":"user","content":[{"type":"text","text":"<command-name></command-name>"}]}}
+{"type":"system","subtype":"compact_boundary","uuid":"a31fb73b-848a-4d17-84df-bef2bbe649df","parentUuid":null,"sessionId":"bdc2a130-35b1-4df5-8dee-0d0d6d07fe01","timestamp":"2026-12-01T10:00:03.149Z","isSidechain":true,"compactMetadata":{"trigger":"auto","preTokens":5,"durationMs":0}}
+{"type":"system","subtype":"compact_boundary","uuid":"1508dd17-269e-48d9-84f7-9e5bf288e802","parentUuid":"a31fb73b-848a-4d17-84df-bef2bbe649df","sessionId":"bdc2a130-35b1-4df5-8dee-0d0d6d07fe01","timestamp":"2026-12-01T10:00:05.916Z","compactMetadata":{"trigger":"auto","preTokens":5}}
+{"type":"relocated","relocatedCwd":"/"}
+{"type":"continued-in","continuedInSessionId":"adaed75f-feec-4a0c-8490-95fca6e61a4c"}

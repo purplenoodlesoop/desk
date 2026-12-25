@@ -1,0 +1,4 @@
+{"type":"user","uuid":"c0c69feb-1e3e-4b38-8e2f-12e37aea5375","parentUuid":null,"sessionId":"817b4d05-a8d0-4528-8304-67c46b9ddb37","timestamp":"2026-12-01T10:00:01.376Z","message":{"role":"user","content":"<command-name></command-name>"}}
+{"type":"attachment","uuid":"c76cb02b-853c-47bc-88ff-3f0a54cde40d","parentUuid":"c0c69feb-1e3e-4b38-8e2f-12e37aea5375","sessionId":"817b4d05-a8d0-4528-8304-67c46b9ddb37","timestamp":"2026-12-01T10:00:01.681Z","attachment":{"type":"queued_command","prompt":"Another","origin":{"kind":"channel"}}}
+{"type":"user","uuid":"ce909081-95f3-47b9-8442-f0d3e90b6785","parentUuid":"c76cb02b-853c-47bc-88ff-3f0a54cde40d","sessionId":"817b4d05-a8d0-4528-8304-67c46b9ddb37","timestamp":"2026-12-01T10:00:03.665Z","message":{"role":"user","content":"[Request interrupted by user for tool use]"},"origin":{"kind":"human"}}
+{"type":"relocated","relocatedCwd":"/"}

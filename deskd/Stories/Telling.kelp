@@ -1,0 +1,141 @@
+/// What deskd told, as lines of a story: of a state and of an item only what has changed, and all else
+/// as it came. What was told is remembered, as the app does, so that an answer that says the same
+/// again is short.
+
+import Conversation.Fields
+import Lib.Base64
+import Std.Array
+import Std.Json (Json)
+import Std.Map (Map)
+import Std.String
+import Stories.Changes
+import Stories.Names (Names)
+
+/// One of `Event`, by the name of its kind.
+type News(String kind, Json value)
+
+/// The last of each state and of each item, by its line's beginning.
+type Told = Map<String, Json>
+
+/// How often a state is told depends on the moment, and so does the order of what is of several tabs.
+Array<String> lines[State<Told>, State<Names>](Array<News> all) {
+  plain = all.map((news) -> News(...news, value = Names.plain(news.value))).fold([], _joined)
+  states = plain.filter(_isState)
+  last = Map.fromArray(states.map((news) -> (_nameOf(news), news.value)))
+  others = plain.filter((news) -> !_isState(news)).sort(_nameOf)
+  others.flatMap(_line) ++
+    last
+      .toArray()
+      .sort(((name, _)) -> name)
+      .flatMap(((name, value)) -> _changed(name, value))
+}
+
+/// An answer, with a word in place of what was told before.
+Array<String> answer[State<Told>, State<Names>](Json body) {
+  match (Fields.text(body, "code"), Fields.text(body, "message")) {
+    (Some(code), Some(message)) -> ["! ${code}: ${message}"],
+    else -> {
+      shown = _short(Names.plain(body))
+      if shown == JsonObject(Empty.empty()) { [] } else { ["= ${Json.encode(shown)}"] }
+    }
+  }
+}
+
+Bool _isState(News news) {
+  ["workspace", "status", "claudeState"].contains(news.kind)
+}
+
+// What its lines begin with.
+String _nameOf(News news) {
+  tab = Fields.text(news.value, "tabId")
+  match news.kind {
+    "workspace" | "status" -> news.kind,
+    else -> tab.getOr("")
+  }
+}
+
+// Text and output come in pieces of any size.
+Array<News> _joined(Array<News> before, News news) {
+  whole = before.last().flatMap((last) -> match (last.kind, news.kind) {
+    ("textDelta", "textDelta") -> _together(last, news, "itemId", "text", (one, other) -> one ++ other),
+    ("shellOutput", "shellOutput") -> _together(last, news, "tabId", "data", (one, other) ->
+      Base64.encode(
+        Base64.decode(one).getOr(Empty.empty()) ++ Base64.decode(other).getOr(Empty.empty())
+      )
+    ),
+    else -> None
+  })
+  match whole {
+    Some(one) -> before.slice(0, before.length() - 1) ++ [one],
+    None -> before ++ [news]
+  }
+}
+
+Option<News> _together(
+  News last,
+  News news,
+  String same,
+  String part,
+  String fn(String, String) join
+) {
+  if Fields.text(last.value, same) == Fields.text(news.value, same) {
+    of = (News one) -> Fields.text(one.value, part).getOr("")
+    Some(News(...news, value = _with(news.value, part, JsonString(join(of(last), of(news))))))
+  } else {
+    None
+  }
+}
+
+Json _with(Json json, String name, Json value) {
+  match json {
+    JsonObject(fields) -> JsonObject(fields.insert(name, value)),
+    else -> json
+  }
+}
+
+Array<String> _line[State<Told>](News news) {
+  text = (String name) -> Fields.text(news.value, name).getOr("")
+  tab = text("tabId")
+  match news.kind {
+    "item" -> {
+      item = Fields.field(news.value, "item").getOr(JsonNull)
+      _changed("${tab} item ${Fields.text(item, "id").getOr("")}", item)
+    },
+    "textDelta" -> {
+      name = "${tab} item ${text("itemId")}"
+      State.update((Told told) -> told.update(name, (item) -> item.map((before) -> _with(
+        before,
+        "assistantText",
+        JsonString(Fields.text(before, "assistantText").getOr("") ++ text("text"))
+      ))))
+      ["${name} goes on: ${Json.encode(text("text"))}"]
+    },
+    "shellOutput" -> {
+      shown = Base64.decode(text("data")).flatMap(String.fromBytes).getOr("")
+      ["${tab} shows ${Json.encode(shown)}"]
+    },
+    else -> ["${tab} ${news.kind} ${Json.encode(news.value)}".trim()]
+  }
+}
+
+Array<String> _changed[State<Told>](String name, Json value) {
+  before = State.modify((Told told) -> (told.get(name), told.insert(name, value)))
+  Changes.between(name, before, value)
+}
+
+Json _short[State<Told>](Json answer) {
+  told = State.get().toArray()
+  _shortened(answer, Map.fromArray(told.map(((name, value)) -> (Json.encode(value), name))))
+}
+
+Json _shortened(Json json, Map<String, String> known) {
+  match json {
+    JsonObject(fields) -> match known.get(Json.encode(json)) {
+      Some(name) ->
+        JsonString(name.splitOnce(" item ").fold("as told", (_, (_, id)) -> "${id} as told")),
+      None -> JsonObject(fields.map((field) -> _shortened(field, known)))
+    },
+    JsonArray(items) -> JsonArray(items.map((item) -> _shortened(item, known))),
+    else -> json
+  }
+}

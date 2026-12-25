@@ -1,0 +1,24 @@
+/// What the first backend, which was in TypeScript, and the Agent SDK did in the same case, for tests.
+/// It was recorded when this one took its place, in deskd/recorded.
+
+import Std.File (FileError)
+import Std.Json (FromJson, JsonError)
+import Std.Process
+
+a read[Go, FromJson<a>](String name) {
+  Result<FileError, String> text = try(() -> File.read("${folder()}/${name}.json"))
+  match text {
+    Err(error) -> unreachable(error.errorMessage()),
+    Ok(json) -> {
+      Result<JsonError, a> read = try(() -> Json.decode(json))
+      match read {
+        Err(error) -> unreachable("${name}: ${error.errorMessage()}"),
+        Ok(value) -> value
+      }
+    }
+  }
+}
+
+String folder[Go]() {
+  "${Process.variable("KELP_TEST_FILES").getOr("")}/recorded"
+}

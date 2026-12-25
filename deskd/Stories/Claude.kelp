@@ -1,0 +1,585 @@
+/// A stand-in for the installed Claude Code: it speaks its stream-json, and plays for each message the
+/// steps that are written for it in `claude.turns`. Every word in it is invented.
+///
+/// | Step | |
+/// |---|---|
+/// | `reply` | a part of an answer: texts and calls of tools |
+/// | `result` | what a tool gave |
+/// | `stream`, `system`, `line` | lines of these types, and one as it is |
+/// | `ask` | whether the call may run; `withdrawn` when Claude Code needs no answer any more |
+/// | `rest`, `exit`, `write` | it waits, ends with a status, writes a file in the home folder |
+/// | `timers` | so many timers the session has set itself from now on |
+/// | `ends` | how the turn ends, when that is not well |
+
+import Claude.Files
+import Conversation.Fields
+import Ids
+import Stamp
+import Std.Array
+import Std.Chan (Chan)
+import Std.File (FileError)
+import Std.Json (Json)
+import Std.Map (Map)
+import Std.Process
+import Std.Random (Random)
+import Std.String
+import Std.Task
+import Std.Time (Clock)
+import Stories.Turns (Turns)
+
+type _Session(
+  String id,
+  String home,
+  /// Where its conversation is kept.
+  String file,
+  /// Says for the one who tells the story that it runs.
+  String sign,
+  Turns turns
+)
+
+type _Now(
+  String model,
+  String mode,
+  Bool isInterrupted,
+  /// What deskd wants to be asked at the end of a turn.
+  Option<String> hook,
+  Int timers,
+  Array<Json> tasks,
+  Option<String> lastKept,
+  Array<_Question> open
+)
+
+type _Question(String id, Json asks, Chan<Json> answer)
+
+type _Living = [State<_Now>, Go, Async, Clock, Random]
+
+/// Is `claude` with these arguments. The path is that of the turns.
+stand[Go, Async](String turns, Array<String> arguments) {
+  match arguments.get(0) {
+    Some("auth") -> Process.print(_signIn),
+    Some("--version") -> Process.print("2.1.0 (Claude Code)"),
+    else -> {
+      with Time.runClock()
+      with Random.run()
+      _lives(Turns.parse(_sure(() -> File.read(turns))), arguments)
+    }
+  }
+}
+
+String _signIn =
+  """
+  {"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","subscriptionType":"max","loginExpiresAt":"2099-01-10T10:26:25+02:00"}
+  """
+
+_lives[Go, Async, Clock, Random](Turns turns, Array<String> arguments) {
+  home = Process.variable("HOME").getOr("")
+  folder = Process.variable("PWD").getOr("/")
+  id = _given(arguments, "--resume").getOr(_given(arguments, "--session-id").getOr(Ids.uuid()))
+  kept = "${home}/.claude/projects/${Files.projectName(folder)}"
+  session = _Session(
+    id,
+    home,
+    file = "${kept}/${id}.jsonl",
+    sign = "${home}/running/${id}.${Ids.uuid()}",
+    turns
+  )
+  _sure(() -> {
+    File.createFolder(kept)
+    File.createFolder("${home}/running")
+    File.write(session.sign, "")
+  })
+  now = _Now(
+    model = _given(arguments, "--model").getOr(_usual),
+    mode = _given(arguments, "--permission-mode").getOr("default"),
+    isInterrupted = False,
+    hook = None,
+    timers = 0,
+    tasks = [],
+    lastKept = session._lastKept(),
+    open = []
+  )
+  _ = runState(now, () -> finally(() -> session._isGone(), () -> Task.scope(() -> {
+    messages = Chan.make(1000)
+    Task.start(() -> messages.forEach((message) -> session._plays(message)))
+    _hears(messages)
+    session._leaves(0)
+  })))
+}
+
+String _usual = "claude-opus-5-6"
+
+/// The value of a flag, after it or behind its `=`.
+Option<String> _given(Array<String> arguments, String flag) {
+  match arguments.findIndex((one) -> one == flag) {
+    Some(place) -> arguments.get(place + 1),
+    None -> arguments.filterMap((one) -> one.stripPrefix("${flag}=")).get(0)
+  }
+}
+
+a _sure[Go](a fn[Go, Fail<FileError>]() action) {
+  match try(action) {
+    Ok(value) -> value,
+    Err(why) -> unreachable(why.errorMessage())
+  }
+}
+
+_isGone[Go](_Session session) {
+  _ = try(() -> File.remove(session.sign))
+}
+
+_leaves[Go](_Session session, Int status) {
+  session._isGone()
+  Process.exit(status)
+}
+
+// A title has no uuid.
+Option<String> _lastKept[Go](_Session session) {
+  try(() -> File.read(session.file))
+    .toOption()
+    .getOr("")
+    .lines()
+    .filter((line) -> !line.isEmpty())
+    .map(Turns.json)
+    .filter((line) -> Fields.field(line, "parentUuid") != None)
+    .last()
+    .flatMap((line) -> Fields.text(line, "uuid"))
+}
+
+// What deskd says
+
+_hears[_Living](Chan<Json> messages) {
+  Process.readLine().forEach((text) -> {
+    line = Turns.json(text)
+    match Fields.text(line, "type") {
+      Some("user") -> messages.send(line),
+      Some("control_request") -> _answers(line),
+      Some("control_response") -> {
+        response = _in(line, "response")
+        id = Fields.text(response, "request_id").getOr("")
+        _closed((question) -> question.id == id)
+          .forEach((question) -> question.answer.send(_in(response, "response")))
+      },
+      else -> ()
+    }
+    _hears(messages)
+  })
+}
+
+Json _in(Json json, String name) {
+  Fields.field(json, name).getOr(JsonNull)
+}
+
+_answers[_Living](Json line) {
+  answer = _done(_in(line, "request"))
+  // The hook at the end of a turn is no question.
+  waiting = State.get().open.filter((question) ->
+    Fields.text(_in(question.asks, "request"), "subtype") == Some("can_use_tool")
+  )
+  response = [
+    ("subtype", JsonString("success")),
+    ("request_id", _in(line, "request_id")),
+    ("response", answer),
+    ("pending_permission_requests", JsonArray(waiting.map((question) -> question.asks)))
+  ]
+  _writes([("type", JsonString("control_response")), ("response", Fields.object(response))])
+}
+
+Json _done[_Living](Json request) {
+  match Fields.text(request, "subtype") {
+    Some("initialize") -> {
+      stops = Fields.items(_in(request, "hooks"), "Stop").get(0).getOr(JsonNull)
+      hook = Fields.items(stops, "hookCallbackIds").get(0).flatMap(Fields.asText)
+      State.update((now) -> _Now(...now, hook))
+      Turns.json(
+        """
+        {
+          "commands": [{"name": "compact", "description": "", "argumentHint": ""}],
+          "agents": [],
+          "output_style": "default",
+          "available_output_styles": ["default"],
+          "models": [{"value": "opus", "displayName": "Opus", "description": "The large one", "supportedEffortLevels": ["low", "high"]}],
+          "account": {"email": "someone@example.com", "subscriptionType": "max", "apiProvider": "firstParty", "apiKeySource": "none"},
+          "settings_applied": true
+        }
+        """
+      )
+    },
+    Some("set_permission_mode") -> {
+      Fields.text(request, "mode").forEach((mode) -> State.update((now) -> _Now(...now, mode)))
+      Fields.object([("mode", JsonString(State.get().mode))])
+    },
+    Some("set_model") -> {
+      model = Fields.text(request, "model").getOr(_usual)
+      State.update((now) -> _Now(...now, model))
+      _nothing
+    },
+    Some("get_context_usage") -> Fields.object(
+      [
+        ("totalTokens", JsonInt(1234)),
+        ("maxTokens", JsonInt(200_000)),
+        ("rawMaxTokens", JsonInt(200_000)),
+        ("percentage", JsonInt(1)),
+        ("model", JsonString(_running())),
+        ("categories", JsonArray([]))
+      ]
+    ),
+    Some("mcp_status") -> Turns.json(
+      """
+      {"mcpServers": [{"name": "board", "status": "connected"}, {"name": "mail", "status": "needs-auth"}]}
+      """
+    ),
+    Some("get_usage") -> Turns.json(
+      """
+      {
+        "subscription_type": "max",
+        "rate_limits_available": true,
+        "rate_limits": {
+          "five_hour": {"utilization": 20, "resets_at": "2099-01-01T05:00:00Z"},
+          "seven_day": {"utilization": 40, "resets_at": "2099-01-05T00:00:00Z"}
+        }
+      }
+      """
+    ),
+    Some("interrupt") -> {
+      State.update((now) -> _Now(...now, isInterrupted = True))
+      // A question that waits is taken back with the turn.
+      _closed((_) -> True).forEach(_withdraws)
+      _nothing
+    },
+    else -> _nothing
+  }
+}
+
+Json _nothing = JsonObject(Empty.empty())
+
+// What it says
+
+_writes[Go](Array<(String, Json)> fields) {
+  Process.print(Json.encode(Fields.object(fields)))
+}
+
+_keeps[_Living](_Session session, String kind, String id, Array<(String, Json)> fields) {
+  parent = State.modify((now) -> (now.lastKept, _Now(...now, lastKept = Some(id))))
+  line = [
+    ("parentUuid", parent.map(JsonString).getOr(JsonNull)),
+    ("isSidechain", JsonBool(False)),
+    ("userType", JsonString("external")),
+    ("cwd", JsonString(Process.variable("PWD").getOr("/"))),
+    ("sessionId", JsonString(session.id)),
+    ("version", JsonString("2.1.0")),
+    ("gitBranch", JsonString("")),
+    ("timestamp", JsonString(Stamp.of(Clock.now()))),
+    ("type", JsonString(kind)),
+    ("uuid", JsonString(id))
+  ]
+  _sure(() -> File.append(session.file, "${Json.encode(Fields.object(line ++ fields))}\n"))
+}
+
+_says[_Living](_Session session, Array<(String, Json)> fields) {
+  _writes(
+    fields ++ [("session_id", JsonString(session.id)), ("uuid", JsonString(Ids.uuid()))]
+  )
+}
+
+/// The whole id, whatever the model was chosen by.
+String _running[State<_Now>]() {
+  match State.get().model {
+    "opus" -> "claude-opus-5-6",
+    "sonnet" -> "claude-sonnet-5-6",
+    else other -> other
+  }
+}
+
+// Of a subagent when it has a parent, and then it is not kept in this file.
+_speaks[_Living](
+  _Session session,
+  String kind,
+  Json message,
+  Option<Json> parent,
+  Array<(String, Json)> more,
+  Option<Json> outcome
+) {
+  id = Ids.uuid()
+  if parent == None {
+    result = outcome.fold([], (_, one) -> [("toolUseResult", one)])
+    session._keeps(kind, id, [("message", message)] ++ result)
+  }
+  _writes(
+    [
+      ("type", JsonString(kind)),
+      ("message", message),
+      ("parent_tool_use_id", parent.getOr(JsonNull)),
+      ("session_id", JsonString(session.id)),
+      ("uuid", JsonString(id))
+    ] ++
+      outcome.fold([], (_, one) -> [("tool_use_result", one)]) ++
+      more
+  )
+}
+
+Json _fromUser(Array<Json> content) {
+  Fields.object([("role", JsonString("user")), ("content", JsonArray(content))])
+}
+
+Json _gives(Json call, Json content, Bool hasFailed) {
+  Fields.object(
+    [
+      ("type", JsonString("tool_result")),
+      ("tool_use_id", call),
+      ("content", content)
+    ] ++
+      if hasFailed { [("is_error", JsonBool(True))] } else { [] }
+  )
+}
+
+Json _text(String words) {
+  Fields.object([("type", JsonString("text")), ("text", JsonString(words))])
+}
+
+_ends[_Living](_Session session, String outcome, Array<(String, Json)> fields) {
+  usual = Turns.json(
+    """
+    {"is_error": false, "duration_ms": 1, "duration_api_ms": 1, "num_turns": 1, "total_cost_usd": 0.5, "usage": {}, "modelUsage": {}, "permission_denials": [], "queued_turn_count": 0}
+    """
+  )
+  all = Map.fromArray(_fields(usual) ++ fields)
+  session._says([("type", JsonString("result")), ("subtype", JsonString(outcome))] ++ all.toArray())
+}
+
+Array<(String, Json)> _fields(Json json) {
+  match json {
+    JsonObject(fields) -> fields.toArray(),
+    else -> []
+  }
+}
+
+// A turn
+
+_plays[_Living](_Session session, Json line) {
+  content = _in(_in(line, "message"), "content")
+  words = match content {
+    JsonString(text) -> text,
+    JsonArray(blocks) ->
+      String.join(blocks.filterMap((block) -> Fields.text(block, "text")), ""),
+    else -> ""
+  }
+  message = Fields.object([("role", JsonString("user")), ("content", content)])
+  session._keeps("user", Fields.text(line, "uuid").getOr(Ids.uuid()), [("message", message)])
+  State.update((now) -> _Now(...now, isInterrupted = False))
+  session._begins()
+  // No turn takes less than a millisecond: whether it took any time decides whether a line says how
+  // long.
+  Task.sleep(Time.milliseconds(5))
+  steps = Turns.of(session.turns, words)
+  _ = steps.all((step) -> !State.get().isInterrupted && session._goesOn(step, steps))
+  if State.get().isInterrupted {
+    said = _fromUser([_text("[Request interrupted by user]")])
+    session._speaks("user", said, None, [], None)
+    isError = [("is_error", JsonBool(True)), ("errors", JsonArray([]))]
+    session._ends("error_during_execution", isError)
+  } else {
+    _stops()
+    if !steps.last().any((step) -> Fields.field(step, "ends") != None) {
+      session._ends("success", [("result", JsonString(""))])
+    }
+  }
+}
+
+_begins[_Living](_Session session) {
+  usual = Turns.json(
+    """
+    {"type": "system", "subtype": "init", "apiKeySource": "none", "slash_commands": ["compact", "cost"], "mcp_servers": [], "tools": ["Bash", "Read"], "claude_code_version": "2.1.0", "output_style": "default", "skills": [], "plugins": [], "agents": []}
+    """
+  )
+  session._says(
+    _fields(usual) ++
+      [
+        ("model", JsonString(_running())),
+        ("permissionMode", JsonString(State.get().mode)),
+        ("cwd", JsonString(Process.variable("PWD").getOr("/")))
+      ]
+  )
+}
+
+// Whether the turn goes on after it.
+Bool _goesOn[_Living](_Session session, Json written, Array<Json> steps) {
+  step = Turns.changed(written, (text) -> text.replace("$home", session.home))
+  field = (String name) -> Fields.field(step, name)
+  rest = (String name) -> _fields(step).filter(((other, _)) -> other != name)
+  match _fields(step).get(0) {
+    Some(("reply", id)) -> {
+      message = Fields.object([
+        ("id", id),
+        ("type", JsonString("message")),
+        ("role", JsonString("assistant")),
+        ("model", field("model").getOr(JsonString(_running()))),
+        ("content", JsonArray(Fields.items(step, "content").map(_block))),
+        ("stop_reason", JsonNull),
+        ("stop_sequence", JsonNull),
+        ("usage", Turns.json("{\"input_tokens\":10,\"output_tokens\":5}"))
+      ])
+      error = field("error").fold([], (_, one) -> [("error", one)])
+      session._speaks("assistant", message, field("parent"), error, None)
+      True
+    },
+    Some(("result", call)) -> {
+      given = _gives(call, _in(step, "content"), Fields.isTrue(step, "failed"))
+      outcome = Some(field("outcome").getOr(_nothing))
+      session._speaks("user", _fromUser([given]), field("parent"), [], outcome)
+      True
+    },
+    Some(("stream", event)) -> {
+      stream = [("type", JsonString("stream_event")), ("event", event)]
+      session._says(stream ++ [("parent_tool_use_id", JsonNull)])
+      True
+    },
+    Some(("system", kind)) -> {
+      if kind == JsonString("background_tasks_changed") {
+        State.update((now) -> _Now(...now, tasks = Fields.items(step, "tasks")))
+      }
+      session._says([("type", JsonString("system")), ("subtype", kind)] ++ rest("system"))
+      True
+    },
+    Some(("line", line)) -> {
+      session._says(_fields(line))
+      True
+    },
+    Some(("ask", JsonString(call))) ->
+      session._asks(call, steps, Fields.isTrue(step, "withdrawn")),
+    Some(("rest", JsonInt(milliseconds))) -> {
+      _rests(milliseconds)
+      True
+    },
+    Some(("exit", JsonInt(status))) -> {
+      session._leaves(status)
+      False
+    },
+    Some(("write", JsonString(name))) -> {
+      _sure(() -> File.write("${session.home}/${name}", Fields.text(step, "text").getOr("")))
+      True
+    },
+    Some(("timers", JsonInt(timers))) -> {
+      State.update((now) -> _Now(...now, timers))
+      True
+    },
+    Some(("ends", JsonString(outcome))) -> {
+      session._ends(outcome, rest("ends"))
+      True
+    },
+    else -> unreachable("no step: ${Json.encode(step)}")
+  }
+}
+
+Json _block(Json written) {
+  match written {
+    JsonString(words) -> _text(words),
+    JsonObject(fields) if fields.contains("tool") -> Fields.object([
+      ("type", JsonString("tool_use")),
+      ("id", _in(written, "tool")),
+      ("name", _in(written, "name")),
+      ("input", _in(written, "input"))
+    ]),
+    else -> written
+  }
+}
+
+_rests[_Living](Int milliseconds) {
+  if milliseconds > 0 && !State.get().isInterrupted {
+    Task.sleep(Time.milliseconds(10))
+    _rests(milliseconds - 10)
+  }
+}
+
+// Questions
+
+_Question _asked[_Living](Array<(String, Json)> request) {
+  id = Ids.uuid()
+  asks = Fields.object([
+    ("type", JsonString("control_request")),
+    ("request_id", JsonString(id)),
+    ("request", Fields.object(request))
+  ])
+  _Question(id, asks, answer = Chan.make(1))
+}
+
+_open[_Living](_Question question) {
+  State.update((now) -> _Now(...now, open = now.open ++ [question]))
+  Process.print(Json.encode(question.asks))
+}
+
+// Those that this is true of, which wait no longer.
+Array<_Question> _closed[State<_Now>](Bool fn(_Question) isIt) {
+  State.modify((now) -> (
+    now.open.filter(isIt),
+    _Now(...now, open = now.open.filter((question) -> !isIt(question)))
+  ))
+}
+
+_withdraws[Go, Async](_Question question) {
+  _writes([
+    ("type", JsonString("control_cancel_request")),
+    ("request_id", JsonString(question.id))
+  ])
+  question.answer.send(JsonNull)
+}
+
+// Whether the turn goes on after the question about this call.
+Bool _asks[_Living](_Session session, String call, Array<Json> steps, Bool isWithdrawn) {
+  tool = steps
+    .flatMap((step) -> Fields.items(step, "content"))
+    .find((block) -> Fields.text(block, "tool") == Some(call))
+    .getOr(JsonNull)
+  question = _asked([
+    ("subtype", JsonString("can_use_tool")),
+    ("tool_name", _in(tool, "name")),
+    ("input", _in(tool, "input")),
+    ("tool_use_id", JsonString(call)),
+    ("permission_suggestions", JsonArray([]))
+  ])
+  _open(question)
+  if isWithdrawn {
+    Task.sleep(Time.milliseconds(300))
+    _closed((other) -> other.id == question.id).forEach(_withdraws)
+  }
+  answer = question.answer.receive().getOr(JsonNull)
+  if Fields.text(answer, "behavior") == Some("deny") {
+    refused = _gives(JsonString(call), _in(answer, "message"), True)
+    session._speaks("user", _fromUser([refused]), None, [], None)
+    False
+  } else {
+    True
+  }
+}
+
+// The turn does not end before the hook is answered.
+_stops[_Living]() {
+  now = State.get()
+  now.hook.forEach((hook) -> {
+    timers = Array.range(0, now.timers).map((number) -> Fields.object([
+      ("id", JsonString("cron-${number}")),
+      ("schedule", JsonString("0 9 * * *")),
+      ("recurring", JsonBool(True)),
+      ("prompt", JsonString("go on"))
+    ]))
+    tasks = now.tasks.map((task) -> Fields.object([
+      ("id", _in(task, "task_id")),
+      ("type", JsonString("shell")),
+      ("status", JsonString("running")),
+      ("description", JsonString(""))
+    ]))
+    input = Fields.object([
+      ("hook_event_name", JsonString("Stop")),
+      ("stop_hook_active", JsonBool(False)),
+      ("effort", Turns.json("{\"level\":\"high\"}")),
+      ("session_crons", JsonArray(timers)),
+      ("background_tasks", JsonArray(tasks))
+    ])
+    question = _asked([
+      ("subtype", JsonString("hook_callback")),
+      ("callback_id", JsonString(hook)),
+      ("input", input)
+    ])
+    _open(question)
+    _ = question.answer.receive()
+  })
+}

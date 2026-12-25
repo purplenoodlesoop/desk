@@ -1,0 +1,53 @@
+/// What a stand-in plays: a line with what it is told, and indented below it the steps of its turn,
+/// each of them JSON.
+
+import Std.Array
+import Std.Json (Json, JsonError)
+import Std.Map (Map)
+import Std.String
+
+type Turns = Map<String, Array<Json>>
+
+Turns parse(String text) {
+  (turns, _) = text
+    .lines()
+    .filter((line) -> !line.isEmpty())
+    .fold((Empty.empty(), ""), ((turns, words), line) -> match line.stripPrefix("  ") {
+      None -> (turns.insert(line, []), line),
+      Some(step) -> (
+        turns.update(words, (steps) -> Some(steps.getOr([]) ++ [json(step)])),
+        words
+      )
+    })
+  turns
+}
+
+/// The steps for these words, or those of `else`.
+Array<Json> of(Turns turns, String words) {
+  turns.get(words).getOr(turns.get("else").getOr([]))
+}
+
+/// For JSON that is written here.
+Json json(String text) {
+  Result<JsonError, Json> read = try(() -> Json.decode(text))
+  match read {
+    Ok(value) -> value,
+    Err(why) -> unreachable("${why.errorMessage()}: ${text}")
+  }
+}
+
+/// With another text in place of each.
+Json changed[r](Json value, String fn[r](String) change) {
+  match value {
+    JsonString(text) -> JsonString(change(text)),
+    JsonArray(all) -> JsonArray(all.map((one) -> changed(one, change))),
+    JsonObject(fields) -> JsonObject(fields.map((field) -> changed(field, change))),
+    else -> value
+  }
+}
+
+theStepsAreBelowTheWords[Test]() {
+  turns = parse("hello\n  {\"rest\":5}\n  1\n\nelse\n  2\n")
+  Test.assertEqual([json("{\"rest\":5}"), JsonInt(1)], of(turns, "hello"))
+  Test.assertEqual([JsonInt(2)], of(turns, "what?"))
+}

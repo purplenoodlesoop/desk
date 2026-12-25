@@ -1,5 +1,5 @@
-/// The tables of desk.sqlite, as the deskd in TypeScript made them with its migrations. Either of the
-/// two can open the file, so no table changes as long as that one may come back.
+/// The tables of desk.sqlite, as the first deskd, in TypeScript, made them with its migrations. No table
+/// changes as long as that one may still open the file.
 
 import Border.Tab (TabId)
 import Conversation.Queue (Attachment, Draft, MessageId, PictureKey, Queue, Queued)

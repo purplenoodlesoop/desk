@@ -27,7 +27,6 @@
       perSystem.imports = with nixosModules; [
         tasks
         ./nix/proto.nix
-        ./nix/backend.nix
         ./nix/deskd.nix
         ./nix/units.nix
         ./nix/app.nix

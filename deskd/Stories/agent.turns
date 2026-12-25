@@ -1,0 +1,47 @@
+turn
+  {"tell":{"sessionUpdate":"agent_thought_chunk","content":{"type":"text","text":"Looking at the files"}}}
+  {"tell":{"sessionUpdate":"tool_call","toolCallId":"call-1","title":"ls src","kind":"execute","status":"pending","rawInput":{"command":"ls src"}}}
+  {"tell":{"sessionUpdate":"tool_call_update","toolCallId":"call-1","status":"completed","content":[{"type":"content","content":{"type":"text","text":"main.ts"}}]}}
+  {"tell":{"sessionUpdate":"plan","entries":[{"content":"Read main.ts","priority":"high","status":"completed"},{"content":"Answer","priority":"medium","status":"in_progress"}]}}
+  {"say":"There is "}
+  {"say":"one file."}
+
+permission
+  {"ask":"call-2","command":"rm -rf build"}
+
+folder
+  {"ask":"call-6","command":"date"}
+  {"ask":"call-6","command":"List Directory","file":"."}
+  {"ask":"call-7","command":"List Directory","file":"."}
+
+cancel
+  {"say":"working"}
+  {"wait":"cancel"}
+
+kiro
+  {"notify":"_kiro.dev/metadata","params":{"sessionId":"fake-session","reasoning":{"support":"alwaysOn","effort":"$effort","effortLevels":["low","high","max"]}}}
+  {"rest":150}
+  {"say":"$arguments;"}
+
+live
+  {"say":"$words $model $effort;"}
+
+env
+  {"say":"$variables"}
+
+judge date
+  {"say":"ALLOW: only reads"}
+  {"say":" the clock"}
+
+judge stops the process
+  {"exit":1}
+
+judge
+  {"say":"ASK: deletes files"}
+
+session
+  {"id":"model","name":"Model","category":"model","type":"select","currentValue":"abliteration/abliterated-model","options":[{"value":"abliteration/abliterated-model","name":"abliteration/abliterated-model"},{"value":"other/model","name":"Other / Model"}]}
+
+session live
+  {"id":"model","name":"Model","category":"model","type":"select","currentValue":"$model","options":[{"value":"auto","name":"auto","_meta":{"kiro":{"hasEffort":false}}},{"value":"big","name":"big","_meta":{"kiro":{"hasEffort":true,"effortLevels":["low","medium","high"]}}},{"value":"small","name":"small","_meta":{"kiro":{"hasEffort":true,"effortLevels":["low","medium","high"]}}}]}
+  {"id":"effortLevel","name":"Effort","category":"thought_level","type":"select","currentValue":"$effort","options":[{"value":"low","name":"low"},{"value":"medium","name":"medium"},{"value":"high","name":"high"}]}

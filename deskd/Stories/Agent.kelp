@@ -1,0 +1,259 @@
+/// A stand-in for an agent of another maker, which speaks the Agent Client Protocol over its standard
+/// input and output. Its first argument says which of those in `agent.turns` it is.
+///
+/// | Step | |
+/// |---|---|
+/// | `say`, `tell` | a piece of its answer, and any other news of the session |
+/// | `notify` | what it tells beside the protocol |
+/// | `ask` | whether the command may run, and it says what was chosen |
+/// | `rest`, `wait`, `exit` | it waits, waits to be cancelled, ends with a status |
+
+import Lib.Command (CommandError)
+import Conversation.Fields
+import Std.Array
+import Std.Bytes (Bytes)
+import Std.Chan (Chan)
+import Std.File (FileError)
+import Std.Int
+import Std.Json (Json)
+import Std.Process
+import Std.String
+import Std.Task
+import Std.Time
+import Stories.Turns (Turns)
+
+type _Who(String kind, Array<String> arguments, Turns turns, Chan<()> cancelled, Chan<Json> answers)
+
+type _Now(String model, String effort)
+
+type _Living = [State<_Now>, Go, Async]
+
+stand[Go, Async](String turns, Array<String> arguments) {
+  Result<FileError, String> written = try(() -> File.read(turns))
+  who = _Who(
+    kind = arguments.get(0).getOr("turn"),
+    arguments = arguments.slice(1, arguments.length()),
+    turns = Turns.parse(written.toOption().getOr("")),
+    cancelled = Chan.make(1),
+    answers = Chan.make(1)
+  )
+  effort = if who.kind == "kiro" { who._given("--effort").getOr("") } else { "medium" }
+  _ = runState(_Now(model = "auto", effort), () -> Task.scope(() -> {
+    who._hears()
+    Process.exit(0)
+  }))
+}
+
+Option<String> _given(_Who who, String flag) {
+  who.arguments.findIndex((one) -> one == flag).flatMap((place) -> who.arguments.get(place + 1))
+}
+
+_hears[_Living](_Who who) {
+  Process.readLine().forEach((text) -> {
+    line = Turns.json(text)
+    params = Fields.field(line, "params").getOr(JsonNull)
+    match (Fields.text(line, "method"), Fields.field(line, "id")) {
+      // A turn takes its time, and another one may be asked for meanwhile.
+      (Some("session/prompt"), Some(id)) -> Task.start(() -> {
+        reason = who._plays(params)
+        _answers(id, ("result", Fields.object([("stopReason", JsonString(reason))])))
+      }),
+      (Some("session/cancel"), _) -> who.cancelled.send(()),
+      (Some(method), Some(id)) -> _answers(id, who._answer(method, params)),
+      (None, _) -> who.answers.send(Fields.field(line, "result").getOr(JsonNull)),
+      else -> ()
+    }
+    who._hears()
+  })
+}
+
+_writes[Go](Array<(String, Json)> fields) {
+  Process.print(Json.encode(Fields.object([("jsonrpc", JsonString("2.0"))] ++ fields)))
+}
+
+_answers[Go](Json id, (String, Json) answer) {
+  _writes([("id", id), answer])
+}
+
+(String, Json) _answer[_Living](_Who who, String method, Json params) {
+  match (method, who.kind) {
+    ("initialize", kind) -> {
+      canLoad = JsonBool(["kiro", "lost", "live"].contains(kind))
+      can = Turns.json("{\"promptCapabilities\":{\"image\":true}}")
+      able = Fields.object([
+        ("loadSession", canLoad),
+        ("promptCapabilities", Fields.field(can, "promptCapabilities").getOr(JsonNull))
+      ])
+      ways = Turns.json("[{\"id\":\"login\",\"name\":\"Log in\"}]")
+      result = [("protocolVersion", JsonInt(1)), ("agentCapabilities", able), ("authMethods", ways)]
+      ("result", Fields.object(result))
+    },
+    ("session/new", "auth") ->
+      ("error", Turns.json("{\"code\":-32000,\"message\":\"Authentication required\"}")),
+    ("session/new", _) ->
+      ("result", Fields.object([("sessionId", JsonString(_id))] ++ who._choices())),
+    ("session/load", "lost") -> (
+      "error",
+      Turns.json(
+        """
+        {"code": -32603, "message": "Internal error", "data": {"details": "Session not found"}}
+        """
+      )
+    ),
+    ("session/load", _) -> ("result", Fields.object(who._choices())),
+    ("session/set_config_option", _) -> {
+      value = Fields.text(params, "value").getOr("")
+      isModel = Fields.text(params, "configId") == Some("model")
+      State.update((now) -> if isModel {
+        _Now(model = value, effort = "medium")
+      } else {
+        _Now(...now, effort = value)
+      })
+      ("result", Fields.object(who._choices()))
+    },
+    else -> ("result", JsonObject(Empty.empty()))
+  }
+}
+
+String _id = "fake-session"
+
+// Which models and efforts there are.
+Array<(String, Json)> _choices[_Living](_Who who) {
+  match who.kind {
+    // It tells its models the older way.
+    "kiro" | "lost" -> [
+      ("configOptions", JsonNull),
+      ("models", Fields.object([
+        ("currentModelId", JsonString(who._given("--model").getOr("claude-opus-5.5"))),
+        ("availableModels", Turns.json(
+          """
+          [{"modelId": "auto", "name": "auto"}, {"modelId": "claude-opus-5.5", "name": "claude-opus-5.5"}]
+          """
+        ))
+      ]))
+    ],
+    "live" | "judge" -> {
+      // Without a model of its own choice there is no effort to choose.
+      options = Turns.of(who.turns, "session live")
+      most = if State.get().model == "auto" { 1 } else { 2 }
+      [("configOptions", JsonArray(options.slice(0, most).map((one) -> who._filled(one))))]
+    },
+    else -> [("configOptions", JsonArray(Turns.of(who.turns, "session")))]
+  }
+}
+
+Json _filled[_Living](_Who who, Json written) {
+  now = State.get()
+  arguments = Json.encode(who.arguments)
+  words = String.join(who.arguments, " ")
+  Turns.changed(written, (text) ->
+    text
+      .replace("$arguments", arguments)
+      .replace("$words", words)
+      .replace("$variables", if text.contains("$variables") { _ofClaude() } else { "" })
+      .replace("$model", now.model)
+      .replace("$effort", now.effort)
+  )
+}
+
+// The variables that no agent of another maker may see, as the shell writes them all.
+String _ofClaude[Go, Async]() {
+  with Command.run()
+  exported = Command.of("/bin/sh", ["-c", "export -p"])
+  Result<CommandError, Bytes> all = try(() -> exported.outputOf())
+  match all {
+    Err(why) -> unreachable(why.errorMessage()),
+    Ok(text) -> Json.encode(String.fromBytes(text).getOr("").lines().filter((line) ->
+      line.contains("ANTHROPIC") || line.contains("CLAUDE")
+    ))
+  }
+}
+
+// A turn
+
+// Why it ended.
+String _plays[_Living](_Who who, Json params) {
+  asked = String.join(
+    Fields.items(params, "prompt").filterMap((block) -> Fields.text(block, "text")),
+    ""
+  )
+  steps = Turns.of(who.turns, who._sceneFor(asked)).map((step) -> who._filled(step))
+  steps.forEach((step) -> who._does(step))
+  if who.kind == "cancel" { "cancelled" } else { "end_turn" }
+}
+
+// A judge reads the action of another agent.
+String _sceneFor(_Who who, String asked) {
+  match (who.kind, asked.splitOnce("The action, run_command:\n")) {
+    ("judge", Some((_, action))) -> ["date", "stops the process"]
+      .find((start) -> action.startsWith(start))
+      .fold("judge", (_, start) -> "judge ${start}"),
+    else -> who.kind
+  }
+}
+
+_does[_Living](_Who who, Json step) {
+  text = (String name) -> Fields.text(step, name)
+  text("say").forEach(_says)
+  Fields.field(step, "tell").forEach(_tells)
+  text("notify").forEach((method) ->
+    _writes(
+      [
+        ("method", JsonString(method)),
+        ("params", Fields.field(step, "params").getOr(JsonNull))
+      ]
+    )
+  )
+  text("ask").forEach((call) -> who._asks(call, text("command").getOr(""), text("file")))
+  Fields.number(step, "rest").forEach((rest) -> Task.sleep(Time.milliseconds(rest)))
+  if text("wait") != None { _ = who.cancelled.receive() }
+  Fields.number(step, "exit").forEach((status) -> Process.exit(status))
+}
+
+_tells[Go](Json update) {
+  news = Fields.object([("sessionId", JsonString(_id)), ("update", update)])
+  _writes([("method", JsonString("session/update")), ("params", news)])
+}
+
+_says[Go](String words) {
+  content = Fields.object([("type", JsonString("text")), ("text", JsonString(words))])
+  _tells(Fields.object([
+    ("sessionUpdate", JsonString("agent_message_chunk")),
+    ("content", content)
+  ]))
+}
+
+_asks[_Living](_Who who, String call, String command, Option<String> file) {
+  _tells(Fields.object([
+    ("sessionUpdate", JsonString("tool_call")),
+    ("toolCallId", JsonString(call)),
+    ("title", JsonString(command)),
+    ("kind", JsonString("execute")),
+    ("status", JsonString("pending"))
+  ]))
+  capability = if file == None { "shell" } else { "fs_read" }
+  question = Turns.json(
+    """
+    {
+      "sessionId": "${_id}",
+      "toolCall": {"toolCallId": "${call}", "title": "${command}"},
+      "_meta": {"kiro": {"toolId": "run_command", "command": "${command}", "consent": {"capability": "${capability}", "resource": "${file.getOr(command)}", "askType": "implicit", "workspaceRoot": "/p"}}},
+      "options": [
+        {"optionId": "yes", "name": "Allow", "kind": "allow_once"},
+        {"optionId": "no", "name": "Reject", "kind": "reject_once"},
+        {"optionId": "always", "name": "Always", "kind": "allow_always"}
+      ]
+    }
+    """
+  )
+  _writes([
+    ("id", JsonString(call)),
+    ("method", JsonString("session/request_permission")),
+    ("params", question)
+  ])
+  answer = who.answers.receive().getOr(JsonNull)
+  chosen =
+    Fields.field(answer, "outcome").flatMap((outcome) -> Fields.text(outcome, "optionId"))
+  beside = Fields.field(answer, "_meta").fold("", (_, meta) -> " ${Json.encode(meta)}")
+  _says(chosen.fold("cancelled", (_, option) -> "chose ${option}${beside}"))
+}

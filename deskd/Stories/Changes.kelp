@@ -1,0 +1,59 @@
+/// What is otherwise in a state than it was, a line for each: `$a.turn = "TURN_STATE_IDLE"`. The items
+/// of a list that have an ID go by it, and which there are is told when that or their order is another.
+
+import Conversation.Fields
+import Std.Array
+import Std.Json (Json)
+import Std.Map (Map)
+
+Array<String> between(String path, Option<Json> before, Json after) {
+  before.fold(["${path} = ${Json.encode(after)}"], (_, old) -> _changes(path, old, after))
+}
+
+Array<String> _changes(String path, Json before, Json after) {
+  match (before, after) {
+    (JsonObject(old), JsonObject(new)) -> _fields(old, new, (name) -> "${path}.${name}"),
+    (JsonArray(old), JsonArray(new)) if _byId(old) != None && _byId(new) != None -> {
+      (ones, others) = (_byId(old).getOr(Empty.empty()), _byId(new).getOr(Empty.empty()))
+      ids = Map.keys(others)
+      order = if ids == Map.keys(ones) { [] } else { ["${path} = ${Json.encode(ids)}"] }
+      order ++ _fields(
+        ones.filter((id, _) -> others.contains(id)),
+        others,
+        (id) -> "${path}[${id}]"
+      )
+    },
+    else -> if before == after { [] } else { ["${path} = ${Json.encode(after)}"] }
+  }
+}
+
+Array<String> _fields(Map<String, Json> old, Map<String, Json> new, String fn(String) pathOf) {
+  Map.keys(old ++ new).sort((name) -> name).flatMap((name) -> match new.get(name) {
+    Some(after) -> between(pathOf(name), old.get(name), after),
+    None -> ["${pathOf(name)} is gone"]
+  })
+}
+
+// None when not every item has one.
+Option<Map<String, Json>> _byId(Array<Json> items) {
+  ids = items.filterMap((item) -> Fields.text(item, "id"))
+  if ids.length() == items.length() { Some(Map.fromArray(ids.zip(items))) } else { None }
+}
+
+_differ[Test](Array<String> changes, String before, String after) {
+  read = (String text) -> {
+    Result<Json.JsonError, Json> json = try(() -> Json.decode(text))
+    json.toOption().getOr(JsonNull)
+  }
+  Test.assertEqual(changes, between("it", Some(read(before)), read(after)))
+}
+
+whatIsOtherwiseIsToldByItsPlace[Test]() {
+  _differ([], "{\"a\":[1]}", "{\"a\":[1]}")
+  _differ(["it.a = [1,2]", "it.b is gone"], "{\"a\":[1],\"b\":{}}", "{\"a\":[1,2]}")
+  _differ(
+    ["it = [\"y\",\"x\"]", "it[x].n = 2", "it[y] = {\"id\":\"y\"}"],
+    "[{\"id\":\"x\",\"n\":1},{\"id\":\"z\"}]",
+    "[{\"id\":\"y\"},{\"id\":\"x\",\"n\":2}]"
+  )
+}

@@ -1,22 +1,15 @@
-# The backend in Kelp (deskd/), beside the one in TypeScript (backend.nix) until it takes its place.
+# The backend (deskd/), in Kelp.
 {
   pkgs,
   lib,
   inputs,
   protoSrc,
   protoFiles,
-  parity,
-  oldDeskd,
-  emojiTool,
-  sides,
-  lived,
-  fakeAgent,
-  nodejs,
   ...
 }:
 let
   inherit (inputs) kelp;
-  inherit (pkgs.stdenv.hostPlatform) system;
+  inherit (pkgs.stdenv.hostPlatform) system isDarwin;
   tools = kelp.packages.${system};
   inherit (kelp.inputs.nixpkgs.legacyPackages.${system}) protobuf;
 
@@ -26,13 +19,13 @@ let
       deskd = "Main";
       desk-shells = "DeskShells";
       claude-trial = "ClaudeTrial";
+      stories = "Stories";
     };
     systems = [ system ];
-    # What the backend in TypeScript does in the same case.
     testFiles = {
-      inherit parity;
-      old-desk-shells = "${oldDeskd}/bin/desk-shells";
-      fake-agent = "${fakeAgent}/fake-agent";
+      inherit recorded;
+      stories = "${programs.stories}/bin/stories";
+      turns = ../deskd/Stories;
       # A build on Linux has no programs but its shell.
       tools = "${pkgs.coreutils}/bin";
     };
@@ -40,31 +33,96 @@ let
 
   programs = project.packages.${system};
 
-  stories = [
-    "day"
-    "kinds"
-    "lives"
-    "cut"
-    "rest"
-    "handing"
-    "agents"
-    "random 1"
-    "random 2"
-    "random 3"
+  # What the backend in TypeScript and the Agent SDK did in the same case. The
+  # databases are kept as text, and what only has to be long by a word.
+  recorded = pkgs.runCommandLocal "deskd-recorded" { nativeBuildInputs = [ pkgs.sqlite ]; } ''
+    cp -r ${../deskd/recorded} $out
+    chmod -R u+w $out
+    long=$(printf 'é%.0s' $(seq 50000))
+    for each in $out/claude/projects/-/*.jsonl; do
+      text=$(< "$each")
+      printf '%s\n' "''${text//<long>/$long}" > "$each"
+    done
+    for each in $out/*.sql; do
+      sqlite3 "''${each%.sql}.sqlite" < "$each"
+    done
+  '';
+
+  # On a Mac, the phone's Apple emoji: one face of the system font with only
+  # its 96 px bitmaps, a tenth of the file; deskd makes it once and serves it
+  # to its peers (Host/Emoji.kelp). Never shipped in an app.
+  emojiTool =
+    pkgs.writers.writePython3 "desk-emoji"
+      {
+        libraries = [ pkgs.python3Packages.fonttools ];
+      }
+      ''
+        import sys
+        from fontTools.ttLib import TTCollection
+
+        font = TTCollection(sys.argv[1]).fonts[0]
+        strikes = font["sbix"].strikes
+        for size in [s for s in strikes if s != 96]:
+            del strikes[size]
+        font.save(sys.argv[2])
+      '';
+
+  # A deskd that runs sees by where lib/deskd leads that another one is
+  # installed, and by lib/deskd/sessions that the next one finds the sessions
+  # that are held. It starts the desk-shells beside it.
+  packageWith =
+    holdsSessions:
+    pkgs.runCommandLocal "deskd"
+      {
+        nativeBuildInputs = [ pkgs.makeWrapper ];
+        meta = {
+          description = "The desk backend: Claude sessions and shells behind one gRPC socket";
+          mainProgram = "deskd";
+          platforms = lib.platforms.darwin ++ lib.platforms.linux;
+        };
+      }
+      ''
+        mkdir -p $out/bin $out/lib/deskd
+        ${lib.optionalString holdsSessions "touch $out/lib/deskd/sessions"}
+        cp ${programs.deskd}/bin/deskd ${programs.desk-shells}/bin/desk-shells $out/bin/
+        chmod u+w $out/bin/*
+        ${lib.optionalString isDarwin "wrapProgram $out/bin/deskd --set DESK_EMOJI_TOOL ${emojiTool}"}
+      '';
+  package = packageWith true;
+
+  # For the story of an update: the same once more, elsewhere, and one from
+  # before sessions were held.
+  updates = [
+    package
+    (package.overrideAttrs { name = "deskd-next"; })
+    (packageWith false)
   ];
 
-  # As the package of the old backend is laid out: a deskd that runs sees by
-  # lib/deskd that another one is installed, and starts the desk-shells beside
-  # it.
-  package = pkgs.runCommandLocal "deskd-kelp" { nativeBuildInputs = [ pkgs.makeWrapper ]; } ''
-    mkdir -p $out/bin $out/lib/deskd
-    # deskd that hands over sees by this that the next one finds the sessions
-    # that are held.
-    touch $out/lib/deskd/sessions
-    cp ${programs.deskd}/bin/deskd ${programs.desk-shells}/bin/desk-shells $out/bin/
-    chmod u+w $out/bin/*
-    ${lib.optionalString pkgs.stdenv.hostPlatform.isDarwin "wrapProgram $out/bin/deskd --set DESK_EMOJI_TOOL ${emojiTool}"}
-  '';
+  stories = map (lib.removeSuffix ".story") (
+    lib.filter (lib.hasSuffix ".story") (lib.attrNames (builtins.readDir ../deskd/Stories))
+  );
+
+  # A story of deskd/Stories, lived once more, has to be told as it is written.
+  lived =
+    story:
+    pkgs.runCommand "deskd-story-${story}"
+      {
+        # Servers on the sockets of a folder of its own.
+        __darwinAllowLocalNetworking = true;
+        STORY_PATH = lib.makeBinPath [
+          pkgs.coreutils
+          pkgs.procps
+        ];
+      }
+      ''
+        export TMPDIR=$(mktemp -d /tmp/story.XXXXXX) PATH=$PATH:$STORY_PATH
+        ${programs.stories}/bin/stories live ${../deskd/Stories}/${story}.story ${../deskd/Stories} ${lib.concatStringsSep " " updates} > told
+        diff -u ${../deskd/Stories}/${story}.story told || {
+          echo "deskd tells it otherwise. When that is right: nix run .#deskd-stories -- ${story}"
+          exit 1
+        }
+        touch $out
+      '';
 
   # Desk/V1, as protoc-gen-kelp writes them from the contract.
   messages =
@@ -85,12 +143,7 @@ let
       '';
 in
 {
-  flake.packages.deskd-kelp = package // {
-    meta = {
-      description = "The desk backend in Kelp, beside the one in TypeScript until it takes its place";
-      mainProgram = "deskd";
-    };
-  };
+  flake.packages.deskd = package;
 
   # nix build .#check, .#test.<Module> and .#doc, as in every project of Kelp.
   flake.output.legacyPackages = project.legacyPackages.${system};
@@ -106,30 +159,19 @@ in
         touch "$out"
       '';
 
-      # The same calls and the same words of Claude Code's give the same
-      # answers and events, but for ids and times, and where backend/sides says
-      # that they are meant to differ.
-      deskd-sides = pkgs.runCommandLocal "deskd-sides-check" { nativeBuildInputs = [ nodejs ]; } ''
-        ${lib.concatMapStringsSep "\n" (
-          story:
-          "node ${sides}/compare.ts ${lib.escapeShellArg story} ${lived story [ oldDeskd ]} ${
-            lived story (
-              if story == "handing" then
-                [
-                  oldDeskd
-                  package
-                  oldDeskd
-                ]
-              else
-                [ package ]
-            )
-          }"
-        ) stories}
-        touch "$out"
-      '';
+      deskd-stories = pkgs.linkFarm "deskd-stories" (lib.genAttrs stories lived);
     };
 
   tasks = {
+    deskd-dev = {
+      description = "Run the deskd of the working tree (DESK_HOME defaults to .desk-dev)";
+      body = ''
+        set -euo pipefail
+        export DESK_HOME="''${DESK_HOME:-$(git rev-parse --show-toplevel)/.desk-dev}"
+        exec ${package}/bin/deskd
+      '';
+    };
+
     deskd-messages = {
       description = "Write deskd/Desk/ from the contract";
       body = ''
@@ -137,6 +179,32 @@ in
         rm -rf Desk
         cp -R ${messages}/. .
         chmod -R u+w Desk
+      '';
+    };
+
+    deskd-stories = {
+      description = "Live the stories of deskd/Stories once more, or only those named, and write what is told into them";
+      body = ''
+        set -euo pipefail
+        cd "$(git rev-parse --show-toplevel)/deskd/Stories"
+        if [ $# = 0 ]; then set -- ${lib.concatStringsSep " " stories}; fi
+        folder=$(mktemp -d /tmp/story.XXXXXX)
+        trap 'rm -rf "$folder"' EXIT
+        lives() {
+          mkdir "$folder/$1"
+          TMPDIR="$folder/$1" ${programs.stories}/bin/stories live "$1.story" . ${lib.concatStringsSep " " updates} > "$folder/$1.told" 2> "$folder/$1.log" || {
+            cat "$folder/$1.log" >&2
+            return 1
+          }
+          cp "$folder/$1.told" "$1.story"
+        }
+        all=()
+        for story in "$@"; do
+          lives "$story" &
+          all+=($!)
+        done
+        for each in "''${all[@]}"; do wait "$each"; done
+        git diff --stat .
       '';
     };
 
@@ -155,22 +223,6 @@ in
         "$trial" ask "$claude" "$folder" "Run exactly this with the Bash tool, nothing else: touch made.txt"
         "$trial" answer "$claude" "$folder"
         [ -z "$(ls "$folder/project")" ] || echo "WRONG  a denied tool has run"
-      '';
-    };
-
-    deskd-stories = {
-      description = "Live random stories with both backends and compare them: deskd-stories <first seed> <last seed>";
-      body = ''
-        set -eu
-        folder=$(mktemp -d /tmp/stories.XXXXXX)
-        export DRIVE_AGENT=${fakeAgent}/fake-agent
-        for seed in $(seq "$1" "$2"); do
-          story="random $seed"
-          for side in "old ${oldDeskd}" "new ${package}"; do
-            ${nodejs}/bin/node ${sides}/drive.ts "$story" "''${side#* }" > "$folder/$seed.''${side%% *}.json"
-          done
-          ${nodejs}/bin/node ${sides}/compare.ts "$story" "$folder/$seed.old.json" "$folder/$seed.new.json" || true
-        done
       '';
     };
 

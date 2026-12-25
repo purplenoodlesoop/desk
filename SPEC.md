@@ -13,8 +13,8 @@ and shells keep running when the window closes, and come back after a reboot.
 
 | Choice | Decision | Why |
 |---|---|---|
-| Backend language | TypeScript on Node (`deskd`) | The two libraries the backend is built around are npm: the Claude Agent SDK and node-pty. One process holds both, so there is no adapter process, no second contract and no pty binding of our own. |
-| Stored state | SQLite, through better-sqlite3 and drizzle-orm | One process on one host; each change is one transaction, so a crash never leaves half a layout. Claude's own transcripts hold the conversations. |
+| Backend language | [Kelp](https://github.com/purplenoodlesoop/kelp) (`deskd`) | Typed, with what each function may do in its signature, so that the rules are pure and tested without the world. One program without a runtime to install. The first backend was in TypeScript, around the Claude Agent SDK. |
+| Stored state | SQLite, through Kelp's `Lib.Sqlite` | One process on one host; each change is one transaction, so a crash never leaves half a layout. Claude's own transcripts hold the conversations. |
 | Terminal | flterm, on Ghostty's libghostty-vt | Ghostty's terminal engine as a Flutter widget, maintained, on material_ui. |
 | Libraries | The latest stable release of each, reachable by ordinary means | See *Libraries*. |
 | Name | `desk` | Short; nothing it collides with locally. |
@@ -128,7 +128,7 @@ Nerd Font Mono 14 for shells and code. No light mode in 0.1.0.
 
 - One Claude Code session per tab, in the project's folder.
 - **New**: a new session. **Attach**: pick an existing session of this folder from
-  the SDK's session list, including sessions started in a terminal. The tab then
+  Claude Code's sessions on disk, including sessions started in a terminal. The tab then
   continues that same session.
 - Streams assistant text as it is generated, rendered as Markdown.
 - Each tool call is one collapsed line: tool name and a short summary of its input.
@@ -153,7 +153,7 @@ Nerd Font Mono 14 for shells and code. No light mode in 0.1.0.
   with `/` is sent as typed, so skills and custom commands work. Completion for `/`
   comes from the session's own list of slash commands.
 - **Queue and steer.** While a turn runs, Enter queues the message for the next
-  turn (SDK priority `next`) and ⌥Enter steers it into the running turn (`now`).
+  turn (priority `next`) and ⌥Enter steers it into the running turn (`now`).
   Queued messages show above the input box in order; each can be edited, moved or
   removed until it is sent.
 - **Images and files.** Paste or drag images into the input box; they show as
@@ -173,8 +173,8 @@ Nerd Font Mono 14 for shells and code. No light mode in 0.1.0.
   the tab card, updated as Claude changes it. In plan mode, the plan Claude
   proposes shows as a card with **Approve** and **Keep planning** (the latter
   sends what the user types as feedback).
-- **Context meter.** The header shows how full the session's context is (the
-  SDK's context usage, after each turn). A compaction shows as one line in the
+- **Context meter.** The header shows how full the session's context is (what
+  Claude Code says of it after each turn). A compaction shows as one line in the
   transcript.
 - **Permission requests** appear inline in the tab: tool, input, and Allow / Deny.
   `AskUserQuestion` shows its question and options as buttons. Until answered, the
@@ -254,8 +254,8 @@ them.
 - The new-tab sheet lists the available agents under Claude and the shell. The
   tab is marked ◆ and named after the agent until the agent gives the session a
   title; the header shows the agent and its current model.
-- **Protocol.** Per tab, deskd starts the agent in the project folder through the
-  official ACP TypeScript SDK (`@agentclientprotocol/sdk`), sends `initialize`
+- **Protocol.** Per tab, deskd starts the agent in the project folder and
+  speaks the Agent Client Protocol with it over its standard input and output. It sends `initialize`
   without the file-system or terminal client capabilities (the agent uses its own
   tools), then `session/new`. The ACP session ID is stored with the tab; after a
   restart deskd sends `session/load` when the agent advertises `loadSession`, and
@@ -367,7 +367,7 @@ and never assumes one. The numbers come from Claude Code itself:
   latest per window.
 - At startup and every 10 minutes, deskd asks for the structured `/usage`
   data: through an open session, or with none open, through a short-lived
-  session that is checked by the gate and sends no message. The SDK marks that call experimental; if it fails
+  session that is checked by the gate and sends no message. That call is not a documented one; if it fails
   or changes shape, the bars keep updating from the turn events alone.
 
 Nothing is estimated by desk: before Claude Code has reported anything, the card
@@ -425,7 +425,7 @@ reason and a **Sign in** button. The button opens a shell tab running
 | Event | Layout | Claude sessions | Shells |
 |---|---|---|---|
 | Window closed or app quit | kept | keep running; reopened as they are | keep running; output redrawn |
-| deskd restarted (upgrade, crash) | kept | in Kelp they keep running, with their turns; in TypeScript the process stops and is resumed by ID on the next message, with its history from the transcript | keep running, with what they wrote meanwhile |
+| deskd restarted (upgrade, crash) | kept | keep running, with their turns | keep running, with what they wrote meanwhile |
 | Logout or reboot | kept | the process stops; resumed by ID on the next message | restarted in their folders |
 | Claude Code updated | kept | running sessions keep the binary they started with; new ones use the new binary | unaffected |
 
@@ -445,13 +445,14 @@ deskd started; it runs confined exactly as its deskd does.
 ```
 desk.app (Flutter, macOS)
    │  gRPC over a Unix socket
-deskd (TypeScript on Node, launchd user agent)   ── owns truth: projects, layout,
-   │                    │                           tabs, the subscription gate,
-   │ Agent SDK          │ node-pty                  shells and their output buffers
-   ▼                    ▼
-installed `claude`    login shells
-processes, one per
-open Claude tab
+deskd (Kelp, launchd user agent)   ── owns truth: projects, layout, tabs,
+   │                                  the subscription gate
+   │  gRPC over Unix sockets
+desk-shells            desk-shells sessions   ── hold what outlives a deskd
+   │ pseudo-terminals     │ stream-json over pipes
+   ▼                      ▼
+login shells           installed `claude` processes,
+                       at most one per open Claude tab
 ```
 
 - **desk.app** renders and collects input, nothing else. It holds no rules and no
@@ -460,13 +461,12 @@ open Claude tab
 - **deskd** is the server. It starts at login (launchd `RunAtLoad`, `KeepAlive`)
   and serves the app on `~/Library/Application Support/desk/deskd.sock` (mode
   0600).
-- **Claude sessions** run through Anthropic's Agent SDK
-  (`@anthropic-ai/claude-agent-sdk`) inside deskd, because it is the maintained
-  client for Claude Code's stream protocol: permission callbacks, interrupts,
-  account info and session history are all SDK calls. The module that talks to the
-  SDK only translates; the rules (the gate, attention, layout) are pure modules of
-  their own, tested without the SDK.
-- **Shells** are pseudo-terminals deskd opens with node-pty.
+- **Claude sessions** are processes of the installed Claude Code, with which deskd
+  speaks the stream-json that the Agent SDK speaks too: messages, permission
+  questions, interrupts and account facts as lines of JSON. `deskd/Claude/` only
+  translates; the rules (the gate, attention, layout) are pure modules of their
+  own. History is read from Claude Code's own files.
+- **Shells** are pseudo-terminals that desk-shells opens.
 
 ### Contract (`proto/desk.proto`)
 
@@ -493,16 +493,16 @@ The one source of truth for both languages. Services:
 
 ## Claude sessions
 
-Per Claude tab, one SDK `query()` with streaming input (`streamInput`), opened
-with:
+Per Claude tab, one process of Claude Code that reads and writes stream-json
+(`deskd/Claude/Launch.kelp`), as the Agent SDK would start it with these options:
 
 - `pathToClaudeCodeExecutable`: the absolute path of `claude` from the user's
-  login shell, resolved at session start. The SDK's bundled binaries are never
+  login shell, resolved at session start. No other `claude` is
   installed or used.
 - `cwd`: the project folder. `resume`: the session ID when attaching or
   resuming.
 - `settingSources`: user, project and local, which is the CLI default, stated
-  explicitly so a change in the SDK's default cannot turn it off.
+  explicitly so a change of the default cannot turn it off.
 - `settings`: `{ "forceLoginMethod": "claudeai" }`.
 - `includePartialMessages: true`, for streamed text.
 - `canUseTool`: raises a permission request in the tab and waits for its answer.
@@ -513,14 +513,14 @@ with:
 
 Other calls: `accountInfo()`, `interrupt()`, `setPermissionMode()`,
 `setModel()` and the effort setting, `supportedModels()`, `getContextUsage()`,
-`mcpServerStatus()`, `reconnectMcpServer()`, `toggleMcpServer()`,
-`getSessionMessages()` for history, `listSessions({ dir })` for attaching. Each
+`mcpServerStatus()`, `reconnectMcpServer()`, `toggleMcpServer()`, by the names
+of the Agent SDK. Each
 streamed user message carries its priority (`now` or `next`).
 
 ## The subscription gate
 
 deskd owns the gate as a pure module that decides from what Claude Code reports;
-the SDK module only reports. Every check fails closed: an unknown or missing value
+the module that talks to it only reports. Every check fails closed: an unknown or missing value
 refuses.
 
 1. **Environment.** deskd reads the user's login-shell environment once at
@@ -570,14 +570,14 @@ that changes, the README must say so; desk cannot detect it.
 ## State
 
 - `~/Library/Application Support/desk/desk.sqlite`, opened by deskd alone,
-  through better-sqlite3 and drizzle-orm, with drizzle-kit's migrations for the
-  schema. Tables: projects (folder, name,
+  with the tables that the first backend's migrations left (`deskd/State/Rows.kelp`).
+  Tables: projects (folder, name,
   order), the window's split tree of project cards, tabs (project, order, name,
   kind and binding: Claude session ID, model, effort and permission mode; agent
   id, ACP session ID, model, effort and permission mode; or shell command), each project's splits of tabs with their ratios, each Claude tab's
   draft and its queued messages. Each change the app asks for is
   one transaction.
-- Conversations live only in Claude Code's own transcripts, read through the SDK.
+- Conversations live only in Claude Code's own transcripts, read from its files.
 - Shell output buffers are memory only.
 - Logs: deskd writes plain lines to `~/Library/Logs/deskd.log` (launchd routes its output there); never a secret.
 
@@ -585,9 +585,9 @@ that changes, the README must say so; desk cannot detect it.
 
 ```
 proto/              desk.proto
-backend/            deskd (TypeScript on Node): strict tsconfig, oxlint, small modules
-backend/sides/      stories that both backends live, to be compared
-deskd/              deskd in Kelp, which takes its place; PARITY.md says what stands where
+deskd/              deskd (Kelp), with its tests beside the modules
+deskd/Stories/      what is asked of a whole deskd, and what it answers and tells
+deskd/recorded/     what the first backend and the Agent SDK did in the same case
 app/                desk.app (Flutter, macOS only): the flutter skill's conventions
 nix/                one file per concern; the macos-app task builds desk.app
 nix/home.nix        home-manager module: deskd, the launchd agent
@@ -600,7 +600,6 @@ SPEC.md
 
 - One flake, one `nix flake check`, run by the existing CI.
 - deskd is built by Nix and installed by the home-manager module in nixos-config.
-  Its dependency set leaves out the SDK's optional platform binaries.
 - flterm's libghostty-vt is compiled by Nix from the Ghostty revision the
   libghostty package pins (`GHOSTTY_SRC`, zig from nixpkgs), never downloaded at
   build time.
@@ -609,16 +608,12 @@ SPEC.md
 
 ### Libraries
 
-The latest stable release of each, as reachable by ordinary means (npm, pub.dev,
+The latest stable release of each, as reachable by ordinary means (pub.dev,
 nixpkgs), checked on 2026-12-14. At build start each is moved to whatever is
 latest then; a package is never held back to avoid a migration.
 
-- **deskd:** Node 26 (nixpkgs `nodejs_26`, 26.10), TypeScript 7.0,
-  `@anthropic-ai/claude-agent-sdk` 0.3.346, `node-pty` 1.1,
-  `@connectrpc/connect` and `@connectrpc/connect-node` 2.4 serving the gRPC
-  protocol over HTTP/2 on the Unix socket, `@bufbuild/protobuf` 2.17 with
-  `@bufbuild/protoc-gen-es` as a local plugin, `better-sqlite3` 13.2,
-  `drizzle-orm` 0.45 and `drizzle-kit` 0.31, `fast-check` 4.11 for properties.
+- **deskd:** Kelp at the revision of the flake, whose libraries bring gRPC, SQLite,
+  HTTP and programs over Go's (`deskd/go.mod`).
 - **desk.app:** Flutter 3.47, `material_ui` 1.13 (never
   `package:flutter/material.dart`), `auto_route` 11.2 for the screens (the
   window, Sign in, later Settings), `caffeine` 5, `freezed` 4,
@@ -648,8 +643,12 @@ One test per behaviour that would cost something if it broke:
   project.
 - **State (property):** any workspace saved and loaded again is unchanged, on a
   fresh database and after the migrations run.
-- **Session options:** against a fake SDK, every session is opened with the
-  options above. `pathToClaudeCodeExecutable` and `settingSources` are always set.
+- **Session options:** every session is started with the arguments and variables that
+  the Agent SDK 0.3.346 gave for the options above.
+- **Stories:** a whole deskd, with stand-ins for Claude Code and for agents, is
+  asked what a story of `deskd/Stories` says, over restarts and updates too, and has
+  to answer and tell what is written there. `nix run .#deskd-stories -- <name>`
+  writes it anew when it is right that it changed.
 
 The acceptance checks below are run by hand on the Mac, since they need a signed-in
 subscription.
@@ -728,24 +727,13 @@ restart they allowed (a switch, a stop) does, and nothing of it
 is left for them to take up by hand. A session asked for while deskd is still
 reading the sign-in and the agents waits for them; it is never refused for that.
 
-There are two backends: the one in TypeScript (`backend/`) and the one in Kelp
-(`deskd/`), which takes its place. `services.desk.backend` chooses, `"typescript"`
-until it is set to `"kelp"`. They keep the same files and answer alike, and a check
-lives the same stories with both (`backend/sides`, which also names every place where
-they are meant to differ).
+The first backend was in TypeScript. A machine that still runs it is updated like any
+other: that deskd hands over when no work would be cut short, its idle sessions end and are
+resumed by ID, and this one opens the database, the pictures and the settings where they are and
+finds the shells, which run on in the desk-shells that holds them. The way back is open for one
+version: before a deskd that holds no sessions takes over, this one ends those that are held.
 
-- **From TypeScript to Kelp.** Installing it moves the link as any update does: the
-  running deskd sees that the link leads to another package and hands over at the first
-  moment no work would be cut short; launchd or systemd starts the new one. It opens the
-  database, the pictures and the settings where they are, and finds the shells, which run on.
-- **A Claude session that runs in that moment.** There is none that works: deskd waits
-  for its turn, its question and its background commands. The idle ones end with the old
-  deskd, as with every update of it, and are resumed by ID with their next message.
-- **Back to TypeScript.** The option set back, and the same happens the other way round:
-  the database opens as it is. The one in TypeScript cannot take up a session that is held, so
-  the one in Kelp ends those, which are idle, as it hands over; their conversations stay.
-
-A session of Claude Code's belongs to a process of its own since Kelp, `desk-shells
+A session of Claude Code's belongs to a process of its own, `desk-shells
 sessions` on `sessions.sock`, as the shells do to theirs. deskd starts it when it needs
 it; on NixOS it is the unit `<deskd's unit>-sessions`, confined exactly as its deskd, and
 deskd starts none itself but waits ten seconds for it.
@@ -773,7 +761,7 @@ deskd starts none itself but waits ten seconds for it.
 
 A session of the owner's that has had nothing to do for **an hour** gives up its process (about
 130 MB). Nothing in the app says so, since nothing is lost: the conversation stays, and the next message,
-or looking at the tab, starts it again as it was. In the one in TypeScript the owner's sessions never rest.
+or looking at the tab, starts it again as it was.
 
 It keeps its process as long as anything but the owner may call it:
 

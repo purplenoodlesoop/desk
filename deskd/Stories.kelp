@@ -1,0 +1,35 @@
+/// The stories: what is asked of deskd, one call after another, and what it answers and tells, with a
+/// stand-in for Claude Code. `nix run .#deskd-stories -- day` lives one and shows what is otherwise
+/// than it was written.
+///
+/// It is also the stand-ins, which deskd starts.
+
+import Std.Array
+import Std.File (FileError)
+import Std.Process
+import Lib.Unix
+import Stories.Agent
+import Stories.Claude
+import Stories.Live
+
+main[Go, Async]() {
+  arguments = Process.arguments()
+  rest = arguments.slice(2, arguments.length())
+  match (arguments.get(0), arguments.get(1)) {
+    (Some("claude"), Some(turns)) -> Claude.stand(turns, rest),
+    (Some("agent"), Some(turns)) -> Agent.stand(turns, rest),
+    (Some("live"), Some(story)) if rest.length() > 1 -> _live(story, rest),
+    else -> Process.printError("usage: stories live <story> <folder of the turns> <package>...")
+  }
+}
+
+_live[Go, Async](String story, Array<String> rest) {
+  turns = rest.get(0).getOr("")
+  Result<FileError, String> told = try(() ->
+    Live.lived(Unix.ownPath(), turns, rest.slice(1, rest.length()), File.read(story))
+  )
+  match told {
+    Ok(text) -> Process.print(text.trim()),
+    Err(why) -> unreachable(why.errorMessage())
+  }
+}
