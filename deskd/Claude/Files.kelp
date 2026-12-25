@@ -1,8 +1,9 @@
 /// `Border.Conversations` over the files of Claude Code: one for each conversation, in a folder for each
 /// project.
 
-import Border.Claude (ConversationId)
+import Border.Claude (ConversationId, TaskId)
 import Border.Conversations (Conversations, Kept, Listed, Unreadable)
+import Border.Message (ToolUseId)
 import Claude.Latest
 import Claude.Listing (Ends)
 import Claude.Rows
@@ -40,6 +41,10 @@ a run[Go, Async, Commands, Clock, Random, r](
     ),
     Conversations.messages(folder, id, until) -> try(() -> match _place(projects, folder, id) {
       Some(path) -> _upTo(Spoken.messages(_troubled(() -> _latest(path))), until),
+      None -> []
+    }),
+    Conversations.below(folder, id, agents) -> try(() -> match _place(projects, folder, id) {
+      Some(path) -> agents.flatMap(((agent, use)) -> _below(path, agent, use)),
       None -> []
     })
   }
@@ -172,6 +177,21 @@ a _troubled[Fail<Unreadable>, r](a fn[Fail<FileError>, r]() action) {
 Array<Json> _latest[Go, Async, Fail<FileError>](String path) {
   size = File.info(path).fold(0, (_, found) -> found.size)
   Latest.rows(size, Latest.usual, (start, length) -> File.readPart(path, start, length))
+}
+
+// The file of a subagent is in a folder beside that of the conversation.
+Array<Kept> _below[Go, Fail<Unreadable>](String path, TaskId agent, ToolUseId use) {
+  TaskId(name) = agent
+  file = "${path.stripSuffix(".jsonl").getOr(path)}/subagents/agent-${name}.jsonl"
+  if _troubled(() -> File.info(file)) == None {
+    []
+  } else {
+    Spoken.below(Rows.wanted(_read(file)), use)
+  }
+}
+
+Bytes _read[Go, Fail<Unreadable>](String path) {
+  _troubled(() -> File.readBytes(path))
 }
 
 // The list

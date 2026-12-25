@@ -26,6 +26,8 @@ type World(
   Option<Stop> stop,
   /// The conversations on disk.
   Map<ConversationId, Array<Kept>> saved,
+  /// What subagents have said, on disk too.
+  Array<Kept> below,
   Array<Opening> openings,
   /// All that sessions were told, the text of messages among it.
   Array<Told> told,
@@ -79,6 +81,7 @@ World world(Setup setup, Session session, Queue queue, Bool isHeld) {
     opened = Ok(Opened(account = Some(subscription), models = [], found = None)),
     stop = None,
     saved = Empty.empty(),
+    below = [],
     openings = [],
     told = [],
     given = [],
@@ -165,6 +168,13 @@ a _around[r](World world, a fn[Around, Clock, Random, r]() action) {
 a _answering[State<World>, r](a fn[Claude, Conversations, r]() action) {
   match action() {
     Conversations.list(_) -> Ok([]),
+    Conversations.below(_, _, agents) -> {
+      uses = agents.map(((_, use)) -> Some(use))
+      Ok(State.get().below.filter((kept) -> match kept.message {
+        FromClaude(reply) -> uses.contains(reply.parent),
+        FromUser(prompt) -> uses.contains(prompt.parent)
+      }))
+    },
     Conversations.find(_, id) ->
       Ok(Some(Listed(id, title = "about ${_nameOf(id)}", changedAt = State.get().now))),
     Conversations.messages(_, id, until) -> {
@@ -234,9 +244,14 @@ World hears(World world, Array<Said> said) {
 }
 
 Said began(Option<String> apiKeySource, String model) {
-  Began(
-    Beginning(apiKeySource, model, mode = "default", effort = None, commands = [], servers = [])
-  )
+  Began(Beginning(
+    apiKeySource,
+    model,
+    mode = "default",
+    effort = None,
+    commands = ["compact"],
+    servers = []
+  ))
 }
 
 Said ended(TurnResult result) {

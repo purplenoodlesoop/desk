@@ -4,8 +4,9 @@
 import Border.Claude (TaskId)
 import Border.Message (Block, Prompt, Reply, ToolUseId)
 import Conversation.Fields
+import Tabs.Standing (Standing)
 import Std.Array
-import Std.Json (Json)
+import Std.Json (Json, JsonError)
 import Std.Set (Set)
 
 /// None is not known, which counts as much as if there were some.
@@ -22,7 +23,13 @@ type Ties(
 
 /// As they were when the conversation had this message at its end. When it has another one, somebody else
 /// has gone on with it, and may have set timers there.
-type Remembered(String conversation, Option<String> last, Ties ties)
+type Remembered(
+  String conversation,
+  Option<String> last,
+  Ties ties,
+  /// None when nothing stood, and from a deskd that did not keep it.
+  Option<Standing> standing
+)
 
 /// Of a session that is new.
 Ties none = Ties(timers = Some(0), tasks = [], hasGoal = False, hasPeers = Some(False))
@@ -82,4 +89,16 @@ Ties said(Ties ties, Reply reply, Set<String> own) {
   })
   after = if usesTool { begun(ties) } else { ties }
   if isToOthers { Ties(...after, hasPeers = Some(True)) } else { after }
+}
+
+whatAnOlderDeskdKeptIsRead[Test]() {
+  kept = """
+    {"conversation":"s","last":"m","ties":{"timers":1,"tasks":[],"hasGoal":false,"hasPeers":false}}
+    """
+  Result<JsonError, Remembered> read = try(() -> Json.decode(kept))
+  ties = Ties(...none, timers = Some(1))
+  Test.assertEqual(
+    Ok(Remembered(conversation = "s", last = Some("m"), ties, standing = None)),
+    read
+  )
 }

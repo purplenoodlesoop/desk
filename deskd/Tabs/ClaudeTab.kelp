@@ -34,6 +34,7 @@ import Std.Time (Clock, Duration, Instant)
 import Tabs.Asked (CallId, Decision, News, Paging, Request)
 import Tabs.Questions
 import Tabs.Snapshot (Snapshot)
+import Tabs.Standing (Standing)
 import Tabs.Ties (Remembered, Ties)
 
 /// What it wants done.
@@ -113,6 +114,9 @@ type _Phase =
   | _Open(Bool isResumed)
   | _Failed(String why)
 
+// Up to where nothing is needed again once the file has it, and how it stood there.
+type _Place(Mark mark, Instant at, Option<Standing> standing)
+
 type _History = _Unread | _Reading | _IsRead
 
 // Who waits for the conversation.
@@ -141,6 +145,8 @@ opaque type ClaudeTab(
   Array<Heard> early,
   /// The conversation of the file, as long as a session that was held may tell the end of it again.
   Option<Array<Kept>> saved,
+  /// What its subagents had said when the last deskd let go of that.
+  Array<Kept> below,
   /// A session that was held is there, and tells again what it said before deskd started. The tab
   /// waits for all of it.
   Option<Opened> found,
@@ -192,7 +198,13 @@ opaque type ClaudeTab(
   /// The last message of the conversation.
   Option<String> last,
   /// All that runs behind, Claude Code's own too.
-  Array<TaskId> behind
+  Array<TaskId> behind,
+  /// The next place that is let go.
+  Option<_Place> place,
+  /// How it stood at the last one that was.
+  Option<Standing> standing,
+  /// Up to where nothing is needed again, as soon as that is remembered.
+  Option<Mark> over
 )
 
 /// As the database has it. `isRunning` when its session was held while deskd was away.
@@ -205,6 +217,7 @@ ClaudeTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Boo
     waiting = [],
     early = [],
     saved = if isRunning { Some([]) } else { None },
+    below = [],
     found = None,
     isFound = False,
     isWorking = False,
@@ -240,8 +253,19 @@ ClaudeTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Boo
     ties = Ties.unknown,
     remembered = setup.ties,
     last = None,
-    behind = []
+    behind = [],
+    place = None,
+    standing = if isRunning { _stoodIn(setup.ties, session.id) } else { None },
+    over = None
   )
+}
+
+// How it stood in this conversation where the last deskd has let go of what was said.
+Option<Standing> _stoodIn(Option<Remembered> ties, Option<String> conversation) {
+  match ties {
+    Some(one) if Some(one.conversation) == conversation -> one.standing,
+    else -> None
+  }
 }
 
 Option<a> _or(Option<a> one, Option<a> other) {
@@ -271,6 +295,7 @@ type Working = [State<ClaudeTab>, State<Array<Wish>>, Around, Clock, Random]
 _handle[Working](Input input) {
   _follow(input)
   _remember()
+  _forget()
 }
 
 // While a turn runs its last message says nothing yet.
@@ -278,12 +303,22 @@ _remember[Working]() {
   tab = _tab()
   tab.session.id.forEach((conversation) -> {
     last = if tab.isWorking { tab.remembered.flatMap((one) -> one.last) } else { tab.last }
-    now = Remembered(conversation, last, ties = tab.ties)
+    now = Remembered(conversation, last, ties = tab.ties, standing = tab.standing)
     if tab.history == _IsRead && Some(now) != tab.remembered {
       State.update((one) -> ClaudeTab(...one, remembered = Some(now)))
       _news(TiesAre(now))
     }
   })
+}
+
+// What the session has said may go when the next deskd finds how it stood there.
+_forget[Working]() {
+  tab = _tab()
+  isRemembered = tab.standing == None || tab.remembered.any((one) -> one.standing == tab.standing)
+  if isRemembered && _isOpen() {
+    tab.over.forEach((mark) -> _do(Forget(mark)))
+    State.update((one) -> ClaudeTab(...one, over = None))
+  }
 }
 
 _tie[State<ClaudeTab>](Ties fn(Ties) change) {
@@ -656,9 +691,13 @@ _isThere[Working](Opened opened) {
     models = opened.models,
     early = [],
     saved = None,
+    below = [],
     isFound = opened.found != None,
     heard = Mark(0),
-    isLoggedIn = False
+    isLoggedIn = False,
+    place = None,
+    standing = None,
+    over = None
   ))
   if opened.found == None {
     // What ran behind another process has ended with it.
@@ -689,10 +728,11 @@ _takeUp[Working](Opened opened) {
     // It has gone on by itself.
     waiting = tab.waiting.filter((entry) -> !_isGoingOn(entry)),
     transcript = before.saved.fold(tab.transcript, (_, saved) ->
-      _upTo(saved, again, before.session.isRunning, now)
+      _upTo(saved, before.below, again, before.session.isRunning, now)
     )
   ))
   if before.session.isRunning { _setWorking(True) }
+  before.standing.forEach(_standsAgain)
   again.forEach(_hears)
   open = _stillOpen(again)
   _tab().questions
@@ -714,9 +754,32 @@ _takeUp[Working](Opened opened) {
   }
 }
 
+// As it did when the last deskd let go of what was said.
+_standsAgain[State<ClaudeTab>](Standing standing) {
+  State.update((tab) -> ClaudeTab(
+    ...tab,
+    background = standing.background,
+    behind = standing.behind,
+    runs = standing.runs,
+    liveness = if tab.isWorking { _or(standing.liveness, tab.liveness) } else { None },
+    hasBegun = tab.isWorking && standing.liveness != None,
+    running = standing.model,
+    seenEffort = standing.effort,
+    mode = standing.mode,
+    commands = standing.commands,
+    standing = Some(standing)
+  ))
+}
+
 // The conversation of the file, without what is heard again. The last turn has its end in what is
 // heard, if it has one at all.
-Transcript _upTo(Array<Kept> saved, Array<Heard> again, Bool isRunning, Instant now) {
+Transcript _upTo(
+  Array<Kept> saved,
+  Array<Kept> below,
+  Array<Heard> again,
+  Bool isRunning,
+  Instant now
+) {
   uuids = Set.fromArray(again.filterMap((heard) -> match heard.said {
     Replied(reply) -> Some(reply.uuid),
     Prompted(prompt) -> prompt.uuid,
@@ -737,7 +800,8 @@ Transcript _upTo(Array<Kept> saved, Array<Heard> again, Bool isRunning, Instant 
     Prompted(prompt) if Transcript.opensTurn(prompt) -> Some(False),
     else -> None
   })
-  Transcript.withHistory(Empty.empty(), saved.slice(0, end), goesOn.get(0).getOr(isRunning), now)
+  messages = saved.slice(0, end) ++ below.filter((kept) -> !uuids.contains(kept.uuid))
+  Transcript.withHistory(Empty.empty(), messages, goesOn.get(0).getOr(isRunning), now)
 }
 
 // The questions that wait for an answer still. When the session does not come to tell, those that were
@@ -882,21 +946,39 @@ _rest[Working]() {
 _readHistory[Working]() {
   State.update((tab) -> ClaudeTab(...tab, history = _Reading))
   match _tab().session.id {
-    None -> _historyIs(Ok([])),
-    Some(id) -> _later(_messages(_tab(), ConversationId(id)), (messages) -> match messages {
+    None -> _historyIs(Ok([]), []),
+    Some(id) -> _later(_history(_tab(), ConversationId(id)), ((messages, below)) -> match messages {
       // The end that it had is not there any more, so all of the conversation counts again.
       Err(NoMessage(uuid)) -> {
         _note("${id} has no message ${uuid} any more, and is shown whole")
         _store(Layout.Session(..._tab().session, until = None))
         _readHistory()
       },
-      else -> _historyIs(messages)
+      else -> _historyIs(messages, below)
     })
   }
 }
 
 Result<Unreadable, Array<Kept>> fn[Conversations]() _messages(ClaudeTab tab, ConversationId id) {
   () -> Conversations.messages(tab.setup.folder, id, tab.session.until)
+}
+
+// What the subagents have said whose lines were let go.
+Array<Kept> fn[Conversations]() _below(ClaudeTab tab, ConversationId id) {
+  agents = tab.standing.fold([], (_, standing) -> standing.agents())
+  () -> if agents == [] {
+    []
+  } else {
+    Conversations.below(tab.setup.folder, id, agents).toOption().getOr([])
+  }
+}
+
+(Result<Unreadable, Array<Kept>>, Array<Kept>) fn[Conversations]() _history(
+  ClaudeTab tab,
+  ConversationId id
+) {
+  (messages, below) = (_messages(tab, id), _below(tab, id))
+  () -> (messages(), below())
 }
 
 _findName[Working](ConversationId id) {
@@ -910,7 +992,7 @@ _findName[Working](ConversationId id) {
   )
 }
 
-_historyIs[Working](Result<Unreadable, Array<Kept>> messages) {
+_historyIs[Working](Result<Unreadable, Array<Kept>> messages, Array<Kept> below) {
   tab = _tab()
   if tab.history == _Reading {
     now = Clock.now()
@@ -919,7 +1001,8 @@ _historyIs[Working](Result<Unreadable, Array<Kept>> messages) {
       Ok(kept) -> State.update((one) -> ClaudeTab(
         ...one,
         transcript = one.transcript.withHistory(kept, isGoingOn, now),
-        saved = one.saved.map((_) -> kept)
+        saved = one.saved.map((_) -> kept),
+        below
       )),
       Err(error) -> _note(
         "transcript of ${tab.session.id.getOr("")} unreadable: ${Conversations.errorMessage(error)}"
@@ -1333,7 +1416,11 @@ _wentBack[Working](CallId call, String id, Option<String> until) {
         context = None,
         written = Empty.empty(),
         transcript = Empty.empty(),
-        history = _Unread
+        history = _Unread,
+        // It stood in what does not count any more.
+        place = None,
+        standing = None,
+        over = None
       ))
       _read(_WentBack(call))
     }
@@ -1423,19 +1510,69 @@ _hears[Working](Heard heard) {
     else -> heard.conversation.forEach(_bind)
   }
   _hear(heard.said)
-  // A question that waits, and what runs in the background, are heard again by the next deskd. A turn
-  // that has ended is in the file, also when the next one has begun with its end. A message that waits
-  // in Claude Code itself may not be there yet.
-  tab = _tab()
-  isOver = match heard.said {
-    TurnEnded(end) -> end.queued == 0,
-    else -> !tab.isWorking
-  }
-  if isOver && tab.questions.isEmpty() && tab.background.isEmpty() && _isOpen() {
-    _do(Forget(heard.mark))
-  }
+  _letGo(heard)
   // What comes now is not of what was heard, and has names of its own.
   State.update((one) -> ClaudeTab(...one, heard = Mark(0)))
+}
+
+// What the file has need not be heard again by the next deskd. A turn that has ended is there, also when
+// the next one has begun with its end. In a long turn, or while something runs behind, it is what was
+// said before a message of some seconds ago. A question that waits is heard again, so that nothing from
+// there on is let go; a message that waits in Claude Code itself may not be in the file either.
+_letGo[Working](Heard heard) {
+  now = Clock.now()
+  tab = _tab()
+  here = _Place(mark = heard.mark, at = now, standing = tab._standing())
+  isOver = match heard.said {
+    TurnEnded(end) -> end.queued == 0,
+    else -> !tab.isWorking && here.standing == None
+  }
+  if isOver && tab.questions.isEmpty() {
+    _isOver(here)
+  } else {
+    tab.place.forEach((place) -> if place.at.add(Time.seconds(20)) <= now { _isOver(place) })
+    if _tab().place == None && tab.questions.isEmpty() && tab._isBetween(heard.said) {
+      State.update((one) -> ClaudeTab(...one, place = Some(here)))
+    }
+  }
+}
+
+_isOver[State<ClaudeTab>](_Place place) {
+  State.update((tab) ->
+    ClaudeTab(...tab, place = None, standing = place.standing, over = Some(place.mark))
+  )
+}
+
+// Whether Claude itself has nothing half said: it was given something to read, or does nothing.
+Bool _isBetween(ClaudeTab tab, Said said) {
+  match said {
+    Prompted(prompt) -> prompt.parent == None,
+    else -> !tab.isWorking
+  }
+}
+
+Option<Standing> _standing(ClaudeTab tab) {
+  since = tab.liveness.map((live) -> live.turnStartedAt)
+  // Those of the turn are still looked at.
+  runs = tab.runs.filter((run) -> match (run.endedAt, since) {
+    (None, _) -> True,
+    (Some(end), Some(start)) -> end >= start,
+    else -> False
+  })
+  if !tab.isWorking && tab.behind.isEmpty() && tab.background.isEmpty() && runs.isEmpty() {
+    None
+  } else {
+    Some(Standing(
+      background = tab.background,
+      behind = tab.behind,
+      runs,
+      liveness = tab.liveness,
+      model = tab.running,
+      effort = tab.seenEffort,
+      mode = tab.mode,
+      commands = tab.commands
+    ))
+  }
 }
 
 _bind[Working](ConversationId conversation) {

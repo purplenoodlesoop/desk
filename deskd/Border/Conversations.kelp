@@ -1,8 +1,8 @@
 /// The conversations that Claude Code keeps on disk, one file each. `Claude.Files.run` reads the real
 /// ones.
 
-import Border.Claude (ConversationId)
-import Border.Message (Message)
+import Border.Claude (ConversationId, TaskId)
+import Border.Message (Message, ToolUseId)
 import Std.Time (Instant)
 
 /// A conversation in a list.
@@ -34,5 +34,12 @@ effect Conversations {
   Result<Unreadable, Option<Listed>> find(String folder, ConversationId id),
   /// The branch that the conversation is on now, since its last compaction, up to and with the message
   /// `until` if there is one. Empty when there is no such conversation.
-  Result<Unreadable, Array<Kept>> messages(String folder, ConversationId id, Option<String> until)
+  Result<Unreadable, Array<Kept>> messages(String folder, ConversationId id, Option<String> until),
+  /// What these subagents of the conversation have said and were given back, each by the use of the tool
+  /// that started it. One that has no file has said nothing.
+  Result<Unreadable, Array<Kept>> below(
+    String folder,
+    ConversationId id,
+    Array<(TaskId, ToolUseId)> agents
+  )
 }

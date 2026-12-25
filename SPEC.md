@@ -739,9 +739,15 @@ deskd starts none itself but waits ten seconds for it.
   one that was answered while its tool still runs may be asked again. A turn is told to carry on only when its session ended too, by a logout or a
   fault. While deskd stops it tells nobody that a turn has ended, since none has.
 - **What a session says again counts once.** The next deskd is told again all that the session
-  said since the last turn that is over. That takes the place of the same part of the conversation
+  said since deskd let go of it. That takes the place of the same part of the conversation
   in Claude Code's file, however much of it the file has, and of what follows from it only what
   still counts is told: the last cost, the last of each limit, one end of a turn.
+- **What the file has is let go**, so that the process that holds a session stays small: at the end of
+  each turn, and in a long one up to a message that is 20 seconds old. What no file has deskd keeps in
+  `ties.json` before: what runs behind, the agents of the turn, since when it runs and what it told at
+  its beginning. What those agents have said the next deskd reads from their own files. While
+  a question waits nothing from there on is let go. The pieces of a reply that is being written may go
+  too, once 32 MiB wait.
 - **Another agent is not asked where it is**, since its protocol has no such question. So deskd remembers
   in its database what it cannot hear again: the session, the models, the number of the prompt that runs
   and the lines whose questions have an answer. The next deskd reads that, and hears again all lines since
