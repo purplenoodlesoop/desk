@@ -9,9 +9,10 @@ import Std.Set
 Array<Model> offered(Array<Model> listed, Array<String> typed, String usual) {
   isListed = (String id) -> listed.any((model) -> model.value == id)
   more = Set.fromArray(([usual] ++ typed).filter((id) -> !isListed(id))).toArray()
-  listed ++ more.map((id) ->
-    Model(value = id, name = id, description = "", efforts = [Low, Medium, High, XHigh, Max])
-  )
+  listed ++
+    more.map((id) ->
+      Model(value = id, name = id, description = "", efforts = [Low, Medium, High, XHigh, Max])
+    )
 }
 
 /// With another one that was typed in, the last one first, and 20 at most.

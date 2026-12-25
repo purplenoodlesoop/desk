@@ -17,10 +17,7 @@ aToolIsToldInOneLineByWhatSaysMost[Test]() {
   Test.assertEqual("/a", line("{\"pattern\": \"x\", \"file_path\": \"/a\"}"))
   Test.assertEqual("other", line("{\"count\": 5, \"any\": \"other\"}"))
   Test.assertEqual("", line("{\"count\": 5}"))
-  Test.assertEqual(
-    "${"a".repeat(160)}…",
-    line("{\"command\": \"${"a".repeat(200)}\"}")
-  )
+  Test.assertEqual("${"a".repeat(160)}…", line("{\"command\": \"${"a".repeat(200)}\"}"))
 }
 
 aLongResultIsCut[Test]() {

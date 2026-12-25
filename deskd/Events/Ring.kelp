@@ -67,7 +67,8 @@ Ring _evicted(Ring ring) {
   oldest = ring.events.first().map(((first, _)) -> first).getOr(ring.last + 1)
   isLost = number > ring.last || number + 1 < oldest
   if isLost {
-    resync = Event(sequence = Counts.large(ring.last), kind = Some(KindResync(resync = Wire.Resync)))
+    resync =
+      Event(sequence = Counts.large(ring.last), kind = Some(KindResync(resync = Wire.Resync)))
     ([resync], ring.last)
   } else {
     (ring.events.slice(number + 1, ring.last + 1).values(), ring.last)

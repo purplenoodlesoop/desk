@@ -16,18 +16,15 @@ type Island(Endpoint endpoint, Set<Ip> peers)
 Option<Island> island(Option<String> listen, Option<String> peers) {
   endpoint = listen.flatMap(Ip.parseEndpoint)
   known = peers.getOr("").split(",").map(String.trim).filterMap(Ip.parse)
-  endpoint.flatMap((one) -> if known.isEmpty() { None } else {
-    Some(Island(endpoint = one, peers = Set.fromArray(known)))
-  })
+  endpoint.flatMap((one) ->
+    if known.isEmpty() { None } else { Some(Island(endpoint = one, peers = Set.fromArray(known))) }
+  )
 }
 
 /// The model and the effort of tabs without a choice. An empty text leaves it to Claude Code.
 Defaults defaults(Option<String> model, Option<String> effort) {
   chosen = (String text) -> if text == "" { None } else { Some(text) }
-  Defaults(
-    model = chosen(model.getOr("claude-opus-5-6")),
-    effort = chosen(effort.getOr("high"))
-  )
+  Defaults(model = chosen(model.getOr("claude-opus-5-6")), effort = chosen(effort.getOr("high")))
 }
 
 /// What sessions get on top of the login shell's: `plain` is DESK_SESSION_ENV, and `secrets`

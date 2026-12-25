@@ -21,10 +21,14 @@ Option<Environment> parse(String output) {
 }
 
 Environment _variables(String printed) {
-  Map.fromArray(printed.split("\0").filterMap((entry) -> {
-    pair = entry.splitOnce("=")
-    if pair.any(((name, _)) -> name != "") { pair } else { None }
-  }))
+  Map.fromArray(
+    printed
+      .split("\0")
+      .filterMap((entry) -> {
+        pair = entry.splitOnce("=")
+        if pair.any(((name, _)) -> name != "") { pair } else { None }
+      })
+  )
 }
 
 /// The shell of whoever runs deskd.
@@ -40,10 +44,15 @@ String shell[Go](Option<Environment> environment) {
 Option<String> _ofAccount[Go]() {
   UserId(id) = Unix.effectiveUser()
   Result<FileError, String> accounts = try(() -> File.read("/etc/passwd"))
-  accounts.toOption().getOr("").lines().filterMap((line) -> match line.split(":") {
-    [_, _, number, _, _, _, program] if number == "${id}" && program != "" -> Some(program),
-    else -> None
-  }).get(0)
+  accounts
+    .toOption()
+    .getOr("")
+    .lines()
+    .filterMap((line) -> match line.split(":") {
+      [_, _, number, _, _, _, program] if number == "${id}" && program != "" -> Some(program),
+      else -> None
+    })
+    .get(0)
 }
 
 /// None when the shell does not tell them.

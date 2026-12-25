@@ -444,13 +444,9 @@ _setWorking[_Working](Bool isWorking) {
   tab = _tab()
   if tab.isWorking != isWorking {
     liveness = if isWorking { Some(Liveness.begun(Clock.now())) } else { None }
-    State.update((one) -> ClaudeTab(
-      ...one,
-      isWorking,
-      hasBegun = False,
-      isInDoubt = False,
-      liveness
-    ))
+    State.update((one) ->
+      ClaudeTab(...one, isWorking, hasBegun = False, isInDoubt = False, liveness)
+    )
     _store(Layout.Session(...tab.session, isRunning = isWorking))
   }
 }
@@ -1085,7 +1081,7 @@ _outcome[_Working](Int number, Outcome outcome) {
     ServerIsChanged(call, result) ->
       if _succeeded(Some(call), "", result) { _do(AskServers(call = Some(call))) },
     RunIsEnding(call, result) -> if _succeeded(Some(call), "", result) { _done(call) },
-    ServersAreDue -> if isNow { _do(AskServers(call = None)) },
+    ServersAreDue -> if isNow { _do(AskServers(call = None)) }
   }
 }
 

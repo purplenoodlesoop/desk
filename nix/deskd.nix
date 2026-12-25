@@ -17,7 +17,11 @@ let
 
   project = kelp.lib.project {
     src = ../deskd;
-    main = "Main";
+    main = {
+      deskd = "Main";
+      desk-shells = "DeskShells";
+      claude-trial = "ClaudeTrial";
+    };
     systems = [ system ];
     # What the backend in TypeScript does in the same case.
     testFiles = {
@@ -25,6 +29,8 @@ let
       old-desk-shells = "${oldDeskd}/bin/desk-shells";
     };
   };
+
+  programs = project.packages.${system};
 
   # Desk/V1, as protoc-gen-kelp writes them from the contract.
   messages =
@@ -68,6 +74,24 @@ in
         rm -rf Desk
         cp -R ${messages}/. .
         chmod -R u+w Desk
+      '';
+    };
+
+    claude-trial = {
+      description = "Try the exchange with the real Claude Code, once, and say what is otherwise than deskd takes it to be";
+      body = ''
+        set -eu
+        claude=$(command -v claude)
+        folder=$(mktemp -d /tmp/claude-trial.XXXXXX)
+        mkdir "$folder/home" "$folder/project"
+        DESK_HOME="$folder/home" ${programs.desk-shells}/bin/desk-shells sessions &
+        holder=$!
+        trap 'kill $holder; wait $holder || true; rm -rf "$folder"' EXIT
+        sleep 1
+        trial=${programs.claude-trial}/bin/claude-trial
+        "$trial" ask "$claude" "$folder" "Run exactly this with the Bash tool, nothing else: touch made.txt"
+        "$trial" answer "$claude" "$folder"
+        [ -z "$(ls "$folder/project")" ] || echo "WRONG  a denied tool has run"
       '';
     };
 

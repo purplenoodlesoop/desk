@@ -488,10 +488,13 @@ whatTheAgentTellsBesideItsWordsIsShown[Test]() {
     (Some((10, 100)), ["plan", "test"]),
     (state.context.map((context) -> (context.usedTokens, context.maxTokens)), state.slashCommands)
   )
-  Test.assertEqual(["The fold"], world.news.filterMap((news) -> match news {
-    NameIs(name) -> Some(name),
-    else -> None
-  }))
+  Test.assertEqual(
+    ["The fold"],
+    world.news.filterMap((news) -> match news {
+      NameIs(name) -> Some(name),
+      else -> None
+    })
+  )
   Test.assertEqual(Some("notice: Low on credits\nTen are left"), world.inShort().last())
 }
 

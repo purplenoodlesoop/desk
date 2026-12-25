@@ -6,12 +6,7 @@ import Std.Map
 Spec _kiro = Registry.defaults.find((spec) -> spec.id == "kiro").getOr(_plain("kiro"))
 
 Spec _plain(String id) {
-  Spec(
-    ..._first(),
-    id,
-    name = id,
-    command = id
-  )
+  Spec(..._first(), id, name = id, command = id)
 }
 
 Spec _first() {
@@ -25,32 +20,28 @@ aTabsChoicesAreOnTheCommandLineWhereTheAgentTakesThem[Test]() {
   flags = [None, Some("--model")]
   chosen = [None, Some("big")]
   flags.forEach((modelFlag) -> flags.forEach((effortFlag) -> chosen.forEach((model) ->
-    chosen.forEach((effort) -> [None, Some("bypassPermissions"), Some("default")].forEach((mode) -> {
-      spec = Spec(..._plain("a"), modelFlag, effortFlag, trustArgs = ["--trust"])
-      pair = (Option<String> flag, Option<String> value) ->
-        if flag == None || value == None { [] } else { [flag.getOr(""), value.getOr("")] }
-      trust = if mode == Some("bypassPermissions") { ["--trust"] } else { [] }
-      Test.assertEqual(
-        ["acp"] ++ pair(modelFlag, model) ++ pair(effortFlag, effort) ++ trust,
-        spec.arguments(model, effort, mode)
-      )
-    }))
+    chosen.forEach((effort) -> [None, Some("bypassPermissions"), Some("default")].forEach(
+      (mode) -> {
+        spec = Spec(..._plain("a"), modelFlag, effortFlag, trustArgs = ["--trust"])
+        pair = (Option<String> flag, Option<String> value) ->
+          if flag == None || value == None { [] } else { [flag.getOr(""), value.getOr("")] }
+        trust = if mode == Some("bypassPermissions") { ["--trust"] } else { [] }
+        Test.assertEqual(
+          ["acp"] ++ pair(modelFlag, model) ++ pair(effortFlag, effort) ++ trust,
+          spec.arguments(model, effort, mode)
+        )
+      }
+    ))
   )))
   // One that changes while it runs gets none of them, but for a program's tab.
   live = (Option<String> mode) -> _kiro.arguments(Some("big"), None, mode)
   Test.assertEqual(["acp", "--agent-engine", "v3"], live(None))
-  Test.assertEqual(
-    ["acp", "--model", "big", "--trust-all-tools"],
-    live(Some("bypassPermissions"))
-  )
+  Test.assertEqual(["acp", "--model", "big", "--trust-all-tools"], live(Some("bypassPermissions")))
 }
 
 theSignInRunsTheAgentWhereItWasFound[Test]() {
   signIn = (String command, Option<String> path) ->
-    Registry.signIn(Known(
-      spec = Spec(..._plain("opencode"), signIn = command),
-      path
-    ))
+    Registry.signIn(Known(spec = Spec(..._plain("opencode"), signIn = command), path))
   path = "/nix/store/x-opencode/bin/opencode"
   Test.assertEqual("${path} auth login", signIn("opencode auth login", Some(path)))
   Test.assertEqual(path, signIn("opencode", Some(path)))
@@ -71,7 +62,9 @@ theHostsFileAddsAgentsAndChangesThem[Test]() {
   changed = read(
     "{\"id\": \"kiro\", \"effort\": \"low\", \"reads\": {\"jira-read\": \"tickets\"}}, " ++
       "{\"id\": \"mine\", \"command\": \"my\"}"
-  ).toOption().getOr([])
+  )
+    .toOption()
+    .getOr([])
   Test.assertEqual(
     Some(Spec(..._kiro, effort = Some("low"), reads = Map.fromArray([("jira-read", "tickets")]))),
     changed.find((spec) -> spec.id == "kiro")

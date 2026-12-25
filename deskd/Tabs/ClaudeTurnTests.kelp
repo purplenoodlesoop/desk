@@ -267,7 +267,11 @@ whatChangesOftenIsToldTogetherALittleLater[Test]() {
     else -> False
   })
   start = Worlds.working()
-  writes = start.hears([_writes(MessageBegan(message = "m")), _writes(ThinkingCame(text = "a")), _writes(ThinkingCame(text = "b"))])
+  writes = start.hears([
+    _writes(MessageBegan(message = "m")),
+    _writes(ThinkingCame(text = "a")),
+    _writes(ThinkingCame(text = "b"))
+  ])
   Test.assertEqual(states(start), states(writes))
   soon = (Time.milliseconds(150), StateIsDue)
   Test.assertEqual(1, writes.later.count((one) -> one == soon))

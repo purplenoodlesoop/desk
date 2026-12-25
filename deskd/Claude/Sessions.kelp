@@ -85,11 +85,12 @@ a run[Go, Async, Clock, Journal, Starter, r](
     ),
     Claude.reconnect(session, server) ->
       _tellTo(session, "mcp_reconnect", [("serverName", JsonString(server))]),
-    Claude.toggle(session, server, isEnabled) -> _tellTo(session, "mcp_toggle", [
-      ("serverName", JsonString(server)),
-      ("enabled", JsonBool(isEnabled))
-    ]),
-    Claude.stopTask(session, TaskId(task)) ->
+    Claude.toggle(session, server, isEnabled) -> _tellTo(
+      session,
+      "mcp_toggle",
+      [("serverName", JsonString(server)), ("enabled", JsonBool(isEnabled))]
+    ),
+    Claude.stopTask(session, Border.TaskId(task)) ->
       _tellTo(session, "stop_task", [("task_id", JsonString(task))]),
     Claude.limits(session) ->
       _ask(session, "get_usage", [("skip_behaviors", JsonBool(True))]).map(_limits),
@@ -128,7 +129,7 @@ Bool _take[State<_Sessions>, Async](Session session, Option<Int> number) {
     open.waiting.forEach((reply) -> reply.close())
     open.talk.asks.close()
   })
-  taken != None
+  taken.any((_) -> True)
 }
 
 _leaveAll[State<_Sessions>, Async]() {
@@ -143,11 +144,9 @@ String _nameOf(Session session) {
 }
 
 Array<TabId> _held[Go, Async](Reach reach) {
-  names = try(() -> if reach.isThere() {
-    reach.ask(Wire.holderListPrograms, ListProgramsRequest).names
-  } else {
-    []
-  })
+  names = try(() ->
+    if reach.isThere() { reach.ask(Wire.holderListPrograms, ListProgramsRequest).names } else { [] }
+  )
   names.toOption().getOr([]).map(TabId)
 }
 
@@ -218,7 +217,7 @@ Result<ClaudeError, ()> _reply[State<_Sessions>, Async](
       _change(session, (open) -> _Open(...open, questions = open.questions.remove(question)))
       _write(session, Lines.answer(question, use, answer))
     },
-    None -> Err(Border.Refused("That request is no longer waiting"))
+    None -> Err(Border.Refused(why = "That request is no longer waiting"))
   }
 }
 
@@ -233,7 +232,7 @@ Result<ClaudeError, Opened> _open[_Speaking, r](
   Reach reach,
   Session session,
   Opening opening,
-  fn[r](Session, Heard) tell
+  fn[Clock, Journal, Starter, r](Session, Heard) tell
 ) {
   program = Launch.program(session, opening)
   talk = match session {
@@ -258,7 +257,7 @@ Result<ClaudeError, Opened> _open[_Speaking, r](
   )
   match (answer, found.receive()) {
     // It ended while no deskd was there, so there is nothing to go on with.
-    (Some(Err(Gone(_))), Some(_Was(_))) -> _open(reach, session, opening, tell),
+    (Some(Err(Gone(...))), Some(_Was(...))) -> _open(reach, session, opening, tell),
     (Some(Err(error)), _) -> Err(error),
     (Some(Ok(given)), was) if Fields.isTrue(given, "settings_applied") -> Ok(Opened(
       account = Fields.field(given, "account").map(_account),
@@ -309,25 +308,26 @@ _listen[_Speaking, r](
   Reach reach,
   _Hearing hearing,
   Chan<Result<String, Programs.News>> news,
-  fn[r](Session, Heard) tell
+  fn[Clock, Journal, Starter, r](Session, Heard) tell
 ) {
   match news.receive() {
-    Some(Ok(Joined(isFound, last, dropped))) -> {
+    Some(Ok(Programs.Joined(isFound, last, dropped))) -> {
       hearing.found.send(if isFound { _Was(last) } else { _New })
       lost = if dropped > 0 { [_heard(0, Border.Lost(lines = dropped))] } else { [] }
       before = if isFound { Some(last) } else { None }
       _listen(reach, _Hearing(...hearing, before, early = lost), news, tell)
     },
-    Some(Ok(Heard(number, Line(line)))) ->
+    Some(Ok(Programs.Heard(number, said = Holding.Line(line)))) ->
       _listen(reach, _hear(hearing, number, Lines.read(line), tell), news, tell),
-    Some(Ok(Heard(number, Complaint(bytes)))) -> {
+    Some(Ok(Programs.Heard(number, said = Holding.Complaint(bytes)))) -> {
       text = String.fromBytes(bytes).getOr("")
       errors = hearing.errors ++ text
       length = errors.length()
       kept = _Hearing(...hearing, errors = errors.slice(length - _mostErrors, length))
       _listen(reach, _say(kept, _heard(number, Border.Complained(text)), tell), news, tell)
     },
-    Some(Ok(Heard(number, Over(end)))) -> _over(reach, hearing, number, _why(end, hearing), tell),
+    Some(Ok(Programs.Heard(number, said = Holding.Over(end)))) ->
+      _over(reach, hearing, number, _why(end, hearing), tell),
     Some(Err(why)) -> _over(reach, hearing, _afterAll, why, tell),
     None -> _over(reach, hearing, _afterAll, "desk-shells ended it", tell)
   }
@@ -357,7 +357,7 @@ _over[_Speaking, r](
   _Hearing hearing,
   Int number,
   String why,
-  fn[r](Session, Heard) tell
+  fn[Clock, Journal, Starter, r](Session, Heard) tell
 ) {
   if _isCurrent(hearing.session, hearing.number) {
     _release(reach, hearing.session)
@@ -369,11 +369,7 @@ _over[_Speaking, r](
   }
 }
 
-_Hearing _say[State<_Sessions>, r](
-  _Hearing hearing,
-  Heard heard,
-  fn[r](Session, Heard) tell
-) {
+_Hearing _say[State<_Sessions>, r](_Hearing hearing, Heard heard, fn[r](Session, Heard) tell) {
   if hearing.before == None {
     if _isCurrent(hearing.session, hearing.number) { tell(hearing.session, heard) }
     hearing
@@ -386,20 +382,22 @@ _Hearing _hear[_Speaking, r](
   _Hearing hearing,
   Int number,
   Incoming incoming,
-  fn[r](Session, Heard) tell
+  fn[Clock, Journal, Starter, r](Session, Heard) tell
 ) {
   session = hearing.session
   isOld = hearing.before.any((last) -> number <= last)
   match incoming {
-    Says(conversation, said) ->
-      _say(hearing, Heard(mark = Mark(number), conversation, said), tell),
+    Says(conversation, said) -> _say(hearing, Heard(mark = Mark(number), conversation, said), tell),
     Answers(request, answer, open) -> {
       after = if request == hearing.first { _caughtUp(hearing, open, tell) } else { hearing }
-      _answered(session, request, answer.mapErrorOf(Border.Refused))
+      _answered(session, request, match answer {
+        Ok(given) -> Ok(given),
+        Err(why) -> Err(Border.Refused(why))
+      })
       after
     },
     // Which of the old ones are open is in the answer to the first request.
-    AsksForTool(question) -> if isOld {
+    AsksForTool(question) -> if isOld || !_isNew(session, question) {
       hearing
     } else {
       _say(hearing, _heard(number, Border.Asked(question)), tell)
@@ -415,9 +413,7 @@ _Hearing _hear[_Speaking, r](
       hearing
     },
     Withdraws(RequestId(id)) -> {
-      _change(session, (open) ->
-        _Open(...open, questions = open.questions.remove(QuestionId(id)))
-      )
+      _change(session, (open) -> _Open(...open, questions = open.questions.remove(QuestionId(id))))
       if isOld {
         hearing
       } else {
@@ -426,4 +422,112 @@ _Hearing _hear[_Speaking, r](
     },
     MeansNothing -> hearing
   }
+}
+
+// Notes that the question waits, and whether it did not before.
+Bool _isNew[State<_Sessions>](Session session, Question question) {
+  isKnown = _find(session).any((open) -> open.questions.contains(question.id))
+  _change(session, (open) ->
+    _Open(...open, questions = open.questions.insert(question.id, question.toolUse))
+  )
+  !isKnown
+}
+
+_answered[State<_Sessions>, Async](Session session, RequestId request, _Answer answer) {
+  waiting = _find(session).flatMap((open) -> open.waiting.get(request))
+  _change(session, (open) -> _Open(...open, waiting = open.waiting.remove(request)))
+  waiting.forEach((reply) -> reply.send(answer))
+}
+
+// The first request is answered, with the questions that are open. All that was said before it was asked
+// is there now, and is told: at its end those questions, and a word that nothing else means, so that
+// its last mark is heard in any case. What came since then follows.
+_Hearing _caughtUp[State<_Sessions>, r](
+  _Hearing hearing,
+  Array<Question> open,
+  fn[r](Session, Heard) tell
+) {
+  last = hearing.before.getOr(0)
+  asked = open.map((question) -> _heard(last, Border.Asked(question)))
+  open.forEach((question) -> { _ = _isNew(hearing.session, question) })
+  isAgain = (Heard heard) -> match heard.said {
+    Border.Asked(question) -> open.any((one) -> one.id == question.id),
+    else -> False
+  }
+  all = if hearing.before == None {
+    asked
+  } else {
+    old = hearing.early.filter((heard) -> heard.mark <= Mark(last))
+    new = hearing.early.filter((heard) -> heard.mark > Mark(last) && !isAgain(heard))
+    old ++ asked ++ [_heard(last, Border.Unknown(kind = "desk/caught_up", whole = JsonNull))] ++ new
+  }
+  all.fold(_Hearing(...hearing, before = None, early = []), (after, heard) ->
+    _say(after, heard, tell)
+  )
+}
+
+// What the answers mean
+
+Option<String> _modeOf(Json given) {
+  known = Fields.text(given, "mode").map((name) -> if name == "manual" { "default" } else { name })
+  known.flatMap((name) -> {
+    Option<Border.Mode> mode = Textual.parse(name)
+    mode.map((_) -> name)
+  })
+}
+
+ContextUse _contextUse(Json given) {
+  ContextUse(
+    used = Fields.number(given, "totalTokens").getOr(0),
+    most = Fields.number(given, "maxTokens").getOr(0),
+    model = Fields.text(given, "model").getOr("")
+  )
+}
+
+Account _account(Json account) {
+  Account(
+    email = Fields.text(account, "email"),
+    organization = Fields.text(account, "organization"),
+    subscription = Fields.text(account, "subscriptionType"),
+    tokenSource = Fields.text(account, "tokenSource"),
+    apiKeySource = Fields.text(account, "apiKeySource"),
+    provider = Fields.text(account, "apiProvider")
+  )
+}
+
+Model _model(Json model) {
+  levels = Fields.items(model, "supportedEffortLevels").filterMap(Fields.asText)
+  Model(
+    value = Fields.text(model, "value").getOr(""),
+    name = Fields.text(model, "displayName").getOr(""),
+    description = Fields.text(model, "description").getOr(""),
+    efforts = levels.filterMap(Textual.parse)
+  )
+}
+
+Array<String> _windows =
+  ["five_hour", "seven_day", "seven_day_oauth_apps", "seven_day_opus", "seven_day_sonnet"]
+
+Option<Array<Limit>> _limits(Json given) {
+  match Fields.field(given, "rate_limits") {
+    Some(JsonObject(all)) -> {
+      named = _windows.filterMap((window) -> match all.get(window) {
+        Some(JsonObject(one)) -> Some(_limit(Named(window), JsonObject(one))),
+        else -> None
+      })
+      scoped = Fields.items(JsonObject(all), "model_scoped").map((one) ->
+        _limit(OfModel(Fields.text(one, "display_name").getOr("")), one)
+      )
+      Some(named ++ scoped)
+    },
+    else -> None
+  }
+}
+
+Limit _limit(LimitKind kind, Json one) {
+  Limit(
+    kind,
+    percent = Lines.fraction(one, "utilization"),
+    resetsAt = Fields.text(one, "resets_at").flatMap(Time.parse)
+  )
 }

@@ -150,17 +150,19 @@ WireLayout.Split _split(Tree tree) {
 StatusSnapshot status(Usage usage, SignIn signIn, Option<String> plan, Instant now) {
   StatusSnapshot(
     usage = Some(WireStatus.Usage(
-      windows = usage.periods.toArray().map(((kind, period)) -> WireStatus.UsageWindow(
-        kind,
-        label = period.label,
-        utilization = period.used,
-        resetsAt = period.resetsAt,
-        status = match period.level {
-          Free -> LimitStatusAllowed,
-          Near -> LimitStatusWarning,
-          Reached -> LimitStatusReached
-        }
-      )),
+      windows = usage.periods
+        .toArray()
+        .map(((kind, period)) -> WireStatus.UsageWindow(
+          kind,
+          label = period.label,
+          utilization = period.used,
+          resetsAt = period.resetsAt,
+          status = match period.level {
+            Free -> LimitStatusAllowed,
+            Near -> LimitStatusWarning,
+            Reached -> LimitStatusReached
+          }
+        )),
       sendsStoppedUntil = _stoppedUntil(usage, now),
       known = !usage.periods.isEmpty(),
       plan = plan.getOr(signIn.plan.getOr(""))
@@ -179,11 +181,13 @@ StatusSnapshot status(Usage usage, SignIn signIn, Option<String> plan, Instant n
 
 // When nobody said how long, the last reset that is known.
 Option<Instant> _stoppedUntil(Usage usage, Instant now) {
-  usage.stopped(now).flatMap((stop) -> match stop.until {
-    None -> usage.periods
-      .values()
-      .filterMap((period) -> period.resetsAt)
-      .maximum((resetsAt) -> resetsAt),
-    else until -> until
-  })
+  usage
+    .stopped(now)
+    .flatMap((stop) -> match stop.until {
+      None -> usage.periods
+        .values()
+        .filterMap((period) -> period.resetsAt)
+        .maximum((resetsAt) -> resetsAt),
+      else until -> until
+    })
 }

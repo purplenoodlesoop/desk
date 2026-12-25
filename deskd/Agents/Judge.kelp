@@ -144,10 +144,7 @@ a run[Agents, State<Heard>, Async, Clock, Random, r](
 
 // Ends the processes when nobody has asked for a while.
 b _restAfter[Agents, State<_Bench>, Async](Chan<()> used) {
-  isUsed = Chan.select([
-    used.onReceive((_) -> True),
-    Chan.onTimeout(Time.minutes(5), () -> False)
-  ])
+  isUsed = Chan.select([used.onReceive((_) -> True), Chan.onTimeout(Time.minutes(5), () -> False)])
   if !isUsed { _stopAll() }
   _restAfter(used)
 }
@@ -279,8 +276,7 @@ _stopAll[Agents, State<_Bench>]() {
 }
 
 _stop[Agents, State<_Bench>](String id) {
-  running = State.modify((bench) ->
-    (bench.running.get(id), _Bench(running = bench.running.remove(id)))
-  )
+  running =
+    State.modify((bench) -> (bench.running.get(id), _Bench(running = bench.running.remove(id))))
   running.forEach((agent) -> Agents.stop(agent))
 }

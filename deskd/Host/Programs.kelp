@@ -61,11 +61,8 @@ Ran _ended(Output output) {
   how = "exit ${output.status}"
   Ran(
     output = text,
-    failure = if output.status == 0 {
-      None
-    } else {
-      Some(if said == "" { how } else { "${how}: ${said}" })
-    }
+    failure =
+      if output.status == 0 { None } else { Some(if said == "" { how } else { "${how}: ${said}" }) }
   )
 }
 
@@ -90,10 +87,12 @@ aProgramGetsNoVariableOfDeskdsOwn[Test, Go, Async]() {
 }
 
 whyAProgramFailedIsOneLine[Test, Go, Async]() {
-  failure = (String script) -> Command.run(() ->
-    run(Run(...usual, program = "/bin/sh", arguments = ["-c", script]))
-  ).failure
-  Test.assertEqual(Some("exit 3: no such option"), failure("echo 'no such option\nmore' >&2; exit 3"))
+  failure = (String script) ->
+    Command.run(() -> run(Run(...usual, program = "/bin/sh", arguments = ["-c", script]))).failure
+  Test.assertEqual(
+    Some("exit 3: no such option"),
+    failure("echo 'no such option\nmore' >&2; exit 3")
+  )
   Test.assertEqual(Some("exit 1"), failure("exit 1"))
   Test.assertEqual(Some("terminated"), failure("kill -TERM $$"))
   slow = Command.run(() -> run(Run(

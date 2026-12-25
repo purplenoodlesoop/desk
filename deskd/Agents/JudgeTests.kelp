@@ -30,9 +30,9 @@ _Office _office = _Office(sessions = 0, starts = 0, deleted = 0, model = "auto",
   a fn[Judges, Agents, State<_Office>, State<Heard>, Async, Clock, Random]() action
 ) {
   (result, after) = runState(office, () -> {
-    (value, _) = runState(Heard(texts = Empty.empty()), () -> Random.runSeeded(1, () -> _agents(() ->
-      Judge.run("/judge", Empty.empty(), (_) -> (), action)
-    )))
+    (value, _) = runState(Heard(texts = Empty.empty()), () -> Random.runSeeded(1, () ->
+      _agents(() -> Judge.run("/judge", Empty.empty(), (_) -> (), action))
+    ))
     value
   })
   (result, after)
@@ -80,10 +80,13 @@ Result<AgentError, StopReason> _prompted[State<Heard>, Async](
   AgentSessionId session,
   Array<Part> parts
 ) {
-  asked = String.join(parts.map((part) -> match part {
-    PartText(text) -> text,
-    PartImage(...) -> ""
-  }), "")
+  asked = String.join(
+    parts.map((part) -> match part {
+      PartText(text) -> text,
+      PartImage(...) -> ""
+    }),
+    ""
+  )
   input = asked.splitOnce("The action, run_command:\n").map(((_, rest)) -> rest).getOr("")
   says = (Array<String> texts) -> {
     texts.forEach((text) -> Judge.heard(agent, session, text))
@@ -124,20 +127,18 @@ Action _action(String input) {
 Verdict _allowed = Verdict(isAllowed = True, reason = "only reads the clock")
 
 theModelsWordIsTheVerdict[Test, Async]() {
-  (verdicts, office) = Time.fromUnix(0).runClockFrom(() -> _judged(_office, () -> Task.all(
-    ["date", "rm -rf /"],
-    2,
-    (input) -> Judges.decide(_agent("small"), _action(input))
-  )))
+  (verdicts, office) = Time.fromUnix(0).runClockFrom(() -> _judged(_office, () ->
+    Task.all(["date", "rm -rf /"], 2, (input) -> Judges.decide(_agent("small"), _action(input)))
+  ))
   Test.assertEqual([_allowed, Verdict(isAllowed = False, reason = "deletes files")], verdicts)
   Test.assertEqual((1, 2, 2), (office.starts, office.sessions, office.deleted))
 }
 
 whateverGoesWrongIsANoAndTheNextIsJudgedAgain[Test, Async]() {
   inputs = ["rambles", "stops the process", "does not finish", "", "date ".repeat(5000), "date"]
-  (verdicts, _) = Time.fromUnix(0).runClockFrom(() -> _judged(_office, () ->
-    inputs.map((input) -> Judges.decide(_agent("small"), _action(input)))
-  ))
+  (verdicts, _) = Time.fromUnix(0).runClockFrom(() ->
+    _judged(_office, () -> inputs.map((input) -> Judges.decide(_agent("small"), _action(input))))
+  )
   Test.assertEqual(
     [
       "its answer could not be read",
@@ -149,9 +150,12 @@ whateverGoesWrongIsANoAndTheNextIsJudgedAgain[Test, Async]() {
     ],
     verdicts.map((verdict) -> verdict.reason)
   )
-  Test.assertEqual([5], verdicts.indexed().filterMap(((index, verdict)) ->
-    if verdict.isAllowed { Some(index) } else { None }
-  ))
+  Test.assertEqual(
+    [5],
+    verdicts
+      .indexed()
+      .filterMap(((index, verdict)) -> if verdict.isAllowed { Some(index) } else { None })
+  )
 }
 
 aModelThatIsListedLateIsAskedForAgain[Test, Async]() {
@@ -249,10 +253,11 @@ onlyAnOrdinaryFileOfTheProjectNeedsNoJudge[Test]() {
 }
 
 onlyANoteInTheAgentsOwnFoldersIsReadWithoutTheJudge[Test]() {
-  isNote = (String resource, String capability, String kind) ->
-    _consent(capability, resource, "\"askType\": \"${kind}\"").any((consent) ->
-      consent.isInNotes(["/h/.kiro/memory", "/h/.kiro/skills"])
-    )
+  isNote = (String resource, String capability, String kind) -> _consent(
+    capability,
+    resource,
+    "\"askType\": \"${kind}\""
+  ).any((consent) -> consent.isInNotes(["/h/.kiro/memory", "/h/.kiro/skills"]))
   Test.assert(isNote("/h/.kiro/memory/access.md", "fs_read", "implicit"))
   Test.assert(isNote("/h/.kiro/skills/review/SKILL.md", "fs_read", "implicit"))
   others = [

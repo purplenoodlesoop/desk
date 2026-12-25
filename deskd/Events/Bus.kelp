@@ -46,9 +46,11 @@ Ring _ring[State<Ring>]() {
 // A bell that rings already needs no more.
 _ringAll[State<_Bells>, Async]() {
   _Bells(bells, ...) = State.get()
-  bells.values().forEach((bell) ->
-    Chan.select([bell.onSend((), (_) -> ()), Chan.onTimeout(Time.seconds(0), () -> ())])
-  )
+  bells
+    .values()
+    .forEach((bell) ->
+      Chan.select([bell.onSend((), (_) -> ()), Chan.onTimeout(Time.seconds(0), () -> ())])
+    )
 }
 
 /// Gives each event after the one with this number, as it comes, until the task ends.

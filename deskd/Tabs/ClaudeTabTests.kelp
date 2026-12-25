@@ -515,10 +515,8 @@ whatWasLostIsToldAndTheTurnGoesOn[Test]() {
 }
 
 aTurnInDoubtIsSettledByTheSessionItself[Test]() {
-  idle = Unknown(
-    kind = "system session_state_changed",
-    whole = Samples.json("{\"state\": \"idle\"}")
-  )
+  idle =
+    Unknown(kind = "system session_state_changed", whole = Samples.json("{\"state\": \"idle\"}"))
   finished = (World world) -> world.news.count((news) -> news == TurnFinished)
   // Nothing is in doubt, and what ends the turn is its end.
   Test.assertEqual(TurnStateWorking, Worlds.working().hears([idle]).state().turn)

@@ -43,9 +43,10 @@ a run[Go, Fail<FileError>, r](String folder, a fn[Pictures, Fail<FileError>, r](
     },
     Pictures.keepOnly(keys) -> {
       Result<FileError, Array<String>> names = try(() -> File.list(folder))
-      names.toOption().getOr([]).forEach((name) -> if !keys.contains(PictureKey(name)) {
-        _remove("${folder}/${name}")
-      })
+      names
+        .toOption()
+        .getOr([])
+        .forEach((name) -> if !keys.contains(PictureKey(name)) { _remove("${folder}/${name}") })
     }
   }
 }
