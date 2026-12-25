@@ -29,6 +29,7 @@ import { createModelList, offeredModels, readModels, rememberModel, writeModels 
 import type { Paths } from "./host/paths.ts";
 import type { Edge } from "./layout/tree.ts";
 import * as layout from "./layout/workspace.ts";
+import { receiveFile, type Piece } from "./host/files.ts";
 import { RefusedError } from "./refused.ts";
 import { activityOfTurn, displayName, statusSnapshot, workspaceSnapshot } from "./rpc/convert.ts";
 import { RunStatus, TurnState } from "./gen/desk/v1/claude_pb.js";
@@ -1031,6 +1032,7 @@ export const createDesk = (deps: DeskDeps) => {
       apply(layout.zoomTab(self.stored.workspace, tabId, randomUUID()));
     },
 
+    saveFile: (pieces: AsyncIterable<Piece>): Promise<string> => receiveFile(deps.paths.files, pieces),
     savePaste: async (text: string): Promise<string> => {
       await mkdir(deps.paths.pastes, { recursive: true, mode: 0o700 });
       const file = join(deps.paths.pastes, `${deps.now().toISOString().replaceAll(":", "-")}-${randomUUID().slice(0, 8)}.txt`);

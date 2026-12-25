@@ -136,6 +136,7 @@ export const claudeService = (desk: Desk, images: Images): ServiceImpl<typeof Cl
     desk.session(request.tabId).saveDraft(draft);
     return { draft: draftMessage(draft) };
   },
+  saveFile: async (requests) => ({ path: await desk.saveFile(requests) }),
   savePaste: async (request) => ({ path: await desk.savePaste(request.text) }),
   history: async (request) => {
     const session = desk.session(request.tabId);

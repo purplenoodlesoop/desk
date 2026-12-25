@@ -16,8 +16,8 @@ class TranscriptList extends TabWatch<TranscriptFeed?> {
 
   @override
   TranscriptFeed? pick(IMap<String, Transcript> value) {
-    final transcript = value[tab];
-    if (transcript is! Loaded) {
+    final transcript = value[tab]?.seen;
+    if (transcript == null) {
       return null;
     }
     final state = transcript.state;

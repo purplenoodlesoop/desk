@@ -95,10 +95,7 @@ class _Find extends TabWatch<IList<Item>?> {
   final String query;
 
   @override
-  IList<Item>? pick(IMap<String, Transcript> value) => switch (value[tab]) {
-    final Loaded loaded => loaded.items,
-    _ => null,
-  };
+  IList<Item>? pick(IMap<String, Transcript> value) => value[tab]?.seen?.items;
 
   @override
   Widget show(BuildContext context, IList<Item>? value) => FindBar(
@@ -123,7 +120,7 @@ class _Body extends TabWatch<(String, String, bool, bool)> {
     return (
       transcript?.known?.failure ?? "",
       transcript?.known?.signIn ?? "",
-      transcript is Loaded,
+      transcript?.seen != null,
       transcript is Unloaded && transcript.failed,
     );
   }

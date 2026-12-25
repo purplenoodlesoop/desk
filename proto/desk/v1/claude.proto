@@ -19,6 +19,9 @@ service Claude {
   rpc ToggleMcp(ToggleMcpRequest) returns (ToggleMcpResponse);
   rpc SaveDraft(SaveDraftRequest) returns (SaveDraftResponse);
   rpc SavePaste(SavePasteRequest) returns (SavePasteResponse);
+  // Keeps a file from another machine here, for a session to read by its
+  // path: its name in the first request, its bytes in the ones after.
+  rpc SaveFile(stream SaveFileRequest) returns (SaveFileResponse);
   rpc History(HistoryRequest) returns (HistoryResponse);
   // One item whole, such as a tool call a brief history trimmed.
   rpc ReadItem(ReadItemRequest) returns (ReadItemResponse);
@@ -413,6 +416,15 @@ message SaveDraftRequest {
 
 message SaveDraftResponse {
   Draft draft = 1;
+}
+
+message SaveFileRequest {
+  string name = 1;
+  bytes data = 2;
+}
+
+message SaveFileResponse {
+  string path = 1;
 }
 
 message SavePasteRequest {

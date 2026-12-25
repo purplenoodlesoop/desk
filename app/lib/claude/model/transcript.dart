@@ -14,9 +14,14 @@ sealed class Transcript with _$Transcript {
 
     /// The last try to load it failed.
     @Default(false) bool failed,
+
+    /// The conversation as it was when the machine was last heard: still
+    /// there to read while it is away, and until it is loaded again.
+    Loaded? before,
   }) = Unloaded;
   const factory Transcript.loading({
     ClaudeTabState? state,
+    Loaded? before,
     @Default(IListConst([])) IList<wire.Event> pending,
   }) = Loading;
   const factory Transcript.loaded({
@@ -33,15 +38,18 @@ sealed class Transcript with _$Transcript {
     Loaded(:final state) => state,
   };
 
-  Transcript get loading => switch (this) {
-    Unloaded(:final state) ||
-    Loading(:final state) => Transcript.loading(state: state),
-    Loaded(:final state) => Transcript.loading(state: state),
+  /// The conversation to show: as it is, or as it was when last heard.
+  Loaded? get seen => switch (this) {
+    Unloaded(:final before) || Loading(:final before) => before,
+    final Loaded loaded => loaded,
   };
 
-  Transcript get forgotten => Transcript.unloaded(state: known);
+  Transcript get loading => Transcript.loading(state: known, before: seen);
 
-  Transcript get refused => Transcript.unloaded(state: known, failed: true);
+  Transcript get forgotten => Transcript.unloaded(state: known, before: seen);
+
+  Transcript get refused =>
+      Transcript.unloaded(state: known, failed: true, before: seen);
 
   /// With the turns before the first one here.
   Transcript withEarlier(HistoryResponse page) => switch (this) {
@@ -57,30 +65,55 @@ sealed class Transcript with _$Transcript {
   };
 
   Transcript withHistory(HistoryResponse history) => switch (this) {
-    Loading(:final pending) => pending.fold(
+    Loading(:final pending, :final before) => pending.fold(
       Transcript.loaded(
         state: history.state,
         items: history.items.toIList(),
         sequence: history.sequence.toInt(),
         earlier: history.earlier,
-      ),
+      )._after(before),
       (transcript, event) => transcript.applied(event),
     ),
     Unloaded() || Loaded() => this,
   };
 
   Transcript applied(wire.Event event) => switch (this) {
-    Unloaded(:final failed) =>
+    Unloaded(:final failed, :final before) =>
       event.hasClaudeState()
-          ? Transcript.unloaded(state: event.claudeState, failed: failed)
+          ? Transcript.unloaded(
+              state: event.claudeState,
+              failed: failed,
+              before: before,
+            )
           : this,
-    Loading(:final pending) => Transcript.loading(
+    Loading(:final pending, :final before) => Transcript.loading(
       state: event.hasClaudeState() ? event.claudeState : known,
+      before: before,
       pending: pending.add(event),
     ),
     Loaded(:final sequence) when event.sequence.toInt() <= sequence => this,
     final Loaded loaded => loaded.folded(event),
   };
+}
+
+extension on Transcript {
+  /// Loaded again after a break: the earlier turns read before it stay, when
+  /// the new page goes on from them.
+  Transcript _after(Loaded? before) {
+    final now = this;
+    if (now is! Loaded || before == null || now.items.isEmpty) {
+      return now;
+    }
+    final joint = before.items.indexWhere(
+      (item) => item.id == now.items.first.id,
+    );
+    return joint <= 0
+        ? now
+        : now.copyWith(
+            items: before.items.sublist(0, joint).addAll(now.items),
+            earlier: before.earlier,
+          );
+  }
 }
 
 extension on Loaded {

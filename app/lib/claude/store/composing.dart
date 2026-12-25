@@ -5,14 +5,19 @@ import "dart:io";
 import "package:caffeine/caffeine.dart";
 import "package:desk/claude/model/composer.dart";
 import "package:desk/claude/model/insert.dart";
+import "package:desk/claude/model/outgoing.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/store/composers.dart";
+import "package:desk/claude/store/sending.dart";
 import "package:desk/claude/store/transcripts.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart" as pb;
 import "package:desk/link/model/failure.dart";
 import "package:desk/link/model/fault.dart";
+import "package:desk/link/model/link.dart";
 import "package:desk/link/store/calls.dart";
 import "package:desk/link/store/desk.dart";
+import "package:desk/link/store/link.dart";
+import "package:desk/machine/store/remote.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter/services.dart";
 import "package:pasteboard/pasteboard.dart";
@@ -62,6 +67,43 @@ final composing = Store<bool>.accum((ctx) {
     }
   }
 
+  Future<List<String>> send(String tab, IList<String> paths) async {
+    final there = <String>[];
+    for (final path in paths) {
+      final file = File(path);
+      try {
+        if (FileSystemEntity.isDirectorySync(path)) {
+          throw const Failure.said("it is a folder. Drop its files.");
+        }
+        var told = -1.0;
+        final saved = await desk(ctx).claude.saveFile(
+          file.pieces(
+            sent: (part) {
+              if (part - told >= 0.01) {
+                told = part;
+                unawaited(
+                  sendingChanged(ctx, (tab, (name: file.name, part: part))),
+                );
+              }
+            },
+          ),
+          options: Desk.unhurried,
+        );
+        there.add(saved.path);
+      } on Object catch (error) {
+        unawaited(
+          faulted(
+            ctx,
+            Fault(what: "send ${file.name}", failure: Failure.of(error)),
+          ),
+        );
+      } finally {
+        await sendingChanged(ctx, (tab, null));
+      }
+    }
+    return there;
+  }
+
   ctx
     ..on(submitted, (submit) async* {
       final (tab, steer) = submit;
@@ -91,6 +133,22 @@ final composing = Store<bool>.accum((ctx) {
         await change(tab, (c) => c.cleared);
         unawaited(
           draftTyped(ctx, pb.SaveDraftRequest(tabId: tab, draft: pb.Draft())),
+        );
+        return;
+      }
+      // Sent to a machine that is away it would be gone: it stays typed.
+      if (link(ctx) case Down()) {
+        unawaited(
+          faulted(
+            ctx,
+            Fault(
+              what: "send the message",
+              failure: Failure.said(
+                "${remoteMachine(ctx) ?? "deskd"} is offline. It stays in the "
+                "input box; send it again later.",
+              ),
+            ),
+          ),
         );
         return;
       }
@@ -178,8 +236,16 @@ final composing = Store<bool>.accum((ctx) {
         await attach(tab, images.toIList());
       }
       final others = paths.where((path) => path.mediaType == null);
-      if (others.isNotEmpty) {
-        composers(ctx)[tab]?.field.insert(others.join(" "));
+      if (others.isEmpty) {
+        return;
+      }
+      // A path on this Mac means nothing to a session elsewhere: the file goes
+      // to its machine, and its path there is what the message names.
+      final there = remoteMachine(ctx) == null
+          ? others
+          : await send(tab, others.toIList());
+      if (there.isNotEmpty) {
+        composers(ctx)[tab]?.field.insert(there.join(" "));
       }
     }, concurrency: Concurrency.queue)
     ..on(recalled, (recall) async* {

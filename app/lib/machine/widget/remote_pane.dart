@@ -11,8 +11,8 @@ import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
 /// A tab of another machine in the window, drawn in that machine's scope.
-/// While the machine is unreachable the pane says so and keeps its place; the
-/// tab comes back by itself once the machine answers.
+/// While the machine is unreachable the pane says so and keeps what the tab
+/// last showed; it goes on by itself once the machine answers.
 class RemotePane extends StatelessWidget {
   const RemotePane({required this.remote, super.key});
 
@@ -40,16 +40,51 @@ class _Pane extends StatelessWidget {
   final RemoteTab remote;
 
   @override
-  Widget build(BuildContext context) => switch (context.state(link)) {
-    Down(:final since) => _Notice(
-      title: remote.machine,
-      line: "is offline since ${since.sent(DateTime.now())}",
+  Widget build(BuildContext context) {
+    final away = switch (context.state(link)) {
+      Up() => null,
+      Connecting() => "is connecting",
+      Down(:final since) => "is offline since ${since.sent(DateTime.now())}",
+    };
+    final there = context.state(workspace).tab(remote.tab) != null;
+    if (away == null) {
+      return there ? TabCard(tabId: remote.tab) : const SizedBox.shrink();
+    }
+    // What was said stays to be read while the machine is away.
+    return there
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 4,
+            children: [
+              AwayLine(
+                machine: remote.machine,
+                line: "$away. Trying to reach it again…",
+              ),
+              Expanded(child: TabCard(tabId: remote.tab)),
+            ],
+          )
+        : _Notice(title: remote.machine, line: away);
+  }
+}
+
+/// Says over a tab that its machine is away and what it shows is from before.
+class AwayLine extends StatelessWidget {
+  const AwayLine({required this.machine, required this.line, super.key});
+
+  final String machine;
+  final String line;
+
+  @override
+  Widget build(BuildContext context) => DecoratedBox(
+    decoration: BoxDecoration(
+      color: Tone.panel.color,
+      borderRadius: BorderRadius.circular(8),
     ),
-    Connecting() => _Notice(title: remote.machine, line: "is connecting"),
-    Up() when context.state(workspace).tab(remote.tab) == null =>
-      const SizedBox.shrink(),
-    Up() => TabCard(tabId: remote.tab),
-  };
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+      child: _Said(title: machine, line: line),
+    ),
+  );
 }
 
 class _Notice extends StatelessWidget {
@@ -65,21 +100,28 @@ class _Notice extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
     ),
     child: Center(
-      child: Text.rich(
-        TextSpan(
-          children: [
-            TextSpan(
-              text: "$title ",
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                color: Tone.text.color,
-              ),
-            ),
-            TextSpan(text: line),
-          ],
-        ),
-        style: TextStyle(fontSize: 13, color: Tone.muted.color),
-      ),
+      child: _Said(title: title, line: line),
     ),
+  );
+}
+
+class _Said extends StatelessWidget {
+  const _Said({required this.title, required this.line});
+
+  final String title;
+  final String line;
+
+  @override
+  Widget build(BuildContext context) => Text.rich(
+    TextSpan(
+      children: [
+        TextSpan(
+          text: "$title ",
+          style: TextStyle(fontWeight: FontWeight.w600, color: Tone.text.color),
+        ),
+        TextSpan(text: line),
+      ],
+    ),
+    style: TextStyle(fontSize: 13, color: Tone.muted.color),
   );
 }

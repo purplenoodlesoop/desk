@@ -159,11 +159,11 @@ return loaded(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( ClaudeTabState? state,  bool failed)?  unloaded,TResult Function( ClaudeTabState? state,  IList<wire.Event> pending)?  loading,TResult Function( ClaudeTabState state,  IList<Item> items,  int sequence,  bool earlier)?  loaded,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function( ClaudeTabState? state,  bool failed,  Loaded? before)?  unloaded,TResult Function( ClaudeTabState? state,  Loaded? before,  IList<wire.Event> pending)?  loading,TResult Function( ClaudeTabState state,  IList<Item> items,  int sequence,  bool earlier)?  loaded,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case Unloaded() when unloaded != null:
-return unloaded(_that.state,_that.failed);case Loading() when loading != null:
-return loading(_that.state,_that.pending);case Loaded() when loaded != null:
+return unloaded(_that.state,_that.failed,_that.before);case Loading() when loading != null:
+return loading(_that.state,_that.before,_that.pending);case Loaded() when loaded != null:
 return loaded(_that.state,_that.items,_that.sequence,_that.earlier);case _:
   return orElse();
 
@@ -182,11 +182,11 @@ return loaded(_that.state,_that.items,_that.sequence,_that.earlier);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( ClaudeTabState? state,  bool failed)  unloaded,required TResult Function( ClaudeTabState? state,  IList<wire.Event> pending)  loading,required TResult Function( ClaudeTabState state,  IList<Item> items,  int sequence,  bool earlier)  loaded,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function( ClaudeTabState? state,  bool failed,  Loaded? before)  unloaded,required TResult Function( ClaudeTabState? state,  Loaded? before,  IList<wire.Event> pending)  loading,required TResult Function( ClaudeTabState state,  IList<Item> items,  int sequence,  bool earlier)  loaded,}) {final _that = this;
 switch (_that) {
 case Unloaded():
-return unloaded(_that.state,_that.failed);case Loading():
-return loading(_that.state,_that.pending);case Loaded():
+return unloaded(_that.state,_that.failed,_that.before);case Loading():
+return loading(_that.state,_that.before,_that.pending);case Loaded():
 return loaded(_that.state,_that.items,_that.sequence,_that.earlier);}
 }
 /// A variant of `when` that fallback to returning `null`
@@ -201,11 +201,11 @@ return loaded(_that.state,_that.items,_that.sequence,_that.earlier);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( ClaudeTabState? state,  bool failed)?  unloaded,TResult? Function( ClaudeTabState? state,  IList<wire.Event> pending)?  loading,TResult? Function( ClaudeTabState state,  IList<Item> items,  int sequence,  bool earlier)?  loaded,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function( ClaudeTabState? state,  bool failed,  Loaded? before)?  unloaded,TResult? Function( ClaudeTabState? state,  Loaded? before,  IList<wire.Event> pending)?  loading,TResult? Function( ClaudeTabState state,  IList<Item> items,  int sequence,  bool earlier)?  loaded,}) {final _that = this;
 switch (_that) {
 case Unloaded() when unloaded != null:
-return unloaded(_that.state,_that.failed);case Loading() when loading != null:
-return loading(_that.state,_that.pending);case Loaded() when loaded != null:
+return unloaded(_that.state,_that.failed,_that.before);case Loading() when loading != null:
+return loading(_that.state,_that.before,_that.pending);case Loaded() when loaded != null:
 return loaded(_that.state,_that.items,_that.sequence,_that.earlier);case _:
   return null;
 
@@ -218,12 +218,15 @@ return loaded(_that.state,_that.items,_that.sequence,_that.earlier);case _:
 
 
 class Unloaded extends Transcript {
-  const Unloaded({this.state, this.failed = false}): super._();
+  const Unloaded({this.state, this.failed = false, this.before}): super._();
   
 
 @override final  ClaudeTabState? state;
 /// The last try to load it failed.
 @JsonKey() final  bool failed;
+/// The conversation as it was when the machine was last heard: still
+/// there to read while it is away, and until it is loaded again.
+ final  Loaded? before;
 
 /// Create a copy of Transcript
 /// with the given fields replaced by the non-null parameter values.
@@ -235,18 +238,18 @@ $UnloadedCopyWith<Unloaded> get copyWith => _$UnloadedCopyWithImpl<Unloaded>(thi
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is Unloaded&&(identical(other.state, state) || other.state == state)&&(identical(other.failed, failed) || other.failed == failed));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is Unloaded&&(identical(other.state, state) || other.state == state)&&(identical(other.failed, failed) || other.failed == failed)&&const DeepCollectionEquality().equals(other.before, before));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,state,failed);
+    return Object.hash(runtimeType,state,failed,const DeepCollectionEquality().hash(before));
 }
 
 @override
 String toString() {
-    return 'Transcript.unloaded(state: $state, failed: $failed)';
+    return 'Transcript.unloaded(state: $state, failed: $failed, before: $before)';
 }
 
 
@@ -257,7 +260,7 @@ abstract mixin class $UnloadedCopyWith<$Res> implements $TranscriptCopyWith<$Res
   factory $UnloadedCopyWith(Unloaded value, $Res Function(Unloaded) _then) = _$UnloadedCopyWithImpl;
 @override @useResult
 $Res call({
- ClaudeTabState? state, bool failed
+ ClaudeTabState? state, bool failed, Loaded? before
 });
 
 
@@ -274,11 +277,12 @@ class _$UnloadedCopyWithImpl<$Res>
 
 /// Create a copy of Transcript
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? state = freezed,Object? failed = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? state = freezed,Object? failed = null,Object? before = freezed,}) {
   return _then(Unloaded(
 state: freezed == state ? _self.state : state // ignore: cast_nullable_to_non_nullable
 as ClaudeTabState?,failed: null == failed ? _self.failed : failed // ignore: cast_nullable_to_non_nullable
-as bool,
+as bool,before: freezed == before ? _self.before : before // ignore: cast_nullable_to_non_nullable
+as Loaded?,
   ));
 }
 
@@ -289,10 +293,11 @@ as bool,
 
 
 class Loading extends Transcript {
-  const Loading({this.state, this.pending = const IListConst([])}): super._();
+  const Loading({this.state, this.before, this.pending = const IListConst([])}): super._();
   
 
 @override final  ClaudeTabState? state;
+ final  Loaded? before;
 @JsonKey() final  IList<wire.Event> pending;
 
 /// Create a copy of Transcript
@@ -305,18 +310,18 @@ $LoadingCopyWith<Loading> get copyWith => _$LoadingCopyWithImpl<Loading>(this, _
 
 @override
 bool operator ==(Object other) {
-    return identical(this, other) || (other.runtimeType == runtimeType&&other is Loading&&(identical(other.state, state) || other.state == state)&&const DeepCollectionEquality().equals(other.pending, pending));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is Loading&&(identical(other.state, state) || other.state == state)&&const DeepCollectionEquality().equals(other.before, before)&&const DeepCollectionEquality().equals(other.pending, pending));
 }
 
 
 @override
 int get hashCode {
-    return Object.hash(runtimeType,state,const DeepCollectionEquality().hash(pending));
+    return Object.hash(runtimeType,state,const DeepCollectionEquality().hash(before),const DeepCollectionEquality().hash(pending));
 }
 
 @override
 String toString() {
-    return 'Transcript.loading(state: $state, pending: $pending)';
+    return 'Transcript.loading(state: $state, before: $before, pending: $pending)';
 }
 
 
@@ -327,7 +332,7 @@ abstract mixin class $LoadingCopyWith<$Res> implements $TranscriptCopyWith<$Res>
   factory $LoadingCopyWith(Loading value, $Res Function(Loading) _then) = _$LoadingCopyWithImpl;
 @override @useResult
 $Res call({
- ClaudeTabState? state, IList<wire.Event> pending
+ ClaudeTabState? state, Loaded? before, IList<wire.Event> pending
 });
 
 
@@ -344,10 +349,11 @@ class _$LoadingCopyWithImpl<$Res>
 
 /// Create a copy of Transcript
 /// with the given fields replaced by the non-null parameter values.
-@override @pragma('vm:prefer-inline') $Res call({Object? state = freezed,Object? pending = null,}) {
+@override @pragma('vm:prefer-inline') $Res call({Object? state = freezed,Object? before = freezed,Object? pending = null,}) {
   return _then(Loading(
 state: freezed == state ? _self.state : state // ignore: cast_nullable_to_non_nullable
-as ClaudeTabState?,pending: null == pending ? _self.pending : pending // ignore: cast_nullable_to_non_nullable
+as ClaudeTabState?,before: freezed == before ? _self.before : before // ignore: cast_nullable_to_non_nullable
+as Loaded?,pending: null == pending ? _self.pending : pending // ignore: cast_nullable_to_non_nullable
 as IList<wire.Event>,
   ));
 }
@@ -365,7 +371,7 @@ class Loaded extends Transcript {
 @override final  ClaudeTabState state;
  final  IList<Item> items;
  final  int sequence;
-/// The conversation goes on before [items], still to be loaded.
+/// The conversation goes on before these items, still to be loaded.
 @JsonKey() final  bool earlier;
 
 /// Create a copy of Transcript

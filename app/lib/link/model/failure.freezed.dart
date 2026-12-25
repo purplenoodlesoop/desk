@@ -56,13 +56,14 @@ extension FailurePatterns on Failure {
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( Ended value)?  ended,TResult Function( Grpc value)?  grpc,TResult Function( Other value)?  other,required TResult orElse(),}){
+@optionalTypeArgs TResult maybeMap<TResult extends Object?>({TResult Function( Ended value)?  ended,TResult Function( Grpc value)?  grpc,TResult Function( Other value)?  other,TResult Function( Said value)?  said,required TResult orElse(),}){
 final _that = this;
 switch (_that) {
 case Ended() when ended != null:
 return ended(_that);case Grpc() when grpc != null:
 return grpc(_that);case Other() when other != null:
-return other(_that);case _:
+return other(_that);case Said() when said != null:
+return said(_that);case _:
   return orElse();
 
 }
@@ -80,13 +81,14 @@ return other(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( Ended value)  ended,required TResult Function( Grpc value)  grpc,required TResult Function( Other value)  other,}){
+@optionalTypeArgs TResult map<TResult extends Object?>({required TResult Function( Ended value)  ended,required TResult Function( Grpc value)  grpc,required TResult Function( Other value)  other,required TResult Function( Said value)  said,}){
 final _that = this;
 switch (_that) {
 case Ended():
 return ended(_that);case Grpc():
 return grpc(_that);case Other():
-return other(_that);}
+return other(_that);case Said():
+return said(_that);}
 }
 /// A variant of `map` that fallback to returning `null`.
 ///
@@ -100,13 +102,14 @@ return other(_that);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( Ended value)?  ended,TResult? Function( Grpc value)?  grpc,TResult? Function( Other value)?  other,}){
+@optionalTypeArgs TResult? mapOrNull<TResult extends Object?>({TResult? Function( Ended value)?  ended,TResult? Function( Grpc value)?  grpc,TResult? Function( Other value)?  other,TResult? Function( Said value)?  said,}){
 final _that = this;
 switch (_that) {
 case Ended() when ended != null:
 return ended(_that);case Grpc() when grpc != null:
 return grpc(_that);case Other() when other != null:
-return other(_that);case _:
+return other(_that);case Said() when said != null:
+return said(_that);case _:
   return null;
 
 }
@@ -123,12 +126,13 @@ return other(_that);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  ended,TResult Function( GrpcError error)?  grpc,TResult Function( String text)?  other,required TResult orElse(),}) {final _that = this;
+@optionalTypeArgs TResult maybeWhen<TResult extends Object?>({TResult Function()?  ended,TResult Function( GrpcError error)?  grpc,TResult Function( String text)?  other,TResult Function( String text)?  said,required TResult orElse(),}) {final _that = this;
 switch (_that) {
 case Ended() when ended != null:
 return ended();case Grpc() when grpc != null:
 return grpc(_that.error);case Other() when other != null:
-return other(_that.text);case _:
+return other(_that.text);case Said() when said != null:
+return said(_that.text);case _:
   return orElse();
 
 }
@@ -146,12 +150,13 @@ return other(_that.text);case _:
 /// }
 /// ```
 
-@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  ended,required TResult Function( GrpcError error)  grpc,required TResult Function( String text)  other,}) {final _that = this;
+@optionalTypeArgs TResult when<TResult extends Object?>({required TResult Function()  ended,required TResult Function( GrpcError error)  grpc,required TResult Function( String text)  other,required TResult Function( String text)  said,}) {final _that = this;
 switch (_that) {
 case Ended():
 return ended();case Grpc():
 return grpc(_that.error);case Other():
-return other(_that.text);}
+return other(_that.text);case Said():
+return said(_that.text);}
 }
 /// A variant of `when` that fallback to returning `null`
 ///
@@ -165,12 +170,13 @@ return other(_that.text);}
 /// }
 /// ```
 
-@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  ended,TResult? Function( GrpcError error)?  grpc,TResult? Function( String text)?  other,}) {final _that = this;
+@optionalTypeArgs TResult? whenOrNull<TResult extends Object?>({TResult? Function()?  ended,TResult? Function( GrpcError error)?  grpc,TResult? Function( String text)?  other,TResult? Function( String text)?  said,}) {final _that = this;
 switch (_that) {
 case Ended() when ended != null:
 return ended();case Grpc() when grpc != null:
 return grpc(_that.error);case Other() when other != null:
-return other(_that.text);case _:
+return other(_that.text);case Said() when said != null:
+return said(_that.text);case _:
   return null;
 
 }
@@ -338,6 +344,74 @@ class _$OtherCopyWithImpl<$Res>
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') $Res call({Object? text = null,}) {
   return _then(Other(
+null == text ? _self.text : text // ignore: cast_nullable_to_non_nullable
+as String,
+  ));
+}
+
+
+}
+
+/// @nodoc
+
+
+class Said extends Failure {
+  const Said(this.text): super._();
+  
+
+ final  String text;
+
+/// Create a copy of Failure
+/// with the given fields replaced by the non-null parameter values.
+@JsonKey(includeFromJson: false, includeToJson: false)
+@pragma('vm:prefer-inline')
+$SaidCopyWith<Said> get copyWith => _$SaidCopyWithImpl<Said>(this, _$identity);
+
+
+
+@override
+bool operator ==(Object other) {
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is Said&&(identical(other.text, text) || other.text == text));
+}
+
+
+@override
+int get hashCode {
+    return Object.hash(runtimeType,text);
+}
+
+@override
+String toString() {
+    return 'Failure.said(text: $text)';
+}
+
+
+}
+
+/// @nodoc
+abstract mixin class $SaidCopyWith<$Res> implements $FailureCopyWith<$Res> {
+  factory $SaidCopyWith(Said value, $Res Function(Said) _then) = _$SaidCopyWithImpl;
+@useResult
+$Res call({
+ String text
+});
+
+
+
+
+}
+/// @nodoc
+class _$SaidCopyWithImpl<$Res>
+    implements $SaidCopyWith<$Res> {
+  _$SaidCopyWithImpl(this._self, this._then);
+
+  final Said _self;
+  final $Res Function(Said) _then;
+
+/// Create a copy of Failure
+/// with the given fields replaced by the non-null parameter values.
+@pragma('vm:prefer-inline') $Res call({Object? text = null,}) {
+  return _then(Said(
 null == text ? _self.text : text // ignore: cast_nullable_to_non_nullable
 as String,
   ));

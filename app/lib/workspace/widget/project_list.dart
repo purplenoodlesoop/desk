@@ -22,15 +22,17 @@ class ProjectList extends StatelessWidget {
       return const SizedBox.shrink();
     }
     final ids = snapshot.projects.map((project) => project.id).toIList();
+    final tree = snapshot.projects.tree;
     return SmoothScroll(
       builder: (context, controller) => ListView.builder(
         controller: controller,
-        itemCount: snapshot.projects.length,
+        itemCount: tree.length,
         itemBuilder: (context, index) {
-          final project = snapshot.projects[index];
+          final (:project, :depth) = tree[index];
           return ProjectEntry(
             key: ValueKey(project.id),
             project: project,
+            depth: depth,
             order: ids,
             look: snapshot.lookOf(project.id),
           );
@@ -45,10 +47,16 @@ class ProjectEntry extends StatelessWidget {
     required this.project,
     required this.order,
     required this.look,
+    this.depth = 0,
     super.key,
   });
 
   final Project project;
+
+  /// How many projects this one's folder lies inside.
+  final int depth;
+
+  static const step = 14.0;
   final IList<String> order;
   final RowLook look;
 
@@ -56,7 +64,7 @@ class ProjectEntry extends StatelessWidget {
   Widget build(BuildContext context) {
     final listed = project.listsTabs(shown: look != RowLook.hidden);
     return Padding(
-      padding: const EdgeInsets.only(bottom: 2),
+      padding: EdgeInsets.only(left: depth * step, bottom: 2),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [

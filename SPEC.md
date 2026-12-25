@@ -54,6 +54,8 @@ The README records these so they are not asked again.
 
 - A project is a folder with a display name (the folder's name unless renamed).
 - The sidebar lists projects vertically, in the order the user drags them into.
+  A project whose folder lies inside another project's is listed under that one,
+  a step in, however deep; folding a project by hand hides those inside it too.
 - Each row shows a ▾/▸ disclosure, the name, and its working and waiting counts
   or an attention dot when any tab in the project needs the user (see
   *Attention*).
@@ -158,7 +160,9 @@ Nerd Font Mono 14 for shells and code. No light mode in 0.1.0.
   thumbnails above it (click to see one whole, × to remove) and are sent as
   image blocks with the message. The owner's messages stand out in the
   transcript as a purple-washed block, their images as thumbnails inside it. A dropped file of any other kind inserts its
-  absolute path, for Claude to read. A paste of 32 KiB or more is saved as a file
+  absolute path, for Claude to read. Dropped on another machine's tab, it is
+  sent there first, however large, and the path inserted is the one it has there
+  (under `files/` in that deskd's folder); the input box says how much has gone. A paste of 32 KiB or more is saved as a file
   under `~/Library/Application Support/desk/pastes/` and inserted as its path;
   ⌘⇧V pastes inline instead.
 - **Drafts and recall.** Unsent text (and attached images) stays with the tab

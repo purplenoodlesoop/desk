@@ -12,6 +12,7 @@ import "package:desk/keyboard/store/commands.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/link.dart";
 import "package:desk/machine/widget/machine_set.dart";
+import "package:desk/workspace/model/folding.dart";
 import "package:desk/workspace/model/sidebar_width.dart";
 import "package:desk/workspace/store/actions.dart";
 import "package:desk/workspace/store/workspace.dart";
@@ -93,10 +94,12 @@ class MachineFolder extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
-                            for (final project in snapshot.projects)
+                            for (final (:project, :depth)
+                                in snapshot.projects.tree)
                               ProjectEntry(
                                 key: ValueKey(project.id),
                                 project: project,
+                                depth: depth,
                                 order: ids,
                                 look: snapshot.lookOf(project.id),
                               ),

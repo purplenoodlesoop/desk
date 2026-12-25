@@ -10,6 +10,8 @@ export type Paths = {
   readonly shellsSocket: string;
   readonly database: string;
   readonly pastes: string;
+  /** Files sent from other machines. */
+  readonly files: string;
   readonly images: string;
   readonly agents: string;
 };
@@ -23,6 +25,7 @@ export const pathsFrom = (env: Readonly<Record<string, string | undefined>>): Pa
     shellsSocket: join(home, "shells.sock"),
     database: join(home, "desk.sqlite"),
     pastes: join(home, "pastes"),
+    files: join(home, "files"),
     images: join(home, "images"),
     agents: join(home, "agents.json"),
   };

@@ -9,6 +9,7 @@ import "package:desk/claude/model/labels.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/store/composers.dart";
 import "package:desk/claude/store/composing.dart";
+import "package:desk/claude/store/sending.dart";
 import "package:desk/claude/widget/attachments.dart";
 import "package:desk/claude/widget/composer_button.dart";
 import "package:desk/claude/widget/queue_rows.dart";
@@ -53,6 +54,14 @@ class ComposerBox extends SteadyWatch {
               commands: state?.slashCommands ?? const [],
             ),
           ),
+          if (context.state(sending)[tab] case (:final name, :final part))
+            Padding(
+              padding: const EdgeInsets.only(left: 12, bottom: 6),
+              child: Text(
+                "Sending $name… ${(part * 100).floor()}%",
+                style: TextStyle(fontSize: 12, color: Tone.muted.color),
+              ),
+            ),
           if (composer.images.isNotEmpty)
             Attachments(tab: tab, images: composer.images),
           _Field(

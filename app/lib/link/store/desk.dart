@@ -58,6 +58,9 @@ final class Desk {
   /// sends a whole conversation, tens of megabytes of it.
   static final patient = CallOptions(timeout: const Duration(seconds: 60));
 
+  /// For a file sent to another machine, as long as it takes.
+  static final unhurried = CallOptions(timeout: const Duration(hours: 6));
+
   /// desk's own directory: DESK_HOME, or Application Support.
   static String get home {
     final home = Platform.environment["DESK_HOME"];

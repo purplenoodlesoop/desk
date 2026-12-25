@@ -11,6 +11,9 @@ sealed class Failure with _$Failure implements Exception {
   const factory Failure.grpc(GrpcError error) = Grpc;
   const factory Failure.other(String text) = Other;
 
+  /// What desk itself refuses, in the words the owner reads.
+  const factory Failure.said(String text) = Said;
+
   factory Failure.of(Object error) => switch (error) {
     final Failure failure => failure,
     final GrpcError grpc => Failure.grpc(grpc),
@@ -27,6 +30,7 @@ sealed class Failure with _$Failure implements Exception {
       _ => error.message ?? "deskd refused the request.",
     },
     Other() => "Something went wrong talking to deskd.",
+    Said(:final text) => text,
   };
 
   /// The connection itself went away (deskd restarting, the network
@@ -37,6 +41,7 @@ sealed class Failure with _$Failure implements Exception {
       error.code == StatusCode.unavailable ||
           _transport.hasMatch(error.message ?? ""),
     Other(:final text) => _transport.hasMatch(text),
+    Said() => false,
   };
 
   /// What the owner reads while the link is down: a fresh drop is a
@@ -48,7 +53,7 @@ sealed class Failure with _$Failure implements Exception {
   String get technical => switch (this) {
     Ended() => "event stream ended",
     Grpc(:final error) => "gRPC ${error.codeName}: ${error.message ?? ""}",
-    Other(:final text) => text,
+    Other(:final text) || Said(:final text) => text,
   };
 }
 

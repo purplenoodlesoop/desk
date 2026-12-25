@@ -11,6 +11,7 @@ import "package:desk/link/store/link.dart";
 import "package:desk/phone/phone_router.gr.dart";
 import "package:desk/phone/widget/phone_sheets.dart";
 import "package:desk/status/widget/usage_card.dart";
+import "package:desk/workspace/model/nesting.dart";
 import "package:desk/workspace/model/tab_labels.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:desk/workspace/widget/counts.dart";
@@ -96,12 +97,17 @@ class MachineSection extends StatelessWidget {
                 style: TextStyle(fontSize: 13, color: Tone.quiet.color),
               ),
             ),
-          for (final project in projects)
-            ProjectFolder(
-              machine: name,
-              project: project,
-              open: !folded.contains("$name/${project.id}"),
-              onFold: () => onFold?.call("$name/${project.id}"),
+          for (final (:project, :depth) in projects.nested(
+            closed: (project) => folded.contains("$name/${project.id}"),
+          ))
+            Padding(
+              padding: EdgeInsets.only(left: depth * 16),
+              child: ProjectFolder(
+                machine: name,
+                project: project,
+                open: !folded.contains("$name/${project.id}"),
+                onFold: () => onFold?.call("$name/${project.id}"),
+              ),
             ),
         ],
       ),
