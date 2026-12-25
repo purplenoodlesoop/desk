@@ -221,7 +221,7 @@ _watch[Living, Go](String link, String running, Option<String> announced) {
     Journal.write("deskd update waiting: ${name}; it starts once nothing would be cut")
   }
   if step == Rest.Update {
-    // It has its sessions itself, and would open a second one beside each that is held.
+    // One that cannot take them up would open a second one beside each that is held.
     if !takesUp { Life.endSessions() }
     Journal.write("deskd restarting into ${name}")
   } else {

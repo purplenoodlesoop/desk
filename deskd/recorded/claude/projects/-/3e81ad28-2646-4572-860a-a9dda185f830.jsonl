@@ -1,0 +1,5 @@
+{"type":"attachment","uuid":"1ed47e5b-9a86-4b37-8b97-77e2a976502a","parentUuid":null,"sessionId":"3e81ad28-2646-4572-860a-a9dda185f830","timestamp":"2026-12-01T10:00:02.610Z","agentId":"a1","attachment":{"type":"queued_command","prompt":"Another","delivery_id":"d1","origin":{"kind":"task-notification","runId":"not a name"}}}
+{"type":"queue-operation","operation":"remove","reason":"cancelled","deliveryId":"d1","sessionId":"3e81ad28-2646-4572-860a-a9dda185f830"}
+{"type":"user","uu
+{"type":"curious-sprout","account":"a","organization":"p","sessionId":"3e81ad28-2646-4572-860a-a9dda185f830"}
+{"type":"user","uuid":"d0500bb8-c26e-4536-8ad9-fb4472db483f","parentUuid":"1ed47e5b-9a86-4b37-8b97-77e2a976502a","sessionId":"3e81ad28-2646-4572-860a-a9dda185f830","timestamp":"2026-12-01T10:00:05.519Z","message":{"role":"user","content":[{"type":"text","text":"[This turn ended before it finished.] More"}]}}

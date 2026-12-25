@@ -25,11 +25,6 @@
         mkdir -p "$dart_out"
         cp -r ${config.flake.packages.proto-dart}/. "$dart_out/"
         chmod -R u+w "$dart_out"
-        ts_out="$root/backend/src/gen"
-        rm -rf "$ts_out"
-        mkdir -p "$ts_out"
-        cp -r ${config.flake.packages.proto-ts}/. "$ts_out/"
-        chmod -R u+w "$ts_out"
       '';
     };
 

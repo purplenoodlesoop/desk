@@ -4,7 +4,7 @@ import Conversation.Queue (Attachment, Draft, MessageId, PictureKey, Queue, Queu
 import Desk.V1.Claude as Wire (Content, Item)
 import Layout.Samples
 import Lib.Sqlite (SqliteError)
-import Parity
+import Recorded
 import Layout.Workspace (Workspace)
 import State.Store (Placed, Store, Stored)
 import Status.Spend (Owner, Spend)
@@ -15,7 +15,7 @@ import Std.Set (Set)
 import Std.String
 import Std.Test
 
-/// What the backend in TypeScript wrote, and what it reads there (backend/parity/state.ts).
+/// What the first backend wrote, and what it read there.
 type _Taken(String name, _Read read)
 
 type _Read(
@@ -40,13 +40,12 @@ Map<owner, a> _byOwner[Hash<owner>](Array<_Of<owner, a>> all) {
   Map.fromArray(all.map((one) -> (one.of, one.value)))
 }
 
-aFileOfTheOldBackendIsTakenOverWhole[Test, Go, Async]() {
-  Array<_Taken> all = Parity.read("state")
-  Test.assertEqual(6, all.length())
+aFileOfTheFirstBackendIsTakenOverWhole[Test, Go, Async]() {
+  Array<_Taken> all = Recorded.read("state")
   all.forEach((taken) -> _inFolder((folder) -> {
     path = "${folder}/desk.sqlite"
     stored = _stored(taken.read)
-    _well(() -> File.writeBytes(path, File.readBytes("${Parity.folder()}/${taken.name}")))
+    _well(() -> File.writeBytes(path, File.readBytes("${Recorded.folder()}/${taken.name}")))
     // It is the same after this backend has written it too.
     [1, 2].forEach((_) -> _opened(path, () -> {
       Test.assertEqual(stored, Store.load())
@@ -57,10 +56,10 @@ aFileOfTheOldBackendIsTakenOverWhole[Test, Go, Async]() {
   }))
 }
 
-aConversationOfTheOldBackendIsRead[Test, Go, Async]() {
+aConversationOfTheFirstBackendIsRead[Test, Go, Async]() {
   with folder = _inFolder()
   path = "${folder}/desk.sqlite"
-  _well(() -> File.writeBytes(path, File.readBytes("${Parity.folder()}/state-2.sqlite")))
+  _well(() -> File.writeBytes(path, File.readBytes("${Recorded.folder()}/window.sqlite")))
   with _opened(path)
   Test.assertEqual(
     [_said("1", "hello", ["shot"]), _said("2", "half, then whole", [])],

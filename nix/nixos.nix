@@ -8,24 +8,20 @@ self:
 let
   cfg = config.services.desk;
 
-  packageOf = backend: if backend == "kelp" then "deskd-kelp" else "deskd";
-
   # What every deskd on the machine is given. `services.desk` itself is one
   # such deskd (the unit `deskd`); `services.desk.instances.<name>` adds more,
   # each `deskd-<name>` with its own account, state, sockets and listener.
-  instanceOptions = home: own: {
+  instanceOptions = home: {
+    # There were two backends once.
     backend = lib.mkOption {
-      type = lib.types.enum [
-        "typescript"
-        "kelp"
-      ];
-      default = "typescript";
-      description = "Which of the two backends runs: they keep the same files and answer alike, and either takes over from the other.";
+      type = lib.types.nullOr (lib.types.enum [ "kelp" ]);
+      default = null;
+      visible = false;
     };
     package = lib.mkOption {
       type = lib.types.package;
-      default = self.packages.${pkgs.stdenv.hostPlatform.system}.${packageOf own.backend};
-      defaultText = lib.literalMD "that of `backend`";
+      default = self.packages.${pkgs.stdenv.hostPlatform.system}.deskd;
+      defaultText = lib.literalMD "that of this flake";
       description = "The deskd package to run.";
     };
     user = lib.mkOption {
@@ -134,7 +130,7 @@ let
       };
     };
 
-  # The shells of a deskd's tabs, and the Claude sessions of one in Kelp, held
+  # The shells of a deskd's tabs, and its Claude sessions, held
   # beside it so they run on through its restarts: stopping deskd's unit ends
   # everything deskd itself started. It runs exactly as its deskd does,
   # whatever the host adds to that unit (an account, a slice, what it may not
@@ -174,7 +170,7 @@ let
     };
 in
 {
-  options.services.desk = instanceOptions "/var/lib/desk" cfg // {
+  options.services.desk = instanceOptions "/var/lib/desk" // {
     enable = lib.mkEnableOption "deskd, desk's backend, as a system service other machines reach over island";
     instances = lib.mkOption {
       default = { };
@@ -195,9 +191,9 @@ in
       '';
       type = lib.types.attrsOf (
         lib.types.submodule (
-          { name, config, ... }:
+          { name, ... }:
           {
-            options = instanceOptions "/var/lib/desk-${name}" config;
+            options = instanceOptions "/var/lib/desk-${name}";
           }
         )
       );
@@ -205,6 +201,10 @@ in
   };
 
   config = {
+    warnings = lib.optional (lib.any (
+      each: each.instance.backend != null
+    ) running) "services.desk.backend says nothing any more, since there is one backend: take it out.";
+
     environment.etc = lib.mkMerge (
       map (each: {
         "${each.etc}/deskd".source = each.instance.package;
@@ -219,24 +219,19 @@ in
     ) running;
 
     systemd.services = lib.listToAttrs (
-      lib.concatMap (
-        each:
-        [
-          (lib.nameValuePair each.unit (serviceOf each))
-          (lib.nameValuePair "${each.unit}-shells" (holderOf "shells" "" each))
-        ]
-        ++ lib.optional (each.instance.backend == "kelp") (
-          lib.nameValuePair "${each.unit}-sessions" (
-            # A switch to the backend in TypeScript takes this unit out. It stays
-            # until deskd hands over, which ends the sessions, and does not come
-            # back with a package that holds none.
-            lib.recursiveUpdate (holderOf "Claude sessions" " sessions" each) {
-              unitConfig.X-StopOnRemoval = false;
-              serviceConfig.ExecCondition = "${pkgs.coreutils}/bin/test -e /etc/${each.etc}/deskd/lib/deskd/sessions";
-            }
-          )
-        )
-      ) running
+      lib.concatMap (each: [
+        (lib.nameValuePair each.unit (serviceOf each))
+        (lib.nameValuePair "${each.unit}-shells" (holderOf "shells" "" each))
+        (lib.nameValuePair "${each.unit}-sessions" (
+          # A switch back to a deskd that holds no sessions takes this unit out.
+          # It stays until deskd hands over, which ends the sessions, and does
+          # not come back with a package that holds none.
+          lib.recursiveUpdate (holderOf "Claude sessions" " sessions" each) {
+            unitConfig.X-StopOnRemoval = false;
+            serviceConfig.ExecCondition = "${pkgs.coreutils}/bin/test -e /etc/${each.etc}/deskd/lib/deskd/sessions";
+          }
+        ))
+      ]) running
     );
   };
 }

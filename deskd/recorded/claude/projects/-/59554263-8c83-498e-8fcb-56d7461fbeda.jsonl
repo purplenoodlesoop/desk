@@ -1,0 +1,5 @@
+{"type":"user","uuid":"cfe9bc5a-5d18-44b1-8376-f61777b1f309","parentUuid":null,"sessionId":"59554263-8c83-498e-8fcb-56d7461fbeda","timestamp":"2026-12-01T10:00:00.935Z","message":{"role":"user","content":"<local-command-caveat>Not for Claude.</local-command-caveat>"}}
+{"type":"system","subtype":"compact_boundary","uuid":"2616a95c-7c01-43d6-8fe3-c3f2a23ac49d","parentUuid":null,"sessionId":"59554263-8c83-498e-8fcb-56d7461fbeda","timestamp":"2026-12-01T10:00:02.926Z","compactMetadata":{"trigger":"auto","preTokens":5,"durationMs":0,"postTokens":3,"runningTurnSends":["x"],"preservedSegment":{"anchorUuid":"2616a95c-7c01-43d6-8fe3-c3f2a23ac49d","headUuid":"cfe9bc5a-5d18-44b1-8376-f61777b1f309","tailUuid":"2616a95c-7c01-43d6-8fe3-c3f2a23ac49d"}},"logicalParentUuid":"cfe9bc5a-5d18-44b1-8376-f61777b1f309"}
+{"type":"user","uuid":"698694c0-a0b5-4185-8da7-5ef568b4b914","parentUuid":"2616a95c-7c01-43d6-8fe3-c3f2a23ac49d","sessionId":"59554263-8c83-498e-8fcb-56d7461fbeda","timestamp":"2026-12-01T10:00:03.362Z","message":{"role":"user","content":"[This turn ended before it finished.] More"}}
+{"type":"other","text":"<long>"}
+{"type":"relocated","relocatedCwd":"/no/such"}

@@ -1,0 +1,6 @@
+{"type":"user","uuid":"54b5e016-420c-4c98-8c9e-904ad0685dea","parentUuid":null,"sessionId":"7217398a-6a72-4ddd-86df-0aa4dbbd8048","timestamp":"2026-12-01T10:00:01.306Z","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user]"}]}}
+{"type":"user","uuid":"202f1d1a-70b8-4188-850e-055aeffe40b2","parentUuid":"54b5e016-420c-4c98-8c9e-904ad0685dea","sessionId":"7217398a-6a72-4ddd-86df-0aa4dbbd8048","timestamp":"2026-12-01T10:00:03.041Z","message":{"role":"user","content":"[Request interrupted by user]"}}
+{"type":"user","uuid":"9f90e3d0-3e71-4aeb-8a61-4fc10b711d34","parentUuid":null,"sessionId":"7217398a-6a72-4ddd-86df-0aa4dbbd8048","timestamp":"2026-12-01T09:59:58.041Z","message":{"role":"user","content":"Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long Long "}}
+{"type":"summary","summary":"A title","sessionId":"7217398a-6a72-4ddd-86df-0aa4dbbd8048"}
+{"type":"relocated","relocatedCwd":"/","sessionId":"7217398a-6a72-4ddd-86df-0aa4dbbd8048"}
+{"type":"relocated","relocatedCwd":"-"}

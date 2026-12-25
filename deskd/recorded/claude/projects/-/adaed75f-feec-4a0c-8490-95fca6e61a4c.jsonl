@@ -1,0 +1,7 @@
+{"type":"hybrid-organization","organizationUuid":"none","sessionId":"5d11fa52-84d1-4f35-87ea-3337e15a3ef5"}
+{"type":"user","uuid":"9109da43-880a-4d29-8e92-39022934bf8a","parentUuid":null,"sessionId":"adaed75f-feec-4a0c-8490-95fca6e61a4c","timestamp":"2026-12-01T10:00:02.008Z","message":{"role":"user","content":"<local-command-caveat>Not for Claude.</local-command-caveat>"},"isMeta":true}
+{"type":"file-history-snapshot","messageId":"d0c3e055-6143-4bb9-8abd-95527af0275f","snapshot":{}}
+{"type":"user","uuid":"97a32f4f-c65a-4047-8c1e-7c9b1fdafe0c","parentUuid":"9109da43-880a-4d29-8e92-39022934bf8a","sessionId":"adaed75f-feec-4a0c-8490-95fca6e61a4c","timestamp":"2026-12-01T10:00:03.222Z","message":{"role":"user","content":"<command-name>/cost</command-name>"}}
+{"type":"relocated","relocatedCwd":"/","sessionId":"adaed75f-feec-4a0c-8490-95fca6e61a4c"}
+{"type":"user","uuid":"fc599119-f366-4395-892d-c436c30c774a","parentUuid":"97a32f4f-c65a-4047-8c1e-7c9b1fdafe0c","sessionId":"adaed75f-feec-4a0c-8490-95fca6e61a4c","timestamp":"2026-12-01T10:00:05.295Z","message":{"role":"user","content":"<local-command-stdout>1 dollar</local-command-stdout>"}}
+{"type":"other","text":"<long>"}
