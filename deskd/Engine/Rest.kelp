@@ -75,16 +75,6 @@ Bool isAtRest(Array<Busy> tabs) {
   tabs.all((tab) -> !tab.isWaiting && !tab.isWorking && (tab.isFinished || !tab.hasCommands))
 }
 
-type UpdateStep = NoUpdate | WaitForUpdate | Update
-
-/// Whether a newer deskd takes over, when `installed` is where the installed one is now.
-UpdateStep update(String running, Option<String> installed, Bool isReady) {
-  match installed {
-    Some(path) if path != running -> if isReady { Update } else { WaitForUpdate },
-    else -> NoUpdate
-  }
-}
-
 Doing _doing =
   Doing(id = TabId("t"), isPrograms = True, isHidden = False, isIdle = True, isFree = False)
 
@@ -133,17 +123,13 @@ noneThatIsAtWorkRestsAndNoneOfTheOwnersThatMayBeCalled[Test]() {
   })
 }
 
-anUpdateWaitsForAllThatItWouldCut[Test]() {
+aToolIsUpdatedWhenNothingWouldBeCut[Test]() {
   Test.forAll(((Bool, Bool, Bool, Bool) any) -> {
     (isFinished, isWorking, hasCommands, isWaiting) = any
     busy = Busy(isFinished, isWorking, hasCommands, isWaiting)
     isFree = !isWaiting && !isWorking && (isFinished || !hasCommands)
     Test.assertEqual(isFree, isAtRest([busy]))
   })
-  Test.assertEqual(NoUpdate, update("/a", None, True))
-  Test.assertEqual(NoUpdate, update("/a", Some("/a"), True))
-  Test.assertEqual(WaitForUpdate, update("/a", Some("/b"), False))
-  Test.assertEqual(Update, update("/a", Some("/b"), True))
 }
 
 whatAStopCutCarriesOnButNoFinishedTicket[Test]() {

@@ -257,8 +257,8 @@ them.
 - **Protocol.** Per tab, deskd starts the agent in the project folder and
   speaks the Agent Client Protocol with it over its standard input and output. It sends `initialize`
   without the file-system or terminal client capabilities (the agent uses its own
-  tools), then `session/new`. The ACP session ID is stored with the tab; after a
-  restart deskd sends `session/load` when the agent advertises `loadSession`, and
+  tools), then `session/new`. The agent runs on when deskd restarts. The ACP session ID is stored with the
+  tab; when the agent has ended deskd sends `session/load` when the agent advertises `loadSession`, and
   the agent replays the conversation. Messages go as `session/prompt`,
   with images when the agent's `promptCapabilities.image` is set. Esc sends
   `session/cancel`.
@@ -710,12 +710,9 @@ log says so.
 
 deskd runs through a stable link to the installed deskd. Installing a newer
 one moves the link and restarts nothing; deskd sees it within 15 seconds and
-restarts into the newer one by itself, in about two seconds. Claude's turns,
-questions and background commands and the shells do not wait for it nor hold it
-up: their processes are not deskd's and go on. Only a tab of another agent does
-(Kiro, OpenCode), whose process ends with deskd: while one of these works, waits
-on the owner or is a program's at work, deskd waits. For an older package that
-cannot take up held sessions it waits until every tab is at rest.
+restarts into the newer one by itself, in about two seconds, whatever runs. The
+processes of Claude Code, of other agents and of shells are not deskd's and go on,
+with their turns, questions and commands.
 
 A turn that deskd's stop cut short carries on: when deskd starts again,
 before it answers anyone, each Claude or agent tab whose turn was running is
@@ -726,13 +723,11 @@ restart they allowed (a switch, a stop) does, and nothing of it
 is left for them to take up by hand. A session asked for while deskd is still
 reading the sign-in and the agents waits for them; it is never refused for that.
 
-The first backend was in TypeScript. A machine that still runs it is updated like any
-other: that deskd hands over when no work would be cut short, its idle sessions end and are
-resumed by ID, and this one opens the database, the pictures and the settings where they are and
-finds the shells, which run on in the desk-shells that holds them. The way back is open for one
-version: before a deskd that holds no sessions takes over, this one ends those that are held.
+A deskd from before 26 December 2026 does not know that agents are held, and would start others beside
+them. So before the way back to one deskd ends them itself and says so in its log, and the older one tells
+those whose turns this cut to carry on.
 
-A session of Claude Code's belongs to a process of its own, `desk-shells
+A session of Claude Code's or of another agent belongs to a process of its own, `desk-shells
 sessions` on `sessions.sock`, as the shells do to theirs. deskd starts it when it needs
 it; on NixOS it is the unit `<deskd's unit>-sessions`, confined exactly as its deskd, and
 deskd starts none itself but waits ten seconds for it.
@@ -746,6 +741,13 @@ deskd starts none itself but waits ten seconds for it.
   said since the last turn that is over. That takes the place of the same part of the conversation
   in Claude Code's file, however much of it the file has, and of what follows from it only what
   still counts is told: the last cost, the last of each limit, one end of a turn.
+- **Another agent is not asked where it is**, since its protocol has no such question. So deskd remembers
+  in its database what it cannot hear again: the session, the models, the number of the prompt that runs
+  and the lines whose questions have an answer. The next deskd reads that, and hears again all lines since
+  the last turn that is over. An item has its ID by the line that made it, so what is told again falls on
+  the same item, and the end of a prompt is the answer with its number. An agent that was still starting
+  is started again, and a judge reads its question again. After a hard kill, a message of which it is not
+  known that it went to the agent is shown as not sent, and a question may be asked again.
 - **When a line is lost** or cannot be read, the tab says so and the turn goes on; it is over when the
   session says that it is idle or begins another.
 - A message of the owner's has one ID everywhere: in the app, in what Claude Code repeats and in its

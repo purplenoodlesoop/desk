@@ -40,7 +40,7 @@ furnish[Go, Fail<FileError>](Stage stage) {
     "login/sh",
     "while [ \"$1\" = -l ] || [ \"$1\" = -i ]; do shift; done\nexec /bin/sh \"$@\""
   )
-  agents = ["turn", "permission", "live", "kiro", "cancel", "auth", "folder", "env"]
+  agents = ["turn", "permission", "live", "kiro", "cancel", "auth", "folder", "env", "command"]
   File.write(
     "${stage.base}/desk/agents.json",
     Json.encode((agents = agents.map((id) -> stage._agent(id))))

@@ -9,11 +9,12 @@ import Layout.Workspace (Kind, Project, ProjectId, Session, Sidebar, Tab, Window
 import Lib.Protobuf (ProtobufError)
 import Lib.Sqlite (Column, Document, OneTable, Sqlite, SqliteError, Table)
 import State.Before (Before)
-import State.Rows (AttachmentRow, AxisName, DraftRow, ItemRow, KindName, MigrationRow, NodeKind, NodeRow, ProjectRow, QueuedRow, SpendRow, TabRow, WindowRow)
+import State.Rows (AttachmentRow, AxisName, DraftRow, ItemRow, KindName, MemoryRow, MigrationRow, NodeKind, NodeRow, ProjectRow, QueuedRow, SpendRow, TabRow, WindowRow)
 import Status.Spend (Owner, Spend, Spends)
 import Std.Array
 import Std.Map (Map)
 import Std.Set (Set)
+import Tabs.Memory (Memory)
 
 type Stored(Workspace workspace, Map<TabId, Draft> drafts, Map<TabId, Queue> queues, Spends spends)
 
@@ -31,6 +32,10 @@ effect Store {
   Result<SqliteError, ()> keep(TabId tab, Array<Placed> items),
   /// Lets go of the conversations of all other tabs.
   Result<SqliteError, ()> keepOnly(Set<TabId> tabs),
+  /// What deskd remembers of the agents that are held.
+  Result<SqliteError, Map<TabId, Memory>> memories(),
+  /// None when the tab has no agent any more.
+  Result<SqliteError, ()> remember(TabId tab, Option<Memory> memory),
   /// The pictures that the conversations show.
   Result<SqliteError, Set<PictureKey>> pictures()
 }
@@ -60,6 +65,13 @@ a run[Go, Async, Fail<SqliteError>, r](String path, a fn[Store, Fail<SqliteError
         .all()
         .filter((tab) -> !tabs.contains(tab))
       _ = Rows.items.where((row) -> row.tabId.isIn(gone)).delete()
+    }),
+    Store.memories() -> try(() -> Map.fromArray(
+      Rows.memories.all().map((MemoryRow(tabId, memory = Document(memory))) -> (tabId, memory))
+    )),
+    Store.remember(tab, memory) -> try(() -> match memory {
+      Some(one) -> Rows.memories.put(MemoryRow(tabId = tab, memory = Document(one))),
+      None -> { _ = Rows.memories.where((row) -> row.tabId.is(tab)).delete() }
     }),
     Store.pictures() -> try(() -> {
       shown = Rows.items.pick((row) -> row.images).all()

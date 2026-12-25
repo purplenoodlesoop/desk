@@ -14,6 +14,11 @@ folder
   {"ask":"call-6","command":"List Directory","file":"."}
   {"ask":"call-7","command":"List Directory","file":"."}
 
+command
+  {"say":"I run it. "}
+  {"run":"sleep 25"}
+  {"say":"It has run."}
+
 cancel
   {"say":"working"}
   {"wait":"cancel"}

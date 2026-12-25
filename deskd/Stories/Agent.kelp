@@ -6,6 +6,7 @@
 /// | `say`, `tell` | a piece of its answer, and any other news of the session |
 /// | `notify` | what it tells beside the protocol |
 /// | `ask` | whether the command may run, and it says what was chosen |
+/// | `run` | a command, and it waits for its end |
 /// | `rest`, `wait`, `exit` | it waits, waits to be cancelled, ends with a status |
 
 import Lib.Command (CommandError)
@@ -201,6 +202,11 @@ _does[_Living](_Who who, Json step) {
     [("method", JsonString(method)), ("params", Fields.field(step, "params").getOr(JsonNull))]
   ))
   text("ask").forEach((call) -> who._asks(call, text("command").getOr(""), text("file")))
+  text("run").forEach((command) -> {
+    with Command.run()
+    words = command.words()
+    _ = try(() -> Command.of(words.get(0).getOr(""), words.slice(1, words.length())).outputOf())
+  })
   Fields.number(step, "rest").forEach((rest) -> Task.sleep(Time.milliseconds(rest)))
   if text("wait") != None { _ = who.cancelled.receive() }
   Fields.number(step, "exit").forEach((status) -> Process.exit(status))

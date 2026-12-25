@@ -5,14 +5,15 @@
 
 import Border.Claude as Border (Account, Claude, ClaudeError, ContextUse, Effort, Heard, Limit, LimitKind, Mark, Model, Opened, Opening, Question, QuestionId, Said, Session)
 import Border.Message (Block, ToolUseId)
+import Border.Tab (TabId)
 import Claude.Launch
 import Claude.Lines (Incoming, RequestId)
-import Claude.Ways (Ways)
 import Conversation.Fields
 import Holder.Lines as Holding (End)
 import Holder.Programs
 import Holder.Reach (Reach, Starter)
 import Holder.Talk (Asked, Talk)
+import Holder.Ways as Ways (Name, Ways)
 import Journal (Journal)
 import Limit
 import Std.Bytes (Bytes)
@@ -67,7 +68,7 @@ a speaking[Async, Clock, Ways, r](
     open = Empty.empty()
   )
   (result, _) = runState(none, () -> Task.scope(() -> finally(_leaveAll, () -> match action() {
-    Claude.held() -> Ok(Ways.held()),
+    Claude.held() -> Ok(Ways.held().filter((name) -> !name.contains(" ")).map(TabId)),
     Claude.open(session, opening) -> _open(session, opening, tell),
     Claude.say(session, saying) -> _write(session, Lines.message(saying)),
     Claude.answer(session, question, answer) -> _reply(session, question, answer),
@@ -103,12 +104,23 @@ a speaking[Async, Clock, Ways, r](
       _ask(session, "get_usage", [("skip_behaviors", JsonBool(True))]).map(_limits),
     Claude.done(session, Mark(number)) ->
       _find(session).forEach((open) -> open.talk.asks.send(IsDone(number))),
-    Claude.close(session) -> if _take(session, None) { Ways.release(session) }
+    Claude.close(session) -> if _take(session, None) { Ways.release(_name(session)) }
   })))
   result
 }
 
 // What is there
+
+// That of a tab is its ID. Others that are held have a space in their names.
+Name _name(Session session) {
+  match session {
+    OfTab(TabId(tab)) -> Held(tab),
+    Probe(name) -> Own(name)
+  }
+}
+
+// A piece of a reply that is being written. All of the reply comes in a line of its own.
+Array<String> _expendable = ["{\"type\":\"stream_event\","]
 
 Option<_Open> _find[State<_Sessions>](Session session) {
   State.get().open.get(session)
@@ -210,7 +222,7 @@ Result<ClaudeError, Opened> _open[_Speaking, r](
   fn[Async, Clock, Ways, r](Session, Heard) tell
 ) {
   _ = _take(session, None)
-  talk = Ways.to(session, Launch.program(session, opening))
+  talk = Ways.to(_name(session), Launch.program(session, opening), _expendable)
   number = State.modify((_Sessions all) -> {
     number = all.last + 1
     open = _Open(number, talk, waiting = Empty.empty(), questions = Empty.empty())
@@ -253,7 +265,7 @@ Result<ClaudeError, Opened> _open[_Speaking, r](
 }
 
 Result<ClaudeError, Opened> _ended[_Speaking](Session session, String why) {
-  if _take(session, None) { Ways.release(session) }
+  if _take(session, None) { Ways.release(_name(session)) }
   Err(Border.Refused(why))
 }
 
@@ -327,7 +339,7 @@ _over[_Speaking, r](
   fn[Async, Clock, Ways, r](Session, Heard) tell
 ) {
   if _isCurrent(hearing.session, hearing.number) {
-    Ways.release(hearing.session)
+    Ways.release(_name(hearing.session))
     isThere = _take(hearing.session, Some(hearing.number))
     // One that was found and has ended is opened anew.
     if isThere && hearing.before == None {

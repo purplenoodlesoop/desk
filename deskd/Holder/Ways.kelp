@@ -1,0 +1,58 @@
+/// The ways to programs that speak in lines: those of tabs are held by a desk-shells and outlive
+/// deskd, and others are deskd's own.
+
+import Desk.V1.Holder as Wire (ListProgramsRequest, ReleaseProgramRequest)
+import Holder.Programs (Programs)
+import Holder.Reach (Reach, Starter)
+import Holder.Talk (Talk)
+import Journal (Journal)
+import Lib.Program (Program)
+import Lib.Rpc (RpcError)
+import Std.Task
+import Std.Time (Clock)
+
+type Name = Held(String) | Own(String)
+
+effect Ways {
+  /// The names of those that are held.
+  Array<String> held(),
+  /// To the program of this name, which starts when there is none. Of what it says, lines that begin so
+  /// may be dropped when too much waits.
+  Talk to(Name name, Program program, Array<String> expendable),
+  /// Ends the program. The next one of the name is a new one at once.
+  release(Name name)
+}
+
+a run[Go, Async, Clock, Journal, Starter, r](
+  Reach reach,
+  a fn[Ways, Go, Async, Clock, Journal, Starter, r]() action
+) {
+  with Programs.run()
+  Task.scope(() -> match action() {
+    Ways.held() -> _held(reach),
+    Ways.to(name, program, expendable) -> match name {
+      Held(one) -> Talk.far(reach, one, program, expendable),
+      Own(one) -> Talk.near(one, program, expendable)
+    },
+    Ways.release(name) -> match name {
+      Held(one) -> _release(reach, one),
+      Own(one) -> Programs.release(one)
+    }
+  })
+}
+
+Array<String> _held[Go, Async](Reach reach) {
+  names = try(() ->
+    if reach.isThere() { reach.ask(Wire.holderListPrograms, ListProgramsRequest).names } else { [] }
+  )
+  names.toOption().getOr([])
+}
+
+_release[Go, Async, Journal](Reach reach, String name) {
+  Result<RpcError, Wire.ReleaseProgramResponse> released =
+    try(() -> reach.ask(Wire.holderReleaseProgram, ReleaseProgramRequest(name)))
+  match released {
+    Ok(_) -> (),
+    Err(error) -> Journal.write("program ${name}: not ended: ${error.message}")
+  }
+}
