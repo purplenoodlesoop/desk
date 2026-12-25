@@ -28,6 +28,12 @@ class StatusLine extends StatelessWidget {
   );
 }
 
+/// Fades as an [AnimatedSwitcher] does by itself, but for the key: that takes
+/// the child's own, so that two of a kind stand in it with one key when the
+/// line changes there and back while it still fades.
+Widget _fade(Widget child, Animation<double> animation) =>
+    FadeTransition(opacity: animation, child: child);
+
 class _PulseLine extends TabWatch<Pulse> {
   const _PulseLine({required super.tab});
 
@@ -42,6 +48,7 @@ class _PulseLine extends TabWatch<Pulse> {
     alignment: Alignment.bottomLeft,
     child: AnimatedSwitcher(
       duration: Motion.fold.duration,
+      transitionBuilder: _fade,
       layoutBuilder: (current, previous) => Stack(
         alignment: Alignment.topLeft,
         children: [...previous, ?current],
@@ -167,6 +174,7 @@ class _Thought extends StatelessWidget {
     padding: const EdgeInsets.only(left: 21),
     child: AnimatedSwitcher(
       duration: const Duration(milliseconds: 260),
+      transitionBuilder: _fade,
       layoutBuilder: (current, previous) => Stack(
         alignment: Alignment.centerLeft,
         children: [...previous, ?current],

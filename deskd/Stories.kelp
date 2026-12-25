@@ -5,12 +5,16 @@
 /// It is also the stand-ins, which deskd starts.
 
 import Std.Array
+import Std.Chan (Chan)
 import Std.File (FileError)
 import Std.Process
+import Std.Task
+import Std.Time
 import Lib.Unix
 import Stories.Agent
 import Stories.Claude
 import Stories.Live
+import Stories.Stage (Stage)
 
 main[Go, Async]() {
   arguments = Process.arguments()
@@ -18,8 +22,12 @@ main[Go, Async]() {
   match (arguments.get(0), arguments.get(1)) {
     (Some("claude"), Some(turns)) -> Claude.stand(turns, rest),
     (Some("agent"), Some(turns)) -> Agent.stand(turns, rest),
+    (Some("stage"), Some(folder)) if rest.length() > 1 -> _stands(folder, rest),
     (Some("live"), Some(story)) if rest.length() > 1 -> _live(story, rest),
-    else -> Process.printError("usage: stories live <story> <folder of the turns> <package>...")
+    else -> Process.printError(
+      "usage: stories live <story> <folder of the turns> <package>...\n" ++
+        "       stories stage <folder> <folder of the turns> <package>"
+    )
   }
 }
 
@@ -30,5 +38,55 @@ _live[Go, Async](String story, Array<String> rest) {
   match told {
     Ok(text) -> Process.print(text.trim()),
     Err(why) -> unreachable(why.errorMessage())
+  }
+}
+
+// A deskd with its stand-ins in the folder, for somebody else than a story, until nobody holds our input
+// any more. When it is let to `restart`, another one takes its place.
+_stands[Go, Async](String folder, Array<String> rest) {
+  package = rest.get(1).getOr("")
+  Result<FileError, ()> stood = try(() -> {
+    base = File.resolved(folder)
+    stage = Stage(base, program = Unix.ownPath(), turns = File.resolved(rest.get(0).getOr("")))
+    stage.furnish()
+    stage.installs(package)
+    Task.scope(() -> {
+      holders = [[], ["sessions"]].map((arguments) ->
+        stage.starts("${package}/bin/desk-shells", arguments, Empty.empty())
+      )
+      ended = Chan.make(0)
+      Task.start(() -> {
+        _ = Process.readAll()
+        ended.close()
+      })
+      _serves(stage, package, ended)
+      holders.forEach(Stage.ends)
+    })
+  })
+  match stood {
+    Ok(_) -> (),
+    Err(why) -> unreachable(why.errorMessage())
+  }
+}
+
+_serves[Go, Async, Fail<FileError>](Stage stage, String package, Chan<()> ended) {
+  deskd = stage.starts("${package}/bin/deskd", [], Empty.empty())
+  isAgain = _isLetAgain("${stage.base}/go-restart", ended)
+  deskd.ends()
+  if isAgain { _serves(stage, package, ended) }
+}
+
+// False when it is over.
+Bool _isLetAgain[Go, Async, Fail<FileError>](String word, Chan<()> ended) {
+  isOver = Chan.select(
+    [ended.onReceive((Option<()> _) -> True), Chan.onTimeout(Time.milliseconds(50), () -> False)]
+  )
+  if isOver {
+    False
+  } else if File.info(word) != None {
+    File.remove(word)
+    True
+  } else {
+    _isLetAgain(word, ended)
   }
 }
