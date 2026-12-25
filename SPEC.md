@@ -425,8 +425,8 @@ reason and a **Sign in** button. The button opens a shell tab running
 | Event | Layout | Claude sessions | Shells |
 |---|---|---|---|
 | Window closed or app quit | kept | keep running; reopened as they are | keep running; output redrawn |
-| deskd restarted (upgrade, crash) | kept | process stops; resumed by ID on the next message; history from the transcript | keep running, with what they wrote meanwhile |
-| Logout or reboot | kept | as above | restarted in their folders |
+| deskd restarted (upgrade, crash) | kept | in Kelp they keep running, with their turns; in TypeScript the process stops and is resumed by ID on the next message, with its history from the transcript | keep running, with what they wrote meanwhile |
+| Logout or reboot | kept | the process stops; resumed by ID on the next message | restarted in their folders |
 | Claude Code updated | kept | running sessions keep the binary they started with; new ones use the new binary | unaffected |
 
 A turn that was running when its process stopped is shown as interrupted. The
@@ -586,6 +586,8 @@ that changes, the README must say so; desk cannot detect it.
 ```
 proto/              desk.proto
 backend/            deskd (TypeScript on Node): strict tsconfig, oxlint, small modules
+backend/sides/      stories that both backends live, to be compared
+deskd/              deskd in Kelp, which takes its place; PARITY.md says what stands where
 app/                desk.app (Flutter, macOS only): the flutter skill's conventions
 nix/                one file per concern; the macos-app task builds desk.app
 nix/home.nix        home-manager module: deskd, the launchd agent
@@ -725,6 +727,45 @@ owner's own tabs as much as for a program's: an update never cuts a turn, but a
 restart they allowed (a switch, a stop) does, and nothing of it
 is left for them to take up by hand. A session asked for while deskd is still
 reading the sign-in and the agents waits for them; it is never refused for that.
+
+There are two backends: the one in TypeScript (`backend/`) and the one in Kelp
+(`deskd/`), which takes its place. `services.desk.backend` chooses, `"typescript"`
+until it is set to `"kelp"`. They keep the same files and answer alike, and a check
+lives the same stories with both (`backend/sides`, which also names every place where
+they are meant to differ).
+
+- **From TypeScript to Kelp.** Installing it moves the link as any update does: the
+  running deskd sees that the link leads to another package and hands over at the first
+  moment no work would be cut short; launchd or systemd starts the new one. It opens the
+  database, the pictures and the settings where they are, and finds the shells, which run on.
+- **A Claude session that runs in that moment.** There is none that works: deskd waits
+  for its turn, its question and its background commands. The idle ones end with the old
+  deskd, as with every update of it, and are resumed by ID with their next message.
+- **Back to TypeScript.** The option set back, and the same happens the other way round:
+  the database opens as it is. The one in TypeScript cannot take up a session that is held, so
+  the one in Kelp ends those, which are idle, as it hands over; their conversations stay.
+
+A session of Claude Code's belongs to a process of its own since Kelp, `desk-shells
+sessions` on `sessions.sock`, as the shells do to theirs. deskd starts it when it needs
+it; on NixOS it is the unit `<deskd's unit>-sessions`, confined exactly as its deskd, and
+deskd starts none itself but waits ten seconds for it.
+
+- **A turn goes on while deskd is away**, and a question that waits takes its answer after the
+  restart. A turn is told to carry on only when its session ended too, by a logout or a
+  fault. While deskd stops it tells nobody that a turn has ended, since none has.
+- **What a session says again counts once.** The next deskd is told again all that the session
+  said since the last turn that is over. That takes the place of the same part of the conversation
+  in Claude Code's file, however much of it the file has, and of what follows from it only what
+  still counts is told: the last cost, the last of each limit, one end of a turn.
+- **When a line is lost** or cannot be read, the tab says so and the turn goes on; it is over when the
+  session says that it is idle or begins another.
+- A message of the owner's has one ID everywhere: in the app, in what Claude Code repeats and in its
+  file. That is how one goes back to it.
+- Events are numbered from the clock (milliseconds × 1000), so the numbers grow over a restart. deskd keeps
+  the last 20,000 or 32 MiB; an app that missed more is told to read everything again.
+- At the start, kept images that no draft, queued message or kept conversation shows are deleted.
+- An account that Claude Code does not tell of in full, a new way of signing in or a missing fact, is
+  refused: nothing is said to a session before the gate has admitted it, also to one that was held.
 
 desk.app replaces itself with a newly installed one the same way: when nobody is
 at the Mac (the screen is locked, or nothing was touched for ten minutes) it

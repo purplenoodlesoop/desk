@@ -71,6 +71,9 @@ if (story === "cut") {
   const wrong = ([["old", old], ["kelp", now]] as const).flatMap(([side, steps]) =>
     (["a", "b", "c"] as const).flatMap((tab, at) => differences(cut[side][tab], inShort(steps.at(at - 3)), `${side}.${tab}`)),
   );
+  /* Who listens hears of no turn that ended, for none has. */
+  const stop = now.find((step) => step["call"] === "stop");
+  wrong.push(...differences({ others: [], last: {} }, stop?.["events"], "kelp.stop"));
   process.stdout.write(`${wrong.join("\n")}\ncut: ${wrong.length === 0 ? "each as it is meant" : "not as it is meant"}\n`);
   process.exit(wrong.length === 0 ? 0 : 1);
 }
