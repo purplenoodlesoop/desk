@@ -208,7 +208,7 @@ ClaudeTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Boo
     isCut = session.isRunning && !isRunning,
     model = _or(session.model, setup.defaults.model),
     effort = _or(session.effort, setup.defaults.effort),
-    now = Standing.new(session.permissionMode.getOr("auto")),
+    now = Standing(..._unknown, mode = session.permissionMode.getOr("auto")),
     context = None,
     servers = [],
     models = [],
@@ -230,6 +230,18 @@ ClaudeTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Boo
     )
   )
 }
+
+// Of a session that has told nothing yet.
+Standing _unknown = Standing(
+  background = [],
+  behind = [],
+  runs = [],
+  liveness = None,
+  model = None,
+  effort = None,
+  mode = "",
+  commands = []
+)
 
 // How it stood in this conversation where the last deskd has let go of what was said.
 Option<Standing> _stoodIn(Option<Remembered> ties, Option<String> conversation) {

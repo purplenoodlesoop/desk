@@ -25,20 +25,6 @@ type Standing(
   Array<String> commands
 )
 
-/// Of a session of which nothing is known yet.
-Standing new(String mode) {
-  Standing(
-    background = [],
-    behind = [],
-    runs = [],
-    liveness = None,
-    model = None,
-    effort = None,
-    mode,
-    commands = []
-  )
-}
-
 /// The subagents among them, whose messages Claude Code keeps in files of their own.
 Array<(TaskId, ToolUseId)> agents(Standing standing) {
   standing.runs.filterMap((run) ->
