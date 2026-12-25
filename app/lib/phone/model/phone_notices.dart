@@ -32,6 +32,15 @@ final class PhoneNotices {
     priority: Priority.high,
   );
 
+  static const _claude = AndroidNotificationDetails(
+    "desk-claude",
+    "Claude Code",
+    channelDescription: "Claude Code on a machine has changed.",
+    importance: Importance.high,
+    priority: Priority.high,
+    styleInformation: BigTextStyleInformation(""),
+  );
+
   final _plugin = FlutterLocalNotificationsPlugin();
   final _opened = StreamController<Opened>.broadcast();
   var _next = _running;
@@ -85,6 +94,16 @@ final class PhoneNotices {
       ),
     );
   }
+
+  /// News of a machine rather than of a tab: a tap opens desk.
+  void tell(int id, {required String title, required String body}) => unawaited(
+    _plugin.show(
+      id: id,
+      title: title,
+      body: body,
+      notificationDetails: const NotificationDetails(android: _claude),
+    ),
+  );
 
   static Opened? _openedBy(String? payload) {
     final parts = (payload ?? "").split("\n");

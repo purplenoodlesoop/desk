@@ -10,6 +10,7 @@ import "package:desk/phone/store/folds.dart";
 import "package:desk/phone/widget/machine_section.dart";
 import "package:desk/phone/widget/needs_you.dart";
 import "package:desk/phone/widget/update_banner.dart";
+import "package:desk/status/widget/claude_news_lines.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
@@ -53,6 +54,7 @@ class PhoneHomeScreen extends StatelessWidget {
               ],
             ),
           ),
+          const ClaudeNewsLines(padding: EdgeInsets.fromLTRB(10, 0, 10, 6)),
           const UpdateBanner(),
           Expanded(
             child: ListView(
