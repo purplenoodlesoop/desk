@@ -1,0 +1,199 @@
+// What the Agent SDK 0.3.346 made of the same files.
+
+import Border.Claude (ConversationId)
+import Border.Conversations (Conversations, Kept)
+import Border.Message (Message)
+import Claude.Files
+import Claude.Fork (Copy, NoFork)
+import Claude.Latest (Limits)
+import Claude.Listing (Ends)
+import Claude.Messages
+import Claude.Rows
+import Claude.Spoken
+import Conversation.Fields
+import Ids
+import Lib.Command
+import Recorded
+import Std.Array
+import Std.Bytes (Bytes)
+import Std.Json (Json)
+import Std.Map (Map)
+import Std.Random (Random)
+import Std.String
+import Std.Time (Instant)
+
+type _Compared(Array<_Case> cases, Array<(String id, String title)> list)
+
+type _Case(
+  String id,
+  String file,
+  Array<Json> messages,
+  /// Of an SDK that takes a file for a large one from 2500 bytes on.
+  Array<Json> latest,
+  Option<String> title,
+  /// Where the copy ends, and what the SDK wrote or said.
+  String upTo,
+  Option<Array<Json>> copy,
+  Option<String> refused
+)
+
+_Compared _compared[Go]() {
+  Recorded.read("conversations")
+}
+
+Kept _expected(Json line) {
+  Kept(
+    uuid = Fields.text(line, "uuid").getOr(""),
+    at = Fields.text(line, "timestamp").flatMap(Time.parse),
+    message = if Fields.text(line, "type") == Some("user") {
+      FromUser(Messages.prompt(line))
+    } else {
+      FromClaude(Messages.reply(line))
+    }
+  )
+}
+
+theMessagesOfAConversationAreThoseOfTheSdk[Test, Go]() {
+  cases = _compared().cases
+  cases.forEach((one) -> {
+    found = Spoken.messages(Rows.read(Bytes.fromString(one.file)))
+    expected = one.messages.map(_expected)
+    if found != expected {
+      names = (Array<Kept> all) -> all.map((kept) -> kept.uuid.slice(0, 8))
+      unreachable(
+        "expected ${names(expected)}\nfound ${names(found)}\n" ++
+          "first other: ${expected.zip(found).find(((left, right)) -> left != right)}\n${one.file}"
+      )
+    }
+  })
+}
+
+ofALargeFileWhatIsStillNeededIsReadAsTheSdkDoes[Test, Go]() {
+  cases = _compared().cases
+  limits = Limits(large = 2500, first = 1000, most = 9000)
+  read = cases.map((one) -> {
+    file = Bytes.fromString(one.file)
+    (rows, parts) = runState(0, () -> Latest.rows(file.length(), limits, (start, length) -> {
+      State.update((parts) -> parts + length)
+      file.slice(start, start + length)
+    }))
+    (found, expected) = (Spoken.messages(rows), one.latest.map(_expected))
+    if found != expected { unreachable("expected ${expected}\nfound ${found}\n${one.file}") }
+    parts < file.length()
+  })
+  // It is worth it.
+  Test.assert(read.any((isLess) -> isLess))
+}
+
+aCopyIsThatOfTheSdk[Test, Go]() {
+  cases = _compared().cases
+  cases.forEach((one) -> {
+    copy = Copy(from = one.id, to = "copy", upTo = one.upTo, title = "A copy", now = _now)
+    made =
+      Random.runSeeded(1, () -> try(() -> Fork.rows(Rows.read(Bytes.fromString(one.file)), copy)))
+    match (made, one.copy) {
+      (Ok(rows), Some(expected)) -> {
+        (found, wanted) = (_plain(rows, one.file), _plain(expected, one.file))
+        if found != wanted {
+          differs = wanted.zip(found).find(((left, right)) -> left != right)
+          unreachable(
+            "${wanted.length()} rows expected, ${found.length()} found\nup to ${one.upTo}\n" ++
+              "first other: ${differs.map(((left, right)) -> "\n${left}\n${right}")}\n${one.file}"
+          )
+        }
+      },
+      (Err(NothingSaid), None) ->
+        Test.assert(one.refused.any((why) -> why.contains("no messages"))),
+      (Err(NoSuchMessage), None) ->
+        Test.assert(one.refused.any((why) -> why.contains("not found"))),
+      else -> unreachable(
+        "expected ${one.refused}, found ${made.map((_) -> "a copy")}\nup to ${one.upTo}\n${one.file}"
+      )
+    }
+  })
+}
+
+Instant _now = Time.fromUnix(0)
+
+// The rows as text, with names that two copies share: a row is called by the one that it was copied
+// from. One that is not in the copy has a new name all the same, which nobody knows. The time of the
+// copy is left out.
+Array<String> _plain(Array<Json> rows, String file) {
+  names = Map.fromArray(rows.filterMap((row) -> {
+    from = Fields.field(row, "forkedFrom").flatMap((one) -> Fields.text(one, "messageUuid"))
+    match (Fields.text(row, "uuid"), from) {
+      (Some(name), Some(old)) -> Some((name, "copy of ${old}")),
+      else -> None
+    }
+  }))
+  last = rows.indexed().filter(((_, row)) -> Fields.field(row, "forkedFrom") != None).last()
+  rows
+    .indexed()
+    .map(((place, row)) -> {
+      isNew = Fields.field(row, "forkedFrom") == None || last.any(((end, _)) -> end == place)
+      session = Fields.text(row, "sessionId").getOr("")
+      known = names ++ Map.fromArray([(session, "copy")])
+      Json.encode(_sorted(_renamed(row, (text) -> _nameOf(text, known, file), isNew)))
+    })
+}
+
+String _nameOf(String text, Map<String, String> names, String file) {
+  isNobody = Ids.isUuid(text) && !file.contains(text)
+  names.get(text).getOr(if isNobody { "nobody" } else { text })
+}
+
+Json _renamed(Json json, String fn(String) nameOf, Bool isNew) {
+  match json {
+    JsonObject(all) -> JsonObject(Map.fromArray(
+      all
+        .toArray()
+        .filterMap(((name, value)) ->
+          if isNew && (name == "timestamp" || name == "ts") {
+            None
+          } else {
+            Some((name, _renamed(value, nameOf, False)))
+          }
+        )
+    )),
+    JsonArray(all) -> JsonArray(all.map((one) -> _renamed(one, nameOf, False))),
+    JsonString(text) -> JsonString(nameOf(text)),
+    else -> json
+  }
+}
+
+Json _sorted(Json json) {
+  match json {
+    JsonObject(all) -> JsonObject(Map.fromArray(
+      all.toArray().sort(((name, _)) -> name).map(((name, value)) -> (name, _sorted(value)))
+    )),
+    JsonArray(all) -> JsonArray(all.map(_sorted)),
+    else -> json
+  }
+}
+
+aConversationIsCalledAsTheSdkCallsIt[Test, Go]() {
+  _compared().cases.forEach((one) -> {
+    found = Listing.title(Ends(head = one.file, tail = one.file), None)
+    if found != one.title { unreachable("expected ${one.title}, found ${found}\n${one.file}") }
+  })
+}
+
+theListIsThatOfTheSdk[Test, Go, Async]() {
+  with Time.runClock()
+  with Command.run()
+  with Random.run()
+  with Files.run("${Recorded.folder()}/claude")
+  match Conversations.list("/") {
+    Err(why) -> unreachable("${why}"),
+    Ok(all) -> {
+      expected = _compared().list
+      found = all.map((one) -> {
+        ConversationId(id) = one.id
+        (id = id, title = one.title)
+      })
+      Test.assertEqual([], expected.filter((one) -> !found.contains(one)))
+      Test.assertEqual([], found.filter((one) -> !expected.contains(one)))
+      Test.assertEqual(expected, found)
+    }
+  }
+}

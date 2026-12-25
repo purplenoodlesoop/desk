@@ -15,9 +15,9 @@ See [SPEC.md](SPEC.md) for the full design.
 
 ## Parts
 
-- **deskd** — the backend (TypeScript on Node). It runs Claude sessions through
-  the Claude Agent SDK and shells through node-pty, keeps state in SQLite, and
-  serves the app over gRPC on a Unix socket. It runs as a launchd user agent.
+- **deskd** — the backend, in [Kelp](https://github.com/purplenoodlesoop/kelp). It
+  runs the installed Claude Code and shells, keeps state in SQLite, and serves the
+  app over gRPC on a Unix socket. It runs as a launchd user agent.
 - **desk.app** — the macOS app (Flutter). It renders what deskd reports and
   collects input.
 
@@ -60,6 +60,10 @@ When a newer build is installed, the app offers "Relaunch to update".
 - `nix run .#check` runs every check: the contract, the backend and the app.
 - `nix run .#codegen` writes the contract's generated code for editors (never
   committed).
+- `nix build -L .#check` checks the backend's types, `.#test.<Module>` runs its
+  tests, and `nix run .#deskd-dev` runs it beside the one that is installed.
+- `nix run .#deskd-stories` lives the stories of `deskd/Stories` once more and
+  writes what the backend answered and told into them.
 - `app/tool/dev.sh <DESK_HOME>` runs the app headless with hot reload;
   `app/tool/snap.sh out.png` reloads it and writes a snapshot, and
   `app/tool/pointer.sh "x,y;x,y"` clicks or drags in it.

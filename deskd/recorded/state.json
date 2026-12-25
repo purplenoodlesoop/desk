@@ -1,0 +1,627 @@
+[
+ {
+  "name": "window.sqlite",
+  "read": {
+   "workspace": {
+    "projects": [
+     {
+      "id": "id8",
+      "folder": "/work/id8",
+      "name": "id8",
+      "tabs": [
+       {
+        "id": "id9",
+        "name": "id9",
+        "ownName": "named 0 «ё»",
+        "kind": {
+         "Claude": {
+          "id": "s1",
+          "model": "opus",
+          "effort": "high",
+          "permissionMode": "plan",
+          "isRunning": true
+         }
+        },
+        "labels": {
+         "source": "loop",
+         "ticket": "0"
+        },
+        "instructions": "Be brief.\n",
+        "folder": "/elsewhere"
+       },
+       {
+        "id": "id18",
+        "name": "id18",
+        "ownName": null,
+        "kind": {
+         "Claude": {
+          "id": null,
+          "model": null,
+          "effort": null,
+          "permissionMode": null,
+          "isRunning": false
+         }
+        },
+        "labels": {},
+        "instructions": null,
+        "folder": null
+       },
+       {
+        "id": "id20",
+        "name": "id20",
+        "ownName": null,
+        "kind": {
+         "Agent": {
+          "agent": "kiro",
+          "session": {
+           "id": "s2",
+           "model": "auto",
+           "effort": null,
+           "permissionMode": "bypassPermissions",
+           "isRunning": true
+          }
+         }
+        },
+        "labels": {},
+        "instructions": null,
+        "folder": null
+       },
+       {
+        "id": "id22",
+        "name": "id22",
+        "ownName": "named 3 «ё»",
+        "kind": {
+         "Shell": {
+          "command": "claude auth login"
+         }
+        },
+        "labels": {},
+        "instructions": null,
+        "folder": null
+       }
+      ],
+      "focused": "id9",
+      "folding": "auto"
+     },
+     {
+      "id": "id11",
+      "folder": "/work/id11",
+      "name": "id11",
+      "tabs": [
+       {
+        "id": "id14",
+        "name": "id14",
+        "ownName": null,
+        "kind": {
+         "Shell": {
+          "command": null
+         }
+        },
+        "labels": {
+         "source": "loop",
+         "ticket": "4"
+        },
+        "instructions": "Be brief.\n",
+        "folder": "/elsewhere"
+       },
+       {
+        "id": "id28",
+        "name": "id28",
+        "ownName": null,
+        "kind": {
+         "Claude": {
+          "id": "s1",
+          "model": "opus",
+          "effort": "high",
+          "permissionMode": "plan",
+          "isRunning": true
+         }
+        },
+        "labels": {},
+        "instructions": null,
+        "folder": null
+       }
+      ],
+      "focused": "id14",
+      "folding": "auto"
+     },
+     {
+      "id": "id16",
+      "folder": "/work/id16",
+      "name": "id16",
+      "tabs": [
+       {
+        "id": "id30",
+        "name": "id30",
+        "ownName": "named 6 «ё»",
+        "kind": {
+         "Claude": {
+          "id": null,
+          "model": null,
+          "effort": null,
+          "permissionMode": null,
+          "isRunning": false
+         }
+        },
+        "labels": {},
+        "instructions": null,
+        "folder": null
+       }
+      ],
+      "focused": "id30",
+      "folding": "auto"
+     },
+     {
+      "id": "id25",
+      "folder": "/work/id25",
+      "name": "id25",
+      "tabs": [
+       {
+        "id": "id32",
+        "name": "id32",
+        "ownName": null,
+        "kind": {
+         "Agent": {
+          "agent": "kiro",
+          "session": {
+           "id": "s2",
+           "model": "auto",
+           "effort": null,
+           "permissionMode": "bypassPermissions",
+           "isRunning": true
+          }
+         }
+        },
+        "labels": {},
+        "instructions": null,
+        "folder": null
+       },
+       {
+        "id": "id34",
+        "name": "id34",
+        "ownName": null,
+        "kind": {
+         "Shell": {
+          "command": "claude auth login"
+         }
+        },
+        "labels": {
+         "source": "loop",
+         "ticket": "8"
+        },
+        "instructions": "Be brief.\n",
+        "folder": "/elsewhere"
+       }
+      ],
+      "focused": "id34",
+      "folding": "auto"
+     }
+    ],
+    "window": {
+     "root": {
+      "Branch": {
+       "id": "id1",
+       "axis": "Column",
+       "ratio": 0.5,
+       "first": {
+        "Branch": {
+         "id": "id26:shown",
+         "axis": "Row",
+         "ratio": 0.5,
+         "first": {
+          "Leaf": "@forge/p1/r1"
+         },
+         "second": {
+          "Branch": {
+           "id": "id29",
+           "axis": "Column",
+           "ratio": 0.5,
+           "first": {
+            "Leaf": "id28"
+           },
+           "second": {
+            "Branch": {
+             "id": "id31",
+             "axis": "Row",
+             "ratio": 0.5,
+             "first": {
+              "Leaf": "id22"
+             },
+             "second": {
+              "Branch": {
+               "id": "id33",
+               "axis": "Row",
+               "ratio": 0.5,
+               "first": {
+                "Leaf": "id30"
+               },
+               "second": {
+                "Leaf": "id34"
+               }
+              }
+             }
+            }
+           }
+          }
+         }
+        }
+       },
+       "second": {
+        "Branch": {
+         "id": "id36",
+         "axis": "Row",
+         "ratio": 0.5,
+         "first": {
+          "Leaf": "@work Mac/p1/r4"
+         },
+         "second": {
+          "Branch": {
+           "id": "id37:shown",
+           "axis": "Row",
+           "ratio": 0.5,
+           "first": {
+            "Leaf": "id14"
+           },
+           "second": {
+            "Branch": {
+             "id": "id37",
+             "axis": "Column",
+             "ratio": 0.5,
+             "first": {
+              "Leaf": "@forge/p2/r3"
+             },
+             "second": {
+              "Leaf": "id9"
+             }
+            }
+           }
+          }
+         }
+        }
+       }
+      }
+     },
+     "focused": "@forge/p2/r3",
+     "zoomed": null
+    },
+    "sidebar": {
+     "width": 160,
+     "isUnpinned": true,
+     "foldedMachines": [
+      "forge"
+     ]
+    }
+   },
+   "drafts": [
+    {
+     "of": "id9",
+     "value": {
+      "text": "",
+      "images": [
+       {
+        "mediaType": "image/png",
+        "key": "1111111111111111111111111111111111111111111111111111111111111111"
+       },
+       {
+        "mediaType": "image/png",
+        "key": "2222222222222222222222222222222222222222222222222222222222222222"
+       }
+      ]
+     }
+    },
+    {
+     "of": "id20",
+     "value": {
+      "text": "draft id20",
+      "images": [
+       {
+        "mediaType": "image/png",
+        "key": "1111111111111111111111111111111111111111111111111111111111111111"
+       },
+       {
+        "mediaType": "image/png",
+        "key": "2222222222222222222222222222222222222222222222222222222222222222"
+       }
+      ]
+     }
+    },
+    {
+     "of": "id14",
+     "value": {
+      "text": "draft id14",
+      "images": [
+       {
+        "mediaType": "image/png",
+        "key": "1111111111111111111111111111111111111111111111111111111111111111"
+       },
+       {
+        "mediaType": "image/png",
+        "key": "2222222222222222222222222222222222222222222222222222222222222222"
+       }
+      ]
+     }
+    },
+    {
+     "of": "id30",
+     "value": {
+      "text": "draft id30",
+      "images": [
+       {
+        "mediaType": "image/png",
+        "key": "1111111111111111111111111111111111111111111111111111111111111111"
+       },
+       {
+        "mediaType": "image/png",
+        "key": "2222222222222222222222222222222222222222222222222222222222222222"
+       }
+      ]
+     }
+    },
+    {
+     "of": "id34",
+     "value": {
+      "text": "draft id34",
+      "images": [
+       {
+        "mediaType": "image/png",
+        "key": "1111111111111111111111111111111111111111111111111111111111111111"
+       },
+       {
+        "mediaType": "image/png",
+        "key": "2222222222222222222222222222222222222222222222222222222222222222"
+       }
+      ]
+     }
+    }
+   ],
+   "queues": [
+    {
+     "of": "id18",
+     "value": [
+      {
+       "id": "id18-b",
+       "text": "first",
+       "images": [
+        {
+         "mediaType": "image/png",
+         "key": "3333333333333333333333333333333333333333333333333333333333333333"
+        }
+       ]
+      },
+      {
+       "id": "id18-a",
+       "text": "second",
+       "images": []
+      }
+     ]
+    },
+    {
+     "of": "id14",
+     "value": [
+      {
+       "id": "id14-b",
+       "text": "first",
+       "images": [
+        {
+         "mediaType": "image/png",
+         "key": "3333333333333333333333333333333333333333333333333333333333333333"
+        }
+       ]
+      },
+      {
+       "id": "id14-a",
+       "text": "second",
+       "images": []
+      }
+     ]
+    },
+    {
+     "of": "id32",
+     "value": [
+      {
+       "id": "id32-b",
+       "text": "first",
+       "images": [
+        {
+         "mediaType": "image/png",
+         "key": "3333333333333333333333333333333333333333333333333333333333333333"
+        }
+       ]
+      },
+      {
+       "id": "id32-a",
+       "text": "second",
+       "images": []
+      }
+     ]
+    }
+   ],
+   "spends": [
+    {
+     "of": "*",
+     "value": {
+      "week": "2026-12-19T22:00:00.000Z",
+      "spent": 4.25,
+      "seen": null
+     }
+    },
+    {
+     "of": "id9",
+     "value": {
+      "week": "2026-12-19T22:00:00.000Z",
+      "spent": 1.5,
+      "seen": 2
+     }
+    },
+    {
+     "of": "id18",
+     "value": {
+      "week": "2026-12-19T22:00:00.000Z",
+      "spent": 1.5,
+      "seen": 2
+     }
+    }
+   ]
+  }
+ },
+ {
+  "name": "splits.sqlite",
+  "read": {
+   "workspace": {
+    "projects": [
+     {
+      "id": "a",
+      "folder": "/a",
+      "name": "a",
+      "tabs": [
+       {
+        "id": "a1",
+        "name": "a1",
+        "ownName": null,
+        "kind": {
+         "Claude": {
+          "id": null,
+          "model": null,
+          "effort": null,
+          "permissionMode": null,
+          "isRunning": false
+         }
+        },
+        "labels": {},
+        "instructions": null,
+        "folder": null
+       },
+       {
+        "id": "a2",
+        "name": "a2",
+        "ownName": null,
+        "kind": {
+         "Claude": {
+          "id": null,
+          "model": null,
+          "effort": null,
+          "permissionMode": null,
+          "isRunning": false
+         }
+        },
+        "labels": {},
+        "instructions": null,
+        "folder": null
+       },
+       {
+        "id": "a3",
+        "name": "a3",
+        "ownName": null,
+        "kind": {
+         "Shell": {
+          "command": null
+         }
+        },
+        "labels": {},
+        "instructions": null,
+        "folder": null
+       }
+      ],
+      "focused": "a2",
+      "folding": "auto"
+     },
+     {
+      "id": "b",
+      "folder": "/b",
+      "name": "b",
+      "tabs": [
+       {
+        "id": "b1",
+        "name": "b1",
+        "ownName": null,
+        "kind": {
+         "Claude": {
+          "id": null,
+          "model": null,
+          "effort": null,
+          "permissionMode": null,
+          "isRunning": false
+         }
+        },
+        "labels": {},
+        "instructions": null,
+        "folder": null
+       }
+      ],
+      "focused": "b1",
+      "folding": "auto"
+     },
+     {
+      "id": "c",
+      "folder": "/c",
+      "name": "c",
+      "tabs": [
+       {
+        "id": "c1",
+        "name": "c1",
+        "ownName": null,
+        "kind": {
+         "Claude": {
+          "id": null,
+          "model": null,
+          "effort": null,
+          "permissionMode": null,
+          "isRunning": false
+         }
+        },
+        "labels": {},
+        "instructions": null,
+        "folder": null
+       }
+      ],
+      "focused": "c1",
+      "folding": "auto"
+     },
+     {
+      "id": "empty",
+      "folder": "/e",
+      "name": "e",
+      "tabs": [],
+      "focused": null,
+      "folding": "auto"
+     }
+    ],
+    "window": {
+     "root": {
+      "Branch": {
+       "id": "cards",
+       "axis": "Column",
+       "ratio": 0.4,
+       "first": {
+        "Branch": {
+         "id": "in-a",
+         "axis": "Row",
+         "ratio": 0.5,
+         "first": {
+          "Leaf": "a1"
+         },
+         "second": {
+          "Leaf": "a2"
+         }
+        }
+       },
+       "second": {
+        "Leaf": "b1"
+       }
+      }
+     },
+     "focused": "b1",
+     "zoomed": "b1"
+    },
+    "sidebar": {
+     "width": 220,
+     "isUnpinned": false,
+     "foldedMachines": []
+    }
+   },
+   "drafts": [],
+   "queues": [],
+   "spends": []
+  }
+ }
+]

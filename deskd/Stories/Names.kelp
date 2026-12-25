@@ -1,0 +1,88 @@
+/// Names in place of what is another each time that a story is lived: IDs, times and folders.
+
+import Ids
+import Std.Array
+import Std.Json (Json)
+import Std.Map (Map)
+import Std.String
+import Std.Time
+import Stories.Turns
+
+/// What is written for a text, wherever it stands.
+opaque type Names(Map<String, String> all)
+
+/// The longer of two folders comes first, where one is in the other.
+Names of(Array<(String, String)> known) {
+  Names(all = Map.fromArray(known))
+}
+
+/// Has no effect on what has a name.
+name[State<Names>](String text, String name) {
+  State.update((names) ->
+    if text == "" || names.all.contains(text) {
+      names
+    } else {
+      Names(all = names.all.insert(text, name))
+    }
+  )
+}
+
+/// An ID that has no name is called by when it was seen first.
+Json plain[State<Names>](Json json) {
+  match json {
+    JsonObject(fields) -> JsonObject(Map.fromArray(
+      fields
+        .toArray()
+        .filterMap(((name, value)) -> match name {
+          "sequence" -> None,
+          "workedMs" -> Some((name, JsonString("<a while>"))),
+          else -> Some((_inText(name), plain(value)))
+        })
+    )),
+    JsonArray(items) -> JsonArray(items.map(plain)),
+    JsonString(text) -> JsonString(_inText(text)),
+    else -> json
+  }
+}
+
+String _inText[State<Names>](String text) {
+  if _isNow(text) {
+    "<time>"
+  } else {
+    known = State.get().all.toArray().fold(text, (so, (each, name)) -> so.replace(each, name))
+    _ids(known).fold(known, (so, id) -> {
+      called = "id ${State.get().all.length()}"
+      name(id, called)
+      so.replace(id, called)
+    })
+  }
+}
+
+// The stand-ins speak of later years.
+Bool _isNow(String text) {
+  (text.startsWith("202") || text.startsWith("203")) && Time.parse(text) != None
+}
+
+Array<String> _ids(String text) {
+  if text.length() < 36 || !text.contains("-") {
+    []
+  } else {
+    Array.range(0, text.length() - 35)
+      .map((start) -> text.slice(start, start + 36))
+      .filter(Ids.isUuid)
+  }
+}
+
+whatIsAnotherEachTimeHasAName[Test]() {
+  id = "7b0a3f6e-1c2d-4e5f-8a9b-0c1d2e3f4a5b"
+  told = Turns.json("""
+    {"id": "${id}:0", "sequence": "5", "workedMs": 7, "at": "2026-12-25T10:00:00.5Z", "in": "/tmp/x/work/a"}
+    """)
+  (shown, _) = runState(of([("/tmp/x", "$base")]), () -> plain(told))
+  Test.assertEqual(
+    Turns.json("""
+      {"id": "id 1:0", "workedMs": "<a while>", "at": "<time>", "in": "$base/work/a"}
+      """),
+    shown
+  )
+}

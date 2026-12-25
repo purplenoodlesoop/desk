@@ -69,7 +69,7 @@ a run[Go, Async, Fail<SqliteError>, r](String path, a fn[Store, Fail<SqliteError
   result
 }
 
-// With these the deskd in TypeScript finds the tables of a new file as it would have made them.
+// With these the first deskd, in TypeScript, finds the tables of a new file as it would have made them.
 Array<MigrationRow> _migrated = [
   ("edff7307889978418b509a42a07d8eb9ba3ca5f630d0ef7785d8b9678653eb79", 1_797_202_727_422),
   ("a4380bd6fdf6c7e025eb9f6486f77b1caa15733ec9ba10db9367cbeefc7d25cf", 1_797_253_797_075),

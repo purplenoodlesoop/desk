@@ -1,0 +1,6 @@
+{"type":"user","uuid":"6877d48f-ada1-40fa-8aab-4c80edd61bac","parentUuid":null,"sessionId":"cff9fff7-cdd0-40f0-847b-98b1140578b7","timestamp":"2026-12-01T10:00:03.292Z","message":{"role":"user","content":[{"type":"text","text":"[Request interrupted by user for tool use]"}]}}
+{"uuid":"03eb0a5c-c21a-46ec-8771-1a462e028996","parentUuid":"6877d48f-ada1-40fa-8aab-4c80edd61bac","sessionId":"cff9fff7-cdd0-40f0-847b-98b1140578b7","timestamp":"2026-12-01T10:00:03.525Z","type":"system","subtype":"plugin","content":"","pluginRow":{"name":"state:kept"}}
+{"type":"user","uu
+{"uuid":"21d910e1-e22d-44f1-8260-adab9e766130","parentUuid":"03eb0a5c-c21a-46ec-8771-1a462e028996","sessionId":"cff9fff7-cdd0-40f0-847b-98b1140578b7","timestamp":"2026-12-01T10:00:04.153Z","type":"assistant","message":{"id":"msg_b31d37","content":[]},"forkedFrom":{"sessionId":"6c8e4ceb-0d9d-464a-8cd2-58459e70a213","messageUuid":"7597b372-57e4-4550-800b-95c20ffb93de"}}
+{"type":"system","subtype":"local_command","uuid":"d1763c5a-f17d-42f3-8d6b-e30aec264dc5","parentUuid":"6877d48f-ada1-40fa-8aab-4c80edd61bac","sessionId":"cff9fff7-cdd0-40f0-847b-98b1140578b7","timestamp":"2026-12-01T10:00:06.173Z","content":"x"}
+{"type":"summary","summary":"A title","sessionId":"cff9fff7-cdd0-40f0-847b-98b1140578b7"}

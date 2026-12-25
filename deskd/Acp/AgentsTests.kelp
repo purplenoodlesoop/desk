@@ -1,5 +1,4 @@
-// Against an agent that speaks by the official library: backend/test/fake-agent.ts, whose first argument
-// says what it does.
+// Against the stand-in of Stories.Agent, whose first argument says what it does.
 
 import Acp.Agents
 import Border.Agents as Border (Agent, AgentError, AgentId, AgentSaid, AgentSession, AgentSessionId, Agents, Choice, ChoiceValue, Chunk, Launch, Part, PermissionAnswer, PermissionId, StopReason, ToolNews, Update)
@@ -31,8 +30,8 @@ _hearing[Test, Go, Async, Clock](fn[Trying, Test]() action) {
 Launch _launch[Go](Array<String> arguments) {
   files = Process.variable("KELP_TEST_FILES").getOr("")
   Launch(
-    program = "${files}/fake-agent",
-    arguments,
+    program = "${files}/stories",
+    arguments = ["agent", "${files}/turns/agent.turns"] ++ arguments,
     folder = "/",
     environment = Map.fromArray([("PATH", "/usr/bin:/bin"), ("KEPT", "yes")])
   )

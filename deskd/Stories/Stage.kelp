@@ -1,0 +1,159 @@
+/// Where a story is lived: a deskd that has a folder, a home and a PATH of its own, with the stand-ins
+/// in it.
+
+import Conversation.Fields
+import Lib.Command
+import Lib.Program (Program, Signal, Unfinished, Variables)
+import Lib.Unix
+import Std.Array
+import Std.Chan (Chan)
+import Std.File (FileError)
+import Std.Json (Json)
+import Std.Map (Map)
+import Std.Process
+import Std.String
+import Std.Task
+import Std.Time (Duration)
+import Stories.Turns
+
+type Stage(
+  /// The folder of the story.
+  String base,
+  /// This program, which is the stand-ins too.
+  String program,
+  /// Where `claude.turns` and `agent.turns` are.
+  String turns
+)
+
+/// A process that was started here.
+opaque type Life(Chan<()> stop, Chan<()> ended)
+
+furnish[Go, Fail<FileError>](Stage stage) {
+  ["work", "bin/login", "running"].forEach((name) -> File.createFolder("${stage.base}/${name}"))
+  File.createPrivateFolder("${stage.base}/desk")
+  own = "exec ${stage.program}"
+  stage._script("claude", "${own} claude ${stage.turns}/claude.turns \"$@\"")
+  agent = "${own} agent ${stage.turns}/agent.turns"
+  stage._script("agent", "case \"$*\" in *--judge*) ${agent} judge;; *) ${agent} \"$@\";; esac")
+  // A login shell without the machine's own profile, whatever that puts in PATH.
+  stage._script(
+    "login/sh",
+    "while [ \"$1\" = -l ] || [ \"$1\" = -i ]; do shift; done\nexec /bin/sh \"$@\""
+  )
+  agents = ["turn", "permission", "live", "kiro", "cancel", "auth", "folder", "env"]
+  File.write(
+    "${stage.base}/desk/agents.json",
+    Json.encode((agents = agents.map((id) -> stage._agent(id))))
+  )
+}
+
+_script[Go, Fail<FileError>](Stage stage, String name, String text) {
+  path = "${stage.base}/bin/${name}"
+  File.write(path, "#!/bin/sh\n${text}\n")
+  Unix.setMode(path, Unix.executable)
+}
+
+Json _agent(Stage stage, String id) {
+  texts = (Array<String> all) -> JsonArray(all.map(JsonString))
+  more = match id {
+    "live" -> [
+      ("liveArgs", texts(["--live"])),
+      ("model", JsonString("big")),
+      ("effort", JsonString("high"))
+    ],
+    "kiro" -> [
+      ("modelFlag", JsonString("--model")),
+      ("effortFlag", JsonString("--effort")),
+      ("trustArgs", texts(["--trust"])),
+      ("effort", JsonString("high"))
+    ],
+    else -> []
+  }
+  judge = Turns.json("""
+    {"name": "Haiku", "model": "small", "effort": "low", "args": ["--judge"]}
+    """)
+  Fields.object(
+    [
+      ("id", JsonString(id)),
+      ("name", JsonString("Agent ${id}")),
+      ("command", JsonString("${stage.base}/bin/agent")),
+      ("args", texts([id])),
+      ("signIn", JsonString("agent login")),
+      ("judge", judge)
+    ] ++
+      more
+  )
+}
+
+// Processes
+
+/// The program of this package, as a unit would run it.
+Life starts[Go, Async](
+  Stage stage,
+  String program,
+  Array<String> arguments,
+  Map<String, String> more
+) {
+  base = stage.base
+  // Without a profile it is the shell itself, so that a command which is over before anybody looks
+  // has the same name as one that is seen.
+  hasProfile = try(() -> File.info("/etc/profile")).toOption().flatMap((found) -> found) != None
+  variables = Map.fromArray([
+    ("HOME", base),
+    ("SHELL", if hasProfile { "${base}/bin/login/sh" } else { "/bin/sh" }),
+    ("PATH", "${base}/bin:/usr/bin:/bin:${Process.variable("STORY_PATH").getOr("")}"),
+    ("TMPDIR", base),
+    ("DESK_HOME", "${base}/desk"),
+    ("DESK_SHELLS", "unit"),
+    ("DESK_INSTALLED", "${base}/installed")
+  ])
+  unit = Program(program, arguments, variables = Only(variables ++ more), folder = None)
+  life = Life(stop = Chan.make(1), ended = Chan.make(0))
+  Task.start(() -> {
+    ran = try(() -> unit.overPipes((running) -> Task.race(
+      () -> running.ended(),
+      () -> {
+        Task.start(() -> _echoes(running))
+        _ = life.stop.receive()
+        running.process().terminate()
+        Task.forever()
+      }
+    )))
+    match ran {
+      Ok(_) | Err(CommandKilled(signal = Terminated, ...)) -> (),
+      Err(why) -> Process.printError("${program}: ${Program.errorMessage(why)}")
+    }
+    life.ended.close()
+  })
+  life
+}
+
+// What it writes for people goes where ours goes.
+_echoes[Go, Async](Program.Running<Program.Pipes> running) {
+  running
+    .errors()
+    .forEach((bytes) -> {
+      Process.printError(String.fromBytes(bytes).getOr("").trim())
+      _echoes(running)
+    })
+}
+
+/// Whether it ends by itself in this time.
+Bool hasEnded[Async](Life life, Duration patience) {
+  Chan.select([life.ended.onReceive((Option<()> _) -> True), Chan.onTimeout(patience, () -> False)])
+}
+
+ends[Go, Async](Life life) {
+  life.stop.close()
+  if !life.hasEnded(Time.seconds(30)) { unreachable("it does not end") }
+}
+
+/// The package that is installed is what a link leads to.
+installs[Go, Async](Stage stage, String package) {
+  with Command.run()
+  link = Command.of("ln", ["-sfn", package, "${stage.base}/installed"])
+  match try(() -> link.outputOf()) {
+    Ok(_) -> (),
+    Err(why) -> unreachable(Command.errorMessage(why))
+  }
+}
