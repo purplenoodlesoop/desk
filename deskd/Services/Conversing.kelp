@@ -9,7 +9,7 @@ import Desk.V1.Claude as Wire
 import Engine.Asks
 import Engine.Desk (Deciding)
 import Engine.Life (Living)
-import Host.Files
+import Host.Files (Sending)
 import Host.Pictures (Pictures)
 import Layout.Workspace (ProjectId)
 import Lib.Rpc.Server (Route)
@@ -256,17 +256,12 @@ Array<Route<[Living, r]>> _kept(Paths paths) {
       path = mapError(Refusals.ofFile, () -> Files.keepPaste(paths.pastes, request.text))
       Wire.SavePasteResponse(path)
     }),
-    // The name comes with the first part. One that is cut off on the way leaves nothing.
     Server.clientStreaming(Wire.claudeSaveFile, (_, parts) -> {
-      (_, (name, data)) = runState(("", []), () -> parts.forEach((part) ->
-        State.update(((name, data)) ->
-          (if name == "" { part.name } else { name }, data ++ [part.data])
-        )
-      ))
       with Refusals.answered("SaveFile")
-      if name == "" { fail(Invalid("A file starts with its name")) }
-      whole = Bytes.fromArray(data.flatMap(Bytes.toArray))
-      path = mapError(Refusals.ofFile, () -> Files.keep(paths.files, name, whole))
+      with mapError(Refusals.ofFile)
+      path = Files.receive(paths.files, () ->
+        parts.forEach((part) -> Sending.part(part.name, part.data))
+      )
       Wire.SaveFileResponse(path)
     })
   ]

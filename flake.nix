@@ -15,7 +15,7 @@
       url = "github:purplenoodlesoop/core-flake";
       inputs.nixpkgs.follows = "nixpkgs";
     };
-    kelp.url = "github:purplenoodlesoop/kelp/4ce8c93973ea118c910b59bd392dc9e82e406134";
+    kelp.url = "github:purplenoodlesoop/kelp/dd88ac20e59eaad4390dd3238a0b149d78b4b8c7";
   };
 
   outputs =
@@ -29,6 +29,7 @@
         ./nix/proto.nix
         ./nix/backend.nix
         ./nix/deskd.nix
+        ./nix/units.nix
         ./nix/app.nix
         ./nix/macos.nix
         ./nix/android.nix
