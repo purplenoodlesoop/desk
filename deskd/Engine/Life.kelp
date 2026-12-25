@@ -171,11 +171,21 @@ restIdle[Deciding]() {
   })
 }
 
-/// Whether deskd may stop for a newer one now.
+/// Whether deskd may stop now for a newer one that takes up the sessions which are held. Claude's
+/// sessions and the shells go on without deskd; only another agent ends with it.
 Bool mayUpdate[State<Desk>]() {
+  _isAtRest(Desk.now().agentTabs.keys())
+}
+
+/// Whether no tab has work that would be cut if every session ended now.
+Bool isAtRest[State<Desk>]() {
   desk = Desk.now()
-  tabs = desk.claudes.keys() ++ desk.agentTabs.keys() ++ desk.signals.keys()
-  Rest.mayUpdate(tabs.map((id) -> Busy(
+  _isAtRest(desk.claudes.keys() ++ desk.agentTabs.keys() ++ desk.signals.keys())
+}
+
+Bool _isAtRest[State<Desk>](Array<TabId> tabs) {
+  desk = Desk.now()
+  Rest.isAtRest(tabs.map((id) -> Busy(
     isFinished =
       desk.stored.workspace.tab(id).any((tab) -> Rest.isPrograms(tab) && Rest.isHidden(tab)),
     isWorking =

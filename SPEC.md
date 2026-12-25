@@ -710,14 +710,13 @@ binary in the Nix store, or one deskd cannot write, is left to its host and the
 log says so.
 
 deskd runs through a stable link to the installed deskd. Installing a newer
-one moves the link and restarts nothing; deskd sees it and restarts into the
-newer one by itself at the first moment no work would be cut short: no tab waits
-on the owner, and none is working or running a background command, a program's
-(it carries a `source` label) as little as the owner's. Only commands left by a
-program's finished session (hidden) do not count. Until 2026-12-24 a program's
-work was cut and carried on, which lost what it was running: a test run of 20
-minutes that day. So a machine whose programs never rest updates only once they
-do.
+one moves the link and restarts nothing; deskd sees it within 15 seconds and
+restarts into the newer one by itself, in about two seconds. Claude's turns,
+questions and background commands and the shells do not wait for it nor hold it
+up: their processes are not deskd's and go on. Only a tab of another agent does
+(Kiro, OpenCode), whose process ends with deskd: while one of these works, waits
+on the owner or is a program's at work, deskd waits. For an older package that
+cannot take up held sessions it waits until every tab is at rest.
 
 A turn that deskd's stop cut short carries on: when deskd starts again,
 before it answers anyone, each Claude or agent tab whose turn was running is
