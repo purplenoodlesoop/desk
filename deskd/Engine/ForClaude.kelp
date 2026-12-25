@@ -36,9 +36,15 @@ perform[Doing](TabId id, Wish wish) {
   now = Order.number(id)
   match wish {
     Prepare -> Order.start(() -> tell(ReadyTo(host = _host()))),
-    ReadHistory(conversation) -> Order.start(() -> _folderOf(id).forEach((folder) ->
-      tell(HistoryIs(messages = Conversations.messages(folder, conversation)))
-    )),
+    ReadHistory(id = conversation, agents) -> Order.start(() -> _folderOf(id).forEach((folder) -> {
+      messages = Conversations.messages(folder, conversation)
+      below = if agents == [] {
+        []
+      } else {
+        Conversations.below(folder, conversation, agents).toOption().getOr([])
+      }
+      tell(HistoryIs(messages, below))
+    })),
     FindName(conversation) -> Order.start(() -> _folderOf(id).forEach((folder) ->
       tell(NameFound(Conversations.find(folder, conversation).toOption().flatMap((one) -> one)))
     )),

@@ -1,8 +1,8 @@
 // Conversations in a folder of the test's own.
 
-import Border.Claude (ConversationId)
+import Border.Claude (ConversationId, TaskId)
 import Border.Conversations (Conversations, Kept, Listed, Unreadable)
-import Border.Message (Block, Message)
+import Border.Message (Block, Message, ToolUseId)
 import Claude.Files
 import Lib.Command (Commands, NoOutput, Output)
 import Lib.Unix
@@ -171,4 +171,34 @@ aLargeFileIsReadToItsEnd[Test, Go, Async]() {
   Test.assertEqual(4, _texts(Conversations.messages(project, _id)).length())
   _ = _keep(home, project, closed ++ _said.replace("\"parentUuid\":null", "\"parentUuid\":\"old\""))
   Test.assertEqual(5, _texts(Conversations.messages(project, _id)).length())
+}
+
+whatASubagentSaidIsInAFileOfItsOwn[Test, Go, Async]() {
+  with (home, project) = _trying([])
+  path = _keep(home, project, _said)
+  folder = "${path.stripSuffix(".jsonl").getOr("")}/subagents"
+  File.createFolder(folder)
+  sidechain = (String row) -> row.replace("{\"type\"", "{\"isSidechain\":true,\"type\"")
+  result = """
+    {"isSidechain":true,"type":"user","uuid":"r","parentUuid":"s","message":{"role":"user","content":[{"type":"tool_result","tool_use_id":"t","content":"pear"}]}}
+    """
+  File.write(
+    "${folder}/agent-one.jsonl",
+    sidechain(_row("user", "asked", "", "Look")) ++
+      sidechain(_row("assistant", "s", "asked", "I look")) ++
+      result
+  )
+  agents = [(TaskId("one"), ToolUseId("task")), (TaskId("another"), ToolUseId("other"))]
+  below = Conversations.below(project, _id, agents).toOption().getOr([])
+  Test.assertEqual(
+    [("s", Some(ToolUseId("task"))), ("r", Some(ToolUseId("task")))],
+    below.map((kept) -> (
+      kept.uuid,
+      match kept.message {
+        FromClaude(reply) -> reply.parent,
+        FromUser(prompt) -> prompt.parent
+      }
+    ))
+  )
+  Test.assertEqual(4, _texts(Conversations.messages(project, _id)).length())
 }
