@@ -27,6 +27,10 @@ _begin[Doing](Work work) {
       Ok(_) -> (),
       Err(why) -> Journal.write("background task failed: ${why}")
     },
+    KeepChecks -> match Machine.keepChecks(Desk.now().checks) {
+      Ok(_) -> (),
+      Err(why) -> Journal.write("background task failed: ${why}")
+    },
     RefuseJudge(judge, question) ->
       Order.start(() -> { _ = Agents.answer(judge, question, Agents.NotChosen) }),
     AskLimits(rest) -> Order.start(() -> {

@@ -159,3 +159,9 @@ take longer
 
 else
   {"reply":"m0","content":["Yes."]}
+
+Reply with exactly this word and nothing else: pong
+  {"stream":{"type":"message_start","message":{"id":"m90","type":"message","role":"assistant","model":"haiku","content":[],"usage":{"input_tokens":10,"output_tokens":1}}}}
+  {"stream":{"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}}
+  {"stream":{"type":"content_block_delta","index":0,"delta":{"type":"text_delta","text":"pong"}}}
+  {"reply":"m90","content":["pong"]}

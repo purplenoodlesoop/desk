@@ -1,8 +1,15 @@
+import "dart:async";
+
+import "package:desk/app/menu.dart";
+import "package:desk/app/menu_entry.dart";
+import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/app/when.dart";
 import "package:desk/gen/desk/v1/status.pb.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/link.dart";
+import "package:desk/status/model/claude_news.dart";
+import "package:desk/status/store/claude_news.dart";
 import "package:desk/status/store/status.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
@@ -17,8 +24,10 @@ class UsageCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final up = context.state(link) is Up;
-    final usage = up ? context.state(status).usage : Usage();
-    if (onlyKnown && (!usage.known || usage.windows.isEmpty)) {
+    final now = up ? context.state(status) : StatusSnapshot();
+    final usage = now.usage;
+    final known = usage.known && usage.windows.isNotEmpty;
+    if (onlyKnown && !known && !now.hasClaudeCheck()) {
       return const SizedBox.shrink();
     }
     final stopped = usage.sendsStoppedUntil.time;
@@ -37,9 +46,8 @@ class UsageCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         spacing: 10,
         children: [
-          if (!usage.known || usage.windows.isEmpty)
-            const _Quiet("not known yet")
-          else
+          if (!known && !onlyKnown) const _Quiet("not known yet"),
+          if (known)
             for (final window in usage.windows)
               _Window(window: window, ownReset: shared == null),
           if (stopped != null && stopped.isAfter(DateTime.now()))
@@ -51,6 +59,7 @@ class UsageCard extends StatelessWidget {
                 if (shared != null) "resets $shared",
               ].join(" · "),
             ),
+          if (up) _Checked(now.claudeCheck.line(DateTime.now())),
         ],
       ),
     );
@@ -116,6 +125,28 @@ class _Window extends StatelessWidget {
       ],
     );
   }
+}
+
+/// The last check of Claude Code. A tap offers to show what a finding would
+/// look like.
+class _Checked extends StatelessWidget {
+  const _Checked(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Menu(
+    entries: [
+      MenuEntry(
+        onPressed: () => unawaited(context.fire(claudeNewsTried, null)),
+        child: const Text("Show a trial finding"),
+      ),
+    ],
+    builder: (context, menu, _) => Press(
+      onTap: () => menu.isOpen ? menu.close() : menu.open(),
+      child: _Quiet(text),
+    ),
+  );
 }
 
 class _Quiet extends StatelessWidget {

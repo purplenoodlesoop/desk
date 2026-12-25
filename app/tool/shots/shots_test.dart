@@ -4,6 +4,8 @@ import "dart:ui" as ui;
 
 import "package:caffeine/caffeine.dart";
 import "package:desk/app/app.dart";
+import "package:desk/app/theme.dart";
+import "package:desk/app/tone.dart";
 import "package:desk/attention/store/needing_you.dart";
 import "package:desk/attention/store/notifier.dart";
 import "package:desk/attention/store/report.dart";
@@ -17,13 +19,22 @@ import "package:desk/gen/desk/v1/status.pb.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/link/model/link.dart";
+import "package:desk/link/store/calls.dart";
+import "package:desk/link/store/desk.dart";
 import "package:desk/link/store/link.dart";
 import "package:desk/machine/model/machine.dart";
 import "package:desk/machine/store/machines.dart";
+import "package:desk/machine/store/remote.dart";
 import "package:desk/palette/store/palette.dart";
 import "package:desk/palette/widget/palette.dart";
+import "package:desk/phone/model/phone_update.dart";
+import "package:desk/phone/phone_router.dart";
+import "package:desk/phone/store/folds.dart";
+import "package:desk/phone/store/update.dart";
+import "package:desk/phone/widget/phone_app.dart";
 import "package:desk/shell/model/feed.dart";
 import "package:desk/shell/store/shells.dart";
+import "package:desk/status/store/claude_news.dart";
 import "package:desk/status/store/status.dart";
 import "package:desk/update/model/build.dart";
 import "package:desk/update/store/build.dart";
@@ -51,7 +62,16 @@ final class Shots {
   static final String out =
       Platform.environment["DESK_SHOTS"] ?? Directory.systemTemp.path;
 
+  /// What waits for an idle moment is done at once. Flutter asks for that
+  /// moment again and again while something moves, and in a test no time
+  /// passes meanwhile: a terminal that packs its history would wait for ever.
+  void idle() => tester.binding.schedulingStrategy = ({
+    required priority,
+    required scheduler,
+  }) => true;
+
   Future<void> fonts() async {
+    idle();
     for (final (family, files) in [
       (
         "Inter",
@@ -76,9 +96,11 @@ final class Shots {
     String name,
     Set<StoreOverride> overrides, {
     Future<void> Function()? act,
+    Size size = const Size(1632, 892),
+    Widget app = const DeskApp(),
   }) async {
     tester.view
-      ..physicalSize = const Size(1632 * 2, 892 * 2)
+      ..physicalSize = size * 2
       ..devicePixelRatio = 2;
     final key = GlobalKey();
     await tester.pumpWidget(
@@ -86,7 +108,7 @@ final class Shots {
         key: key,
         child: Caffeine(
           scopeFactory: (_) => Scope(overrides: overrides),
-          child: const DeskApp(),
+          child: app,
         ),
       ),
     );
@@ -135,6 +157,7 @@ void main() {
     (String, IList<SearchHit>)? found,
     WorkspaceSnapshot? snapshot,
     IList<Machine>? others,
+    StatusSnapshot? told,
   }) => {
     machineAddresses.overrideWith(
       Store.accum((_) => const IMapConst<String, String>({})),
@@ -166,7 +189,7 @@ void main() {
     // state is given directly.
     shownSidebar.overrideWith(Store.accum((_) => scene.workspace.sidebar)),
     needingYou.overrideWith(Store.accum((_) => 1)),
-    status.overrideWith(Store.accum((_) => scene.status)),
+    status.overrideWith(Store.accum((_) => told ?? scene.status)),
     transcripts.overrideWith(Store.accum((_) => shown ?? scene.transcripts)),
     models.overrideWith(Store.accum((_) => scene.models)),
     sessions.overrideWith(
@@ -200,6 +223,11 @@ void main() {
       ),
     ),
     notifier.overrideWith(Store.accum((_) => 0)),
+    // A tap here must not reach the deskd of whoever takes the shots.
+    desk.overrideWith(Store.accum((_) => Desk.remote("127.0.0.1", 1))),
+    fault.overrideWith(Store.accum((_) => null)),
+    // Nothing here is told by the system.
+    claudeNews.overrideWith(Store.accum((_) => const ISetConst({}))),
     installedBuild.overrideWith(Store.accum((_) => const Build(running: "1"))),
     viewReport.overrideWith(Store.accum((_) => ReportViewRequest())),
     shells.overrideWith(Store.accum((_) => terminals())),
@@ -255,7 +283,9 @@ void main() {
     await shots.take("three-projects", base(three: true));
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.light;
     await shots.take("window-light", base());
+    await shots.take("claude-changed-light", base(told: scene.changedClaude));
     tester.platformDispatcher.platformBrightnessTestValue = Brightness.dark;
+    await shots.take("claude-changed", base(told: scene.changedClaude));
     await shots.take("new-tab", base(sheet: true));
     await shots.take(
       "disconnected",
@@ -308,6 +338,8 @@ void main() {
       "machines-forge",
       base(others: machineShot),
       act: () async {
+        await tester.ensureVisible(find.text("#41 · verify"));
+        await tester.pump(const Duration(milliseconds: 50));
         await tester.tap(find.text("#41 · verify"));
         await tester.pump(const Duration(milliseconds: 50));
         await tester.pump(const Duration(milliseconds: 400));
@@ -526,4 +558,60 @@ void main() {
     );
     expect(UsageWindow().utilization, 0);
   });
+
+  testWidgets("phone", (tester) async {
+    final shots = Shots(tester);
+    await shots.fonts();
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    for (final (name, look) in [
+      ("phone-claude-changed", Brightness.dark),
+      ("phone-claude-changed-light", Brightness.light),
+    ]) {
+      tester.platformDispatcher.platformBrightnessTestValue = look;
+      final forge = Scope(
+        overrides: {
+          ...base(snapshot: scene.forge, told: scene.changedClaude),
+          deskWorkspace.overrideWith(Store.accum((_) => scene.forge)),
+          remoteMachine.overrideWith(Store.accum((_) => "forge")),
+        },
+      );
+      await shots.take(
+        name,
+        {
+          machines.overrideWith(
+            Store.accum((_) => [Remote(name: "forge", scope: forge)].lock),
+          ),
+          foldShelf.overrideWith(Store.accum((_) => const _NoShelf())),
+          phoneUpdate.overrideWith(
+            Store.accum((_) => const PhoneUpdate.current()),
+          ),
+        },
+        size: const Size(420, 900),
+        app: Builder(
+          builder: (context) {
+            Tone.brightness = look;
+            return MaterialApp.router(
+              debugShowCheckedModeBanner: false,
+              theme: look.desk,
+              routerConfig: PhoneRouter().config(),
+              builder: (context, child) => PhoneMachines(
+                child: PhoneFrame(child: child ?? const SizedBox.shrink()),
+              ),
+            );
+          },
+        ),
+      );
+      forge.dispose();
+    }
+  });
+}
+
+final class _NoShelf implements FoldShelf {
+  const _NoShelf();
+
+  @override
+  Future<ISet<String>?> read() async => null;
+
+  @override
+  Future<void> write(ISet<String> folded) async {}
 }

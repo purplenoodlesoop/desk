@@ -12,3 +12,5 @@ desk.v1.Run.ended_at = Option<Std.Time.Instant>
 desk.v1.Item.at = Option<Std.Time.Instant>
 desk.v1.SessionSummary.last_modified = Option<Std.Time.Instant>
 desk.v1.SearchHit.at = Option<Std.Time.Instant>
+desk.v1.ClaudeNews.since = Option<Std.Time.Instant>
+desk.v1.ClaudeCheck.checked_at = Option<Std.Time.Instant>

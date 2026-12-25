@@ -17,6 +17,7 @@ import "package:desk/machine/widget/folder_sheet.dart";
 import "package:desk/machine/widget/machine_set.dart";
 import "package:desk/machine/widget/remote_pane.dart";
 import "package:desk/palette/widget/palette.dart";
+import "package:desk/status/widget/claude_news_lines.dart";
 import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/model/sidebar_width.dart";
 import "package:desk/workspace/store/shown_sidebar.dart";
@@ -66,8 +67,21 @@ class _Main extends StatelessWidget {
   const _Main();
 
   @override
-  Widget build(BuildContext context) =>
-      _Shown(pinned: context.state(shownSidebar).pinned);
+  Widget build(BuildContext context) {
+    final pinned = context.state(shownSidebar).pinned;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        ClaudeNewsLines(
+          padding: EdgeInsets.only(
+            left: pinned ? 0 : _Shown.besideButtons,
+            bottom: 10,
+          ),
+        ),
+        Expanded(child: _Shown(pinned: pinned)),
+      ],
+    );
+  }
 }
 
 class _Shown extends StatelessWidget {
@@ -76,6 +90,7 @@ class _Shown extends StatelessWidget {
   final bool pinned;
 
   static const clearOfButtons = 16.0;
+  static const besideButtons = 64.0;
 
   @override
   Widget build(BuildContext context) {

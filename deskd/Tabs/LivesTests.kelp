@@ -360,7 +360,9 @@ World _takenUp(_Life life, Int from, Int inFile, Option<Remembered> ties) {
   })
   queue = life.world.queue()
   last = Mark(life.heard.length())
-  opened = Ok(Opened(account = Some(Worlds.subscription), models = [], found = Some(last)))
+  opened = Ok(
+    Opened(account = Some(Worlds.subscription), models = [], tellsOpen = True, found = Some(last))
+  )
   setup = Setup(...Worlds.setup, ties)
   start = World(
     ...Worlds.world(setup, Session(...stored, id = Some("s")), queue, True),

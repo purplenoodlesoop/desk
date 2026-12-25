@@ -1,0 +1,114 @@
+import Desk.V1.Status as Wire (ClaudeCheck, ClaudeNews)
+import Status.Checks (Checks, Outcome)
+import Std.Array
+import Std.Json (JsonError)
+import Std.Time (Instant)
+
+Instant _start = Time.fromUnix(1_797_206_400)
+
+Instant _after(Int hours) {
+  _start.add(Time.hours(hours))
+}
+
+// One check of the version, so many hours after the start.
+Checks _check(Checks checks, String version, Int hours, Outcome outcome) {
+  id = "${version} at ${hours}"
+  checks.begin("${id} waits", version, _after(hours)).end(outcome, id, "one", _after(hours))
+}
+
+Outcome _good = Compared(differences = [])
+
+Outcome _strange = Compared(differences = ["it doesn't say when a turn has ended"])
+
+Outcome _offline = CouldNot(why = "offline", hasAsked = False)
+
+Array<(String, Wire.ClaudeNewsKind, String)> _news(Checks checks) {
+  shown = checks.shown().fold([], (_, check) -> check.news)
+  shown.map((news) -> (news.id, news.kind, news.version))
+}
+
+Checks _none = Empty.empty()
+
+aVersionIsCheckedOnce[Test]() {
+  Test.assert(_none.isDue("1", "one", _start))
+  Test.assertEqual(None, _none.shown())
+  checks = _check(_none, "1", 0, _good)
+  Test.assert(!checks.isDue("1", "one", _after(1000)))
+  Test.assert(!checks.isDue("1", "two", _after(1000)))
+  Test.assert(checks.isDue("2", "one", _start))
+  Test.assertEqual([], _news(checks))
+  Test.assertEqual(Some(("1", True)), checks.shown().map((it) -> (it.version, it.isAsExpected)))
+}
+
+aCheckThatWasCutDoesNotBeginAgainAtOnce[Test]() {
+  checks = _none.begin("a", "1", _start)
+  Test.assert(!checks.isDue("1", "one", _start.add(Time.minutes(59))))
+  Test.assert(checks.isDue("1", "one", _after(1)))
+}
+
+whatIsOtherwiseIsToldUntilALaterCheckIsGood[Test]() {
+  checks = _check(_none, "1", 0, _strange)
+  Test.assertEqual([("1 at 0", Wire.ClaudeNewsKindDifferent, "1")], _news(checks))
+  // Only another deskd may know better.
+  Test.assert(!checks.isDue("1", "one", _after(1000)))
+  Test.assert(checks.isDue("1", "two", _after(1)))
+  Test.assertEqual(_news(checks), _news(_check(checks, "2", 1, _offline)))
+  Test.assertEqual([], _news(_check(checks, "1", 1, _good)))
+}
+
+whatIsDismissedStaysSo[Test]() {
+  checks = _check(_none, "1", 0, _strange).dismiss("1 at 0")
+  Test.assertEqual([], _news(checks))
+  // Found once more by a newer deskd, it is the same news.
+  Test.assertEqual([], _news(_check(checks, "1", 1, _strange)))
+  again = _check(checks, "2", 1, _strange)
+  Test.assertEqual([("2 at 1", Wire.ClaudeNewsKindDifferent, "2")], _news(again))
+  Test.assertEqual([], again.dismissed)
+}
+
+aVersionThatCannotBeCheckedForADayIsTold[Test]() {
+  day = [1, 5, 23].fold(_check(_none, "1", 0, _offline), (checks, hour) ->
+    _check(checks, "1", hour, _offline)
+  )
+  Test.assertEqual([], _news(day))
+  Test.assertEqual(
+    Some(("1", "offline")),
+    day.shown().map((it) -> (it.waitingVersion, it.waitingFor))
+  )
+  late = _check(day, "1", 24, _offline)
+  Test.assertEqual([("1 at 0 waits", Wire.ClaudeNewsKindUnchecked, "1")], _news(late))
+  // A version of every day does not begin the day anew.
+  Test.assertEqual(1, _news(_check(day, "2", 25, _offline)).length())
+  Test.assertEqual([], _news(_check(late, "1", 25, _good)))
+}
+
+whatAsksInVainRestsLongerEachTime[Test]() {
+  asked = CouldNot(why = "overloaded", hasAsked = True)
+  (_, rests) = Array.range(0, 7).fold((_none, []), ((checks, rests), _) -> {
+    next = _check(checks, "1", 0, asked)
+    rest = Array.range(1, 48).find((hour) -> next.isDue("1", "one", _after(hour)))
+    (next, rests ++ [rest.getOr(0)])
+  })
+  Test.assertEqual([1, 2, 4, 8, 12, 12, 12], rests)
+  unasked = [0, 1, 2, 3, 4].fold(_none, (checks, hour) -> _check(checks, "1", hour, _offline))
+  Test.assert(unasked.isDue("1", "one", _after(5)))
+}
+
+theVersionOfBeforeNeedsNoOtherCheck[Test]() {
+  checks = _check(_check(_none, "1", 0, _good), "2", 30, _offline)
+  Test.assert(!checks.isDue("1", "one", _after(31)))
+  Test.assertEqual(None, checks.settle("1").waiting)
+  Test.assertEqual(checks, checks.settle("2"))
+}
+
+theOwnerSeesATrialUntilItIsDismissed[Test]() {
+  checks = _check(_none, "1", 0, _good).exemplify("t", _after(1))
+  Test.assertEqual([("t", Wire.ClaudeNewsKindTrial, "1")], _news(checks))
+  Test.assertEqual(_check(_none, "1", 0, _good), checks.dismiss("t"))
+}
+
+theChecksAreKeptWhole[Test]() {
+  checks = _check(_check(_none, "1", 0, _strange), "2", 30, _offline).exemplify("t", _start)
+  Result<JsonError, Checks> read = try(() -> Json.decode(Json.encode(checks)))
+  Test.assertEqual(Ok(checks), read)
+}

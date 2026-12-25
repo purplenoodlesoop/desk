@@ -12,6 +12,7 @@ import "package:desk/link/store/calls.dart";
 import "package:desk/machine/store/screen.dart";
 import "package:desk/palette/store/palette.dart";
 import "package:desk/shell/store/shells.dart";
+import "package:desk/status/store/claude_news.dart";
 import "package:desk/status/store/status.dart";
 import "package:desk/workspace/store/actions.dart";
 import "package:desk/workspace/store/sessions.dart";
@@ -22,13 +23,15 @@ import "package:desk/workspace/store/workspace.dart";
 
 /// Wakes the stores a machine's window needs before its link brings the
 /// first events, since an event reaches only stores already alive.
-/// Notifications are this Mac's alone: the plugin behind them is one per app.
+/// Notifications of tabs are this Mac's alone; what is told of Claude Code is
+/// told of every machine's.
 extension Waking on Scope {
   void wake({required bool here}) => <Store<Object?>>[
     fault,
     lagging,
     workspace,
     status,
+    claudeNews,
     transcripts,
     shells,
     composers,

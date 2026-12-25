@@ -1,0 +1,415 @@
+/// Compares the installed Claude Code with what desk needs of it, by one short message to the cheapest
+/// model: the sign-in, the first answer, a turn with its pieces and its end, the hook at the end of
+/// a turn, the file of the conversation, and taking that up again. The message goes on from the middle of
+/// a conversation that is written for it, as after going back in a tab.
+///
+/// The session is admitted as any other, and is allowed nothing.
+
+import Border.Claude as Border (Beginning, Claude, ClaudeError, ConversationId, Heard, Opened, Opening, Session, TurnEnd)
+import Border.Conversations (Conversations, Kept, Listed, Unreadable, Words)
+import Border.Message (Block, Prompt, Reply)
+import Gate.Account
+import Gate.Environment (Environment)
+import Gate.Limit as Limits
+import Gate.Verdict (Verdict)
+import Ids
+import Limit
+import Status.Checks (Outcome)
+import Std.Array
+import Std.Chan (Chan)
+import Std.Random (Random)
+import Std.String
+import Std.Task
+import Std.Time (Clock, Duration)
+
+/// Where it is compared.
+type Place(
+  /// The path of `claude`.
+  String program,
+  /// One of deskd's own, since the conversations stay on disk.
+  String folder,
+  Environment environment,
+  /// All that trials say.
+  Chan<(Session, Heard)> heard
+)
+
+type _Comparing = [Claude, Conversations, Random, Clock, Async, Fail<Outcome>]
+
+/// Until everything is compared, or the first thing without which there is no going on.
+Outcome run[Claude, Conversations, Random, Clock, Async](Place place) {
+  match try(() -> _compare(place)) {
+    Ok(differences) -> Compared(differences),
+    Err(outcome) -> outcome
+  }
+}
+
+Array<String> _compare[_Comparing](Place place) {
+  old = ConversationId(Ids.uuid())
+  said = [
+    ("one", Conversations.Owner),
+    ("first", Conversations.Claude),
+    ("two", Conversations.Owner),
+    ("second", Conversations.Claude)
+  ].map(((text, by)) -> Words(uuid = Ids.uuid(), by, text))
+  match Conversations.create(place.folder, old, _title, said) {
+    Ok(_) -> (),
+    Err(error) -> fail(CouldNot(why = error.errorMessage(), hasAsked = False))
+  }
+  before = _lookAt(place, old)
+  kept = said.slice(0, 2).map((words) -> (words.uuid, words.text))
+  from = kept.last().map(((uuid, _)) -> uuid)
+  session = Trial("check ${Ids.uuid()}")
+  uuid = Ids.uuid()
+  (opened, all) = finally(
+    () -> Claude.close(session),
+    () -> {
+      opened = _open(place, session, Some(old), from)
+      (opened, _turn(place, session, uuid))
+    }
+  )
+  now = all.filterMap((heard) -> heard.conversation).last()
+  _ofOpened(opened) ++
+    _ofTurn(all) ++
+    match now {
+      None -> ["it doesn't say which conversation it is in"],
+      Some(id) if id == old ->
+        ["after going back to an earlier message it writes on in the old conversation"],
+      Some(id) ->
+        _ofFile(place.folder, id, kept ++ [(uuid, _words)] ++ _replies(all)) ++
+        _ofResumed(place, id)
+    } ++
+    _unless(
+      _lookAt(place, old) == before,
+      "going back to an earlier message changes the old conversation"
+    ) ++
+    _ofNoMessage(place, old)
+}
+
+String _title = "A check of desk's"
+
+// How the conversation stands on disk.
+(Array<Kept>, Option<Listed>) _lookAt[Conversations](Place place, ConversationId id) {
+  messages = Conversations.messages(place.folder, id, None).toOption().getOr([])
+  (messages, Conversations.find(place.folder, id).toOption().flatMap((found) -> found))
+}
+
+// How it begins
+
+// A start that fails may be the machine's fault, so it has a second try.
+Opened _open[_Comparing](
+  Place place,
+  Session session,
+  Option<ConversationId> resume,
+  Option<String> until
+) {
+  opening = _opening(place, resume, until)
+  start = () -> Limit.within(Time.minutes(2), () -> Claude.open(session, opening))
+  answer = match start() {
+    Some(Ok(opened)) -> Some(Ok(opened)),
+    else -> {
+      _ = _lastWords(place, session)
+      Claude.close(session)
+      Clock.sleep(Time.seconds(10))
+      start()
+    }
+  }
+  match answer {
+    Some(Ok(opened)) -> {
+      match Account.judge(opened.account) {
+        Admitted -> (),
+        Verdict.Refused(why) ->
+          _differs("its sessions' sign-in isn't one that desk accepts (${why})")
+      }
+      opened
+    },
+    Some(Err(Border.Unheld(why))) -> fail(CouldNot(why, hasAsked = False)),
+    Some(Err(error)) -> {
+      why = _reason(place, session, error)
+      _differs(match until {
+        Some(_) -> "a session doesn't start the way desk starts it: ${why}",
+        None -> "a conversation can't be resumed: ${why}"
+      })
+    },
+    None -> _differs("it doesn't answer desk's first request")
+  }
+}
+
+// Why it did not start: the last words of the process, when it had some.
+String _reason[Clock, Async](Place place, Session session, ClaudeError error) {
+  match error {
+    Border.Gone(why) -> _lastWords(place, session).getOr(why),
+    else -> _why(error)
+  }
+}
+
+Option<String> _lastWords[Clock, Async](Place place, Session session) {
+  Limit.within(Time.seconds(2), () -> _awaitEnd(place, session))
+}
+
+String _awaitEnd[Async](Place place, Session session) {
+  match place.heard.receive() {
+    Some((of, Heard(said = Border.Ended(why), ...))) if of == session -> why,
+    Some(_) -> _awaitEnd(place, session),
+    None -> Task.forever()
+  }
+}
+
+Opening _opening(Place place, Option<ConversationId> resume, Option<String> until) {
+  Opening(
+    program = place.program,
+    folder = place.folder,
+    environment = place.environment,
+    resume,
+    until,
+    mode = Some(Border.Default),
+    model = Some("haiku"),
+    effort = Some(Border.Low),
+    instructions = None
+  )
+}
+
+a _differs[Fail<Outcome>](String what) {
+  fail(Compared(differences = [what]))
+}
+
+Array<String> _ofOpened(Opened opened) {
+  _unless(opened.models != [], "it doesn't list its models") ++
+    _unless(opened.tellsOpen, "it doesn't say which of its questions still wait for an answer")
+}
+
+Array<String> _unless(Bool isSo, String difference) {
+  if isSo { [] } else { [difference] }
+}
+
+// The turn
+
+type _Hearing = [State<Array<Heard>>, Claude, Clock, Async, Fail<Outcome>]
+
+// All that is heard of one turn. An answer without an end is a difference; no answer at all may be the
+// network's fault.
+Array<Heard> _turn[_Comparing](Place place, Session session, String uuid) {
+  saying = Border.Saying(uuid, text = _words, pictures = [], turn = Border.Next)
+  match Claude.say(session, saying) {
+    Ok(_) -> (),
+    Err(error) -> fail(CouldNot(why = _why(error), hasAsked = False))
+  }
+  (_, all) = runState([], () -> {
+    _ = Limit.within(Time.minutes(3), () -> _until(place, session, _isEnd))
+    // The hook at the end may speak a little later.
+    if !State.get().any(_isPause) {
+      _ = Limit.within(Time.seconds(3), () -> _until(place, session, _isPause))
+    }
+  })
+  if !all.any(_isEnd) {
+    if _replies(all) != [] { _differs("it doesn't say when a turn has ended") }
+    fail(CouldNot(why = "Claude did not answer within three minutes", hasAsked = True))
+  }
+  all
+}
+
+String _words = "Reply with exactly this word and nothing else: pong"
+
+String _why(ClaudeError error) {
+  match error {
+    Border.Gone(why) | Border.Refused(why) | Border.Unheld(why) -> why
+  }
+}
+
+_until[_Hearing](Place place, Session session, Bool fn(Heard) isLast) {
+  match place.heard.receive() {
+    None -> (),
+    Some((of, heard)) if of == session -> {
+      State.update((before) -> before ++ [heard])
+      _obey(session, heard)
+      if !isLast(heard) { _until(place, session, isLast) }
+    },
+    // The last words of a trial before.
+    Some(_) -> _until(place, session, isLast)
+  }
+}
+
+Bool _isEnd(Heard heard) {
+  match heard.said {
+    Border.TurnEnded(_) -> True,
+    else -> False
+  }
+}
+
+Bool _isPause(Heard heard) {
+  match heard.said {
+    Border.Pausing(...) -> True,
+    else -> False
+  }
+}
+
+// The same rules as in a tab: never on a key, never past a limit, and here no tool either.
+_obey[Claude, Fail<Outcome>](Session session, Heard heard) {
+  match heard.said {
+    Border.Began(beginning) -> match Account.judgeKey(beginning.apiKeySource) {
+      Admitted -> (),
+      Verdict.Refused(why) -> _differs("its sessions' sign-in isn't one that desk accepts (${why})")
+    },
+    Border.Asked(question) -> {
+      _ = Claude.answer(session, question.id, Border.Deny(message = "No tool is needed."))
+    },
+    Border.RateLimited(limit) if Limits.judge(limit) != None ->
+      fail(CouldNot(why = "a limit of the plan is reached", hasAsked = True)),
+    Border.SignInFailed(why) | Border.Ended(why) -> fail(CouldNot(why, hasAsked = True)),
+    Border.TurnEnded(TurnEnd(result, ...)) -> match result {
+      Border.Done -> (),
+      Border.Failed(text) -> fail(CouldNot(why = text, hasAsked = True)),
+      Border.CutOff(how, errors) ->
+        fail(CouldNot(why = String.join([how] ++ errors, ": "), hasAsked = True))
+    },
+    else -> ()
+  }
+}
+
+/// What of a whole turn is otherwise.
+Array<String> _ofTurn(Array<Heard> all) {
+  said = all.map((heard) -> heard.said)
+  has = (Bool fn(Border.Said) isIt) -> said.any(isIt)
+  hasPieces = has((one) -> match one {
+    Border.Writing(parent = None, written = Border.TextCame(...)) -> True,
+    else -> False
+  })
+  hasCost = has((one) -> match one {
+    Border.TurnEnded(TurnEnd(cost, ...)) -> cost != None,
+    else -> False
+  })
+  pauses = said.filterMap((one) -> match one {
+    Border.Pausing(timers, tasks) -> Some((timers, tasks)),
+    else -> None
+  })
+  unread = said.filterMap((one) -> match one {
+    Border.Garbled(why) -> Some("it writes a line that desk can't read: ${why}"),
+    else -> None
+  })
+  beginnings = said.filterMap((one) -> match one {
+    Border.Began(beginning) -> Some(beginning),
+    else -> None
+  })
+  [
+    beginnings.last().fold(["it doesn't say when it begins a turn"], (_, one) -> _ofBeginning(one)),
+    _unless(hasPieces, "it doesn't send a reply while it is being written"),
+    _unless(_replies(all) != [], "it doesn't send its reply"),
+    _unless(hasCost, "it doesn't say what a turn cost"),
+    match pauses.last() {
+      None -> ["it doesn't call desk's hook at the end of a turn"],
+      Some((timers, tasks)) ->
+        _unless(timers != None, "at the end of a turn it doesn't say which timers are set") ++
+        _unless(tasks != None, "at the end of a turn it doesn't say what runs in the background")
+    },
+    unread.slice(0, 1)
+  ].flatMap((part) -> part)
+}
+
+Array<String> _ofBeginning(Beginning beginning) {
+  _unless(
+    beginning.model.contains("haiku"),
+    "it runs on ${beginning.model} when it is told to run on haiku"
+  ) ++
+    _unless(
+      beginning.mode == Border.Default.toText(),
+      "it runs in the mode ${beginning.mode} when it is told to ask before it acts"
+    )
+}
+
+// What Claude itself has said, by the uuids that the file has too.
+Array<(String, String)> _replies(Array<Heard> all) {
+  all.filterMap((heard) -> match heard.said {
+    Border.Replied(Reply(uuid, parent = None, blocks, ...)) if _text(blocks) != "" ->
+      Some((uuid, _text(blocks))),
+    else -> None
+  })
+}
+
+String _text(Array<Block> blocks) {
+  String.join(
+    blocks.filterMap((block) -> match block {
+      Message.Text(text) -> Some(text),
+      else -> None
+    }),
+    ""
+  )
+}
+
+// Afterwards
+
+Array<String> _ofFile[Conversations, Clock](
+  String folder,
+  ConversationId id,
+  Array<(String, String)> said
+) {
+  _read(folder, id, said, 10)
+}
+
+// What was said last may reach the file a little later.
+Array<String> _read[Conversations, Clock](
+  String folder,
+  ConversationId id,
+  Array<(String, String)> said,
+  Int tries
+) {
+  differences = match Conversations.messages(folder, id, None) {
+    Err(error) -> ["the conversation's file can't be read (${error.errorMessage()})"],
+    Ok([]) -> ["the conversation's file isn't where it was"],
+    Ok(kept) -> {
+      // A hook of the owner's may have put something between.
+      texts = kept.map(_asSaid)
+      isWhole = texts.slice(0, 2) == said.slice(0, 2) && said.all((one) -> texts.contains(one))
+      _unless(isWhole, "the conversation's file doesn't have what was said")
+    }
+  }
+  listed = Conversations.find(folder, id).toOption().flatMap((found) -> found)
+  ofList = match listed {
+    None -> ["the conversation isn't in the folder's list"],
+    Some(one) -> _unless(
+      one.title.contains(_title),
+      "going back to an earlier message loses the conversation's title: it is ${one.title} now."
+    )
+  }
+  all = differences ++ ofList
+  if all == [] || tries == 1 {
+    all
+  } else {
+    Clock.sleep(Time.milliseconds(500))
+    _read(folder, id, said, tries - 1)
+  }
+}
+
+(String, String) _asSaid(Kept kept) {
+  match kept.message {
+    Message.FromClaude(Reply(blocks, ...)) | Message.FromUser(Prompt(blocks, ...)) ->
+      (kept.uuid, _text(blocks))
+  }
+}
+
+// Nothing is said, so that it costs nothing.
+Array<String> _ofResumed[_Comparing](Place place, ConversationId id) {
+  session = Trial("resumed ${Ids.uuid()}")
+  with finally(() -> Claude.close(session))
+  _ = _open(place, session, Some(id), None)
+  match Limit.within(Time.minutes(1), () -> Claude.contextUse(session)) {
+    Some(Ok(use)) if use.used > 0 -> [],
+    Some(Err(Border.Gone(why))) -> ["a conversation can't be resumed: ${why}"],
+    else -> ["it doesn't say how full the context is"]
+  }
+}
+
+// A place that is not there is refused, and nothing is said anywhere else instead.
+Array<String> _ofNoMessage[_Comparing](Place place, ConversationId id) {
+  session = Trial("no message ${Ids.uuid()}")
+  with finally(() -> Claude.close(session))
+  opening = _opening(place, Some(id), Some(Ids.uuid()))
+  match Limit.within(Time.minutes(2), () -> Claude.open(session, opening)) {
+    Some(Err(error)) -> {
+      why = _reason(place, session, error)
+      _unless(
+        why.contains("No message found with message.uuid"),
+        "going back to a message that isn't there fails in another way: ${why}"
+      )
+    },
+    Some(Ok(_)) | None -> ["going back to a message that isn't there isn't refused"]
+  }
+}

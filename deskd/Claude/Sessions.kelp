@@ -33,7 +33,9 @@ type _Open(
   // The requests that wait for their answers.
   Map<RequestId, Chan<_Answer>> waiting,
   // The questions that wait for ours, each about the use of a tool.
-  Map<QuestionId, ToolUseId> questions
+  Map<QuestionId, ToolUseId> questions,
+  // Whether its first answer said which of them are open.
+  Bool tellsOpen
 )
 
 type _Sessions(
@@ -47,7 +49,7 @@ type _Sessions(
 type _Speaking = [Async, Clock, Ways, State<_Sessions>]
 
 /// Tells all that the sessions say. When the action ends the sessions of tabs stay held, and what was
-/// said to them last still arrives, in a second at most. Probes end with it.
+/// said to them last still arrives, in a second at most. All others end with it.
 a run[Go, Async, Clock, Journal, Starter, r](
   Reach reach,
   fn[Go, Async, Clock, Journal, Starter, r](Session, Heard) tell,
@@ -115,7 +117,7 @@ a speaking[Async, Clock, Ways, r](
 Name _name(Session session) {
   match session {
     OfTab(TabId(tab)) -> Held(tab),
-    Probe(name) -> Own(name)
+    Probe(name) | Trial(name) -> Own(name)
   }
 }
 
@@ -225,7 +227,8 @@ Result<ClaudeError, Opened> _open[_Speaking, r](
   talk = Ways.to(_name(session), Launch.program(session, opening), _expendable)
   number = State.modify((_Sessions all) -> {
     number = all.last + 1
-    open = _Open(number, talk, waiting = Empty.empty(), questions = Empty.empty())
+    open =
+      _Open(number, talk, waiting = Empty.empty(), questions = Empty.empty(), tellsOpen = False)
     (number, _Sessions(...all, last = number, open = all.open.insert(session, open)))
   })
   first = RequestId("${State.get().prefix}-${number}")
@@ -245,6 +248,7 @@ Result<ClaudeError, Opened> _open[_Speaking, r](
     (Some(Ok(given)), was) if Fields.isTrue(given, "settings_applied") -> Ok(Opened(
       account = Fields.field(given, "account").map(_account),
       models = Fields.items(given, "models").map(_model),
+      tellsOpen = _find(session).any((open) -> open.tellsOpen),
       found = match was {
         Some(_Was(last)) -> Some(Mark(last)),
         else -> None
@@ -368,7 +372,12 @@ _Hearing _hear[_Speaking, r](
   match incoming {
     Says(conversation, said) -> _say(hearing, Heard(mark = Mark(number), conversation, said), tell),
     Answers(request, answer, open) -> {
-      after = if request == hearing.first { _caughtUp(hearing, open, tell) } else { hearing }
+      after = if request == hearing.first {
+        _change(session, (one) -> _Open(...one, tellsOpen = open != None))
+        _caughtUp(hearing, open, tell)
+      } else {
+        hearing
+      }
       _answered(session, request, match answer {
         Ok(given) -> Ok(given),
         Err(why) -> Err(Border.Refused(why))

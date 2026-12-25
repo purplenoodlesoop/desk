@@ -1,0 +1,407 @@
+// A stand-in plays the Claude Code of tomorrow, which does one thing otherwise.
+
+import Border.Claude as Border (Beginning, Claude, ConversationId, Heard, Limit, Mark, Opened, RateLimit, Said, Saying, Session, TurnEnd)
+import Border.Conversations (Conversations, Kept, Listed)
+import Border.Message (Prompt, Reply)
+import Engine.Comparing (Place)
+import Status.Checks (Outcome)
+import Std.Array
+import Std.Chan (Chan)
+import Std.Json (Json)
+import Std.Random
+import Std.Task
+import Std.Time (Clock, Instant)
+import Tabs.ClaudeTabWorld as Worlds
+
+type Tomorrow(
+  Result<Border.ClaudeError, Opened> opened,
+  Result<Border.ClaudeError, Opened> resumed,
+  /// What of a turn it says, in place of what is said now.
+  Array<Said> fn(Said) says,
+  Array<Kept> fn(Array<Kept>) keeps,
+  /// The title that the new conversation has.
+  String fn(String) titled,
+  /// The new conversation is the old one.
+  Bool isInPlace,
+  /// What it says to a message that is not there.
+  Result<Border.ClaudeError, Opened> astray
+)
+
+type _Now(
+  Chan<(Session, Heard)> heard,
+  /// The conversation that is written for the check, and what goes on from its middle.
+  Option<ConversationId> old,
+  String title,
+  Array<Kept> kept,
+  Array<Kept> new,
+  /// It wrote into the old one.
+  Bool isSpoilt,
+  Array<Session> open,
+  Array<Border.Answer> answers,
+  Int said
+)
+
+Opened _opened = Opened(
+  account = Some(Worlds.subscription),
+  models = [Border.Model(value = "haiku", name = "Haiku", description = "", efforts = [])],
+  tellsOpen = True,
+  found = None
+)
+
+Tomorrow _today = Tomorrow(
+  opened = Ok(_opened),
+  resumed = Ok(_opened),
+  says = (said) -> [said],
+  keeps = (kept) -> kept,
+  titled = (title) -> title,
+  isInPlace = False,
+  astray = Err(Border.Gone(why = "Query closed"))
+)
+
+Reply _reply = Reply(
+  uuid = "r",
+  parent = None,
+  message = Some("m"),
+  model = Some("claude-haiku-5-5"),
+  blocks = [Message.Text("pong")],
+  error = None
+)
+
+Array<Said> _turn = [
+  Border.Began(Beginning(
+    apiKeySource = Some("none"),
+    model = "claude-haiku-5-5",
+    mode = "default",
+    effort = None,
+    commands = [],
+    servers = []
+  )),
+  Border.Writing(parent = None, written = Border.TextCame(index = 0, text = "pong")),
+  Border.Replied(_reply),
+  Border.Pausing(timers = Some(0), tasks = Some([])),
+  Border.TurnEnded(
+    TurnEnd(result = Border.Done, took = Time.seconds(1), cost = Some(0.001), queued = 0)
+  )
+]
+
+Instant _start = Time.fromUnix(1_797_206_400)
+
+// Rests pass at once. A limit in time leaves the stand-in a moment, which is all that it needs.
+a _patient[Async, r](a fn[Clock, Async, r]() action) {
+  match action() {
+    Clock.now() -> _start,
+    Clock.sleep(rest) ->
+      if rest >= Time.minutes(1) || rest == Time.seconds(2) { Task.sleep(Time.seconds(2)) }
+  }
+}
+
+// How the check of it ends, and what was done with it.
+(Outcome, _Now) _checked[Async](Tomorrow tomorrow) {
+  heard = Chan.make(100)
+  now = _Now(
+    heard,
+    old = None,
+    title = "",
+    kept = [],
+    new = [],
+    isSpoilt = False,
+    open = [],
+    answers = [],
+    said = 0
+  )
+  runState(now, () -> _patient(() -> Random.runSeeded(1, () -> _playing(tomorrow, () ->
+    Comparing.run(Place(program = "/claude", folder = "/check", environment = Empty.empty(), heard))
+  ))))
+}
+
+a _playing[State<_Now>, Async, r](Tomorrow tomorrow, a fn[Claude, Conversations, r]() action) {
+  match action() {
+    Claude.open(session, opening) -> {
+      State.update((now) -> _Now(...now, open = now.open ++ [session]))
+      kept = State.get().kept
+      match opening.until {
+        None -> tomorrow.resumed,
+        Some(uuid) -> if kept.any((one) -> one.uuid == uuid) {
+          tomorrow.opened
+        } else {
+          _Now now = State.get()
+          why = "exited with code 1. stderr: No message found with message.uuid of: ${uuid}"
+          now.heard.send(
+            (session, Heard(mark = Mark(2), conversation = None, said = Border.Ended(why)))
+          )
+          tomorrow.astray
+        }
+      }
+    },
+    Claude.say(session, saying) -> {
+      _says(tomorrow, session, saying)
+      Ok(())
+    },
+    Claude.answer(_, _, answer) -> {
+      State.update((now) -> _Now(...now, answers = now.answers ++ [answer]))
+      Ok(())
+    },
+    Claude.contextUse(_) -> Ok(Border.ContextUse(used = 10, most = 100, model = "haiku")),
+    Claude.close(session) ->
+      State.update((now) -> _Now(...now, open = now.open.filter((one) -> one != session))),
+    Claude.held() -> Ok([]),
+    Claude.interrupt(_) -> Ok(()),
+    Claude.setModel(_, _) -> Ok(()),
+    Claude.setMode(_, _) -> Ok(""),
+    Claude.setEffort(_, _) -> Ok(()),
+    Claude.servers(_) -> Ok([]),
+    Claude.reconnect(_, _) -> Ok(()),
+    Claude.toggle(_, _, _) -> Ok(()),
+    Claude.stopTask(_, _) -> Ok(()),
+    Claude.limits(_) -> Ok(None),
+    Claude.done(_, _) -> (),
+    Conversations.create(_, id, title, said) -> {
+      kept = said.map((words) -> _kept(words.uuid, words.by, words.text))
+      State.update((now) -> _Now(...now, old = Some(id), title, kept))
+      Ok(())
+    },
+    Conversations.messages(_, id, _) -> {
+      _Now now = State.get()
+      Ok(if now.old == Some(id) && !now.isSpoilt { now.kept } else { tomorrow.keeps(now.new) })
+    },
+    Conversations.find(_, id) -> {
+      _Now now = State.get()
+      Ok(Some(Listed(id, title = tomorrow.titled(now.title), changedAt = _start)))
+    },
+    Conversations.list(_) -> Ok([]),
+    Conversations.below(_, _, _) -> Ok([])
+  }
+}
+
+Kept _kept(String uuid, Conversations.Speaker by, String text) {
+  blocks = [Message.Text(text)]
+  message = match by {
+    Conversations.Owner -> Message.FromUser(
+      Prompt(uuid = Some(uuid), parent = None, blocks, outcome = None, voice = Message.owner)
+    ),
+    Conversations.Claude -> Message.FromClaude(Reply(..._reply, uuid, blocks))
+  }
+  Kept(uuid, at = None, message)
+}
+
+_says[State<_Now>, Async](Tomorrow tomorrow, Session session, Saying saying) {
+  State.update((now) -> _Now(
+    ...now,
+    said = now.said + 1,
+    isSpoilt = tomorrow.isInPlace,
+    new =
+      now.kept.slice(0, 2) ++
+      [
+        _kept(saying.uuid, Conversations.Owner, saying.text),
+        _kept("r", Conversations.Claude, "pong")
+      ]
+  ))
+  _Now now = State.get()
+  _turn
+    .flatMap(tomorrow.says)
+    .forEach((said) -> now.heard.send(
+      (session, Heard(mark = Mark(1), conversation = Some(ConversationId("c")), said))
+    ))
+}
+
+// Without what is so today.
+Tomorrow _without(Bool fn(Said) isIt) {
+  Tomorrow(..._today, says = (said) -> if isIt(said) { [] } else { [said] })
+}
+
+Tomorrow _with(Said other) {
+  Tomorrow(
+    ..._today,
+    says = (said) -> match said {
+      Border.Replied(_) -> [other, said],
+      else -> [said]
+    }
+  )
+}
+
+Outcome _differs(String what) {
+  Compared(differences = [what])
+}
+
+theClaudeOfTodayIsAsExpected[Test, Async]() {
+  (outcome, now) = _checked(_today)
+  Test.assertEqual(Compared(differences = []), outcome)
+  Test.assertEqual(1, now.said)
+  Test.assertEqual([], now.open)
+}
+
+whatIsMissingInATurnIsNamed[Test, Async]() {
+  outcome = (Bool fn(Said) isIt) -> {
+    (found, _) = _checked(_without(isIt))
+    found
+  }
+  Test.assertEqual(
+    _differs("it doesn't say when it begins a turn"),
+    outcome((said) -> match said {
+      Border.Began(_) -> True,
+      else -> False
+    })
+  )
+  Test.assertEqual(
+    _differs("it doesn't send a reply while it is being written"),
+    outcome((said) -> match said {
+      Border.Writing(...) -> True,
+      else -> False
+    })
+  )
+  Test.assertEqual(
+    _differs("it doesn't call desk's hook at the end of a turn"),
+    outcome((said) -> match said {
+      Border.Pausing(...) -> True,
+      else -> False
+    })
+  )
+  Test.assertEqual(
+    _differs("it doesn't say when a turn has ended"),
+    outcome((said) -> match said {
+      Border.TurnEnded(_) -> True,
+      else -> False
+    })
+  )
+}
+
+timersThatAreNotToldAreNamed[Test, Async]() {
+  (outcome, _) = _checked(Tomorrow(
+    ..._today,
+    says = (said) -> match said {
+      Border.Pausing(...) -> [Border.Pausing(timers = None, tasks = Some([]))],
+      else -> [said]
+    }
+  ))
+  Test.assertEqual(_differs("at the end of a turn it doesn't say which timers are set"), outcome)
+}
+
+aLineThatCannotBeReadIsNamed[Test, Async]() {
+  (outcome, _) = _checked(_with(Border.Garbled(why = "no JSON")))
+  Test.assertEqual(_differs("it writes a line that desk can't read: no JSON"), outcome)
+}
+
+itsFirstAnswerIsLookedAt[Test, Async]() {
+  opened = Opened(..._opened, models = [], tellsOpen = False)
+  (outcome, _) = _checked(Tomorrow(..._today, opened = Ok(opened)))
+  Test.assertEqual(
+    Compared(differences = [
+      "it doesn't list its models",
+      "it doesn't say which of its questions still wait for an answer"
+    ]),
+    outcome
+  )
+}
+
+aSessionThatDoesNotStartIsNamedAndSaysNothing[Test, Async]() {
+  (outcome, now) = _checked(Tomorrow(..._today, opened = Err(Border.Gone(why = "unknown option"))))
+  Test.assertEqual(
+    _differs("a session doesn't start the way desk starts it: unknown option"),
+    outcome
+  )
+  Test.assertEqual((0, []), (now.said, now.open))
+}
+
+nothingIsSaidOnAnAccountThatIsNotTold[Test, Async]() {
+  (outcome, now) = _checked(Tomorrow(..._today, opened = Ok(Opened(..._opened, account = None))))
+  Test.assertEqual(
+    _differs(
+      "its sessions' sign-in isn't one that desk accepts (" ++
+        "Claude Code did not report which account it uses)"
+    ),
+    outcome
+  )
+  Test.assertEqual((0, []), (now.said, now.open))
+}
+
+aKeyEndsItAtOnce[Test, Async]() {
+  (outcome, now) = _checked(Tomorrow(
+    ..._today,
+    says = (said) -> match said {
+      Border.Began(beginning) ->
+        [Border.Began(Beginning(...beginning, apiKeySource = Some("ANTHROPIC_API_KEY")))],
+      else -> []
+    }
+  ))
+  Test.assertEqual(
+    _differs(
+      "its sessions' sign-in isn't one that desk accepts (" ++
+        "The session reported an API key from ANTHROPIC_API_KEY)"
+    ),
+    outcome
+  )
+  Test.assertEqual([], now.open)
+}
+
+noToolIsAllowed[Test, Async]() {
+  question = Border.Question(
+    id = Border.QuestionId("q"),
+    tool = "Bash",
+    input = JsonNull,
+    toolUse = Message.ToolUseId("t"),
+    title = None
+  )
+  (_, now) = _checked(_with(Border.Asked(question)))
+  Test.assertEqual([Border.Deny(message = "No tool is needed.")], now.answers)
+}
+
+aLimitOrAFailedTurnIsNoFinding[Test, Async]() {
+  limit = RateLimit(
+    status = "rejected",
+    kind = None,
+    resetsAt = None,
+    overageResetsAt = None,
+    used = None,
+    isOverage = False
+  )
+  (limited, _) = _checked(_with(Border.RateLimited(limit)))
+  Test.assertEqual(CouldNot(why = "a limit of the plan is reached", hasAsked = True), limited)
+  (failed, _) = _checked(Tomorrow(
+    ..._today,
+    says = (said) -> match said {
+      Border.TurnEnded(end) ->
+        [Border.TurnEnded(TurnEnd(...end, result = Border.Failed(text = "overloaded")))],
+      else -> [said]
+    }
+  ))
+  Test.assertEqual(CouldNot(why = "overloaded", hasAsked = True), failed)
+  (silent, _) = _checked(_without((_) -> True))
+  Test.assertEqual(
+    CouldNot(why = "Claude did not answer within three minutes", hasAsked = True),
+    silent
+  )
+}
+
+theFileIsReadBack[Test, Async]() {
+  (gone, _) = _checked(Tomorrow(..._today, keeps = (_) -> []))
+  Test.assertEqual(_differs("the conversation's file isn't where it was"), gone)
+  (other, _) = _checked(
+    Tomorrow(..._today, keeps = (kept) -> kept.map((one) -> Kept(...one, uuid = "another")))
+  )
+  Test.assertEqual(_differs("the conversation's file doesn't have what was said"), other)
+}
+
+aConversationThatCannotGoOnIsNamed[Test, Async]() {
+  (outcome, now) = _checked(Tomorrow(..._today, resumed = Err(Border.Gone(why = "no such id"))))
+  Test.assertEqual(_differs("a conversation can't be resumed: no such id"), outcome)
+  Test.assertEqual([], now.open)
+}
+
+goingBackLeavesTheOldConversationAndItsTitle[Test, Async]() {
+  (spoilt, _) = _checked(Tomorrow(..._today, isInPlace = True))
+  Test.assertEqual(
+    _differs("going back to an earlier message changes the old conversation"),
+    spoilt
+  )
+  (untitled, _) = _checked(Tomorrow(..._today, titled = (_) -> "one"))
+  Test.assertEqual(
+    _differs("going back to an earlier message loses the conversation's title: it is one now."),
+    untitled
+  )
+}
+
+goingBackToWhereNothingIsIsRefused[Test, Async]() {
+  (taken, now) = _checked(Tomorrow(..._today, astray = Ok(_opened)))
+  Test.assertEqual(_differs("going back to a message that isn't there isn't refused"), taken)
+  Test.assertEqual((1, []), (now.said, now.open))
+}

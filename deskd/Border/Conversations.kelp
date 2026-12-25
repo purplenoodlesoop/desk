@@ -11,6 +11,11 @@ type Listed(ConversationId id, String title, Instant changedAt)
 /// A message in a file. Its uuid is there always.
 type Kept(String uuid, Option<Instant> at, Message message)
 
+type Speaker = Owner | Claude
+
+/// A message of nothing but text.
+type Words(String uuid, Speaker by, String text)
+
 type Unreadable =
   | NoConversation(ConversationId id)
   | NoMessage(String uuid)
@@ -41,5 +46,8 @@ effect Conversations {
     String folder,
     ConversationId id,
     Array<(TaskId, ToolUseId)> agents
-  )
+  ),
+  /// Writes a new conversation of these texts, as if it had been talked. Whether Claude Code can go on
+  /// with it is seen when it does.
+  Result<Unreadable, ()> create(String folder, ConversationId id, String title, Array<Words> said)
 }

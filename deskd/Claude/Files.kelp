@@ -2,7 +2,7 @@
 /// project.
 
 import Border.Claude (ConversationId, TaskId)
-import Border.Conversations (Conversations, Kept, Listed, Unreadable)
+import Border.Conversations (Conversations, Kept, Listed, Speaker, Unreadable, Words)
 import Border.Message (ToolUseId)
 import Claude.Latest
 import Claude.Listing (Ends)
@@ -11,6 +11,7 @@ import Claude.Spoken
 import Conversation.Fields
 import Ids
 import Lib.Command (Command, CommandError, Commands, Variables)
+import Stamp
 import Std.Array (Descending)
 import Std.Bits (Bits)
 import Std.Bytes (Bytes)
@@ -46,7 +47,9 @@ a run[Go, Async, Commands, Clock, Random, r](
     Conversations.below(folder, id, agents) -> try(() -> match _place(projects, folder, id) {
       Some(path) -> agents.flatMap(((agent, use)) -> _below(path, agent, use)),
       None -> []
-    })
+    }),
+    Conversations.create(folder, id, title, said) ->
+      try(() -> _create("${projects}/${_folderOf(_resolved(folder))}", folder, id, title, said))
   }
 }
 
@@ -177,6 +180,59 @@ a _troubled[Fail<Unreadable>, r](a fn[Fail<FileError>, r]() action) {
 Array<Json> _latest[Go, Async, Fail<FileError>](String path) {
   size = File.info(path).fold(0, (_, found) -> found.size)
   Latest.rows(size, Latest.usual, (start, length) -> File.readPart(path, start, length))
+}
+
+// The least that Claude Code needs to go on with it.
+_create[Go, Clock, Fail<Unreadable>](
+  String place,
+  String folder,
+  ConversationId id,
+  String title,
+  Array<Words> said
+) {
+  ConversationId(name) = id
+  now = Stamp.of(Clock.now())
+  rows = said
+    .indexed()
+    .map(((at, Words(uuid, by, text))) -> {
+      kind = match by {
+        Owner -> "user",
+        Conversations.Claude -> "assistant"
+      }
+      content =
+        JsonArray([Fields.object([("type", JsonString("text")), ("text", JsonString(text))])])
+      api = match by {
+        Owner -> [],
+        Conversations.Claude -> [
+          ("id", JsonString("msg_${uuid}")),
+          ("type", JsonString("message")),
+          ("model", JsonString("claude-haiku-5-5")),
+          ("stop_reason", JsonString("end_turn")),
+          ("usage", Fields.object([("input_tokens", JsonInt(1)), ("output_tokens", JsonInt(1))]))
+        ]
+      }
+      Fields.object([
+        ("type", JsonString(kind)),
+        ("uuid", JsonString(uuid)),
+        ("parentUuid", said.get(at - 1).fold(JsonNull, (_, before) -> JsonString(before.uuid))),
+        ("isSidechain", JsonBool(False)),
+        ("userType", JsonString("external")),
+        ("sessionId", JsonString(name)),
+        ("cwd", JsonString(folder)),
+        ("timestamp", JsonString(now)),
+        ("message", Fields.object([("role", JsonString(kind)), ("content", content)] ++ api))
+      ])
+    })
+  titled = Fields.object([
+    ("type", JsonString("custom-title")),
+    ("customTitle", JsonString(title)),
+    ("sessionId", JsonString(name))
+  ])
+  text = String.join((rows ++ [titled]).map((row) -> Json.encode(row) ++ "\n"), "")
+  _troubled(() -> {
+    File.createFolder(place)
+    File.write("${place}/${name}.jsonl", text)
+  })
 }
 
 // The file of a subagent is in a folder beside that of the conversation.

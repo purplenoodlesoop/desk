@@ -709,6 +709,32 @@ before and after are logged; a failed update is tried again the next day. A
 binary in the Nix store, or one deskd cannot write, is left to its host and the
 log says so.
 
+### Claude Code after its updates
+
+desk depends on what Claude Code says and writes, and none of that is promised. So deskd **checks each
+new version once** on each machine, also one that the host installed, a few minutes after it is there.
+The check is a session of deskd's own in `check` in its home: admitted by the gate as any other, with one short
+message to the cheapest model, and allowed no tool. It is said behind the second of four messages of a small
+conversation that is written for it, so that it shows all that matters most: the sign-in, the first
+answer, a turn with its pieces, its end and its cost, the hook that tells of timers and tasks, going back to an earlier
+message, the conversation's file with its title, and taking it up again by ID.
+
+- **All as expected:** a line in the log, and on the card of the limits: "Claude Code 2.1.0
+  checked 14:03: as expected". Before the first check the card says that there was none.
+- **Something is otherwise:** each device tells it once as a notification of the system, and in a line at
+  the top of the Mac's window and of the phone's home, with the machine, the version and what is different.
+  Dismissed on one device it is dismissed on all. It is gone by itself when a later check is good; a newer deskd
+  checks a version again that was found wanting. Sessions go on.
+- **It could not run** (no network, a limit, not signed in): that is no finding. It is tried again after an
+  hour, and later each time that Claude was asked in vain. When no new version could be checked for a
+  day, the line at the top says so, with the reason.
+- "Show a trial finding" in the menu of that line on the card shows how one looks, marked as a trial.
+
+What is known of the checks is in `claude-checks.json`. A trial of deskd's own sets `DESK_CHECK_AFTER`, the
+seconds after its start.
+
+### deskd itself
+
 deskd runs through a stable link to the installed deskd. Installing a newer
 one moves the link and restarts nothing; deskd sees it within 15 seconds and
 restarts into the newer one by itself, in about two seconds, whatever runs. The
@@ -963,7 +989,8 @@ links to other machines the same way.
 - **Notifications** while the app runs: a quiet persistent notification keeps
   it connected (a foreground service), and a tab that starts needing the
   owner notifies once; a tap opens it. What already waited when the phone
-  connected stays quiet. No push service, so a phone that has stopped desk
+  connected stays quiet. A finding about Claude Code on any machine is told
+  too, also when it stood already, once for each phone. No push service, so a phone that has stopped desk
   hears nothing until it is opened again.
 - **Updates.** CI builds the APK whenever the app changes (`nix run
   .#android-apk`, signed with the release key from the repository's
