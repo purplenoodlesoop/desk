@@ -2,7 +2,7 @@
 /// them or changes.
 
 import Std.Array
-import Std.Json (JsonError)
+import Std.Json
 import Std.Map (Map)
 import Std.String
 
@@ -45,12 +45,12 @@ type Spec(
 /// `path` is where it was found, None when it is not on this machine.
 type Known(Spec spec, Option<String> path)
 
-Spec _plain(String id, String name, String command, String signIn) {
+Spec _plain(String id, String name, String command, Array<String> args, String signIn) {
   Spec(
     id,
     name,
     command,
-    args = ["acp"],
+    args,
     signIn,
     modelFlag = None,
     effortFlag = None,
@@ -65,10 +65,10 @@ Spec _plain(String id, String name, String command, String signIn) {
 }
 
 Array<Spec> defaults = [
-  _plain("opencode", "OpenCode", "opencode", "opencode auth login"),
-  _plain("omp", "oh-my-pi", "omp", "omp login"),
+  _plain("opencode", "OpenCode", "opencode", ["acp"], "opencode auth login"),
+  _plain("omp", "oh-my-pi", "omp", ["acp"], "omp login"),
   Spec(
-    ..._plain("kiro", "Kiro", "kiro-cli", "kiro-cli login"),
+    ..._plain("kiro", "Kiro", "kiro-cli", ["acp"], "kiro-cli login"),
     modelFlag = Some("--model"),
     effortFlag = Some("--effort"),
     trustArgs = ["--trust-all-tools"],
@@ -116,14 +116,11 @@ type _File(Array<_Entry> agents)
 
 /// The agents with what the text of an agents.json changes, or why it cannot be read.
 Result<String, Array<Spec>> withFile(Array<Spec> known, String text) {
-  Result<JsonError, _File> read = try(() -> Json.decode(text))
-  match read {
-    Err(error) -> Err(error.errorMessage()),
-    Ok(file) -> match file.agents.filterMap(_wrongIn).get(0) {
-      Some(why) -> Err(why),
-      None -> Ok(file.agents.fold(known, _changed))
-    }
-  }
+  try(() -> {
+    _File file = mapError(Json.errorMessage, () -> Json.decode(text))
+    file.agents.filterMap(_wrongIn).forEach(fail)
+    file.agents.fold(known, _changed)
+  })
 }
 
 Option<String> _wrongIn(_Entry entry) {
@@ -165,17 +162,15 @@ Bool _isCommand(String name) {
 }
 
 Array<Spec> _changed(Array<Spec> known, _Entry entry) {
-  base = known.find((spec) -> spec.id == entry.id)
   others = (Spec spec) -> spec.id != entry.id
-  new = match _or(entry.command, base.map((spec) -> spec.command)) {
-    Some(command) if entry.disabled != Some(True) ->
-      Some(_applied(base.getOr(_plain(entry.id, entry.id, command, "")), command, entry, base)),
-    else -> None
-  }
-  match (new, base) {
-    (None, _) -> known.filter(others),
-    (Some(spec), None) -> known ++ [spec],
-    (Some(spec), Some(_)) -> known.map((one) -> if others(one) { one } else { spec })
+  base = known.find((spec) -> !others(spec))
+  spec = base.getOr(_plain(entry.id, entry.id, "", [], ""))._with(entry)
+  if entry.disabled == Some(True) || spec.command == "" {
+    known.filter(others)
+  } else if base == None {
+    known ++ [spec]
+  } else {
+    known.map((one) -> if others(one) { one } else { spec })
   }
 }
 
@@ -186,7 +181,7 @@ Option<a> _or(Option<a> one, Option<a> other) {
   }
 }
 
-Spec _applied(Spec spec, String command, _Entry entry, Option<Spec> base) {
+Spec _with(Spec spec, _Entry entry) {
   judge = entry.judge.map((told) -> JudgeModel(
     name = told.name,
     model = told.model,
@@ -197,8 +192,8 @@ Spec _applied(Spec spec, String command, _Entry entry, Option<Spec> base) {
   Spec(
     id = spec.id,
     name = entry.name.getOr(spec.name),
-    command,
-    args = entry.args.getOr(if base == None { [] } else { spec.args }),
+    command = entry.command.getOr(spec.command),
+    args = entry.args.getOr(spec.args),
     signIn = entry.signIn.getOr(spec.signIn),
     modelFlag = _or(entry.modelFlag, spec.modelFlag),
     effortFlag = _or(entry.effortFlag, spec.effortFlag),

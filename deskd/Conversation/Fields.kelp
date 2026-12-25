@@ -2,7 +2,7 @@
 
 import Std.Array
 import Std.Float
-import Std.Json (Json)
+import Std.Json (FromJson, Json, JsonError)
 import Std.Map
 import Std.String
 
@@ -11,6 +11,22 @@ Option<Json> field(Json json, String name) {
     JsonObject(fields) -> fields.get(name),
     else -> None
   }
+}
+
+/// One that has to be there, of the type that is wanted.
+a given[FromJson<a>, Fail<JsonError>](Json json, String name) {
+  value = field(json, name).orFail(JsonMismatch(path = name, message = "is missing"))
+  FromJson.fromJson(value, Json.defaults)
+}
+
+/// None also when it is of another type.
+Option<a> maybe[FromJson<a>](Json json, String name) {
+  try(() -> given(json, name)).toOption()
+}
+
+/// The items that can be read.
+Array<a> readable(Array<Json> items, a fn[Fail<JsonError>](Json) read) {
+  items.filterMap((item) -> try(() -> read(item)).toOption())
 }
 
 /// None also when it is no text.
