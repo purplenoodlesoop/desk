@@ -2,7 +2,7 @@
    `node compare.ts <story> <old> <new>`. Ends with 1 when they did where it is
    not meant. */
 import { readFileSync } from "node:fs";
-import { cut, meant } from "./meant.ts";
+import { cut, meant, running } from "./meant.ts";
 
 type Step = Readonly<Record<string, unknown>>;
 
@@ -97,6 +97,20 @@ const settle = (some: readonly Step[], others: readonly Step[]): void => {
     }
   }
 };
+if (story === "rest") {
+  const asked = (steps: readonly Step[]): readonly unknown[] => steps.filter((step) => step["call"] === "running").map((step) => (step["answer"] as { readonly running: unknown }).running);
+  const wrong = ([["old", old], ["kelp", now]] as const).flatMap(([side, steps]) => differences(running[side], asked(steps), `${side}.running`));
+  if (wrong.length > 0) {
+    process.stdout.write(`${wrong.join("\n")}\nrest: not as it is meant\n`);
+    process.exit(1);
+  }
+  for (const step of [...old, ...now]) {
+    if (step["call"] === "running") {
+      delete (step as Record<string, unknown>)["answer"];
+    }
+  }
+}
+
 settle(old, now);
 settle(now, old);
 

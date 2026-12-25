@@ -45,6 +45,7 @@ let
     "kinds"
     "lives"
     "cut"
+    "rest"
     "handing"
     "agents"
     "random 1"
