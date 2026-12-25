@@ -1,0 +1,494 @@
+/// A copy of a conversation up to one of its messages, with names of its own, as the Agent SDK 0.3.346
+/// makes it with `forkSession`.
+
+import Claude.Provenance
+import Claude.Rows (Row)
+import Claude.Thread
+import Conversation.Fields
+import Ids
+import Std.Array
+import Std.Json (Json)
+import Std.Map (Map)
+import Std.Random (Random)
+import Std.Set (Set)
+import Std.String
+import Std.Time (Instant)
+
+type NoFork =
+  /// Nothing was said in it.
+  | NothingSaid
+  | NoSuchMessage
+
+/// What is copied, and how it is called.
+type Copy(
+  String from,
+  String to,
+  /// The last message of the copy.
+  String upTo,
+  String title,
+  Instant now
+)
+
+/// The rows of the copy.
+Array<Json> rows[Random, Fail<NoFork>](Array<Json> file, Copy copy) {
+  own = Rows.placed(file).filter((row) -> !Fields.isTrue(row.json, "isSidechain"))
+  if own.isEmpty() { fail(NothingSaid) }
+  kept = _upTo(own, copy.upTo).orFail(NoSuchMessage)
+  names = Map.fromArray(Rows.byName(kept).keys().map((name) -> (name, Ids.uuid())))
+  shown = kept.filter((row) -> row.kind != "progress")
+  if shown.isEmpty() { fail(NothingSaid) }
+  naming = _Naming(
+    all = Rows.byName(kept),
+    names,
+    shown = names.filter((name, _) -> shown.any((row) -> row.uuid == name)),
+    copy
+  )
+  last = shown.length() - 1
+  copied = shown.indexed().map(((place, row)) -> naming._renamed(row, place == last))
+  title = Fields.object([
+    ("type", JsonString("custom-title")),
+    ("sessionId", JsonString(copy.to)),
+    ("customTitle", JsonString(copy.title)),
+    ("uuid", JsonString(Ids.uuid())),
+    ("timestamp", JsonString(_time(copy.now)))
+  ])
+  Provenance.before(file, copy.to, _time(copy.now)) ++
+    copied ++
+    _replacements(file, copy, Ids.uuid()) ++
+    Provenance.after(file, copy.from, copy.to) ++
+    [title]
+}
+
+String _time(Instant now) {
+  milliseconds = Time.fromUnix(0).elapsed(now).toMilliseconds()
+  text = Time.fromUnix(0).add(Time.milliseconds(milliseconds)).format()
+  whole = text.splitOnce("Z").fold(text, (_, (before, _)) -> before)
+  match whole.splitOnce(".") {
+    Some((seconds, part)) -> "${seconds}.${part.padEnd(3, '0')}Z",
+    None -> "${whole}.000Z"
+  }
+}
+
+// Results that Claude Code took out of the messages for being too long.
+Array<Json> _replacements(Array<Json> file, Copy copy, String uuid) {
+  all = file
+    .filter((json) -> Fields.text(json, "type") == Some("content-replacement"))
+    .filter((json) -> Fields.text(json, "sessionId") == Some(copy.from))
+    .flatMap((json) -> Fields.items(json, "replacements"))
+    .filter((one) -> match one {
+      JsonObject(_) -> True,
+      else -> False
+    })
+  if all.isEmpty() {
+    []
+  } else {
+    [
+      Fields.object([
+        ("type", JsonString("content-replacement")),
+        ("sessionId", JsonString(copy.to)),
+        ("replacements", JsonArray(all)),
+        ("uuid", JsonString(uuid)),
+        ("timestamp", JsonString(_time(copy.now)))
+      ])
+    ]
+  }
+}
+
+// Which rows are kept
+
+// None when there is no such message.
+Option<Array<Row>> _upTo(Array<Row> own, String upTo) {
+  placeOf = (String name) -> own.findIndex((row) -> row.uuid == name)
+  branch = Thread.of(own).fold([], (_, thread) -> thread.rows)
+  end = branch.map((row) -> placeOf(row.uuid).getOr(-1)).fold(-1, (most, place) -> most.max(place))
+  // First the branch that the conversation is on, then what came after it, and then the rest.
+  first = branch ++ own.slice(end + 1, own.length())
+  place = match _placeOf(first, upTo).flatMap((found) -> first.get(found)) {
+    Some(row) -> placeOf(row.uuid),
+    None -> _placeOf(own, upTo)
+  }
+  place.map((last) -> {
+    kept = _withoutBranches(_plain(_beforeCompaction(own.slice(0, last + 1)), own.get(last)))
+    _withState(kept, own.slice(last + 1, own.length()))
+  })
+}
+
+Option<Int> _placeOf(Array<Row> rows, String name) {
+  match rows.findIndex((row) -> row.uuid == name) {
+    Some(place) -> Some(place),
+    None -> rows.findIndex((row) -> Rows.sentAs(row) == Some(name))
+  }
+}
+
+Json _how(Row compaction) {
+  Fields.field(compaction.json, "compactMetadata").getOr(JsonNull)
+}
+
+// Where what a compaction kept is hung on.
+Option<String> _anchor(Row compaction) {
+  how = _how(compaction)
+  keeping = match Fields.field(how, "preservedMessages") {
+    None | Some(JsonNull) -> Fields.field(how, "preservedSegment"),
+    else found -> found
+  }
+  keeping.flatMap((one) -> Fields.text(one, "anchorUuid"))
+}
+
+Array<String> _keptBy(Row compaction) {
+  how = _how(compaction)
+  messages = Fields.field(how, "preservedMessages").fold([], (_, one) -> Fields.items(one, "uuids"))
+  segment = Fields.field(how, "preservedSegment").getOr(JsonNull)
+  messages.filterMap(Fields.asText) ++
+    ["headUuid", "tailUuid"].filterMap((name) -> Fields.text(segment, name))
+}
+
+// It keeps what is before it and took no time, so that nothing was summed up.
+Bool _isEmpty(Row compaction) {
+  Fields.number(_how(compaction), "durationMs") == Some(0) &&
+    _anchor(compaction) == Some(compaction.uuid)
+}
+
+// A compaction after the last message is not in the copy, nor what it wrote before itself.
+Array<Row> _beforeCompaction(Array<Row> rows) {
+  spoken = _lastPlace(rows, Rows.isSpoken)
+  found = rows
+    .indexed()
+    .find(((place, row)) -> place > spoken && Rows.isCompaction(row) && !_isEmpty(row))
+  match found {
+    None -> rows,
+    Some((place, compaction)) -> {
+      before = rows.slice(0, place)
+      logical = Fields.text(compaction.json, "logicalParentUuid").fold([], (_, name) -> [name])
+      ends = if _anchor(compaction) == Some(compaction.uuid) {
+        []
+      } else {
+        _keptBy(compaction) ++ logical
+      }
+      last = _lastPlace(before, (row) -> ends.contains(row.uuid))
+      earlier = before.filter(Rows.isCompaction).last()
+      anchored = match (before.get(last), earlier) {
+        (Some(row), Some(one)) if !_isEmpty(one) && _keptBy(one).contains(row.uuid) ->
+          _lastPlace(before, (other) -> Some(other.uuid) == _anchor(one)),
+        else -> -1
+      }
+      end = last.max(anchored)
+      kept = if end < 0 { before } else { before.slice(0, end + 1) }
+      if kept.any((row) -> row.kind != "progress") { kept } else { rows }
+    }
+  }
+}
+
+Int _lastPlace(Array<Row> rows, Bool fn(Row) test) {
+  rows.indexed().reverse().find(((_, row)) -> test(row)).fold(-1, (_, (place, _)) -> place)
+}
+
+// A compaction that hangs what it kept on the last row of the copy keeps nothing there.
+Array<Row> _plain(Array<Row> rows, Option<Row> last) {
+  rows.map((row) -> {
+    isLoose =
+      Rows.isCompaction(row) &&
+      !_isEmpty(row) &&
+      _anchor(row) != None &&
+      _anchor(row) == last.map((one) -> one.uuid)
+    match _how(row) {
+      JsonObject(how) if isLoose -> {
+        left = how.filter((name, _) ->
+          !["preservedMessages", "preservedSegment", "postTokens"].contains(name)
+        )
+        Row(...row, json = _with(row.json, [("compactMetadata", JsonObject(left))]))
+      },
+      else -> row
+    }
+  })
+}
+
+Json _with(Json json, Array<(String, Json)> fields) {
+  match json {
+    JsonObject(all) -> JsonObject(all ++ Map.fromArray(fields)),
+    else -> json
+  }
+}
+
+Json _without(Json json, Array<String> names) {
+  match json {
+    JsonObject(all) -> JsonObject(all.filter((name, _) -> !names.contains(name))),
+    else -> json
+  }
+}
+
+// What belongs to the turns of the original alone.
+Array<String> _ofTheOriginal = [
+  "teamName",
+  "agentName",
+  "sessionKind",
+  "entrypointInherited",
+  "nestedSession",
+  "slug",
+  "sourceToolAssistantUUID",
+  "summarizedTurnPromptUuids",
+  "droppedPromptUuids",
+  "sentAsUuid",
+  "turnAttributionKey",
+  "askedToGoOn"
+]
+
+// Leaves out ends of the tree that would lead the copy to another branch than the one it is made of.
+type _Pruning(
+  Array<Row> rows,
+  Map<String, Row> all,
+  // The rows on the way back from the branch and from the last row.
+  Set<String> live,
+  Map<String, Int> places,
+  // Where the branch begins in the file.
+  Int start,
+  Set<String> left
+)
+
+Array<Row> _withoutBranches(Array<Row> rows) {
+  match rows.last() {
+    None -> rows,
+    Some(last) -> {
+      plain = rows.map((row) -> Row(
+        ...row,
+        json = _with(_without(row.json, _ofTheOriginal), [("isSidechain", JsonBool(False))])
+      ))
+      // As the conversation will be when something is said after the last row.
+      time = Fields.field(last.json, "timestamp").fold([], (_, one) -> [("timestamp", one)])
+      next =
+        Row(json = Fields.object(time), kind = "system", uuid = "next", before = Some(last.uuid))
+      branch = Thread.of(plain ++ [next]).fold([], (_, thread) -> thread.rows)
+      places = Map.fromArray(rows.indexed().reverse().map(((place, row)) -> (row.uuid, place)))
+      match branch.get(0).flatMap((row) -> places.get(row.uuid)) {
+        None -> rows,
+        Some(start) -> {
+          all = Map.fromArray(rows.map((row) -> (row.uuid, row)))
+          names = [last.uuid] ++ branch.map((row) -> row.uuid)
+          live = names.fold(Set.fromArray([]), (known, name) -> _ways(all, Some(name), known))
+          pruning = _Pruning(rows, all, live, places, start, left = Set.fromArray([]))
+          lost = rows.filter((row) ->
+            Rows.isCompaction(row) &&
+            pruning._mayGo(row) &&
+            !_keptBy(row).any((name) -> live.contains(name))
+          )
+          wanted = Set.fromArray(branch.map((row) -> row.uuid))
+          left = lost.fold(pruning, _leave)._settled(plain, wanted)
+          rows.filter((row) -> !left.contains(row.uuid))
+        }
+      }
+    }
+  }
+}
+
+Set<String> _ways(Map<String, Row> all, Option<String> name, Set<String> known) {
+  match name.flatMap((one) -> all.get(one)) {
+    Some(row) if !known.contains(row.uuid) -> _ways(all, row.before, known.insert(row.uuid)),
+    else -> known
+  }
+}
+
+Bool _mayGo(_Pruning pruning, Row row) {
+  !pruning.live.contains(row.uuid) &&
+    pruning.places.get(row.uuid).getOr(pruning.start) >= pruning.start
+}
+
+// The row goes with those on the way to it that may, and with all that follows any of them.
+_Pruning _leave(_Pruning pruning, Row row) {
+  back = pruning._leaveBack(Some(row.uuid))
+  pruning.rows.fold(back, (before, one) ->
+    if one.before.any((name) -> before.left.contains(name)) {
+      _Pruning(...before, left = before.left.insert(one.uuid))
+    } else {
+      before
+    }
+  )
+}
+
+_Pruning _leaveBack(_Pruning pruning, Option<String> name) {
+  match name.flatMap((one) -> pruning.all.get(one)) {
+    Some(row) if pruning._mayGo(row) && !pruning.left.contains(row.uuid) ->
+      _Pruning(...pruning, left = pruning.left.insert(row.uuid))._leaveBack(row.before),
+    else -> pruning
+  }
+}
+
+// The names of all that is left out, once the copy is on the branch that is wanted.
+Set<String> _settled(_Pruning pruning, Array<Row> plain, Set<String> wanted) {
+  thread = Thread.of(plain.filter((row) -> !pruning.left.contains(row.uuid)))
+  names = thread.fold([], (_, one) -> one.rows.map((row) -> row.uuid))
+  // The row that stood for what comes next is not among them.
+  isWanted = names.length() == wanted.length() && names.all((name) -> wanted.contains(name))
+  match thread.flatMap((one) -> one.end) {
+    Some(end) if !isWanted && pruning._mayGo(end) -> pruning._leave(end)._settled(plain, wanted),
+    else -> pruning.left
+  }
+}
+
+// What plugins keep after the last message goes along.
+Array<Row> _withState(Array<Row> kept, Array<Row> later) {
+  names = Set.fromArray(kept.last().fold([], (_, row) -> [row.uuid]))
+  (_, all) = later.fold((names, kept), ((known, before), row) ->
+    if !Rows.isSpoken(row) && row.before.any((name) -> known.contains(name)) {
+      plugin = Fields.field(row.json, "pluginRow").getOr(JsonNull)
+      isState =
+        row.kind == "system" &&
+        Fields.text(row.json, "content") == Some("") &&
+        Fields.text(plugin, "name") == Some("state:kept")
+      last = before.last().map((one) -> one.uuid)
+      after = if isState { before ++ [Row(...row, before = last)] } else { before }
+      (known.insert(row.uuid), after)
+    } else {
+      (known, before)
+    }
+  )
+  all
+}
+
+// How they are called
+
+type _Naming(
+  Map<String, Row> all,
+  Map<String, String> names,
+  // Without those of rows that are not copied.
+  Map<String, String> shown,
+  Copy copy
+)
+
+Json _renamed(_Naming naming, Row row, Bool isLast) {
+  time = if isLast { [("timestamp", JsonString(_time(naming.copy.now)))] } else { [] }
+  logical = match Fields.field(row.json, "logicalParentUuid") {
+    Some(JsonString(name)) -> [("logicalParentUuid", naming._nameOf(name))],
+    Some(JsonNull) | None -> [],
+    Some(_) -> [("logicalParentUuid", JsonNull)]
+  }
+  neutral = if Fields.text(row.json, "subtype") == Some("model_refusal_fallback") {
+    [("neutralizedByFork", JsonBool(True))]
+  } else {
+    []
+  }
+  asked = _requestSession(row).fold([], (_, id) -> [("requestSessionId", JsonString(id))])
+  fields = [
+    ("uuid", naming._nameOf(row.uuid)),
+    ("parentUuid", naming._parent(row.before, Set.fromArray([]))),
+    ("sessionId", JsonString(naming.copy.to)),
+    ("isSidechain", JsonBool(False)),
+    (
+      "forkedFrom",
+      Fields.object(
+        [("sessionId", JsonString(naming.copy.from)), ("messageUuid", JsonString(row.uuid))]
+      )
+    )
+  ]
+  _with(
+    _without(row.json, _ofTheOriginal ++ ["requestSessionId"]),
+    neutral ++
+      naming._attachment(row) ++
+      naming._compaction(row) ++
+      fields ++
+      logical ++
+      time ++
+      asked
+  )
+}
+
+Json _nameOf(_Naming naming, String name) {
+  naming.names.get(name).fold(JsonNull, (_, new) -> JsonString(new))
+}
+
+// The next row on the way back that is copied.
+Json _parent(_Naming naming, Option<String> name, Set<String> seen) {
+  match name.flatMap((one) -> naming.all.get(one)) {
+    Some(row) if row.kind == "progress" && !seen.contains(row.uuid) ->
+      naming._parent(row.before, seen.insert(row.uuid)),
+    Some(row) -> naming._nameOf(row.uuid),
+    None -> JsonNull
+  }
+}
+
+// The session that asked the API for what Claude said here.
+Option<String> _requestSession(Row row) {
+  if row.kind == "assistant" {
+    from = Fields.field(row.json, "forkedFrom").flatMap((one) -> Fields.text(one, "sessionId"))
+    [Fields.text(row.json, "requestSessionId"), from, Fields.text(row.json, "sessionId")]
+      .filterMap((id) -> id)
+      .get(0)
+  } else {
+    None
+  }
+}
+
+Json _byName(Map<String, String> names, Json name) {
+  Fields.asText(name).flatMap((one) -> names.get(one)).fold(name, (_, new) -> JsonString(new))
+}
+
+// Some attachments name rows.
+Array<(String, Json)> _attachment(_Naming naming, Row row) {
+  attached = Fields.field(row.json, "attachment").getOr(JsonNull)
+  changed = if row.kind != "attachment" {
+    []
+  } else {
+    match Fields.text(attached, "type") {
+      Some("deferred_tools_record") -> match Fields.field(attached, "nameOnlyAnnouncements") {
+        Some(JsonArray(all)) -> {
+          known = all.filterMap(Fields.asText).filterMap((name) -> naming.names.get(name))
+          [("nameOnlyAnnouncements", JsonArray(known.map(JsonString)))]
+        },
+        else -> []
+      },
+      Some("attachment_answer") -> Fields.text(attached, "rowUuid")
+        .flatMap((name) -> naming.names.get(name))
+        .fold([], (_, new) -> [("rowUuid", JsonString(new))]),
+      Some("blocked_prompts_withdrawn") ->
+        match (Fields.field(attached, "prompts"), Fields.field(attached, "rest")) {
+          (Some(JsonArray(prompts)), Some(JsonArray(rest))) -> [
+            ("prompts", JsonArray(prompts.map((one) -> _byName(naming.names, one)))),
+            ("rest", JsonArray(rest.map((one) -> _byName(naming.names, one))))
+          ],
+          else -> []
+        },
+      Some("queued_command") -> Rows.sentAs(row)
+        .flatMap((name) -> naming.names.get(name))
+        .fold([], (_, new) -> [("source_uuid", JsonString(new))]),
+      else -> []
+    }
+  }
+  if changed.isEmpty() { [] } else { [("attachment", _with(attached, changed))] }
+}
+
+// What a compaction kept is named by its rows.
+Array<(String, Json)> _compaction(_Naming naming, Row row) {
+  how = _how(row)
+  inside = (String field, Array<String> names) -> match Fields.field(how, field) {
+    Some(JsonObject(all)) -> [
+      (
+        field,
+        JsonObject(
+          all
+            .toArray()
+            .fold(all, (before, (name, value)) ->
+              if names.contains(name) { before.insert(name, naming._names(value)) } else { before }
+            )
+        )
+      )
+    ],
+    Some(other) -> [(field, other)],
+    None -> []
+  }
+  isNaming = ["preservedMessages", "preservedSegment", "runningTurnSends"].any((name) ->
+    Fields.field(how, name) != None
+  )
+  if row.kind == "system" && isNaming {
+    kept =
+      inside("preservedMessages", ["anchorUuid", "uuids", "allUuids"]) ++
+      inside("preservedSegment", ["headUuid", "anchorUuid", "tailUuid"])
+    [("compactMetadata", _with(_without(how, ["runningTurnSends"]), kept))]
+  } else {
+    []
+  }
+}
+
+Json _names(_Naming naming, Json value) {
+  match value {
+    JsonArray(all) -> JsonArray(all.map((one) -> _byName(naming.shown, one))),
+    else -> _byName(naming.shown, value)
+  }
+}
