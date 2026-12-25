@@ -80,7 +80,7 @@ let
   # Every deskd to run here, by unit: the owner's when enabled, then each
   # instance. Each has a stable path to its installed package under
   # /etc/<etc> (a switch moves it and restarts nothing; deskd sees the new
-  # one and restarts into it once no tab is busy) and its agents' PATH.
+  # one and restarts into it while Claude works on) and its agents' PATH.
   running =
     lib.optional cfg.enable {
       unit = "deskd";

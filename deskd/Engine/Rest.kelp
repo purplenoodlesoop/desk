@@ -66,12 +66,12 @@ Array<TabId> cut(Array<Tab> tabs) {
     .map((tab) -> tab.id)
 }
 
-/// What an update of deskd would cut in a tab.
+/// What would be cut in a tab if its session ended.
 type Busy(Bool isFinished, Bool isWorking, Bool hasCommands, Bool isWaiting)
 
 /// Nothing waits for the owner, and nothing runs, but for commands that a finished session of
 /// a program's left. A turn would be carried on, but what it ran would be lost.
-Bool mayUpdate(Array<Busy> tabs) {
+Bool isAtRest(Array<Busy> tabs) {
   tabs.all((tab) -> !tab.isWaiting && !tab.isWorking && (tab.isFinished || !tab.hasCommands))
 }
 
@@ -138,7 +138,7 @@ anUpdateWaitsForAllThatItWouldCut[Test]() {
     (isFinished, isWorking, hasCommands, isWaiting) = any
     busy = Busy(isFinished, isWorking, hasCommands, isWaiting)
     isFree = !isWaiting && !isWorking && (isFinished || !hasCommands)
-    Test.assertEqual(isFree, mayUpdate([busy]))
+    Test.assertEqual(isFree, isAtRest([busy]))
   })
   Test.assertEqual(NoUpdate, update("/a", None, True))
   Test.assertEqual(NoUpdate, update("/a", Some("/a"), True))
