@@ -50,7 +50,9 @@ a run[Living, r](a fn[Living, r]() action) {
       Task.start(() ->
         _every(Time.minutes(1), () -> if Claudes.isStopped() { ForClaude.askLimits() })
       )
-      Task.start(() -> _every(Time.seconds(30), () -> Desk.alone(restIdle)))
+      Task.start(() ->
+        _every(Time.seconds(30).min(Desk.now().given.patience), () -> Desk.alone(restIdle))
+      )
       Task.forever()
     })
   )
@@ -145,7 +147,7 @@ _dropPictures[Living]() {
 
 // While it runs
 
-/// Ends the processes of programs' sessions that have been idle for a while.
+/// Ends the processes of sessions that have had nothing to do for a while.
 restIdle[Deciding]() {
   desk = Desk.now()
   tabs = desk.stored.workspace
@@ -156,9 +158,11 @@ restIdle[Deciding]() {
       isHidden = Rest.isHidden(tab),
       isIdle =
         desk.claudes.get(tab.id).any((one) -> one.isOpen() && one.isIdle()) ||
-        desk.agentTabs.get(tab.id).any((one) -> one.isOpen() && one.isIdle())
+        desk.agentTabs.get(tab.id).any((one) -> one.isOpen() && one.isIdle()),
+      // An agent of another maker does not tell of its timers.
+      isFree = desk.claudes.get(tab.id).any((one) -> one.mayRest())
     ))
-  (over, idleSince) = Rest.toRest(tabs, desk.idleSince, Clock.now())
+  (over, idleSince) = Rest.toRest(tabs, desk.idleSince, desk.given.patience, Clock.now())
   State.update((one) -> Desk(...one, idleSince))
   over.forEach((id) -> {
     Claudes.step(id, ClaudeTab.Rest)

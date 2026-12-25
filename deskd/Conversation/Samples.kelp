@@ -21,7 +21,14 @@ Prompt prompt(Array<Block> blocks, Voice voice) {
 }
 
 Origin origin(String kind) {
-  Origin(kind, run = None, body = None, isHandback = False, report = None)
+  Origin(
+    kind,
+    run = None,
+    body = None,
+    isHandback = False,
+    isInside = kind != "peer",
+    report = None
+  )
 }
 
 Voice from(Origin origin) {

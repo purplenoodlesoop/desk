@@ -1,7 +1,7 @@
 /* A stand-in for the installed Claude Code, for both backends: it speaks its
    stream-json, and plays for each message what the story has for it. Every
    word in it is invented. */
-import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { dirname, join } from "node:path";
 import { createInterface } from "node:readline";
@@ -27,6 +27,8 @@ const after = (flag: string): string | undefined => {
 
 const session = after("--resume") ?? after("--session-id") ?? randomUUID();
 const self = { model: after("--model") ?? "claude-opus-5-6", mode: after("--permission-mode") ?? "default", interrupted: false, asked: "" };
+/* What the end of a turn tells: the timers of the session, what runs behind. */
+const pause = { hook: "", crons: 0, tasks: [] as { readonly task_id: string }[] };
 const answers = new Map<string, (answer: unknown) => void>();
 /* The questions that have no answer yet, as they were asked. */
 const open = new Map<string, object>();
@@ -37,6 +39,19 @@ const write = (line: object): void => {
 
 /* Claude Code keeps each conversation in a file of its own. */
 const file = join(process.env["CLAUDE_CONFIG_DIR"] ?? join(process.env["HOME"] ?? "", ".claude"), "projects", process.cwd().replaceAll(/[^a-zA-Z0-9]/gu, "-"), `${session}.jsonl`);
+/* Who runs now, for the driver to see. */
+const here = join(process.env["HOME"] ?? "", "running", String(process.pid));
+mkdirSync(dirname(here), { recursive: true });
+writeFileSync(here, session);
+process.on("exit", () => {
+  rmSync(here, { force: true });
+});
+for (const signal of ["SIGTERM", "SIGINT", "SIGHUP"] as const) {
+  process.on(signal, () => {
+    process.exit(0);
+  });
+}
+
 const before = ((): string | null => {
   try {
     /* A title has no uuid. */
@@ -68,6 +83,26 @@ const said = (line: Line): void => {
     keep({ type: line["type"], message: whole["message"], uuid: whole["uuid"], ...(line["tool_use_result"] === undefined ? {} : { toolUseResult: line["tool_use_result"] }) });
   }
   write(whole);
+};
+
+/* The turn does not end before the hook is answered. */
+const stopping = async (): Promise<void> => {
+  if (pause.hook === "") {
+    return;
+  }
+  const id = randomUUID();
+  const answered = new Promise((resolve) => {
+    answers.set(id, resolve);
+  });
+  const input = {
+    hook_event_name: "Stop",
+    stop_hook_active: false,
+    effort: { level: "high" },
+    session_crons: Array.from({ length: pause.crons }, (_, at) => ({ id: `cron-${String(at)}`, schedule: "0 9 * * *", recurring: true, prompt: "go on" })),
+    background_tasks: pause.tasks.map((task) => ({ id: task.task_id, type: "shell", status: "running", description: "" })),
+  };
+  write({ type: "control_request", request_id: id, request: { subtype: "hook_callback", callback_id: pause.hook, input } });
+  await answered;
 };
 
 const begin = (): void => {
@@ -141,7 +176,12 @@ const play = async (message: { readonly uuid?: string; readonly message: { reado
           setTimeout(resolve, 10);
         });
       }
+    } else if ("timers" in step) {
+      pause.crons = step.timers;
     } else {
+      if (step.say["subtype"] === "background_tasks_changed") {
+        pause.tasks = step.say["tasks"] as typeof pause.tasks;
+      }
       said(JSON.parse(JSON.stringify(step.say).replaceAll("$home", process.env["HOME"] ?? "")));
     }
   }
@@ -150,6 +190,7 @@ const play = async (message: { readonly uuid?: string; readonly message: { reado
     said({ type: "result", subtype: "error_during_execution", is_error: true, duration_ms: 1, duration_api_ms: 1, num_turns: 1, total_cost_usd: 0.5, usage: {}, modelUsage: {}, permission_denials: [], errors: [], queued_turn_count: 0 });
     return;
   }
+  await stopping();
   const last = turns[text]?.at(-1);
   if (last !== undefined && "say" in last && last.say["type"] === "result") {
     return;
@@ -157,9 +198,10 @@ const play = async (message: { readonly uuid?: string; readonly message: { reado
   said({ type: "result", subtype: "success", is_error: false, result: "", duration_ms: 1, duration_api_ms: 1, num_turns: 1, total_cost_usd: 0.5, usage: {}, modelUsage: {}, permission_denials: [], queued_turn_count: 0 });
 };
 
-const control = (request: { readonly subtype: string; readonly model?: string; readonly mode?: string }): unknown => {
+const control = (request: { readonly subtype: string; readonly model?: string; readonly mode?: string; readonly hooks?: { readonly Stop?: readonly { readonly hookCallbackIds?: readonly string[] }[] } }): unknown => {
   switch (request.subtype) {
     case "initialize": {
+      pause.hook = request.hooks?.Stop?.[0]?.hookCallbackIds?.[0] ?? "";
       return {
         commands: [{ name: "compact", description: "", argumentHint: "" }],
         agents: [],

@@ -6,6 +6,8 @@ import Border.Agents (Agents)
 import Engine.ForAgent
 import Engine.ForClaude
 import Engine.Order (Doing, Order, Outside)
+import Host.Machine (Machine)
+import Journal (Journal)
 import Std.Chan
 import Std.Task
 import Std.Time (Clock)
@@ -20,6 +22,11 @@ _begin[Doing](Work work) {
   match work {
     ForClaude(tab, wish) -> ForClaude.perform(tab, wish),
     ForAgent(tab, wish) -> ForAgent.perform(tab, wish),
+    // Here and not beside the rest, so that the last word is the one that is kept.
+    KeepTies -> match Machine.keepTies(Desk.now().ties) {
+      Ok(_) -> (),
+      Err(why) -> Journal.write("background task failed: ${why}")
+    },
     RefuseJudge(judge, question) ->
       Order.start(() -> { _ = Agents.answer(judge, question, Agents.NotChosen) }),
     AskLimits(rest) -> Order.start(() -> {

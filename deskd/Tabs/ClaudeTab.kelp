@@ -34,6 +34,7 @@ import Std.Time (Clock, Duration, Instant)
 import Tabs.Asked (CallId, Decision, News, Paging, Request)
 import Tabs.Questions
 import Tabs.Snapshot (Snapshot)
+import Tabs.Ties (Remembered, Ties)
 
 /// What it wants done.
 type Wish =
@@ -117,7 +118,9 @@ type Setup(
   Option<String> instructions,
   /// A program opened it.
   Bool isPrograms,
-  Defaults defaults
+  Defaults defaults,
+  /// What may call its session, as deskd remembers it.
+  Option<Remembered> ties
 )
 
 type _Phase =
@@ -195,7 +198,15 @@ opaque type ClaudeTab(
   Map<Option<ToolUseId>, String> written,
   Mark heard,
   Bool isStateDue,
-  Bool isLoggedIn
+  Bool isLoggedIn,
+  /// What may call the session while it does nothing.
+  Ties ties,
+  /// As it was told last.
+  Option<Remembered> remembered,
+  /// The last message of the conversation.
+  Option<String> last,
+  /// All that runs behind, Claude Code's own too.
+  Array<TaskId> behind
 )
 
 /// As the database has it. `isRunning` when its session was held while deskd was away.
@@ -238,7 +249,11 @@ ClaudeTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Boo
     written = Empty.empty(),
     heard = Mark(0),
     isStateDue = False,
-    isLoggedIn = False
+    isLoggedIn = False,
+    ties = Ties.unknown,
+    remembered = setup.ties,
+    last = None,
+    behind = []
   )
 }
 
@@ -266,6 +281,28 @@ type _Working = [State<ClaudeTab>, State<Array<Wish>>, Around, Clock, Random]
 }
 
 _handle[_Working](Input input) {
+  _follow(input)
+  _remember()
+}
+
+// While a turn runs its last message says nothing yet.
+_remember[_Working]() {
+  tab = _tab()
+  tab.session.id.forEach((conversation) -> {
+    last = if tab.isWorking { tab.remembered.flatMap((one) -> one.last) } else { tab.last }
+    now = Remembered(conversation, last, ties = tab.ties)
+    if tab.history == _IsRead && Some(now) != tab.remembered {
+      State.update((one) -> ClaudeTab(...one, remembered = Some(now)))
+      _news(TiesAre(now))
+    }
+  })
+}
+
+_tie[State<ClaudeTab>](Ties fn(Ties) change) {
+  State.update((tab) -> ClaudeTab(...tab, ties = change(tab.ties)))
+}
+
+_follow[_Working](Input input) {
   match input {
     Asked(call, request) -> _asked(call, request),
     Shown -> if _tab().phase == _Closed { _start() },
@@ -391,6 +428,20 @@ Bool hasCommands(ClaudeTab tab) {
   !tab.background.isEmpty()
 }
 
+/// Whether its process may end without anything being lost: it does nothing, and nobody and nothing
+/// calls it but the owner. Whatever is not known speaks against it.
+Bool mayRest(ClaudeTab tab) {
+  tab.isOpen() && tab.isIdle() && tab.ties.isFree()
+}
+
+/// The names of what runs in it, and has run.
+Array<String> runs(ClaudeTab tab) {
+  tab.runs.map((run) -> {
+    TaskId(id) = run.id
+    id
+  })
+}
+
 /// The questions that wait for the owner.
 Array<QuestionId> openQuestions(ClaudeTab tab) {
   tab.questions.keys()
@@ -482,6 +533,7 @@ _setWorking[_Working](Bool isWorking) {
     State.update((one) ->
       ClaudeTab(...one, isWorking, hasBegun = False, isInDoubt = False, liveness)
     )
+    if isWorking { _tie(Ties.begun) }
     _store(Layout.Session(...tab.session, isRunning = isWorking))
   }
 }
@@ -596,6 +648,11 @@ _isThere[_Working](Opened opened) {
     heard = Mark(0),
     isLoggedIn = False
   ))
+  if opened.found == None {
+    // What ran behind another process has ended with it.
+    State.update((tab) -> ClaudeTab(...tab, behind = []))
+    _tie((ties) -> Ties(...ties, tasks = []))
+  }
   _do(AccountSeen)
 }
 
@@ -826,11 +883,55 @@ _historyIs[_Working](Result<Unreadable, Array<Kept>> messages) {
         "transcript of ${tab.session.id.getOr("")} unreadable: ${Conversations.errorMessage(error)}"
       )
     }
-    State.update((one) -> ClaudeTab(...one, history = _IsRead, isCut = False, readers = []))
+    kept = messages.toOption().getOr([])
+    State.update((one) -> ClaudeTab(
+      ...one,
+      history = _IsRead,
+      isCut = False,
+      readers = [],
+      last = kept.last().map((message) -> message.uuid),
+      ties = _tiesOf(one, kept)
+    ))
     if tab.isCut { _wasCut() }
     tab.readers.forEach(_serve)
     if _tab().phase == _Starting(isOpening = False) { _do(Prepare) }
   }
+}
+
+// Of the conversation that a session begins with.
+Ties _tiesOf(ClaudeTab tab, Array<Kept> kept) {
+  remembered = match tab.remembered {
+    Some(one) if Some(one.conversation) == tab.session.id -> Some(one),
+    else -> None
+  }
+  isHeld = tab.saved != None
+  last = kept.last().map((message) -> message.uuid)
+  match (tab.session.id, remembered) {
+    (None, _) -> Ties.none,
+    // A session that was held tells all that has happened since.
+    (_, Some(one)) if isHeld || one.last == last -> one.ties,
+    else -> if isHeld { Ties.unknown } else { _spoken(kept) }
+  }
+}
+
+// Nobody has the address of a session that starts now, but whom it has spoken with may look for it.
+Ties _spoken(Array<Kept> kept) {
+  start = Ties(...Ties.unknown, hasPeers = Some(False))
+  kept.fold(start, (ties, message) -> match message.message {
+    Message.FromUser(prompt) -> ties.heard(prompt),
+    Message.FromClaude(reply) -> ties.said(reply, Empty.empty())
+  })
+}
+
+// The names by which Claude writes to the agents inside its own session.
+Set<String> _ownAgents(ClaudeTab tab) {
+  named = tab.transcript.inputs
+    .toArray()
+    .filterMap(((use, input)) -> {
+      isAgent = tab.transcript.call(use).any((call) -> Outcome.startsAgent(call.name))
+      if isAgent { Fields.text(input, "name") } else { None }
+    })
+  Set.fromArray(runs(tab) ++ named)
 }
 
 _wasCut[_Working]() {
@@ -1354,8 +1455,10 @@ _hear[_Working](Said said) {
           TaskId(id) = task.id
           Wire.BackgroundTask(id, kind = task.kind, description = task.description)
         })
+      (before, behind) = (_tab().behind, tasks.map((task) -> task.id))
+      _tie((ties) -> ties.left(before, behind))
       State.update((tab) ->
-        ClaudeTab(...tab, background, runs = Runs.inBackground(tab.runs, tasks, now))
+        ClaudeTab(...tab, background, behind, runs = Runs.inBackground(tab.runs, tasks, now))
       )
       _tell()
     },
@@ -1364,8 +1467,13 @@ _hear[_Working](Said said) {
       _changeRuns((runs) -> Runs.started(runs, start, command, now))
     },
     TaskProgressed(progress) -> _changeRuns((runs) -> Runs.progressed(runs, progress)),
-    TaskChanged(change) -> _changeRuns((runs) -> Runs.changed(runs, change, now)),
+    TaskChanged(change) -> {
+      isOver = change.status.any((status) -> ["completed", "failed", "killed"].contains(status))
+      if isOver { _tie((ties) -> ties.ended(change.id)) }
+      _changeRuns((runs) -> Runs.changed(runs, change, now))
+    },
     TaskEnded(end) -> {
+      _tie((ties) -> ties.ended(end.id))
       transcript = _tab().transcript
       notice = Speaking.ofTask(end, (use) -> Some(transcript.given(use, "description")))
       notice.forEach((news) -> _put((all, at) -> all.noticed(end.uuid, None, news, at)))
@@ -1380,10 +1488,14 @@ _hear[_Working](Said said) {
       State.update((tab) -> ClaudeTab(...tab, seenEffort = Some(effort)))
       _tell()
     },
+    GoalIs(isSet) -> _tie((ties) -> Ties(...ties, hasGoal = isSet)),
+    Pausing(timers, tasks) -> _tie((ties) -> ties.paused(timers, tasks)),
     SignInFailed(why) -> _fail(_signInFailure(why)),
     Cleared(next) -> {
       ConversationId(id) = next
-      State.update((tab) -> ClaudeTab(...tab, transcript = Empty.empty()))
+      State.update((tab) -> ClaudeTab(...tab, transcript = Empty.empty(), last = None))
+      // Its timers go on in the new conversation.
+      _tie(Ties.begun)
       _store(Layout.Session(..._tab().session, id = Some(id)))
       _news(HistoryChanged)
       _tell()
@@ -1477,6 +1589,9 @@ _replied[_Working](Reply reply) {
         _tellSoon()
       }
       _put((transcript, at) -> transcript.replied(reply, at))
+      own = _ownAgents(_tab())
+      _tie((ties) -> ties.said(reply, own))
+      if reply.parent == None { State.update((tab) -> ClaudeTab(...tab, last = Some(reply.uuid))) }
       calls = reply.blocks.filterMap((block) -> match block {
         ToolUse(id, name, input) -> Some((id, name, input, Describe.summary(input))),
         else -> None
@@ -1554,6 +1669,8 @@ _prompted[_Working](Prompt prompt) {
     prompt.blocks
   }
   uuid = prompt.uuid.getOr(_newId())
+  _tie((ties) -> ties.heard(prompt))
+  if isTop { State.update((tab) -> ClaudeTab(...tab, last = prompt.uuid)) }
   if isEcho && _tab().isFound { _saidBefore(uuid, prompt) }
   _put((transcript, at) -> transcript.prompted(uuid, Prompt(...prompt, blocks), at))
   _tell()

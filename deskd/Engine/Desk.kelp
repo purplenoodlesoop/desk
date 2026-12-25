@@ -30,6 +30,7 @@ import Tabs.AgentTab (AgentTab)
 import Tabs.Asked as Asking (Answer, CallId)
 import Tabs.ClaudeTab (ClaudeTab, Defaults)
 import Tabs.ShellTab (ShellTab)
+import Tabs.Ties (Remembered)
 
 /// What the host has settled before deskd starts.
 type Given(
@@ -42,7 +43,9 @@ type Given(
   /// All variables of sessions and shells, without any that the gate takes out.
   Environment environment,
   /// The model and the effort of Claude tabs without a choice.
-  Defaults defaults
+  Defaults defaults,
+  /// How long a session of the owner's keeps its process that does nothing.
+  Duration patience
 )
 
 type Desk(
@@ -58,7 +61,9 @@ type Desk(
   Set<TabId> kept,
   Map<TabId, Signals> signals,
   Map<TabId, Activity> activities,
-  /// Since when the sessions of programs have been idle.
+  /// What may call the sessions of Claude tabs, as it is kept for the next deskd.
+  Map<TabId, Remembered> ties,
+  /// Since when each session has had nothing to do.
   Map<TabId, Instant> idleSince,
   View view,
   Usage usage,
@@ -95,6 +100,8 @@ type Caller(TabId tab, Chan<(Result<Refusal, Answer>, Int)> answers)
 type Work =
   | ForClaude(TabId tab, ClaudeTab.Wish wish)
   | ForAgent(TabId tab, AgentTab.Wish wish)
+  /// Keeps what may call the sessions, as it is now.
+  | KeepTies
   /// A judge only reads what it is given, and may do nothing itself.
   | RefuseJudge(AgentId judge, PermissionId question)
   /// Asks for the limits, after a while.
@@ -106,7 +113,13 @@ type Work =
 type Deciding = [State<Desk>, Store, Bus, Journal, Clock, Random, Async]
 
 /// As the database has it. No tab has a session yet.
-Desk new[Async](Given given, Stored stored, Set<TabId> kept, Array<String> typed) {
+Desk new[Async](
+  Given given,
+  Stored stored,
+  Set<TabId> kept,
+  Array<String> typed,
+  Map<TabId, Remembered> ties
+) {
   (turn, listing) = (Chan.make(1), Chan.make(1))
   turn.send(())
   listing.send(())
@@ -121,6 +134,7 @@ Desk new[Async](Given given, Stored stored, Set<TabId> kept, Array<String> typed
     kept,
     signals = Empty.empty(),
     activities = Empty.empty(),
+    ties,
     idleSince = Empty.empty(),
     view = Attention.nothing,
     usage = Empty.empty(),

@@ -5,7 +5,7 @@
    a PATH of its own, and the processes that hold its shells and its sessions are
    started here, so that nothing of it stays. */
 import { spawn } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { request, type ClientRequest, type IncomingMessage } from "node:http";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -43,6 +43,8 @@ const env = {
   DESK_HOME: home,
   DESK_SHELLS: "unit",
   DESK_INSTALLED: installed,
+  /* In place of an hour. */
+  ...(story === "rest" ? { DESK_REST_AFTER: "3" } : {}),
   ...(process.env["DRIVE_CLAUDE_FOLDER"] === undefined ? {} : { DESK_CLAUDE_CONFIG_DIR: join(base, process.env["DRIVE_CLAUDE_FOLDER"]) }),
 };
 
@@ -120,6 +122,7 @@ type Told = { readonly kind: string; readonly value: Record<string, unknown> };
 
 const now = { told: Date.now(), sequence: "0", mark: "0", life: 0, from: 0 };
 const turnOf = new Map<string, string>();
+const sessionOf = new Map<string, string>();
 
 /* Connect's streams have five bytes before each message. */
 const listen = (after: string, hear: (event: Told, sequence: string) => void): ClientRequest => {
@@ -155,6 +158,7 @@ const hear = (event: Told, sequence: string): void => {
   now.sequence = sequence;
   if (event.kind === "claudeState") {
     turnOf.set(String(event.value["tabId"]), String(event.value["turn"]));
+    sessionOf.set(String(event.value["tabId"]), String(event.value["sessionId"]));
   }
 };
 
@@ -297,6 +301,12 @@ const special = async (step: ReturnType<typeof storyOf>[number], child: Child): 
     case "rest": {
       await wait(Number((step.with as { readonly ms: number }).ms));
       return { child };
+    }
+    case "running": {
+      const folder = join(base, "running");
+      const sessions = readdirSync(folder).map((pid) => readFileSync(join(folder, pid), "utf8"));
+      const tabs = [...known].filter(([, tab]) => sessions.includes(sessionOf.get(tab) ?? "none")).map(([name]) => name);
+      return { child, told: { running: tabs } };
     }
     case "stop": {
       await end(child);

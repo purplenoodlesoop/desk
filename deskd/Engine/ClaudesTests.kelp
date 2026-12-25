@@ -3,6 +3,7 @@ import Border.Tab (TabId)
 import Conversation.Queue (MessageId, Queued)
 import Engine.Claudes
 import Engine.Desk (Deciding, Desk, Given, Work)
+import Engine.Rest
 import Events.Bus
 import Events.Ring
 import Gate.SignIn
@@ -57,9 +58,10 @@ Desk _desk[Async]() {
     owner = "/home",
     shell = "/bin/sh",
     environment = Empty.empty(),
-    defaults = Defaults(model = None, effort = None)
+    defaults = Defaults(model = None, effort = None),
+    patience = Rest.owners
   )
-  Desk.new(given, stored, Empty.empty(), [])
+  Desk.new(given, stored, Empty.empty(), [], Empty.empty())
 }
 
 a _deciding[Async, r](a fn[Deciding, r]() action) {

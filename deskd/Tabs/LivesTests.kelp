@@ -1,10 +1,12 @@
+// Random lives of a session, and what has to hold in all of them.
+//
 // A session that was held says again what it said before deskd started. However much of that is in Claude
 // Code's file by then, and however far back it begins, the tab is as if deskd had been there all along.
 
 import Std.Float
 import Border.Claude as Border (BackgroundTask, ConversationId, Heard, Mark, Opened, Question, QuestionId, Said, TaskEnd, TaskId, TaskStart, TurnEnd, Written, WrittenBlock)
 import Border.Conversations (Kept)
-import Border.Message (Block, Message, Prompt, Reply, ToolUseId, Voice)
+import Border.Message (Block, Message, Origin, Prompt, Reply, ToolUseId, Voice)
 import Conversation.Queue
 import Conversation.Samples
 import Desk.V1.Claude as Wire (Item)
@@ -16,8 +18,9 @@ import Std.Set (Set)
 import Std.Test
 import Std.Time
 import Tabs.Asked (Decision, News, Request)
-import Tabs.ClaudeTab (Input, Outcome)
+import Tabs.ClaudeTab (Input, Outcome, Setup)
 import Tabs.ClaudeTabWorld as Worlds (World)
+import Tabs.Ties (Remembered)
 
 // What may happen in a session. What makes no sense in the moment does not.
 type _Event =
@@ -35,7 +38,16 @@ type _Event =
   | _NewsCome
   | _PrintsSomething
   | _Compacts
+  | _SetsATimer
+  /// It opens a turn by itself.
+  | _TimerIsDue
+  | _GoalChanges
+  | _WritesToItsAgent
+  | _WritesToAnother
+  | _HearsFromAnother
   | _TurnEnds
+  /// Interrupted, or by an error: nothing is told of what may wake it.
+  | _TurnIsCut
 
 // A tool that has no result yet, and whether its question waits.
 type _Tool(String id, Bool isAsked)
@@ -50,6 +62,12 @@ type _Life(
   Array<Set<String>> items,
   Array<_Tool> tools,
   Array<String> behind,
+  Int timers,
+  Bool hasGoal,
+  /// It has spoken with another session.
+  Bool hasPeers,
+  /// The last turn has ended by itself.
+  Bool isFinished,
   /// How many messages of the owner's Claude Code has repeated.
   Int repeated,
   Int names
@@ -63,6 +81,10 @@ _Life _start = _Life(
   items = [Empty.empty()],
   tools = [],
   behind = [],
+  timers = 0,
+  hasGoal = False,
+  hasPeers = False,
+  isFinished = True,
   repeated = 0,
   names = 0
 )
@@ -114,7 +136,7 @@ _Life _repeats(_Life life) {
     None -> life,
     Some((uuid, text)) -> {
       prompt = _prompt(uuid, [Text(text)], Message.owner)
-      _Life(...life, repeated = life.repeated + 1)
+      _Life(...life, repeated = life.repeated + 1, isFinished = False)
         ._says(Prompted(prompt), Some(FromUser(prompt)))
         ._says(Worlds.began(Some("none"), "claude-opus-5-6"), None)
         ._repeats()
@@ -227,16 +249,26 @@ _Life _on(_Life life, _Event event) {
       [] -> life
     },
     // It opens a turn by itself.
-    _NewsCome if !isWorking && life.world.given.length() > 0 -> {
-      (uuid, named) = life._named("news ")
-      voice = Samples.from(Samples.origin("task-notification"))
-      prompt = _prompt(uuid, [Text("<summary>${uuid}</summary>")], voice)
+    _NewsCome if !isWorking && life.world.given.length() > 0 ->
+      life._opens(Samples.origin("task-notification")),
+    _SetsATimer if isWorking -> {
+      (id, named) = life._named("t")
       (message, again) = named._named("m")
-      again
-        ._says(Prompted(prompt), Some(FromUser(prompt)))
-        ._writes(message, "so")
-        ._replies(message, [Text("so it is")], True)
+      _Life(...again, timers = again.timers + 1)
+        ._replies(message, [Samples.use(id, "CronCreate", "{\"prompt\": \"go on\"}")], True)
+        ._returns(id, "set")
     },
+    _TimerIsDue if !isWorking && life.timers > 0 ->
+      _Life(...life, timers = life.timers - 1)._opens(Samples.origin("task-notification")),
+    _GoalChanges if isWorking ->
+      _Life(...life, hasGoal = !life.hasGoal)._says(GoalIs(isSet = !life.hasGoal), None),
+    _WritesToItsAgent if isWorking -> match life.world.tab.runs() {
+      [run, ...] -> life._writesTo(run),
+      else -> life
+    },
+    _WritesToAnother if isWorking -> _Life(...life, hasPeers = True)._writesTo("api-worker"),
+    _HearsFromAnother if !isWorking && life.world.given.length() > 0 ->
+      _Life(...life, hasPeers = True)._opens(Samples.origin("peer")),
     _PrintsSomething if life.world.given.length() > 0 ->
       life._says(CommandPrinted("printed ${life.names}"), None),
     _Compacts if isWorking && life.tools == [] -> {
@@ -255,10 +287,37 @@ _Life _on(_Life life, _Event event) {
     _TurnEnds if isWorking && life.tools == [] -> {
       cost = Some(Float.fromInt(life.heard.length()))
       end = TurnEnd(result = Border.Done, took = Time.milliseconds(5), cost, queued = 0)
-      life._says(TurnEnded(end), None)._repeats()
+      pausing = Pausing(timers = Some(life.timers), tasks = Some(life.behind.map(TaskId)))
+      _Life(...life, isFinished = True)._says(pausing, None)._says(TurnEnded(end), None)._repeats()
+    },
+    _TurnIsCut if isWorking -> {
+      result = Border.CutOff(how = "error_during_execution", errors = [])
+      end = TurnEnd(result, took = Time.milliseconds(5), cost = None, queued = 0)
+      withdrawn =
+        life.world.tab.openQuestions().fold(life, (before, id) -> before._says(Withdrawn(id), None))
+      _Life(...withdrawn, tools = [])._says(TurnEnded(end), None)._repeats()
     },
     else -> life
   }
+}
+
+// Something else than the owner opens a turn.
+_Life _opens(_Life life, Origin origin) {
+  (uuid, named) = life._named("news ")
+  prompt = _prompt(uuid, [Text("<summary>${uuid}</summary>")], Samples.from(origin))
+  (message, again) = named._named("m")
+  _Life(...again, isFinished = False)
+    ._says(Prompted(prompt), Some(FromUser(prompt)))
+    ._writes(message, "so")
+    ._replies(message, [Text("so it is")], True)
+}
+
+_Life _writesTo(_Life life, String to) {
+  (id, named) = life._named("t")
+  (message, again) = named._named("m")
+  again
+    ._replies(message, [Samples.use(id, "SendMessage", "{\"to\": \"${to}\"}")], True)
+    ._returns(id, "sent")
 }
 
 Said _behind(_Life life) {
@@ -278,21 +337,31 @@ _Life _returns(_Life life, String tool, String text) {
   named._says(Prompted(prompt), Some(FromUser(prompt)))
 }
 
+// What deskd remembers of the session.
+Option<Remembered> _remembered(_Life life) {
+  life.world.news.fold(None, (before, news) -> match news {
+    TiesAre(one) -> Some(one),
+    else -> before
+  })
+}
+
 // Another deskd starts now, when the file has so much of what was said, and hears again all behind this
 // place.
 World _again(_Life life, Int from, Int inFile) {
+  life._takenUp(from, inFile, life._remembered())
+}
+
+World _takenUp(_Life life, Int from, Int inFile, Option<Remembered> ties) {
   stored = life.world.news.fold(Workspace.fresh, (before, news) -> match news {
     SessionIs(session) -> session,
     else -> before
   })
-  queue = life.world.news.fold([], (before, news) -> match news {
-    QueueIs(queue) -> queue,
-    else -> before
-  })
+  queue = life.world.queue()
   last = Mark(life.heard.length())
   opened = Ok(Opened(account = Some(Worlds.subscription), models = [], found = Some(last)))
+  setup = Setup(...Worlds.setup, ties)
   start = World(
-    ...Worlds.world(Worlds.setup, Session(...stored, id = Some("s")), queue, True),
+    ...Worlds.world(setup, Session(...stored, id = Some("s")), queue, True),
     opened,
     saved = Map.fromArray([(_conversation, life.files.get(inFile).getOr([]))])
   )
@@ -372,7 +441,7 @@ _isAsIfItHadBeenThere[Test](_Life life, Int from, Int inFile) {
 }
 
 whatIsHeardAgainCountsOnce[Test]() {
-  Test.forAll((Array<_Event> events) -> {
+  Test.forAllWith(30, (Array<_Event> events) -> {
     life = ([_OwnerSays] ++ events).fold(_start, _on)
     all = life.heard.length()
     // The name of a message that is being written stands in its first line only.
@@ -430,4 +499,63 @@ twoTurnsHeardAgainKeepTheirWordsAndTheirLengths[Test]() {
     ],
     world.inShort()
   )
+}
+
+// What may rest
+
+// Nothing that is outside of the turn, and nothing that waits for one, is lost when the process ends.
+Bool _isFree(_Life life) {
+  !life._isWorking() &&
+    life.world.queue() == [] &&
+    life.tools == [] &&
+    life.behind == [] &&
+    life._isUncalled()
+}
+
+Bool _isUncalled(_Life life) {
+  life.timers == 0 && !life.hasGoal && !life.hasPeers
+}
+
+_restsOnlyWhenItMay[Test](_Life life, World world) {
+  if world.tab.mayRest() { Test.assert(life._isFree()) }
+}
+
+// The session has ended, and is opened again by its conversation, which brings its timers back.
+World _anew(_Life life, Option<Remembered> ties) {
+  setup = Setup(...Worlds.setup, ties)
+  start = World(
+    ...Worlds.world(setup, Session(...Workspace.fresh, id = Some("s")), [], False),
+    saved = Map.fromArray([(_conversation, life.file)])
+  )
+  start.through([Shown])
+}
+
+noSessionRestsThatSomethingMayCall[Test]() {
+  Test.forAllWith(60, (Array<_Event> events) -> {
+    lives = events.fold([_start._on(_OwnerSays)], (before, event) ->
+      before ++ [before.last().getOr(_start)._on(event)]
+    )
+    // At each place the turn may also end.
+    (lives ++ lives.map((life) -> life._on(_TurnEnds))).forEach((life) -> {
+      here = life.world
+      // Another deskd hears it from where the last one has let go of it.
+      from = here.forgotten.last().fold(0, (_, Mark(mark)) -> mark)
+      heard = life.heard.length()
+      ties = life._remembered()
+      again = life._takenUp(from, heard, ties)
+      [here, again, life._takenUp(from, heard, None)].forEach((world) ->
+        life._restsOnlyWhenItMay(world)
+      )
+      // It does so when the session could tell.
+      if life._isFree() && life.isFinished {
+        Test.assert(here.tab.mayRest())
+        Test.assert(again.tab.mayRest())
+      }
+      // Whatever is remembered may be of a time before somebody else went on with the conversation.
+      older = ties.map((one) -> Remembered(...one, last = Some("another"), ties = Ties.none))
+      [ties, older, None].forEach((one) ->
+        if life._anew(one).tab.mayRest() { Test.assert(life._isUncalled()) }
+      )
+    })
+  })
 }

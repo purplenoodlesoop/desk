@@ -1,5 +1,6 @@
 /// deskd, desk's backend: Claude sessions, agents and shells behind one API.
 
+import Std.Int
 import Lib.Ip
 import Agents.Judge as Judging (Heard)
 import Acp.Agents
@@ -78,7 +79,11 @@ _run[Calling, Clock, Random, Journal, Commands, Fail<FileError>, Fail<SqliteErro
     shell = Login.shell(login),
     environment,
     defaults =
-      Given.defaults(Process.variable("DESK_CLAUDE_MODEL"), Process.variable("DESK_CLAUDE_EFFORT"))
+      Given.defaults(Process.variable("DESK_CLAUDE_MODEL"), Process.variable("DESK_CLAUDE_EFFORT")),
+    // Trials do not wait for an hour.
+    patience = Process.variable("DESK_REST_AFTER")
+      .flatMap(Int.parse)
+      .fold(Rest.owners, (_, seconds) -> Time.seconds(seconds))
   )
   with Store.run(paths.database)
   with Pictures.run(paths.images)
@@ -88,7 +93,13 @@ _run[Calling, Clock, Random, Journal, Commands, Fail<FileError>, Fail<SqliteErro
     Ok(tabs) -> tabs,
     Err(error) -> fail(error)
   }
-  desk = Desk.new(given, Store.load(), kept, Machine.typedModels(paths.models))
+  desk = Desk.new(
+    given,
+    Store.load(),
+    kept,
+    Machine.typedModels(paths.models),
+    Machine.keptTies(paths.ties)
+  )
   _ = runState(desk, () -> runState(Heard(texts = Empty.empty()), () -> {
     with shells = Reach.to(paths.shellsSocket)
     with sessions = Reach.to(paths.sessionsSocket)

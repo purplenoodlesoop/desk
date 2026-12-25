@@ -179,6 +179,12 @@ type Said =
   | Suggested(String)
   /// The effort that Claude works at.
   | EffortSeen(String)
+  /// Whether it works towards a goal, for which it goes on by itself from time to time.
+  | GoalIs(Bool isSet)
+  /// Claude has finished its turn, and tells what may wake the session by itself: how many timers it has
+  /// set, and what runs behind. None where it does not tell. After a turn that was interrupted or failed
+  /// it says nothing of this.
+  | Pausing(Option<Int> timers, Option<Array<TaskId>> tasks)
   | SignInFailed(String why)
   /// The conversation was cleared, and a new one goes on.
   | Cleared(ConversationId next)

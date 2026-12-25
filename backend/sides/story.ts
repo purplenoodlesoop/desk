@@ -10,6 +10,8 @@ export type Step =
   | { readonly rest: number }
   /** The process ends with this status. */
   | { readonly end: number }
+  /** So many timers the session has set itself from now on. */
+  | { readonly timers: number }
   /** A file under the home folder. */
   | { readonly write: string; readonly text: string };
 
@@ -53,14 +55,14 @@ export const turns: Readonly<Record<string, readonly Step[]>> = {
     result("t4", "Blue"),
     reply("m8", [{ type: "text", text: "Blue it is." }]),
   ],
-  "take long": [reply("m9", [{ type: "text", text: "This takes a while." }]), { rest: 60_000 }],
+  "take long": [reply("m9", [{ type: "text", text: "This takes a while." }]), { rest: 3_600_000 }],
   "near the limit": [
     { say: { type: "rate_limit_event", rate_limit_info: { status: "allowed_warning", rateLimitType: "seven_day", utilization: 0.9, resetsAt: 4_071_081_600 } } },
     reply("m10", [{ type: "text", text: "Nearly." }]),
   ],
   "past the limit": [
     { say: { type: "rate_limit_event", rate_limit_info: { status: "rejected", rateLimitType: "five_hour", utilization: 1, resetsAt: 4_070_926_800 } } },
-    { rest: 60_000 },
+    { rest: 3_600_000 },
   ],
   "never mind": [
     reply("m11", [{ type: "tool_use", id: "t5", name: "Bash", input: { command: "make" } }]),
@@ -139,6 +141,23 @@ export const turns: Readonly<Record<string, readonly Step[]>> = {
     { say: { type: "assistant", message: { id: "m34", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [{ type: "text", text: "Another one." }], usage: { input_tokens: 1, output_tokens: 1 } }, parent_tool_use_id: null } },
     { rest: 200 },
   ],
+  "remind me": [
+    reply("m35", [{ type: "tool_use", id: "t12", name: "CronCreate", input: { cron: "0 9 * * *", prompt: "go on", recurring: true } }]),
+    { timers: 1 },
+    result("t12", "Scheduled"),
+    reply("m36", [{ type: "text", text: "I will." }]),
+  ],
+  "forget it": [
+    reply("m37", [{ type: "tool_use", id: "t13", name: "CronDelete", input: { id: "cron-0" } }]),
+    { timers: 0 },
+    result("t13", "Cancelled"),
+    reply("m38", [{ type: "text", text: "Forgotten." }]),
+  ],
+  "tell the others": [
+    reply("m39", [{ type: "tool_use", id: "t14", name: "SendMessage", input: { to: "api-worker", message: "It is done" } }]),
+    result("t14", "Sent"),
+    reply("m40", [{ type: "text", text: "Told." }]),
+  ],
   "take longer": [reply("m32", [{ type: "text", text: "Slowly." }]), { rest: 9000 }, reply("m33", [{ type: "text", text: "At last." }])],
   else: [reply("m0", [{ type: "text", text: "Yes." }])],
 };
@@ -146,7 +165,7 @@ export const turns: Readonly<Record<string, readonly Step[]>> = {
 /** A call, or what happens to deskd beside the calls. `$name` stands for what
     an earlier call called `name` gave. */
 export type Call = {
-  /** Or one of these: `rest`; `stop`, then `start`; `install`, by which deskd hands
+  /** Or one of these: `rest`; `running` tells which tabs have a process; `stop`, then `start`; `install`, by which deskd hands
       over to the next package; `mark` keeps the number of the last event, and
       `catch up` listens once more from there; `forget` has a number that
       nobody has any more. */
@@ -450,6 +469,41 @@ const agents: readonly Call[] = [
   { call: "Tabs/Close", with: { tabId: "$turn" } },
 ];
 
+/* Sessions that nobody asks anything for a while, which is short here. */
+const rest: readonly Call[] = [
+  ...project,
+  open("plain"),
+  open("timer"),
+  open("talker"),
+  open("behind"),
+  open("cut"),
+  send("$plain", "look around", idle),
+  send("$timer", "remind me", idle),
+  send("$talker", "tell the others", idle),
+  send("$behind", "run behind", idle),
+  send("$cut", "take long", working),
+  { call: "Claude/Interrupt", with: { tabId: "$cut" }, until: ["$cut", idle] },
+  { call: "rest", with: { ms: 10_000 } },
+  { call: "running" },
+  { call: "Workspace/Get" },
+  // The next message finds the conversation whole.
+  send("$plain", "and on", idle),
+  history("$plain"),
+  send("$timer", "forget it", idle),
+  { call: "rest", with: { ms: 10_000 } },
+  { call: "running" },
+  { call: "stop" },
+  { call: "start" },
+  // Looked at, it is there again.
+  { call: "Workspace/ReportView", with: { windowFocused: true, shownTabIds: ["$plain"] } },
+  { call: "rest", with: { ms: 2000 } },
+  { call: "running" },
+  { call: "rest", with: { ms: 10_000 } },
+  { call: "running" },
+  history("$plain"),
+  history("$timer"),
+];
+
 /* What the owner does when they install the other backend and go back. */
 const handing: readonly Call[] = [
   ...project,
@@ -543,7 +597,7 @@ const random = (seed: number): readonly Call[] => {
   return calls;
 };
 
-const known: Readonly<Record<string, readonly Call[]>> = { day, kinds, lives, cut, agents, handing };
+const known: Readonly<Record<string, readonly Call[]>> = { day, kinds, lives, cut, rest, agents, handing };
 
 /** The story of this name, or a random one: `random 7`. */
 export const storyOf = (name: string): readonly Call[] => known[name] ?? random(Number(name.replace(/^random /u, "")));

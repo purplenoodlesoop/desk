@@ -1,0 +1,85 @@
+/// What may still call a session that does nothing now. Such a session keeps its process: its timers
+/// live there and nowhere else, and a message of another session finds nobody when it has ended.
+
+import Border.Claude (TaskId)
+import Border.Message (Block, Prompt, Reply, ToolUseId)
+import Conversation.Fields
+import Std.Array
+import Std.Json (Json)
+import Std.Set (Set)
+
+/// None is not known, which counts as much as if there were some.
+type Ties(
+  /// How many timers it has set itself.
+  Option<Int> timers,
+  /// What ran behind when it finished its turn, of all kinds, and has not ended since.
+  Array<String> tasks,
+  /// It works towards a goal.
+  Bool hasGoal,
+  /// It has written to another session, or heard from one.
+  Option<Bool> hasPeers
+)
+
+/// As they were when the conversation had this message at its end. When it has another one, somebody else
+/// has gone on with it, and may have set timers there.
+type Remembered(String conversation, Option<String> last, Ties ties)
+
+/// Of a session that is new.
+Ties none = Ties(timers = Some(0), tasks = [], hasGoal = False, hasPeers = Some(False))
+
+Ties unknown = Ties(timers = None, tasks = [], hasGoal = False, hasPeers = None)
+
+/// Nobody and nothing calls it but the owner.
+Bool isFree(Ties ties) {
+  ties == none
+}
+
+/// In a turn it may set anything. What it has at the end it tells there, unless it is cut.
+Ties begun(Ties ties) {
+  Ties(...ties, timers = None)
+}
+
+/// It has finished a turn, and tells what it has.
+Ties paused(Ties ties, Option<Int> timers, Option<Array<TaskId>> tasks) {
+  match tasks {
+    // Without one of the two there is no telling.
+    None -> begun(ties),
+    Some(ids) -> Ties(...ties, timers, tasks = ids.map((TaskId(id)) -> id))
+  }
+}
+
+/// This task has ended.
+Ties ended(Ties ties, TaskId task) {
+  TaskId(id) = task
+  Ties(...ties, tasks = ties.tasks.filter((one) -> one != id))
+}
+
+/// Only these run behind now, of those that did before.
+Ties left(Ties ties, Array<TaskId> before, Array<TaskId> now) {
+  before.filter((task) -> !now.contains(task)).fold(ties, ended)
+}
+
+/// It hears this from elsewhere, or from within.
+Ties heard(Ties ties, Prompt prompt) {
+  isFromElsewhere = prompt.voice.origin.any((origin) -> !origin.isInside)
+  if isFromElsewhere { Ties(...ties, hasPeers = Some(True)) } else { ties }
+}
+
+/// Claude says this. `own` are the names of the session's own agents: a message to anybody else goes to
+/// another session. Whoever uses a tool may set a timer with it, also when the turn seemed over.
+Ties said(Ties ties, Reply reply, Set<String> own) {
+  usesTool = reply.blocks.any((block) -> match block {
+    ToolUse(...) -> True,
+    else -> False
+  })
+  isToOthers = reply.blocks.any((block) -> match block {
+    ToolUse(name = "SendMessage", input, ...) -> {
+      to = Fields.text(input, "to").getOr("")
+      // An agent's word to the conversation that it works for.
+      !(reply.parent != None && to == "main") && !own.contains(to)
+    },
+    else -> False
+  })
+  after = if usesTool { begun(ties) } else { ties }
+  if isToOthers { Ties(...after, hasPeers = Some(True)) } else { after }
+}

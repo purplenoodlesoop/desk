@@ -9,6 +9,7 @@ import Desk.V1.Claude as Wire (ClaudeTabState, Item)
 import Layout.Workspace (Session)
 import Refusal (Refusal)
 import Std.Map (Map)
+import Tabs.Ties (Remembered)
 
 /// Whoever asked waits for the answer under this number.
 type CallId(Int)
@@ -69,6 +70,8 @@ type News =
   | Waits(Bool)
   | TurnFinished
   | NameIs(String)
+  /// What may call the session while it does nothing.
+  | TiesAre(Remembered)
   | Answered(CallId call, Result<Refusal, Answer> answer)
   /// A line for the log.
   | Noted(String)

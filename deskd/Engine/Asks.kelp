@@ -264,7 +264,8 @@ _end[Deciding, Terminals](TabId id) {
     agentTabs = desk.agentTabs.remove(id),
     shells = desk.shells.remove(id),
     signals = desk.signals.remove(id),
-    activities = desk.activities.remove(id)
+    activities = desk.activities.remove(id),
+    ties = desk.ties.remove(id)
   ))
 }
 

@@ -2,7 +2,7 @@
    `node compare.ts <story> <old> <new>`. Ends with 1 when they did where it is
    not meant. */
 import { readFileSync } from "node:fs";
-import { cut, meant } from "./meant.ts";
+import { cut, meant, running } from "./meant.ts";
 
 type Step = Readonly<Record<string, unknown>>;
 
@@ -51,9 +51,9 @@ const [, , story = "", first, second] = process.argv;
 const [old, now] = [read(first), read(second)];
 const counted = new Map<string, number>();
 
-const isMeant = (difference: string): boolean => {
+const isMeant = (difference: string, call: unknown): boolean => {
   const path = difference.trimStart().split("\n")[0] ?? "";
-  const found = meant.find((each) => each.story.test(story) && each.path.test(path));
+  const found = meant.find((each) => each.story.test(story) && each.path.test(path) && (each.call === undefined || each.call === call));
   if (found !== undefined) {
     counted.set(found.why, (counted.get(found.why) ?? 0) + 1);
   }
@@ -97,11 +97,25 @@ const settle = (some: readonly Step[], others: readonly Step[]): void => {
     }
   }
 };
+if (story === "rest") {
+  const asked = (steps: readonly Step[]): readonly unknown[] => steps.filter((step) => step["call"] === "running").map((step) => (step["answer"] as { readonly running: unknown }).running);
+  const wrong = ([["old", old], ["kelp", now]] as const).flatMap(([side, steps]) => differences(running[side], asked(steps), `${side}.running`));
+  if (wrong.length > 0) {
+    process.stdout.write(`${wrong.join("\n")}\nrest: not as it is meant\n`);
+    process.exit(1);
+  }
+  for (const step of [...old, ...now]) {
+    if (step["call"] === "running") {
+      delete (step as Record<string, unknown>)["answer"];
+    }
+  }
+}
+
 settle(old, now);
 settle(now, old);
 
 const told = old.flatMap((step, at) => {
-  const found = differences(step, now[at], "").filter((difference) => !isMeant(difference));
+  const found = differences(step, now[at], "").filter((difference) => !isMeant(difference, step["call"]));
   return found.length === 0 ? [] : [`${String(at)} ${String(step["call"] ?? "start")} ${JSON.stringify(step["with"] ?? {}).slice(0, 120)}`, ...found];
 });
 for (const [why, count] of counted) {

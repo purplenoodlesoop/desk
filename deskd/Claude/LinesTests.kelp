@@ -89,6 +89,7 @@ whatAToolGaveBackIsText[Test]() {
           run = Some("r"),
           body = Some("b"),
           isHandback = True,
+          isInside = True,
           report = Some("all")
         )),
         isHidden = True,
@@ -287,14 +288,59 @@ whatDeskHasNoPartInIsAnsweredAsTheSdkDoes[Test]() {
   Test.assertEqual(None, answered("{\"subtype\":\"request_user_dialog\"}"))
 }
 
-theHookTellsTheEffort[Test]() {
+theHookTellsTheEffortAndWhatMayWakeTheSession[Test]() {
+  told = (String input) -> _read(
+    "{\"type\":\"control_request\",\"request_id\":\"r\",\"request\":{\"subtype\":" ++
+      "\"hook_callback\",\"callback_id\":\"hook_0\",\"input\":${input}}}"
+  )
+  is = (Option<String> effort, Option<Int> timers, Option<Array<String>> tasks) -> TellsOfTurn(
+    request = RequestId("r"),
+    effort,
+    pausing = Pausing(timers, tasks = tasks.map((ids) -> ids.map(TaskId)))
+  )
+  // An older one says nothing of it.
+  Test.assertEqual(is(Some("max"), None, None), told("{\"effort\":{\"level\":\"max\"}}"))
   Test.assertEqual(
-    TellsEffort(request = RequestId("r"), effort = Some("max")),
-    _read(
-      "{\"type\":\"control_request\",\"request_id\":\"r\",\"request\":{\"subtype\":" ++
-        "\"hook_callback\",\"callback_id\":\"hook_0\",\"input\":{\"effort\":{\"level\":\"max\"}}}}"
+    is(None, Some(0), Some([])),
+    told("{\"session_crons\":[],\"background_tasks\":[]}")
+  )
+  Test.assertEqual(
+    is(None, Some(1), Some(["b1"])),
+    told(
+      "{\"session_crons\":[{\"id\":\"c\",\"schedule\":\"0 9 * * *\",\"recurring\":true,\"prompt\":\"x\"}]," ++
+        "\"background_tasks\":[{\"id\":\"b1\",\"type\":\"shell\",\"status\":\"running\"}]}"
     )
   )
+}
+
+aGoalIsSetUntilThereIsNone[Test]() {
+  is = (String value) -> _said("{\"type\":\"active_goal\",\"value\":${value}}")
+  Test.assertEqual(GoalIs(isSet = True), is("{\"condition\":\"green\",\"iterations\":1}"))
+  Test.assertEqual(GoalIs(isSet = False), is("null"))
+}
+
+onlyWhatComesFromElsewhereIsFromElsewhere[Test]() {
+  isInside = (String origin) -> match _said(
+    "{\"type\":\"user\",\"uuid\":\"u\",\"parent_tool_use_id\":null,\"origin\":${origin}," ++
+      "\"message\":{\"content\":\"x\"}}"
+  ) {
+    Prompted(prompt) -> prompt.voice.origin.map((one) -> one.isInside),
+    else -> None
+  }
+  inside = [
+    "{\"kind\":\"human\"}",
+    "{\"kind\":\"task-notification\"}",
+    "{\"kind\":\"task-notification\",\"subkind\":\"scheduled-trigger\"}",
+    "{\"kind\":\"peer\",\"from\":\"a\",\"senderTaskId\":\"t\"}"
+  ]
+  outside = [
+    "{\"kind\":\"peer\",\"from\":\"a\"}",
+    "{\"kind\":\"channel\",\"server\":\"s\"}",
+    "{\"kind\":\"task-notification\",\"subkind\":\"peer-send-message\"}",
+    "{\"kind\":\"something new\"}"
+  ]
+  Test.assertEqual(inside.map((_) -> Some(True)), inside.map(isInside))
+  Test.assertEqual(outside.map((_) -> Some(False)), outside.map(isInside))
 }
 
 aMessageHasItsPicturesFirst[Test]() {

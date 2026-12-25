@@ -184,6 +184,7 @@ newsOfClaudeCodeAreNotTheOwnersWords[Test]() {
     ...Samples.origin("peer"),
     body = Some(report),
     isHandback = True,
+    isInside = True,
     report = Some(report)
   )
   handed = "This agent's report was delivered to you as a message from \"a2\". Read it there."

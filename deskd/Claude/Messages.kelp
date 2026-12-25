@@ -48,6 +48,7 @@ Option<Origin> _origin(Json origin) {
     run = Fields.text(origin, "runId"),
     body = Fields.text(origin, "body"),
     isHandback = Fields.isTrue(origin, "handback"),
+    isInside = _isInside(origin, kind),
     report = Fields.text(origin, "handbackReportText")
   ))
 }
@@ -112,5 +113,19 @@ Option<Block> _image(Json block) {
       .map((bytes) -> Image(mediaType = Fields.text(source, "media_type").getOr(""), bytes))
   } else {
     None
+  }
+}
+
+// What a session tells itself: news of its own tasks, its own timer that is due, and what its agents
+// write. Another session's message names no task that sent it.
+Bool _isInside(Json origin, String kind) {
+  match kind {
+    "human" -> True,
+    "task-notification" -> match Fields.text(origin, "subkind") {
+      None | Some("scheduled-trigger") -> True,
+      else -> False
+    },
+    "peer" -> Fields.text(origin, "senderTaskId") != None || Fields.isTrue(origin, "handback"),
+    else -> False
   }
 }

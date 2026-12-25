@@ -66,12 +66,12 @@ Map<String, String> _one(String name, String value) {
   Map.fromArray([(name, value)])
 }
 
-/// The hook that tells the effort at the end of a turn.
-String effortHook = "hook_0"
+/// The hook that tells of the end of a turn.
+String turnHook = "hook_0"
 
 /// The first request. Its answer has the account and the models.
 Json initialize(Option<String> instructions) {
-  hook = Fields.object([("hookCallbackIds", JsonArray([JsonString(effortHook)]))])
+  hook = Fields.object([("hookCallbackIds", JsonArray([JsonString(turnHook)]))])
   appended = instructions.fold([], (_, text) -> [("appendSystemPrompt", JsonString(text))])
   Fields.object(
     [
