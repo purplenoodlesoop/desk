@@ -623,10 +623,12 @@ _takeUp[_Working](Opened opened) {
   if before.session.isRunning { _setWorking(True) }
   again.forEach(_hears)
   open = _stillOpen(again)
-  _tab().questions.keys().forEach((id) ->
-    // It has its answer, and its tool runs.
-    if !open.contains(id) { _settled(id, True, Empty.empty()) }
-  )
+  _tab().questions
+    .keys()
+    .forEach(
+      (id) -> if !open.contains(id) { _settled(id, True, Empty.empty()) }
+      // It has its answer, and its tool runs.
+    )
   State.update((tab) -> ClaudeTab(...tab, found = None))
   heard = State.modify((Array<Wish> all) -> (all, wishes))
   _onlyWhatCounts(heard, open).forEach(_do)
@@ -663,12 +665,7 @@ Transcript _upTo(Array<Kept> saved, Array<Heard> again, Bool isRunning, Instant 
     Prompted(prompt) if Transcript.opensTurn(prompt) -> Some(False),
     else -> None
   })
-  Transcript.withHistory(
-    Empty.empty(),
-    saved.slice(0, end),
-    goesOn.get(0).getOr(isRunning),
-    now
-  )
+  Transcript.withHistory(Empty.empty(), saved.slice(0, end), goesOn.get(0).getOr(isRunning), now)
 }
 
 // The questions that wait for an answer still. When the session does not come to tell, those that were
@@ -817,13 +814,11 @@ _historyIs[_Working](Result<Unreadable, Array<Kept>> messages) {
     now = Clock.now()
     isGoingOn = tab.session.isRunning && !tab.isCut
     match messages {
-      Ok(kept) -> State.update((one) ->
-        ClaudeTab(
-          ...one,
-          transcript = one.transcript.withHistory(kept, isGoingOn, now),
-          saved = one.saved.map((_) -> kept)
-        )
-      ),
+      Ok(kept) -> State.update((one) -> ClaudeTab(
+        ...one,
+        transcript = one.transcript.withHistory(kept, isGoingOn, now),
+        saved = one.saved.map((_) -> kept)
+      )),
       Err(error) -> _note(
         "transcript of ${tab.session.id.getOr("")} unreadable: ${Conversations.errorMessage(error)}"
       )

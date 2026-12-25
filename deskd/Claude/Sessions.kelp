@@ -425,7 +425,10 @@ _Hearing _caughtUp[State<_Sessions>, r](
   } else {
     old = hearing.early.filter((heard) -> heard.mark <= Mark(last))
     new = hearing.early.filter((heard) -> heard.mark > Mark(last) && !isAgain(heard))
-    old ++ asked ++ [_heard(last, Border.CaughtUp(open = open.map((question) -> question.id)))] ++ new
+    old ++
+      asked ++
+      [_heard(last, Border.CaughtUp(open = open.map((question) -> question.id)))] ++
+      new
   }
   all.fold(_Hearing(...hearing, before = None, early = []), (after, heard) ->
     _say(after, heard, tell)

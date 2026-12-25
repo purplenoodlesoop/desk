@@ -310,8 +310,11 @@ Change _spoken(
     Owner -> put(UserText(userText = text), keys),
     News(notice) -> {
       // News open a turn as the owner's words do.
-      opened =
-        if prompt.parent == None { Transcript(...transcript, opener = Some(uuid)) } else { transcript }
+      opened = if prompt.parent == None {
+        Transcript(...transcript, opener = Some(uuid))
+      } else {
+        transcript
+      }
       opened.noticed(uuid, prompt.parent, notice, at)
     },
     Summary -> put(Compaction(compaction = ""), []),
