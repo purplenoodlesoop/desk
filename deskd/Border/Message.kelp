@@ -46,6 +46,9 @@ type Origin(
   Option<String> run,
   Option<String> body,
   Bool isHandback,
+  /// It comes from an agent inside the session. Any other comes from elsewhere: another session, or
+  /// a service.
+  Bool isInside,
   Option<String> report
 )
 

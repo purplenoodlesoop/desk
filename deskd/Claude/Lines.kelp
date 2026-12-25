@@ -24,7 +24,8 @@ type Incoming =
   | Says(Option<ConversationId> conversation, Said said)
   | Answers(RequestId request, Result<String, Json> answer, Option<Array<Question>> open)
   | AsksForTool(Question)
-  | TellsEffort(RequestId request, Option<String> effort)
+  /// At the end of a turn, which waits for the answer.
+  | TellsOfTurn(RequestId request, Option<String> effort, Said pausing)
   /// It asks for something that desk has no part in, and this is the answer. None leaves it to another
   /// host.
   | AsksInVain(Option<Json> answer)
@@ -117,9 +118,10 @@ Incoming _request(Json line) {
     "can_use_tool" -> _question(line).fold(MeansNothing, (_, question) -> AsksForTool(question)),
     "hook_callback" -> {
       hook = _word(asked, "callback_id")
-      if hook == Launch.effortHook {
-        effort = Fields.field(asked, "input").flatMap((input) -> Fields.field(input, "effort"))
-        TellsEffort(request = id, effort = effort.flatMap((one) -> Fields.text(one, "level")))
+      if hook == Launch.turnHook {
+        input = Fields.field(asked, "input").getOr(JsonNull)
+        effort = Fields.field(input, "effort").flatMap((one) -> Fields.text(one, "level"))
+        TellsOfTurn(request = id, effort, pausing = _pausing(input))
       } else {
         refused("No hook callback found for ID: ${hook}")
       }
@@ -144,6 +146,17 @@ Incoming _request(Json line) {
   }
 }
 
+Said _pausing(Json input) {
+  listed = (String name) -> match Fields.field(input, name) {
+    Some(JsonArray(all)) -> Some(all),
+    else -> None
+  }
+  Pausing(
+    timers = listed("session_crons").map(Array.length),
+    tasks = listed("background_tasks").map((all) -> all.map((task) -> TaskId(_word(task, "id"))))
+  )
+}
+
 // What it says
 
 Option<Said> _said(String kind, Json json) {
@@ -157,6 +170,10 @@ Option<Said> _said(String kind, Json json) {
     "result" -> Some(TurnEnded(_turnEnd(json))),
     "prompt_suggestion" -> Fields.text(json, "suggestion").map(Suggested),
     "rate_limit_event" -> Fields.field(json, "rate_limit_info").map(_rateLimit),
+    "active_goal" -> Some(GoalIs(isSet = match Fields.field(json, "value") {
+      None | Some(JsonNull) -> False,
+      else -> True
+    })),
     "auth_status" -> Fields.text(json, "error").map((why) -> SignInFailed(why)),
     "conversation_reset" ->
       Fields.text(json, "new_conversation_id").map((id) -> Cleared(next = ConversationId(id))),

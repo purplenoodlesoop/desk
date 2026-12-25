@@ -24,23 +24,30 @@ type Doing(
   Bool isPrograms,
   Bool isHidden,
   /// Its process runs, with no turn, no message that waits, and no command.
-  Bool isIdle
+  Bool isIdle,
+  /// Beside that nothing may call it: no timer of its own and no other session.
+  Bool isFree
 )
 
-Duration patience = Time.minutes(10)
+/// How long a session of a program's keeps its process that does nothing.
+Duration _programs = Time.minutes(10)
+
+/// How long one of the owner's does.
+Duration owners = Time.hours(1)
 
 /// The sessions whose processes may end, and since when each of the others has been idle. The
-/// conversation stays, and the next message starts the process again: finished and waiting tickets do
-/// not each hold half a gigabyte.
+/// conversation stays, and the next message starts the process again. The owner's ends only when nothing
+/// can be lost by it.
 (Array<TabId>, Map<TabId, Instant>) toRest(
   Array<Doing> tabs,
   Map<TabId, Instant> before,
+  Duration owners,
   Instant now
 ) {
   idle = tabs
-    .filter((tab) -> tab.isPrograms && tab.isIdle)
+    .filter((tab) -> tab.isIdle && (tab.isPrograms || tab.isFree))
     .map((tab) -> (tab, before.get(tab.id).getOr(now)))
-  isOver = (Doing tab, Instant since) -> tab.isHidden || since.add(patience) <= now
+  isOver = (Doing tab, Instant since) -> (tab.isPrograms && tab.isHidden) || since.add(if tab.isPrograms { _programs } else { owners }) <= now
   (
     idle.filter(((tab, since)) -> isOver(tab, since)).map(((tab, _)) -> tab.id),
     Map.fromArray(
@@ -76,7 +83,13 @@ UpdateStep update(String running, Option<String> installed, Bool isReady) {
   }
 }
 
-Doing _doing = Doing(id = TabId("t"), isPrograms = True, isHidden = False, isIdle = True)
+Doing _doing = Doing(
+  id = TabId("t"),
+  isPrograms = True,
+  isHidden = False,
+  isIdle = True,
+  isFree = False
+)
 
 Instant _at(Int minutes) {
   Time.fromUnix(1_797_206_400).add(Time.minutes(minutes))
@@ -85,31 +98,40 @@ Instant _at(Int minutes) {
 aProgramsIdleSessionRestsAfterAWhileAndAHiddenOneAtOnce[Test]() {
   Test.assertEqual(
     ([], Map.fromArray([(_doing.id, _at(0))])),
-    toRest([_doing], Empty.empty(), _at(0))
+    toRest([_doing], Empty.empty(), owners, _at(0))
   )
   since = Map.fromArray([(_doing.id, _at(0))])
-  Test.assertEqual(([], since), toRest([_doing], since, _at(9)))
-  Test.assertEqual(([_doing.id], Empty.empty()), toRest([_doing], since, _at(10)))
+  Test.assertEqual(([], since), toRest([_doing], since, owners, _at(9)))
+  Test.assertEqual(([_doing.id], Empty.empty()), toRest([_doing], since, owners, _at(10)))
   hidden = Doing(..._doing, isHidden = True)
-  Test.assertEqual(([_doing.id], Empty.empty()), toRest([hidden], Empty.empty(), _at(0)))
+  Test.assertEqual(([_doing.id], Empty.empty()), toRest([hidden], Empty.empty(), owners, _at(0)))
 }
 
 oneThatWorkedInBetweenBeginsItsRestAnew[Test]() {
-  (_, since) = toRest([_doing], Empty.empty(), _at(0))
-  (_, none) = toRest([Doing(..._doing, isIdle = False)], since, _at(5))
+  (_, since) = toRest([_doing], Empty.empty(), owners, _at(0))
+  (_, none) = toRest([Doing(..._doing, isIdle = False)], since, owners, _at(5))
   Test.assertEqual(Empty.empty(), none)
-  (over, again) = toRest([_doing], none, _at(11))
+  (over, again) = toRest([_doing], none, owners, _at(11))
   Test.assertEqual(([], Map.fromArray([(_doing.id, _at(11))])), (over, again))
 }
 
-neitherTheOwnersNorOneAtWorkEverRests[Test]() {
-  Test.forAll(((Bool, Bool) any) -> {
-    (isHidden, isIdle) = any
+theOwnersRestsAfterAnHourAndOnlyWhenNothingMayCallIt[Test]() {
+  since = Map.fromArray([(_doing.id, _at(0))])
+  tab = Doing(..._doing, isPrograms = False, isFree = True)
+  Test.assertEqual(([], since), toRest([tab], since, owners, _at(59)))
+  Test.assertEqual(([tab.id], Empty.empty()), toRest([tab], since, owners, _at(60)))
+  // That a program is done with a tab says nothing of the owner's.
+  Test.assertEqual(([], since), toRest([Doing(...tab, isHidden = True)], since, owners, _at(59)))
+}
+
+noneThatIsAtWorkRestsAndNoneOfTheOwnersThatMayBeCalled[Test]() {
+  Test.forAll(((Bool, Bool, Bool) any) -> {
+    (isPrograms, isHidden, isFree) = any
     since = Map.fromArray([(_doing.id, _at(0))])
-    owners = Doing(..._doing, isPrograms = False, isHidden, isIdle)
-    atWork = Doing(..._doing, isHidden, isIdle = False)
-    [owners, atWork].forEach((tab) ->
-      Test.assertEqual(([], Empty.empty()), toRest([tab], since, _at(1000)))
+    atWork = Doing(..._doing, isPrograms, isHidden, isFree, isIdle = False)
+    mayBeCalled = Doing(..._doing, isPrograms = False, isHidden)
+    [atWork, mayBeCalled].forEach((tab) ->
+      Test.assertEqual(([], Empty.empty()), toRest([tab], since, owners, _at(1000)))
     )
   })
 }

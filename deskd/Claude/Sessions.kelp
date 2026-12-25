@@ -369,11 +369,12 @@ _Hearing _hear[_Speaking, r](
     } else {
       hearing
     },
-    TellsEffort(request, effort) -> {
+    TellsOfTurn(request, effort, pausing) -> {
       _ = _write(session, Lines.response(request, Fields.object([])))
-      effort.fold(hearing, (all, level) ->
+      seen = effort.fold(hearing, (all, level) ->
         _say(all, _heard(number, Border.EffortSeen(level)), tell)
       )
+      _say(seen, _heard(number, pausing), tell)
     },
     AsksInVain(answer) -> {
       answer.forEach((json) -> { _ = _write(session, json) })

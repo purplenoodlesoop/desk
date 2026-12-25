@@ -38,6 +38,10 @@ tell[State<Desk>, Store, Bus, Journal, Clock, Async](TabId id, News news) {
       (now, view) = (Clock.now(), Desk.now().view)
       Desk.signal(id, (signals) -> signals.finished(view, id, now))
     },
+    TiesAre(ties) -> {
+      State.update((desk) -> Desk(...desk, ties = desk.ties.insert(id, ties)))
+      Desk.do(Desk.KeepTies)
+    },
     NameIs(name) -> Desk.setName(id, name),
     Answered(call, answer) -> Desk.answer(call, answer),
     Noted(line) -> Journal.write(line)

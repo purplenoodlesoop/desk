@@ -9,7 +9,10 @@ import Holder.Text
 import Host.Given
 import Host.Login
 import Host.Programs (Run)
+import Border.Tab (TabId)
 import Journal (Journal)
+import Std.Map (Map)
+import Tabs.Ties (Remembered)
 import Lib.Command (Commands)
 import Lib.Program (ProcessId)
 import Lib.Unix
@@ -39,6 +42,8 @@ effect Machine {
   Bool isFolder(String path),
   /// The end of a file, and whether something stands before it.
   Result<String, (String, Bool)> endOf(String file),
+  /// Keeps what may call the sessions of the tabs.
+  Result<String, ()> keepTies(Map<TabId, Remembered> ties),
   /// Keeps the models that were typed in.
   Result<String, ()> keepModels(Array<String> models)
 }
@@ -68,15 +73,28 @@ a run[Go, Async, Commands, Journal, Clock, r](
       info.toOption().flatMap((found) -> found).any((found) -> found.isFolder)
     },
     Machine.endOf(file) -> _endOf(file),
-    Machine.keepModels(models) -> {
-      written =
-        try(() -> File.writePrivate(settings.paths.models, Bytes.fromString(Json.encode(models))))
-      match written {
-        Ok(_) -> Ok(()),
-        Err(error) -> Err(File.errorMessage(error))
-      }
-    }
+    Machine.keepTies(ties) -> {
+      named = Map.fromArray(ties.toArray().map(((TabId(tab), one)) -> (tab, one)))
+      _keep(settings.paths.ties, Json.encode(named))
+    },
+    Machine.keepModels(models) -> _keep(settings.paths.models, Json.encode(models))
   }
+}
+
+Result<String, ()> _keep[Go](String file, String json) {
+  match try(() -> File.writePrivate(file, Bytes.fromString(json))) {
+    Ok(_) -> Ok(()),
+    Err(error) -> Err(File.errorMessage(error))
+  }
+}
+
+/// What may call the sessions, as the deskd before has kept it.
+Map<TabId, Remembered> keptTies[Go](String file) {
+  Result<FileError, String> text = try(() -> File.read(file))
+  Result<JsonError, Map<String, Remembered>> read =
+    try(() -> Json.decode(text.toOption().getOr("{}")))
+  tabs = read.toOption().getOr(Empty.empty()).toArray()
+  Map.fromArray(tabs.map(((tab, one)) -> (TabId(tab), one)))
 }
 
 /// The models that were typed in before.

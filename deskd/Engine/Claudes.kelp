@@ -36,7 +36,8 @@ add[Deciding](Tab tab, Project project, Bool isHeld) {
         folder = tab.folder.getOr(project.folder),
         instructions = tab.instructions,
         isPrograms = tab.label("source") != "",
-        defaults = desk.given.defaults
+        defaults = desk.given.defaults,
+        ties = desk.ties.get(tab.id)
       )
       queue = desk.stored.queues.get(tab.id).getOr([])
       draft = desk.stored.drafts.get(tab.id).getOr(Queue.noDraft)

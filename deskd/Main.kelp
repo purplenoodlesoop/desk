@@ -88,7 +88,7 @@ _run[Calling, Clock, Random, Journal, Commands, Fail<FileError>, Fail<SqliteErro
     Ok(tabs) -> tabs,
     Err(error) -> fail(error)
   }
-  desk = Desk.new(given, Store.load(), kept, Machine.typedModels(paths.models))
+  desk = Desk.new(given, Store.load(), kept, Machine.typedModels(paths.models), Machine.keptTies(paths.ties))
   _ = runState(desk, () -> runState(Heard(texts = Empty.empty()), () -> {
     with shells = Reach.to(paths.shellsSocket)
     with sessions = Reach.to(paths.sessionsSocket)

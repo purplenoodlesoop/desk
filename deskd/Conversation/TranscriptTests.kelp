@@ -57,6 +57,7 @@ Array<Kept> _history = [
       ...Samples.origin("peer"),
       body = Some("[Subagent hand-back] The report follows:\n${_report}"),
       isHandback = True,
+      isInside = True,
       report = Some(_report)
     )),
     [Text("Another Claude session sent a message:\n${_report}")]

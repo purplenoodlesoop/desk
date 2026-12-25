@@ -68,7 +68,8 @@ Setup setup = Setup(
   folder = "/work/project",
   instructions = None,
   isPrograms = False,
-  defaults = Defaults(model = Some("claude-opus-5-6"), effort = Some("high"))
+  defaults = Defaults(model = Some("claude-opus-5-6"), effort = Some("high")),
+  ties = None
 )
 
 World world(Setup setup, Session session, Queue queue, Bool isHeld) {
@@ -248,6 +249,14 @@ Said subagent(String parent, String message, Array<Block> blocks) {
 ClaudeTabState state(World world) {
   with world._around()
   world.tab.state()
+}
+
+/// What waits in its queue.
+Queue queue(World world) {
+  world.news.fold([], (before, news) -> match news {
+    QueueIs(queue) -> queue,
+    else -> before
+  })
 }
 
 /// The conversation as the app has it, by what was told of it.
