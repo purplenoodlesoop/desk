@@ -8,8 +8,10 @@ Said _said(String text) {
   Line(Bytes.fromString(text))
 }
 
+Array<String> expendable = ["{\"type\":\"stream_event\"", "{\"type\":\"other\""]
+
 Lines _of(Array<Said> said) {
-  said.fold(Lines.none(["\"type\":\"stream_event\""]), (lines, one) -> {
+  said.fold(Lines.none(expendable), (lines, one) -> {
     (_, after) = lines.add(one)
     after
   })
@@ -45,15 +47,21 @@ onlyTextThatIsBeingWrittenGoesAndTheOldestFirst[Test]() {
   Test.assertEqual(1, lines.dropped())
 }
 
-whatMayNotGoStaysHoweverMuchItIs[Test]() {
-  // The text of a message that speaks of the other kind has its quotes escaped.
-  quoted =
-    _said("{\"type\":\"user\",\"text\":\"\\\"type\\\":\\\"stream_event\\\"${"x".repeat(_much)}\"}")
-  questions = Array.repeat(quoted, 4)
-  Test.assertEqual([1, 2, 3, 4], _numbers(_of(questions)))
-  Test.assertEqual(0, _of(questions).dropped())
+whatMayNotGoStaysWhateverIsInItAndHoweverMuchItIs[Test]() {
+  // The input of a tool may be an object of any kind, whose quotes nothing escapes.
+  inside = String.join(expendable.map((start) -> "${start}}"), ",") ++ ",\"${"x".repeat(_much)}\""
+  question = _said(
+    "{\"type\":\"control_request\",\"request\":{\"subtype\":\"can_use_tool\"," ++
+      "\"input\":{\"all\":[${inside}]}}}"
+  )
+  reply = _said("{\"type\":\"assistant\",\"message\":{\"content\":[${inside}]}}")
+  // Written in another way than it is named, so that it is in doubt.
+  spaced = _said("{ \"type\": \"stream_event\", \"text\": \"${"x".repeat(_much)}\"}")
+  all = [question, reply, question, reply, spaced, spaced]
+  Test.assertEqual([1, 2, 3, 4, 5, 6], _numbers(_of(all)))
+  Test.assertEqual(0, _of(all).dropped())
   // What may go goes at once when the rest alone is too much.
-  Test.assertEqual([1, 2, 3, 4], _numbers(_of(questions ++ [_writing])))
+  Test.assertEqual([1, 2, 3, 4, 5, 6], _numbers(_of(all ++ [_writing])))
 }
 
 whatWasDroppedIsForgottenWithWhatItStoodAmong[Test]() {

@@ -7,7 +7,6 @@
 import Std.Bytes (Bytes)
 import Std.SortedMap (SortedMap)
 import Std.SortedSet (SortedSet)
-import Std.String
 
 type Said =
   /// Of its output, without its end.
@@ -19,8 +18,9 @@ type Said =
 type End = WithStatus(Int) | WithoutStatus(String why)
 
 opaque type Lines(
-  // A line with one of these in it may go.
-  Array<String> expendable,
+  // A line that begins with one of these may go. What is further in it does not count: a question may
+  // speak of anything.
+  Array<Bytes> expendable,
   SortedMap<Int, Said> waiting,
   // The numbers of those that may go.
   SortedSet<Int> loose,
@@ -36,7 +36,7 @@ Int most = 32 * 1024 * 1024
 
 Lines none(Array<String> expendable) {
   Lines(
-    expendable,
+    expendable = expendable.map(Bytes.fromString),
     waiting = Empty.empty(),
     loose = Empty.empty(),
     size = 0,
@@ -109,10 +109,8 @@ Lines _without(Lines lines, Int number, Said said) {
 
 Bool _mayGo(Lines lines, Said said) {
   match said {
-    Line(bytes) -> {
-      text = String.fromBytes(bytes).getOr("")
-      lines.expendable.any((part) -> text.contains(part))
-    },
+    Line(bytes) ->
+      lines.expendable.any((start) -> !start.isEmpty() && bytes.slice(0, start.length()) == start),
     Complaint(_) | Over(_) -> False
   }
 }

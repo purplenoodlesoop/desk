@@ -7,7 +7,6 @@ import Holder.Programs (Programs)
 import Holder.Service
 import Holder.Shells (Shells)
 import Journal (Journal)
-import Lib.Rpc
 import Lib.Unix
 import Paths
 import Std.File (FileError)
@@ -42,7 +41,7 @@ _serve[Go, Async, Clock, Journal](String home, String socket, String nothing) {
   })
   match served {
     Ok(_) -> (),
-    Err(error) -> _refuse(Rpc.errorMessage(error))
+    Err(error) -> _refuse(error.message)
   }
 }
 
