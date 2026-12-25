@@ -25,11 +25,12 @@ Bool areAll[Go, Async]() {
   }
 }
 
-// On Linux a process shows the state of its first thread alone, so each thread is asked there.
+// On Linux a process shows the state of its first thread alone, so each thread is asked there. On a Mac
+// `nix/awake.c` tells it.
 String _look = """
   echo $$
   echo $PPID
-  if [ "$(uname)" = Linux ]; then ps -eLo pid=,ppid=,stat=; else ps -axo pid=,ppid=,state=; fi
+  if [ "$(uname)" = Linux ]; then ps -eLo pid=,ppid=,stat=; else awake; fi
   """
 
 Option<Process> _read(String row) {

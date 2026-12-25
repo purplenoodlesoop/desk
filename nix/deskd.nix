@@ -104,6 +104,19 @@ let
         updates
     );
 
+  # What a story needs beside its stand-ins. A build on a Mac cannot ask `ps`
+  # who has something to do.
+  storyTools = [
+    pkgs.coreutils
+    pkgs.procps
+  ]
+  ++ lib.optional isDarwin (
+    pkgs.runCommandCC "awake" { } ''
+      mkdir -p $out/bin
+      $CC -O2 -Wall -Werror -o $out/bin/awake ${./awake.c}
+    ''
+  );
+
   # A story of deskd/Stories, lived once more, has to be told as it is written.
   lived = story: livedWith (packagesOf story) story;
 
@@ -113,10 +126,7 @@ let
       {
         # Servers on the sockets of a folder of its own.
         __darwinAllowLocalNetworking = true;
-        STORY_PATH = lib.makeBinPath [
-          pkgs.coreutils
-          pkgs.procps
-        ];
+        STORY_PATH = lib.makeBinPath storyTools;
       }
       ''
         export TMPDIR=$(mktemp -d /tmp/story.XXXXXX) PATH=$PATH:$STORY_PATH
@@ -196,6 +206,7 @@ in
       description = "Live the stories of deskd/Stories once more, or only those named, and write what is told into them";
       body = ''
         set -euo pipefail
+        export PATH=$PATH:${lib.makeBinPath storyTools}
         cd "$(git rev-parse --show-toplevel)/deskd/Stories"
         if [ $# = 0 ]; then set -- ${lib.concatStringsSep " " stories}; fi
         folder=$(mktemp -d /tmp/story.XXXXXX)
