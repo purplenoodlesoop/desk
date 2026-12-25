@@ -29,12 +29,15 @@ const script = (name: string, text: string): void => {
   chmodSync(join(bin, name), 0o755);
 };
 script("claude", `exec ${process.execPath} ${fileURLToPath(new URL("claude.ts", import.meta.url))} "$@"`);
-/* A login shell without the machine's own profile, whatever that puts in PATH. */
+/* A login shell without the machine's own profile, whatever that puts in PATH.
+   Where there is none it is the shell itself: on Linux the two name a script that
+   runs in a terminal differently. */
+const hasProfile = existsSync("/etc/profile");
 script("shell", 'while [ "$1" = -l ] || [ "$1" = -i ]; do shift; done\nexec /bin/sh "$@"');
 
 const env = {
   HOME: base,
-  SHELL: join(bin, "shell"),
+  SHELL: hasProfile ? join(bin, "shell") : "/bin/sh",
   PATH: `${bin}:/usr/bin:/bin:${process.env["DRIVE_PATH"] ?? ""}`,
   TMPDIR: base,
   DESK_HOME: home,

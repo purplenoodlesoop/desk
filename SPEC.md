@@ -750,8 +750,10 @@ sessions` on `sessions.sock`, as the shells do to theirs. deskd starts it when i
 it; on NixOS it is the unit `<deskd's unit>-sessions`, confined exactly as its deskd, and
 deskd starts none itself but waits ten seconds for it.
 
-- **A turn goes on while deskd is away**, and a question that waits takes its answer after the
-  restart. A turn is told to carry on only when its session ended too, by a logout or a
+- **A turn goes on while deskd is away**, and a question that waits is there again after the
+  restart, once and by the same ID, and takes its answer. Claude Code says which questions wait; one that
+  does not say has all of them open that it asked and that nothing has settled, so that none is lost, and
+  one that was answered while its tool still runs may be asked again. A turn is told to carry on only when its session ended too, by a logout or a
   fault. While deskd stops it tells nobody that a turn has ended, since none has.
 - **What a session says again counts once.** The next deskd is told again all that the session
   said since the last turn that is over. That takes the place of the same part of the conversation
