@@ -99,6 +99,12 @@ Claude/Send until=a:working {"tabId":"$a","text":"take a moment","priority":"PRI
   $a.turn = "TURN_STATE_WORKING"
   workspace.projects[$project].tabs[$a].activity = "ACTIVITY_WORKING"
   workspace.projects[$project].working = 2
+# What the owner has seen is told anew when it ends meanwhile.
+Workspace/MarkSeen {"tabIds":["$a","$c"]}
+  workspace.projects[$project].tabs[$a].attention = "ATTENTION_NONE"
+  workspace.projects[$project].tabs[$a].attentionSince is gone
+  workspace.projects[$project].tabs[$c].attention = "ATTENTION_NONE"
+  workspace.projects[$project].tabs[$c].attentionSince is gone
 stop
 lets turn=moment
 lets turn=longer
@@ -106,7 +112,6 @@ start until=c:idle
   $a item m31#0 = {"id":"m31#0","at":"<time>","assistantText":"There it is."}
   $a item worked:id 14 = {"id":"worked:id 14","at":"<time>","workedMs":"<a while>"}
   $a notify {"tabId":"$a","title":"hello","body":"Claude finished in work"}
-  $b notify {"tabId":"$b","title":"Claude","body":"Claude needs you in work"}
   $c item m33#0 = {"id":"m33#0","at":"<time>","assistantText":"At last."}
   $c item worked:id 13 = {"id":"worked:id 13","at":"<time>","workedMs":"<a while>"}
   $c notify {"tabId":"$c","title":"take a moment","body":"Claude finished in work"}
@@ -115,7 +120,11 @@ start until=c:idle
   $c.liveness is gone
   $c.turn = "TURN_STATE_IDLE"
   workspace.projects[$project].tabs[$a].activity = "ACTIVITY_IDLE"
+  workspace.projects[$project].tabs[$a].attention = "ATTENTION_UNSEEN"
+  workspace.projects[$project].tabs[$a].attentionSince = "<time>"
   workspace.projects[$project].tabs[$c].activity = "ACTIVITY_IDLE"
+  workspace.projects[$project].tabs[$c].attention = "ATTENTION_UNSEEN"
+  workspace.projects[$project].tabs[$c].attentionSince = "<time>"
   workspace.projects[$project].working is gone
 Workspace/Get
   = {"workspace":"as told"}

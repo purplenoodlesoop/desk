@@ -270,8 +270,9 @@ noteActivity[State<Desk>, Bus](TabId id, Activity activity) {
   }
 }
 
-/// Changes whether the tab needs the owner, and tells them when it does now.
-signal[State<Desk>, Bus](TabId id, Signals fn(Signals) change) {
+/// Changes whether the tab needs the owner, keeps that for the next deskd, and tells them when it does
+/// now.
+signal[State<Desk>, Store, Bus, Journal](TabId id, Signals fn(Signals) change) {
   (before, after) = State.modify((Desk desk) -> {
     before = desk.signals.get(id).getOr(Attention.quiet)
     after = change(before)
@@ -279,6 +280,7 @@ signal[State<Desk>, Bus](TabId id, Signals fn(Signals) change) {
     ((before, after), Desk(...desk, signals))
   })
   if before != after {
+    if !now().isStopping { quietly(() -> orBroken(Store.mark(id, after))) }
     tellWorkspace()
     mark = after.mark()
     isNews = Attention.isNews(before.mark(), mark, now().view)

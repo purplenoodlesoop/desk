@@ -195,22 +195,13 @@ start
   $timer.context is gone
   $timer.mcpServers is gone
   $timer.slashCommands is gone
-  workspace.projects[$project].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$behind].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$behind].attentionSince is gone
-  workspace.projects[$project].tabs[$cut].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$cut].attentionSince is gone
-  workspace.projects[$project].tabs[$plain].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$plain].attentionSince is gone
-  workspace.projects[$project].tabs[$talker].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$talker].attentionSince is gone
-  workspace.projects[$project].tabs[$timer].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$timer].attentionSince is gone
 
 # Looked at, it is there again.
 Workspace/ReportView {"windowFocused":true,"shownTabIds":["$plain"]}
   $plain.context = {"usedTokens":"1234","maxTokens":"200000"}
   $plain.mcpServers = [{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}]
+  workspace.projects[$project].tabs[$plain].attention = "ATTENTION_NONE"
+  workspace.projects[$project].tabs[$plain].attentionSince is gone
 running
   = ["plain", "talker", "behind", "cut"]
 rest ms=18000

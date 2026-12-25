@@ -79,9 +79,6 @@ start
   $a item id 7.userImageKeys = ["$picture"]
   $a item t10.toolCall.diff = "--- /work/a.txt\n+++ /work/a.txt\n@@\n-one\n+two"
   $a.slashCommands is gone
-  workspace.projects[$project].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$a].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$a].attentionSince is gone
 Workspace/Get
   = {"workspace":"as told"}
 Claude/ReadImage {"key":"$picture"}
@@ -113,12 +110,8 @@ Claude/Send until=a:idle {"tabId":"$a","text":"ask another","priority":"PRIORITY
   $a item t8.toolCall.result = "There are 3."
   $a item m19#0 = {"id":"m19#0","at":"<time>","assistantText":"Three files."}
   $a item worked:id 12 = {"id":"worked:id 12","at":"<time>","workedMs":"<a while>"}
-  $a notify {"tabId":"$a","title":"look around","body":"Claude finished in work"}
   $a.runs = [{"id":"a1","toolUseId":"t8","kind":"RUN_KIND_AGENT","description":"Counts files","agentType":"general-purpose","status":"RUN_STATUS_COMPLETED","startedAt":"<time>","endedAt":"<time>","tokens":"1000","toolUses":1,"lastTool":"Bash","lastSummary":"ls | wc -l","summary":"Counts files"}]
   $a.slashCommands = ["compact","cost"]
-  workspace.projects[$project].attention = "ATTENTION_UNSEEN"
-  workspace.projects[$project].tabs[$a].attention = "ATTENTION_UNSEEN"
-  workspace.projects[$project].tabs[$a].attentionSince = "<time>"
 Claude/History {"tabId":"$a"}
   = {"items":["id 5 as told","m2#0 as told","t1 as told","t2 as told","m4#0 as told","worked:id 5 as told","id 7 as told","m0#0 as told","worked:id 7 as told","id 8 as told","t10 as told","t11 as told","m29#0 as told","worked:id 8 as told","id 9 as told","m1#0 as told","worked:id 9 as told","id 12 as told","t8 as told","t9 as told","s2#0 as told","id 13 as told","m19#0 as told","worked:id 12 as told"],"state":"as told"}
 
@@ -133,23 +126,16 @@ stop
 start
   $a.mcpServers is gone
   $a.slashCommands is gone
-  workspace.projects[$project].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$a].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$a].attentionSince is gone
 Claude/History {"tabId":"$a"}
   = {"items":["id 5 as told","m2#0 as told","t1 as told","t2 as told","m4#0 as told","worked:id 5 as told","id 7 as told","m0#0 as told","worked:id 7 as told"],"state":"as told"}
 Claude/Send until=a:idle {"tabId":"$a","text":"and on","priority":"PRIORITY_NEXT"}
   $a item id 14 = {"id":"id 14","at":"<time>","userText":"and on"}
   $a item m0#1 = {"id":"m0#1","at":"<time>","assistantText":"Yes."}
   $a item worked:id 14 = {"id":"worked:id 14","at":"<time>","workedMs":"<a while>"}
-  $a notify {"tabId":"$a","title":"look around","body":"Claude finished in work"}
   $a.context = {"usedTokens":"1234","maxTokens":"200000"}
   $a.mcpServers = [{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}]
   $a.sessionId = "id 15"
   $a.slashCommands = ["compact","cost"]
-  workspace.projects[$project].attention = "ATTENTION_UNSEEN"
-  workspace.projects[$project].tabs[$a].attention = "ATTENTION_UNSEEN"
-  workspace.projects[$project].tabs[$a].attentionSince = "<time>"
   workspace.projects[$project].tabs[$a].sessionId = "id 15"
 back until=a:reset {"tabId":"$a","text":"look around"}
   $a historyReset {"tabId":"$a"}
@@ -196,11 +182,6 @@ start
   $a.mcpServers is gone
   $a.slashCommands is gone
   $taken.slashCommands is gone
-  workspace.projects[$project].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$a].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$a].attentionSince is gone
-  workspace.projects[$project].tabs[$taken].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$taken].attentionSince is gone
 Workspace/Get
   = {"workspace":"as told"}
 Claude/History {"tabId":"$taken"}
@@ -211,13 +192,11 @@ Claude/Send until=taken:idle {"tabId":"$taken","text":"hello","priority":"PRIORI
   $taken item m1#0 goes on: "Good morning"
   $taken item m1#1 = {"id":"m1#1","at":"<time>","assistantText":"Good morning"}
   $taken item worked:id 18 = {"id":"worked:id 18","at":"<time>","workedMs":"<a while>"}
-  $taken notify {"tabId":"$taken","title":"look around","body":"Claude finished in work"}
   $taken.slashCommands = ["compact","cost"]
-  workspace.projects[$project].attention = "ATTENTION_UNSEEN"
-  workspace.projects[$project].tabs[$taken].attention = "ATTENTION_UNSEEN"
-  workspace.projects[$project].tabs[$taken].attentionSince = "<time>"
 Workspace/ReportView {"windowFocused":true,"shownTabIds":["$a"]}
   $a.context = {"usedTokens":"1234","maxTokens":"200000"}
   $a.mcpServers = [{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}]
+  workspace.projects[$project].tabs[$a].attention = "ATTENTION_NONE"
+  workspace.projects[$project].tabs[$a].attentionSince is gone
 Tabs/Close {"tabId":"$a"}
   workspace.projects[$project].tabs = ["$quiet","$taken"]

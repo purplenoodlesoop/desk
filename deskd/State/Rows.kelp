@@ -101,6 +101,14 @@ type MemoryRow(
   String memory
 )
 
+/// What a tab shows of it until the owner has seen it. An older deskd has no such table.
+type MarkRow(
+  TabId tabId as "tab_id",
+  /// Moments as `Stamp` writes them, each read alone.
+  Option<String> waiting,
+  Option<String> unseen
+)
+
 Table<ProjectId, ProjectRow> projects = Sqlite.table("projects", (row) -> row.id)
 
 Table<TabId, TabRow> tabs =
@@ -133,7 +141,9 @@ Table<(TabId, String), ItemRow> items =
 
 Table<TabId, MemoryRow> memories = Sqlite.table("held_agents", (row) -> row.tabId)
 
+Table<TabId, MarkRow> marks = Sqlite.table("tab_marks", (row) -> row.tabId)
+
 Schema schema =
   Sqlite.schema((projects, tabs, nodes, windows)) ++
   Sqlite.schema((drafts, queued, attachments, spends)) ++
-  Sqlite.schema((items, memories, ends))
+  Sqlite.schema((items, memories, ends, marks))

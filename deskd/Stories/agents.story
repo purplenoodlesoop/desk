@@ -262,21 +262,6 @@ start
   $auth.failure is gone
   $auth.signIn is gone
   $auth.turn = "TURN_STATE_IDLE"
-  workspace.projects[$project].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$cancel].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$cancel].attentionSince is gone
-  workspace.projects[$project].tabs[$env].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$env].attentionSince is gone
-  workspace.projects[$project].tabs[$folder].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$folder].attentionSince is gone
-  workspace.projects[$project].tabs[$kiro].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$kiro].attentionSince is gone
-  workspace.projects[$project].tabs[$live].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$live].attentionSince is gone
-  workspace.projects[$project].tabs[$permission].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$permission].attentionSince is gone
-  workspace.projects[$project].tabs[$turn].attention = "ATTENTION_NONE"
-  workspace.projects[$project].tabs[$turn].attentionSince is gone
 Workspace/Get
   = {"workspace":"as told"}
 Claude/History {"tabId":"$turn"}
@@ -294,22 +279,12 @@ Claude/Send until=turn:idle {"tabId":"$turn","text":"look again","priority":"PRI
   $turn item call-1.toolCall.done = true
   $turn item id 5 line 4 = {"id":"id 5 line 4","at":"<time>","assistantText":"There is "}
   $turn item id 5 line 4 goes on: "one file."
-  $turn notify {"tabId":"$turn","title":"Agent turn","body":"Agent turn finished in work"}
-  workspace.projects[$project].attention = "ATTENTION_UNSEEN"
-  workspace.projects[$project].tabs[$turn].attention = "ATTENTION_UNSEEN"
-  workspace.projects[$project].tabs[$turn].attentionSince = "<time>"
 Claude/Send until=live:idle {"tabId":"$live","text":"say","priority":"PRIORITY_NEXT"}
   $live item id 33 = {"id":"id 33","at":"<time>","userText":"say"}
   $live item id 16 line 3 = {"id":"id 16 line 3","at":"<time>","assistantText":"--live small low;"}
-  $live notify {"tabId":"$live","title":"Agent live","body":"Agent live finished in work"}
-  workspace.projects[$project].tabs[$live].attention = "ATTENTION_UNSEEN"
-  workspace.projects[$project].tabs[$live].attentionSince = "<time>"
 Claude/Send until=kiro:idle {"tabId":"$kiro","text":"say","priority":"PRIORITY_NEXT"}
   $kiro item id 34 = {"id":"id 34","at":"<time>","userText":"say"}
   $kiro item id 22 line 2 = {"id":"id 22 line 2","at":"<time>","assistantText":"[\"--model\",\"claude-opus-5.5\",\"--effort\",\"max\",\"--trust\"];"}
-  $kiro notify {"tabId":"$kiro","title":"Agent kiro","body":"Agent kiro finished in work"}
-  workspace.projects[$project].tabs[$kiro].attention = "ATTENTION_UNSEEN"
-  workspace.projects[$project].tabs[$kiro].attentionSince = "<time>"
 Claude/History {"tabId":"$kiro"}
   = {"items":["id 19 as told","id 20 line 1 as told","id 21 as told","id 22 line 1 as told","id 34 as told","id 22 line 2 as told"],"state":"as told"}
 Tabs/Close {"tabId":"$turn"}

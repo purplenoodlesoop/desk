@@ -2,6 +2,7 @@ import Std.UInt32
 import Border.Tab (TabId)
 import Conversation.Queue (Attachment, Draft, MessageId, PictureKey, Queue, Queued)
 import Desk.V1.Claude as Wire (Content, Item)
+import Engine.Attention (Signals)
 import Layout.Samples
 import Lib.Sqlite (SqliteError)
 import Recorded
@@ -14,6 +15,7 @@ import Std.Map (Map)
 import Std.Set (Set)
 import Std.String
 import Std.Test (Arbitrary)
+import Std.Time
 
 /// What the first backend wrote, and what it read there.
 type _Taken(String name, _Read read)
@@ -64,6 +66,43 @@ aConversationOfTheFirstBackendIsRead[Test, Go, Async]() {
   Test.assertEqual(
     [_said("1", "hello", ["shot"]), _said("2", "half, then whole", [])],
     _done(Store.conversation(TabId("a")))
+  )
+}
+
+aMarkStaysUntilItIsSeenOrItsTabGoes[Test, Go, Async]() {
+  with folder = _inFolder()
+  path = "${folder}/desk.sqlite"
+  (a, b, c) = (TabId("a"), TabId("b"), TabId("c"))
+  at = (Int second) -> Some(Time.fromUnix(1_797_206_400 + second))
+  unseen = Signals(waiting = None, unseen = at(1))
+  both = Signals(waiting = at(2), unseen = at(1))
+  _opened(path, () -> [
+    (a, unseen),
+    (b, unseen),
+    (c, unseen),
+    (b, both),
+    (c, Attention.quiet)
+  ].forEach(((tab, signals)) -> _done(Store.mark(tab, signals))))
+  with _opened(path)
+  Test.assertEqual(Map.fromArray([(a, unseen), (b, both)]), _done(Store.marks()))
+  _done(Store.keepOnly(Set.fromArray([b])))
+  Test.assertEqual(Map.fromArray([(b, both)]), _done(Store.marks()))
+}
+
+// As this version writes them. The last one has a moment that nobody can read, and keeps the other.
+theMarksOfAnotherVersionAreRead[Test, Go, Async]() {
+  with folder = _inFolder()
+  path = "${folder}/desk.sqlite"
+  _well(() -> File.writeBytes(path, File.readBytes("${Recorded.folder()}/marks.sqlite")))
+  with _opened(path)
+  first = Some(Time.fromUnix(1_797_206_401))
+  Test.assertEqual(
+    Map.fromArray([
+      (TabId("a"), Signals(waiting = None, unseen = first)),
+      (TabId("b"), Signals(waiting = Some(Time.fromUnix(1_797_206_402)), unseen = first)),
+      (TabId("c"), Signals(waiting = None, unseen = first))
+    ]),
+    _done(Store.marks())
   )
 }
 
