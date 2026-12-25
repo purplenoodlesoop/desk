@@ -64,6 +64,10 @@ When a newer build is installed, the app offers "Relaunch to update".
   tests, and `nix run .#deskd-dev` runs it beside the one that is installed.
 - `nix run .#deskd-stories` lives the stories of `deskd/Stories` once more and
   writes what the backend answered and told into them.
+- `nix run .#app-smoke` uses the app's own code against a backend of its own,
+  in a temporary folder and with a stand-in for Claude Code: tabs, messages,
+  questions, shells, and a restart of the backend in the middle of a turn. Needs
+  `nix run .#macos-app` once before, as `dev.sh` does.
 - `app/tool/dev.sh <DESK_HOME>` runs the app headless with hot reload;
   `app/tool/snap.sh out.png` reloads it and writes a snapshot, and
   `app/tool/pointer.sh "x,y;x,y"` clicks or drags in it.
