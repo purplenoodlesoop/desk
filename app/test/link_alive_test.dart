@@ -178,7 +178,7 @@ void main() {
       await Future<void>.delayed(const Duration(milliseconds: 200));
       network.go();
       await scope.fire(_focus, false);
-    await scope.fire(_focus, true);
+      await scope.fire(_focus, true);
       await _until(() => events.subscribed == 3);
       expect(events.asked.last.seenSequence, Int64(7));
     },
