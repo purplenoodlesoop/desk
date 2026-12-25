@@ -1,0 +1,3 @@
+/// The name that deciding and speaking to other programs share for one tab.
+
+type TabId(String)
