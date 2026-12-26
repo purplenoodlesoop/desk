@@ -1,98 +1,179 @@
+import "dart:convert";
 import "dart:io";
-import "dart:ui" as ui;
 
 import "package:caffeine/caffeine.dart";
 import "package:desk/app/app.dart";
 import "package:desk/attention/store/notifier.dart";
 import "package:desk/claude/model/transcript.dart";
+import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/store/composers.dart";
 import "package:desk/claude/store/composing.dart";
+import "package:desk/claude/store/runs.dart";
 import "package:desk/claude/store/transcripts.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:desk/gen/desk/v1/layout.pb.dart";
-import "package:desk/keyboard/model/command.dart";
-import "package:desk/keyboard/store/commands.dart";
+import "package:desk/gen/desk/v1/shell.pb.dart";
+import "package:desk/gen/desk/v1/tabs.pb.dart";
+import "package:desk/gen/desk/v1/workspace.pb.dart";
+import "package:desk/image/store/image_reader.dart";
+import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/link/model/link.dart";
+import "package:desk/link/store/desk.dart";
 import "package:desk/link/store/link.dart";
+import "package:desk/palette/store/palette.dart";
+import "package:desk/shell/model/feed.dart";
 import "package:desk/shell/store/shells.dart";
+import "package:desk/status/store/status.dart";
 import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/store/actions.dart";
+import "package:desk/workspace/store/sessions.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
-import "package:flutter/rendering.dart";
-import "package:flutter/services.dart";
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart" hide Tab;
 
+/// The app's own code against the deskd that `nix run .#app-smoke` puts into
+/// a temporary folder. Claude Code is the stand-in of the stories, which plays
+/// `deskd/Stories/claude.turns`.
 final class Smoke {
-  Smoke(this.tester);
+  Smoke(this.tester)
+    : scope = Scope(overrides: {notifier.overrideWith(Store.accum((_) => 0))});
 
   final WidgetTester tester;
-  final GlobalKey key = GlobalKey();
+  final Scope scope;
 
-  static final String out =
-      Platform.environment["DESK_SHOTS"] ?? Directory.systemTemp.path;
   static final String home = Platform.environment["DESK_HOME"] ?? "";
+  static final String folder = File(home).parent.path;
 
-  Future<Scope> open() async {
-    final scope = Scope(
-      overrides: {notifier.overrideWith(Store.accum((_) => 0))},
-    );
+  Future<void> open() async {
     await tester.binding.setSurfaceSize(const Size(1632, 892));
     await tester.pumpWidget(
-      RepaintBoundary(
-        key: key,
-        child: Caffeine(scopeFactory: (_) => scope, child: const DeskApp()),
+      Caffeine(scopeFactory: (_) => scope, child: const DeskApp()),
+    );
+    await until("the link", () => scope.read(link) is Up);
+  }
+
+  Future<void> rest(int milliseconds) async {
+    await tester.runAsync(
+      () => Future<void>.delayed(Duration(milliseconds: milliseconds)),
+    );
+    await tester.pump();
+  }
+
+  Future<void> until(String what, bool Function() done) async {
+    final clock = Stopwatch()..start();
+    while (!done()) {
+      if (clock.elapsed > const Duration(seconds: 40)) {
+        fail("waited in vain for $what");
+      }
+      await rest(40);
+    }
+    await tester.pump();
+    expect(tester.takeException(), isNull);
+  }
+
+  Future<T?> io<T>(Future<T> Function() run) => tester.runAsync(run);
+
+  /// Lets a turn go on that waits for this word, or deskd start again.
+  Future<void> lets(String word) => io(() => File("$folder/go-$word").create());
+
+  WorkspaceSnapshot get space => scope.read(workspace);
+  Project get project => space.projects.single;
+
+  ClaudeTabState? state(String tab) => scope.read(transcripts)[tab]?.known;
+
+  bool idle(String tab) => state(tab)?.turn == TurnState.TURN_STATE_IDLE;
+
+  IList<Item> items(String tab) => switch (scope.read(transcripts)[tab]) {
+    Loaded(:final items) => items,
+    _ => const IListConst([]),
+  };
+
+  bool said(String tab, String text) => items(tab).any(
+    (item) => switch (item.content) {
+      ItemContentAssistantText(:final assistantText) => assistantText.contains(
+        text,
+      ),
+      _ => false,
+    },
+  );
+
+  Iterable<PermissionRequest> permissions(String tab) =>
+      items(tab)
+          .map((item) => item.content)
+          .whereType<ItemContentPermission>()
+          .map((content) => content.permission);
+
+  QuestionRequest? question(String tab) =>
+      items(tab)
+          .map((item) => item.content)
+          .whereType<ItemContentQuestion>()
+          .map((content) => content.question)
+          .firstOrNull;
+
+  Item? asked(String tab, String text) =>
+      items(tab)
+          .where((item) => item.content == ItemContentUserText(text))
+          .firstOrNull;
+
+  Future<void> send(String tab, String text) async {
+    scope.read(composers)[tab]?.field.text = text;
+    await submitted(scope, (tab, false)).settled;
+  }
+
+  Future<void> asks(String tab, String text, String answer) async {
+    await send(tab, text);
+    await until("the answer to $text", () => said(tab, answer) && idle(tab));
+  }
+
+  Future<String> opens(OpenRequest request) async {
+    final before = project.tabs.map((tab) => tab.id).toISet();
+    await tabOpened(scope, request..projectId = project.id).settled;
+    String? opened() => project.tabs
+        .map((tab) => tab.id)
+        .where((id) => !before.contains(id))
+        .firstOrNull;
+    await until("the tab", () => opened() != null);
+    return opened() ?? "";
+  }
+
+  Future<String> claude() async {
+    final tab = await opens(
+      OpenRequest(
+        what: .newClaude(NewClaude()),
+        placement: Placement(where: .alone(Alone())),
       ),
     );
-    return scope;
+    await until(
+      "its conversation",
+      () =>
+          scope.read(transcripts)[tab] is Loaded &&
+          scope.read(composers).containsKey(tab),
+    );
+    return tab;
   }
 
-  Future<void> fonts() async {
-    for (final (family, files) in [
-      (
-        "Inter",
-        ["Inter-Regular.ttf", "Inter-Medium.ttf", "Inter-SemiBold.ttf"],
-      ),
-      (
-        "FiraCode Nerd Font Mono",
-        ["FiraCodeNerdFontMono-Regular.ttf", "FiraCodeNerdFontMono-Medium.ttf"],
-      ),
-      ("Noto Sans Symbols 2", ["NotoSansSymbols2-Regular.otf"]),
-    ]) {
-      final loader = FontLoader(family);
-      for (final file in files) {
-        final bytes = File("assets/fonts/$file").readAsBytesSync();
-        loader.addFont(Future.value(ByteData.sublistView(bytes)));
+  Future<String> shown(String shell) async {
+    final read = await io(
+      () => scope.read(desk).shell.read(ReadRequest(tabId: shell)),
+    );
+    return utf8.decode(read?.data ?? const [], allowMalformed: true);
+  }
+
+  /// Types into the shell until this is shown.
+  Future<void> types(String shell, String text, String wanted) async {
+    if (scope.read(shells)[shell] case final Feed feed) {
+      feed.controller.sendText("$text\r");
+    }
+    for (var tries = 0; tries < 100; tries++) {
+      if ((await shown(shell)).contains(wanted)) {
+        return;
       }
-      await loader.load();
+      await rest(100);
     }
-  }
-
-  Future<void> until(bool Function() done, {int seconds = 20}) async {
-    for (var i = 0; i < seconds * 10 && !done(); i++) {
-      await tester.runAsync(
-        () => Future<void>.delayed(const Duration(milliseconds: 100)),
-      );
-      await tester.pump();
-    }
-    await tester.pump();
-  }
-
-  Future<void> shot(String name) async {
-    await tester.pump();
-    final boundary = key.currentContext?.findRenderObject();
-    if (boundary is! RenderRepaintBoundary) {
-      return;
-    }
-    await tester.runAsync(() async {
-      final image = await boundary.toImage(pixelRatio: 2);
-      final png = await image.toByteData(format: ui.ImageByteFormat.png);
-      if (png != null) {
-        File("$out/$name.png").writeAsBytesSync(png.buffer.asUint8List());
-      }
-    });
+    fail("the shell does not show $wanted: ${await shown(shell)}");
   }
 }
 
@@ -100,82 +181,210 @@ void main() {
   LiveTestWidgetsFlutterBinding.ensureInitialized().framePolicy =
       LiveTestWidgetsFlutterBindingFramePolicy.fullyLive;
 
-  testWidgets("against a running deskd", (tester) async {
+  testWidgets("a day of somebody who uses desk", (tester) async {
+    expect(
+      Smoke.home,
+      startsWith("/tmp/app-smoke."),
+      reason: "never the owner's own: nix run .#app-smoke",
+    );
     final smoke = Smoke(tester);
-    await tester.runAsync(smoke.fonts);
-    final scope = await smoke.open();
-    await smoke.until(() => scope.read(link) is Up);
-    expect(scope.read(link), isA<Up>());
-
-    await projectAdded(scope, "${Smoke.home}/proj-a").settled;
-    await smoke.until(() => scope.read(workspace).projects.isNotEmpty);
-    final project = scope.read(workspace).projects.first;
-    await projectShown(scope, project.id).settled;
+    final scope = smoke.scope;
+    await smoke.open();
+    await projectAdded(scope, "${Smoke.folder}/work").settled;
+    await smoke.until("the project", () => smoke.space.projects.isNotEmpty);
     await smoke.until(
-      () => scope.read(workspace).shownProjects.contains(project.id),
+      "the limits",
+      () => scope.read(status).usage.windows.length == 2,
     );
-    await smoke.shot("smoke-1-project");
 
-    await commanded(scope, Command.newShell).settled;
+    // A message, and one that waits behind it.
+    final one = await smoke.claude();
+    await smoke.asks(one, "hello", "Good morning");
+    await smoke.send(one, "take a moment");
+    await smoke.until("the first words", () => smoke.said(one, "Wait."));
+    await smoke.send(one, "say more please");
+    await smoke.until("the queue", () => smoke.state(one)!.queue.length == 1);
+    await queuedEdited(
+      scope,
+      EditQueuedRequest(
+        tabId: one,
+        queuedId: smoke.state(one)!.queue.single.id,
+        text: "look around",
+      ),
+    ).settled;
     await smoke.until(
+      "the change",
+      () => smoke.state(one)!.queue.single.text == "look around",
+    );
+    await smoke.lets("moment");
+    await smoke.until(
+      "both answers",
       () =>
-          scope.read(workspace).focusedTab.isNotEmpty &&
-          scope.read(shells).isNotEmpty,
+          smoke.said(one, "There it is.") &&
+          smoke.said(one, "Done looking.") &&
+          smoke.idle(one),
     );
-    final shellTab = scope.read(workspace).focusedTab;
-    await smoke.until(() => false, seconds: 2);
-    scope.read(shells)[shellTab]?.controller.sendText("echo hello from desk\r");
-    await smoke.until(() => false, seconds: 2);
-    await smoke.shot("smoke-2-shell");
-
-    await commanded(scope, Command.newClaude).settled;
+    await smoke.send(one, "take long");
+    await smoke.until("the turn", () => smoke.said(one, "This takes a while."));
+    await interrupted(scope, one).settled;
     await smoke.until(
+      "its end",
       () =>
-          scope.read(workspace).focusedTab != shellTab &&
-          scope.read(composers).isNotEmpty,
+          smoke.idle(one) &&
+          smoke
+              .items(one)
+              .any((item) => item.content is ItemContentInterrupted),
     );
-    final claudeTab = scope.read(workspace).focusedTab;
-    scope.read(composers)[claudeTab]?.field.text =
-        "Write the numbers one to forty in words, one per line, "
-        "then a last line with exactly: pong";
-    await submitted(scope, (claudeTab, false)).settled;
-    await smoke.until(
-      () => scope.read(transcripts)[claudeTab]?.known?.hasLiveness() ?? false,
-      seconds: 60,
-    );
-    await smoke.until(() => false, seconds: 1);
-    await smoke.shot("smoke-3a-live");
-    await smoke.until(() {
-      final transcript = scope.read(transcripts)[claudeTab];
-      return transcript is Loaded &&
-          transcript.items.any(
-            (item) => (item.content as ItemContentAssistantText).assistantText
-                .toLowerCase()
-                .contains("pong"),
-          ) &&
-          transcript.state.turn == TurnState.TURN_STATE_IDLE;
-    }, seconds: 90);
-    await smoke.shot("smoke-3-claude");
 
-    await tabSplit(scope, (shellTab, claudeTab, Edge.EDGE_RIGHT)).settled;
-    await smoke.until(() => scope.read(workspace).shownTabs.length == 2);
-    await smoke.until(() => false, seconds: 2);
-    await smoke.shot("smoke-4-split");
+    // What it asks.
+    PermissionRequest? asked() => smoke
+        .permissions(one)
+        .where((permission) => !permission.answered)
+        .firstOrNull;
+    for (final isAllowed in [true, false]) {
+      await smoke.send(one, "make a file");
+      await smoke.until("the question", () => asked() != null);
+      await answered(
+        scope,
+        AnswerRequest(
+          tabId: one,
+          requestId: asked()?.requestId,
+          answer: isAllowed ? .allow(Allow()) : .deny(Deny(message: "no")),
+        ),
+      ).settled;
+      await smoke.until("the end", () => asked() == null && smoke.idle(one));
+    }
+    expect(smoke.permissions(one).map((permission) => permission.allowed), [
+      true,
+      false,
+    ]);
+    QuestionRequest? question() => smoke.question(one);
+    await smoke.send(one, "ask me");
+    await smoke.until("the choice", () => question() != null);
+    await answered(
+      scope,
+      AnswerRequest(
+        tabId: one,
+        requestId: question()?.requestId,
+        answer: .answers(Answers(answers: {"Which colour?": "Blue"}.entries)),
+      ),
+    ).settled;
+    await smoke.until(
+      "the answer",
+      () => smoke.said(one, "Blue it is.") && smoke.idle(one),
+    );
+    expect(question()?.answers["Which colour?"], "Blue");
+
+    // A picture, a command behind the turn, and other choices.
+    const picture =
+        "iVBORw0KGgoAAAANSUhEUgAAAAoAAAAKCAYAAACNMs+9AAAAFUlEQVR42mNk+M9Qz0AE"
+        "YBxVSF+FAAhKDveksOjmAAAAAElFTkSuQmCC";
+    final file = File("${Smoke.folder}/red.png");
+    await smoke.io(() => file.writeAsBytes(base64Decode(picture)));
+    await smoke.io(() => dropped(scope, (one, [file.path].lock)).settled);
+    await smoke.until(
+      "the draft",
+      () => scope.read(composers)[one]?.images.length == 1,
+    );
+    await smoke.send(one, "see this");
+    String? key() =>
+        smoke.items(one).expand((item) => item.userImageKeys).firstOrNull;
+    await smoke.until("the picture", () => key() != null && smoke.idle(one));
+    final read = await smoke.io(() => scope.read(imageReader)(key() ?? ""));
+    expect(read, base64Decode(picture));
+    await smoke.send(one, "run behind");
+    Run? behind() =>
+        smoke.state(one)!.runs.where((run) => run.background).firstOrNull;
+    await smoke.until("the command", () => behind() != null && smoke.idle(one));
+    scope.read(runOutputs);
+    await runOutputWanted(
+      scope,
+      ReadRunOutputRequest(tabId: one, runId: behind()?.id),
+    ).settled;
+    await smoke.until(
+      "its output",
+      () =>
+          scope.read(runOutputs).values.any((text) => text.contains("serving")),
+    );
+    await modelSet(scope, SetModelRequest(tabId: one, model: "opus")).settled;
+    await effortSet(scope, SetEffortRequest(tabId: one, effort: "low")).settled;
+    await modeSet(
+      scope,
+      SetPermissionModeRequest(tabId: one, mode: "plan"),
+    ).settled;
+    await smoke.until("the choices", () {
+      final state = smoke.state(one)!;
+      return state.model.contains("opus") &&
+          state.effort == "low" &&
+          state.permissionMode == "plan";
+    });
+
+    // Back, and found again.
+    await rewound(scope, (one, smoke.asked(one, "ask me")?.id ?? "")).settled;
+    await smoke.until(
+      "the shorter conversation",
+      () =>
+          scope.read(transcripts)[one] is Loaded &&
+          smoke.asked(one, "ask me") == null,
+    );
+    await smoke.asks(one, "and on", "Yes.");
+    await paletteToggled(scope, true).settled;
+    scope
+      ..read(paletteHits)
+      ..read(paletteQuery).text = "looking";
+    await paletteTyped(scope, "looking").settled;
+    await smoke.until("a hit", () => scope.read(paletteHits).$2.isNotEmpty);
+    await paletteToggled(scope, false).settled;
+
+    // A shell beside it, and a second tab.
+    final shell = await smoke.opens(
+      OpenRequest(
+        what: .newShell(NewShell()),
+        placement: Placement(
+          where: .beside(Beside(tabId: one, edge: Edge.EDGE_RIGHT)),
+        ),
+      ),
+    );
+    await smoke.until("the terminal", () => scope.read(shells)[shell] is Live);
+    await smoke.types(shell, r"kept=still; echo söme-$((40+2))", "söme-42");
+    expect(smoke.space.shownTabs.length, 2);
+    final two = await smoke.claude();
+    await tabRenamed(scope, (two, "second")).settled;
+    await smoke.until("the name", () => smoke.space.tab(two)?.name == "second");
+    await smoke.send(two, "take long");
+    await smoke.until("its turn", () => smoke.said(two, "This takes a while."));
+    await tabClosed(scope, two).settled;
+    await smoke.until("the question", () => scope.read(closingTab) == two);
+    await tabClosed(scope, two).settled;
+    await smoke.until("it to be gone", () => smoke.space.tab(two) == null);
+    await sessionsWanted(scope, smoke.project.id).settled;
+    await smoke.until(
+      "the sessions of before",
+      () => scope.read(sessions)[smoke.project.id]?.isNotEmpty ?? false,
+    );
+
+    // deskd starts again in the middle of a turn.
+    await tabFocused(scope, one).settled;
+    await smoke.send(one, "take longer");
+    await smoke.until("the first words", () => smoke.said(one, "Slowly."));
+    await smoke.lets("restart");
+    await smoke.until("the break", () => scope.read(link) is! Up);
+    await smoke.lets("longer");
+    await smoke.until("the link again", () => scope.read(link) is Up);
+    await smoke.until(
+      "the whole turn",
+      () => smoke.said(one, "At last.") && smoke.idle(one),
+    );
+    final ids = smoke.items(one).map((item) => item.id);
+    expect(ids.toISet().length, ids.length, reason: "nothing is there twice");
+    await tabFocused(scope, shell).settled;
+    await smoke.until(
+      "the terminal again",
+      () => scope.read(shells)[shell] is Live,
+    );
+    await smoke.types(shell, r"echo is-$kept", "is-still");
 
     await tester.pumpWidget(const SizedBox.shrink());
-    scope.dispose();
-    await smoke.until(() => false, seconds: 1);
-    final again = await smoke.open();
-    await smoke.until(
-      () =>
-          again.read(link) is Up &&
-          again.read(workspace).shownTabs.length == 2 &&
-          again.read(transcripts)[claudeTab] is Loaded,
-    );
-    await smoke.until(() => false, seconds: 3);
-    await smoke.shot("smoke-5-reopened");
-    expect(again.read(workspace).shownTabs.length, 2);
-    await tester.pumpWidget(const SizedBox.shrink());
-    again.dispose();
-  });
+    await smoke.rest(200);
+  }, timeout: const Timeout(Duration(minutes: 8)));
 }

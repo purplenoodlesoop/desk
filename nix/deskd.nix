@@ -248,6 +248,23 @@ in
       '';
     };
 
+    app-smoke = {
+      description = "Run the app against a deskd of its own with a stand-in for Claude Code, as somebody who uses it";
+      body = ''
+        set -euo pipefail
+        root=$(git rev-parse --show-toplevel)
+        folder=$(mktemp -d /tmp/app-smoke.XXXXXX)
+        mkfifo "$folder/held"
+        ${programs.stories}/bin/stories stage "$folder" ${../deskd/Stories} ${package} \
+          < "$folder/held" 2> "$folder/log" &
+        stage=$!
+        # The stage stands as long as this end is open.
+        exec 9> "$folder/held"
+        trap 'exec 9>&-; wait $stage || true; rm -rf "$folder"' EXIT
+        "$root/app/tool/smoke/run.sh" "$folder"
+      '';
+    };
+
     claude-trial = {
       description = "Try the exchange with the real Claude Code, once, and say what is otherwise than deskd takes it to be";
       body = ''
