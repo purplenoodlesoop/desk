@@ -81,7 +81,10 @@ void main() {
     expect(find.textContaining("oh-my-pi"), findsNothing);
     await tester.tap(find.textContaining("OpenCode"));
     await tester.pump();
-    expect(opened.single.newAgent.agentId, "opencode");
+    expect(
+      (opened.single.what as OpenRequestWhatNewAgent).newAgent.agentId,
+      "opencode",
+    );
     expect(opened.single.projectId, "p");
   });
 
@@ -105,6 +108,9 @@ void main() {
     expect(find.textContaining("Claude subscription"), findsNothing);
     await tester.tap(find.text("Sign in"));
     await tester.pump();
-    expect(opened.single.newShell.command, "opencode auth login");
+    expect(
+      (opened.single.what as OpenRequestWhatNewShell).newShell.command,
+      "opencode auth login",
+    );
   });
 }

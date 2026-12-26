@@ -103,9 +103,13 @@ class PermissionView extends StatelessWidget {
         ? AnswerRequest(
             tabId: tab,
             requestId: request.requestId,
-            allow: Allow(),
+            answer: .allow(Allow()),
           )
-        : AnswerRequest(tabId: tab, requestId: request.requestId, deny: Deny()),
+        : AnswerRequest(
+            tabId: tab,
+            requestId: request.requestId,
+            answer: .deny(Deny()),
+          ),
   );
 
   @override

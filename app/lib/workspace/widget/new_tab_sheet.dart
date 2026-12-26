@@ -36,7 +36,7 @@ class NewTabSheet extends StatelessWidget {
 
   OpenRequest get _alone => OpenRequest(
     projectId: project.id,
-    placement: Placement(alone: Alone()),
+    placement: Placement(where: .alone(Alone())),
   );
 
   @override
@@ -94,7 +94,7 @@ class NewTabSheet extends StatelessWidget {
                     primary: false,
                     onTap: () => _open(
                       context,
-                      _alone..newAgent = NewAgent(agentId: agent.id),
+                      _alone..what = .newAgent(NewAgent(agentId: agent.id)),
                     ),
                   ),
                 if (continuing.isNotEmpty)
@@ -116,8 +116,8 @@ class NewTabSheet extends StatelessWidget {
                     onTap: () => _open(
                       context,
                       _alone
-                        ..attachClaude = AttachClaude(
-                          sessionId: session.sessionId,
+                        ..what = .attachClaude(
+                          AttachClaude(sessionId: session.sessionId),
                         ),
                     ),
                   ),

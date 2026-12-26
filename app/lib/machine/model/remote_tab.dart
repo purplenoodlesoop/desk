@@ -36,18 +36,20 @@ extension SeenBy on WindowLayout {
       (machine: final at, :final tab, project: _) when at == machine => tab,
       _ => leaf,
     };
-    Split split(Split from) => switch (from.whichNode()) {
-      Split_Node.leaf => Split(leaf: own(from.leaf)),
-      Split_Node.branch => Split(
-        branch: Branch(
-          id: from.branch.id,
-          axis: from.branch.axis,
-          ratio: from.branch.ratio,
-          first: split(from.branch.first),
-          second: split(from.branch.second),
+    Split split(Split from) => switch (from.node) {
+      SplitNodeLeaf(:final leaf) => Split(node: .leaf(own(leaf))),
+      SplitNodeBranch(:final branch) => Split(
+        node: .branch(
+          Branch(
+            id: branch.id,
+            axis: branch.axis,
+            ratio: branch.ratio,
+            first: split(branch.first),
+            second: split(branch.second),
+          ),
         ),
       ),
-      Split_Node.notSet => Split(),
+      SplitNodeNotSet() => Split(),
     };
     return WindowLayout(
       root: hasRoot() ? split(root) : null,

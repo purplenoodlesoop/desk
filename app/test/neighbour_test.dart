@@ -10,15 +10,17 @@ extension on Random {
   layout.Split tree(int depth, List<int> next) {
     if (depth == 0 || nextInt(3) == 0) {
       next[0] += 1;
-      return layout.Split(leaf: "tab-${next[0]}");
+      return layout.Split(node: .leaf("tab-${next[0]}"));
     }
     return layout.Split(
-      branch: layout.Branch(
-        id: "branch-$depth-${next[0]}",
-        axis: nextBool() ? layout.Axis.AXIS_ROW : layout.Axis.AXIS_COLUMN,
-        ratio: 0.15 + nextDouble() * 0.7,
-        first: tree(depth - 1, next),
-        second: tree(depth - 1, next),
+      node: .branch(
+        layout.Branch(
+          id: "branch-$depth-${next[0]}",
+          axis: nextBool() ? layout.Axis.AXIS_ROW : layout.Axis.AXIS_COLUMN,
+          ratio: 0.15 + nextDouble() * 0.7,
+          first: tree(depth - 1, next),
+          second: tree(depth - 1, next),
+        ),
       ),
     );
   }

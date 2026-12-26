@@ -4,6 +4,7 @@ import "package:caffeine/caffeine.dart";
 import "package:desk/claude/model/transcript.dart";
 import "package:desk/claude/store/jumps.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
+import "package:desk/gen/desk/v1/events.pb.dart" show EventKindHistoryReset;
 import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/link/store/desk.dart";
 import "package:desk/link/store/link.dart";
@@ -128,7 +129,7 @@ final transcripts = Store<IMap<String, Transcript>>.accum((ctx) {
         yield (_) => next;
       }
       final tab = event.claudeTab;
-      if (event.hasHistoryReset() && tab != null) {
+      if (event.kind is EventKindHistoryReset && tab != null) {
         historyWanted(ctx, tab);
       }
     })

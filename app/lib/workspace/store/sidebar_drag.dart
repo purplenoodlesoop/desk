@@ -1,4 +1,5 @@
 import "package:caffeine/caffeine.dart";
+import "package:desk/gen/desk/v1/events.pb.dart" show EventKindWorkspace;
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/link/model/failure.dart";
 import "package:desk/link/model/fault.dart";
@@ -38,9 +39,8 @@ final sidebarDrag = Store<SidebarDrag?>.accum((ctx) {
     })
     ..on(incoming).parallel((event) async* {
       final drag = ctx.current;
-      if (drag is Sent &&
-          event.hasWorkspace() &&
-          event.workspace.sidebar.sameAs(drag.sidebar)) {
+      if (event.kind case EventKindWorkspace(:final workspace)
+          when drag is Sent && workspace.sidebar.sameAs(drag.sidebar)) {
         yield (_) => null;
       }
     });

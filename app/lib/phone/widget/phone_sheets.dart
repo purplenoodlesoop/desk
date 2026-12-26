@@ -136,14 +136,14 @@ Future<void> askForTab(
 OpenRequest newTabRequest(String project, {bool shell = false, String? agent}) {
   final request = OpenRequest(
     projectId: project,
-    placement: Placement(offscreen: Offscreen()),
+    placement: Placement(where: .offscreen(Offscreen())),
   );
   if (shell) {
-    request.newShell = NewShell();
+    request.what = .newShell(NewShell());
   } else if (agent != null) {
-    request.newAgent = NewAgent(agentId: agent);
+    request.what = .newAgent(NewAgent(agentId: agent));
   } else {
-    request.newClaude = NewClaude();
+    request.what = .newClaude(NewClaude());
   }
   return request;
 }

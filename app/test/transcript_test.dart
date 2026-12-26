@@ -13,25 +13,26 @@ extension on Random {
     final event = wire.Event(sequence: Int64(sequence));
     switch (nextInt(4)) {
       case 0:
-        event.item = wire.ItemChanged(
-          tabId: "tab",
-          item: Item(id: id, assistantText: "text $sequence "),
+        event.kind = .item(
+          wire.ItemChanged(
+            tabId: "tab",
+            item: Item(id: id, content: .assistantText("text $sequence ")),
+          ),
         );
       case 1:
-        event.item = wire.ItemChanged(
-          tabId: "tab",
-          item: Item(id: id, thinking: "thought $sequence "),
+        event.kind = .item(
+          wire.ItemChanged(
+            tabId: "tab",
+            item: Item(id: id, content: .thinking("thought $sequence ")),
+          ),
         );
       case 2:
-        event.claudeState = ClaudeTabState(
-          tabId: "tab",
-          model: "model-$sequence",
+        event.kind = .claudeState(
+          ClaudeTabState(tabId: "tab", model: "model-$sequence"),
         );
       default:
-        event.textDelta = wire.TextDelta(
-          tabId: "tab",
-          itemId: id,
-          text: "+$sequence",
+        event.kind = .textDelta(
+          wire.TextDelta(tabId: "tab", itemId: id, text: "+$sequence"),
         );
     }
     return event;

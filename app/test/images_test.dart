@@ -61,9 +61,10 @@ void main() {
           child: MaterialApp(
             home: Material(
               child: UserMessage(
+                text: "See the screenshot",
                 item: pb.Item(
                   id: "u",
-                  userText: "See the screenshot",
+                  content: const .userText("See the screenshot"),
                   userImageKeys: ["k"],
                 ),
               ),

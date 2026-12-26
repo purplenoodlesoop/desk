@@ -29,7 +29,7 @@ class TranscriptList extends TabWatch<TranscriptFeed?> {
           state.turn == TurnState.TURN_STATE_WORKING &&
           state.duringTurn &&
           items.isNotEmpty &&
-          items.last.hasAssistantText(),
+          items.last.content is ItemContentAssistantText,
     );
   }
 

@@ -286,17 +286,19 @@ void main() {
       items: IList([
         Item(
           id: "q",
-          question: QuestionRequest(
-            requestId: "q",
-            questions: [
-              Question(
-                question: "Raise the pods' minimum iOS?",
-                options: [
-                  QuestionOption(label: "Yes"),
-                  QuestionOption(label: "No"),
-                ],
-              ),
-            ],
+          content: .question(
+            QuestionRequest(
+              requestId: "q",
+              questions: [
+                Question(
+                  question: "Raise the pods' minimum iOS?",
+                  options: [
+                    QuestionOption(label: "Yes"),
+                    QuestionOption(label: "No"),
+                  ],
+                ),
+              ],
+            ),
           ),
         ),
       ]),
@@ -596,8 +598,8 @@ void main() {
     await tester.pump();
     final request = heard.whereType<OpenRequest>().single;
     expect(request.projectId, "mobile");
-    expect(request.hasNewClaude(), isTrue);
-    expect(request.placement.hasOffscreen(), isTrue);
+    expect(request.what is OpenRequestWhatNewClaude, isTrue);
+    expect(request.placement.where is PlacementWhereOffscreen, isTrue);
     // No new tab ever appears in this test: let the sheet's wait run out.
     await tester.pump(const Duration(seconds: 11));
   });

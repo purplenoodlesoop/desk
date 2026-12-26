@@ -22,36 +22,49 @@ class ItemView extends StatelessWidget {
   final IList<Item> family;
 
   @override
-  Widget build(BuildContext context) => switch (item.whichContent()) {
-    Item_Content.userText => UserMessage(item: item, tab: tab),
-    Item_Content.assistantText => Prose(text: item.assistantText),
-    Item_Content.thinking => Folded(
+  Widget build(BuildContext context) => switch (item.content) {
+    ItemContentUserText(:final userText) => UserMessage(
+      item: item,
+      text: userText,
+      tab: tab,
+    ),
+    ItemContentAssistantText(:final assistantText) => Prose(
+      text: assistantText,
+    ),
+    ItemContentThinking(:final thinking) => Folded(
       foldKey: "$tab/${item.id}",
       label: "thought",
-      child: Prose(text: item.thinking, color: Tone.muted.color),
+      child: Prose(text: thinking, color: Tone.muted.color),
     ),
-    Item_Content.toolCall => ToolCallView(
+    ItemContentToolCall(:final toolCall) => ToolCallView(
       tab: tab,
-      call: item.toolCall,
+      call: toolCall,
       family: family,
     ),
-    Item_Content.permission => PermissionView(
+    ItemContentPermission(:final permission) => PermissionView(
       tab: tab,
-      request: item.permission,
+      request: permission,
     ),
-    Item_Content.question => QuestionView(tab: tab, request: item.question),
-    Item_Content.plan => PlanView(tab: tab, request: item.plan),
-    Item_Content.compaction => NoteLine(
-      text: item.compaction.isEmpty ? "Compacted" : item.compaction,
+    ItemContentQuestion(:final question) => QuestionView(
+      tab: tab,
+      request: question,
     ),
-    Item_Content.notice => NoteLine(text: item.notice),
-    Item_Content.interrupted => NoteLine(
-      text: item.interrupted.isEmpty ? "Interrupted" : item.interrupted,
+    ItemContentPlan(:final plan) => PlanView(tab: tab, request: plan),
+    ItemContentCompaction(:final compaction) => NoteLine(
+      text: compaction.isEmpty ? "Compacted" : compaction,
     ),
-    Item_Content.claudeNotice => ClaudeNoticeView(tab: tab, item: item),
-    Item_Content.workedMs => NoteLine(
-      text: worked(Duration(milliseconds: item.workedMs.toInt())),
+    ItemContentNotice(:final notice) => NoteLine(text: notice),
+    ItemContentInterrupted(:final interrupted) => NoteLine(
+      text: interrupted.isEmpty ? "Interrupted" : interrupted,
     ),
-    Item_Content.notSet => const SizedBox.shrink(),
+    ItemContentClaudeNotice(:final claudeNotice) => ClaudeNoticeView(
+      tab: tab,
+      item: item,
+      notice: claudeNotice,
+    ),
+    ItemContentWorkedMs(:final workedMs) => NoteLine(
+      text: worked(Duration(milliseconds: workedMs.toInt())),
+    ),
+    ItemContentNotSet() => const SizedBox.shrink(),
   };
 }

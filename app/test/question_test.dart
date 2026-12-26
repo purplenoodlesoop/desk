@@ -33,7 +33,11 @@ Future<List<Map<String, String>>> _asked(
                   .on(answered)
                   .run(
                     (answer) => sent.add({
-                      for (final entry in answer.answers.answers.entries)
+                      for (final entry
+                          in (answer.answer as AnswerRequestAnswerAnswers)
+                              .answers
+                              .answers
+                              .entries)
                         entry.key: entry.value,
                     }),
                   );

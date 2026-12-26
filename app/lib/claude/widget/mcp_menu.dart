@@ -79,7 +79,9 @@ class _Server extends StatelessWidget {
     McpStatus.MCP_STATUS_CONNECTED => Tone.added.color,
     McpStatus.MCP_STATUS_NEEDS_SIGN_IN => Tone.amber.color,
     McpStatus.MCP_STATUS_FAILED => Tone.red.color,
-    _ => Tone.faint.color,
+    McpStatus.MCP_STATUS_UNSPECIFIED ||
+    McpStatus.MCP_STATUS_DISABLED ||
+    McpStatus.MCP_STATUS_PENDING => Tone.faint.color,
   };
 
   @override
@@ -138,8 +140,8 @@ class _Server extends StatelessWidget {
                             tabOpened,
                             OpenRequest(
                               projectId: project.id,
-                              newShell: NewShell(command: "claude"),
-                              placement: Placement(alone: Alone()),
+                              what: .newShell(NewShell(command: "claude")),
+                              placement: Placement(where: .alone(Alone())),
                             ),
                           ),
                         ),

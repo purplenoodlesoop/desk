@@ -11,13 +11,13 @@ extension Geometry on WorkspaceSnapshot {
 }
 
 extension Placed on Split {
-  IMap<String, Rect> placed(Rect area) => switch (whichNode()) {
-    Split_Node.leaf => IMap({leaf: area}),
-    Split_Node.branch =>
+  IMap<String, Rect> placed(Rect area) => switch (node) {
+    SplitNodeLeaf(:final leaf) => IMap({leaf: area}),
+    SplitNodeBranch(:final branch) =>
       branch.first
           .placed(branch.firstArea(area))
           .addAll(branch.second.placed(branch.secondArea(area))),
-    Split_Node.notSet => const IMapConst({}),
+    SplitNodeNotSet() => const IMapConst({}),
   };
 }
 

@@ -33,22 +33,26 @@ final class Scene {
   );
 
   Split row(String id, double ratio, Split first, Split second) => Split(
-    branch: Branch(
-      id: id,
-      axis: Axis.AXIS_ROW,
-      ratio: ratio,
-      first: first,
-      second: second,
+    node: .branch(
+      Branch(
+        id: id,
+        axis: Axis.AXIS_ROW,
+        ratio: ratio,
+        first: first,
+        second: second,
+      ),
     ),
   );
 
   Split column(String id, double ratio, Split first, Split second) => Split(
-    branch: Branch(
-      id: id,
-      axis: Axis.AXIS_COLUMN,
-      ratio: ratio,
-      first: first,
-      second: second,
+    node: .branch(
+      Branch(
+        id: id,
+        axis: Axis.AXIS_COLUMN,
+        ratio: ratio,
+        first: first,
+        second: second,
+      ),
     ),
   );
 
@@ -115,15 +119,15 @@ final class Scene {
         row(
           "desk-left",
           0.535,
-          Split(leaf: "desk/focus"),
+          Split(node: const .leaf("desk/focus")),
           column(
             "desk-right",
             0.556,
-            Split(leaf: "desk/ci"),
-            Split(leaf: "desk/zsh"),
+            Split(node: const .leaf("desk/ci")),
+            Split(node: const .leaf("desk/zsh")),
           ),
         ),
-        Split(leaf: "atlas/matters"),
+        Split(node: const .leaf("atlas/matters")),
       ),
       focusedTab: "desk/focus",
     ),
@@ -167,8 +171,8 @@ final class Scene {
       root: row(
         "loop",
         0.5,
-        Split(leaf: "loop/41-build"),
-        Split(leaf: "loop/41-verify"),
+        Split(node: const .leaf("loop/41-build")),
+        Split(node: const .leaf("loop/41-verify")),
       ),
     ),
   );
@@ -185,19 +189,19 @@ final class Scene {
     ],
     window: WindowLayout(
       focusedTab: "work/standup",
-      root: Split(leaf: "work/standup"),
+      root: Split(node: const .leaf("work/standup")),
     ),
   );
 
   Split get threeProjects => row(
     "three",
     0.36,
-    Split(leaf: "desk/focus"),
+    Split(node: const .leaf("desk/focus")),
     row(
       "three-right",
       0.5,
-      Split(leaf: "atlas/matters"),
-      Split(leaf: "nixos/switch"),
+      Split(node: const .leaf("atlas/matters")),
+      Split(node: const .leaf("nixos/switch")),
     ),
   );
 
@@ -359,32 +363,36 @@ final class Scene {
         Item(
           id: "1",
           at: Timestamp.fromDateTime(DateTime.now()),
-          userText:
-              "Keep exactly one focused tab through split, close and zoom.",
+          content: const .userText(
+            "Keep exactly one focused tab through split, close and zoom.",
+          ),
         ),
-        Item(id: "2", thinking: "Considering the tree."),
+        Item(id: "2", content: const .thinking("Considering the tree.")),
         Item(
           id: "3",
-          assistantText:
-              "Focus becomes part of the tree, so an invalid state "
-              "can't be built.",
+          content: const .assistantText(
+            "Focus becomes part of the tree, so an invalid state "
+            "can't be built.",
+          ),
         ),
         Item(
           id: "4",
-          toolCall: ToolCall(
-            toolUseId: "t1",
-            name: "Edit",
-            summary: "backend/src/layout/tree.ts",
-            done: true,
-            diff:
-                "--- a\n+++ b\n"
-                '-  | { kind: "branch"; ratio: number; first: Tree; '
-                "second: Tree }\n"
-                '+  | { kind: "branch"; ratio: Ratio; first: Tree; '
-                "second: Tree }",
+          content: .toolCall(
+            ToolCall(
+              toolUseId: "t1",
+              name: "Edit",
+              summary: "backend/src/layout/tree.ts",
+              done: true,
+              diff:
+                  "--- a\n+++ b\n"
+                  '-  | { kind: "branch"; ratio: number; first: Tree; '
+                  "second: Tree }\n"
+                  '+  | { kind: "branch"; ratio: Ratio; first: Tree; '
+                  "second: Tree }",
+            ),
           ),
         ),
-        Item(id: "5", assistantText: "Now the property test"),
+        Item(id: "5", content: const .assistantText("Now the property test")),
       ]),
     ),
     "desk/ci": Transcript.loaded(
@@ -396,13 +404,18 @@ final class Scene {
         18,
       ),
       items: IList([
-        Item(id: "1", assistantText: "Fixed buf.yaml. Checking the flake."),
+        Item(
+          id: "1",
+          content: const .assistantText("Fixed buf.yaml. Checking the flake."),
+        ),
         Item(
           id: "2",
-          permission: PermissionRequest(
-            requestId: "p1",
-            toolName: "Bash",
-            summary: "nix flake check",
+          content: .permission(
+            PermissionRequest(
+              requestId: "p1",
+              toolName: "Bash",
+              summary: "nix flake check",
+            ),
           ),
         ),
       ]),
@@ -415,25 +428,31 @@ final class Scene {
       sequence: 1,
       state: state("atlas/matters", TurnState.TURN_STATE_IDLE, "auto", 7),
       items: IList([
-        Item(id: "1", userText: "Why was the matter's wake-up cancelled?"),
+        Item(
+          id: "1",
+          content: const .userText("Why was the matter's wake-up cancelled?"),
+        ),
         Item(
           id: "2",
-          assistantText:
-              "It was cancelled in the minute it came due, before the "
-              "scheduler took it. The cancel now waits for the scheduler's "
-              "claim, and a test covers that minute.",
+          content: const .assistantText(
+            "It was cancelled in the minute it came due, before the "
+            "scheduler took it. The cancel now waits for the scheduler's "
+            "claim, and a test covers that minute.",
+          ),
         ),
         Item(
           id: "3",
-          toolCall: ToolCall(
-            toolUseId: "t2",
-            name: "Bash",
-            summary: "cabal test core-test",
-            done: true,
+          content: .toolCall(
+            ToolCall(
+              toolUseId: "t2",
+              name: "Bash",
+              summary: "cabal test core-test",
+              done: true,
+            ),
           ),
         ),
-        Item(id: "4", assistantText: "All 212 tests pass."),
-        Item(id: "5", workedMs: Int64(192000)),
+        Item(id: "4", content: const .assistantText("All 212 tests pass.")),
+        Item(id: "5", content: .workedMs(Int64(192000))),
       ]),
     ),
   });

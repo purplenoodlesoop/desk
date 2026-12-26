@@ -78,16 +78,19 @@ sealed class Transcript with _$Transcript {
   };
 
   Transcript applied(wire.Event event) => switch (this) {
-    Unloaded(:final failed, :final before) =>
-      event.hasClaudeState()
-          ? Transcript.unloaded(
-              state: event.claudeState,
-              failed: failed,
-              before: before,
-            )
-          : this,
+    Unloaded(:final failed, :final before) => switch (event.kind) {
+      wire.EventKindClaudeState(:final claudeState) => Transcript.unloaded(
+        state: claudeState,
+        failed: failed,
+        before: before,
+      ),
+      _ => this,
+    },
     Loading(:final pending, :final before) => Transcript.loading(
-      state: event.hasClaudeState() ? event.claudeState : known,
+      state: switch (event.kind) {
+        wire.EventKindClaudeState(:final claudeState) => claudeState,
+        _ => known,
+      },
       before: before,
       pending: pending.add(event),
     ),
@@ -140,29 +143,27 @@ extension on Loaded {
         !items.any((here) => here.id == item.id);
   }
 
-  Transcript folded(wire.Event event) => switch (event.whichKind()) {
-    wire.Event_Kind.claudeState => copyWith(
-      state: event.claudeState,
+  Transcript folded(wire.Event event) => switch (event.kind) {
+    wire.EventKindClaudeState(:final claudeState) => copyWith(
+      state: claudeState,
       sequence: event.sequence.toInt(),
     ),
-    wire.Event_Kind.item => copyWith(
-      items: precedes(event.item.item)
-          ? items
-          : items.upserted(event.item.item),
+    wire.EventKindItem(:final item) => copyWith(
+      items: precedes(item.item) ? items : items.upserted(item.item),
       sequence: event.sequence.toInt(),
     ),
-    wire.Event_Kind.textDelta => copyWith(
-      items: items.extended(event.textDelta.itemId, event.textDelta.text),
+    wire.EventKindTextDelta(:final textDelta) => copyWith(
+      items: items.extended(textDelta.itemId, textDelta.text),
       sequence: event.sequence.toInt(),
     ),
-    wire.Event_Kind.historyReset => Transcript.unloaded(state: state),
-    wire.Event_Kind.workspace ||
-    wire.Event_Kind.shellOutput ||
-    wire.Event_Kind.shellExited ||
-    wire.Event_Kind.status ||
-    wire.Event_Kind.notify ||
-    wire.Event_Kind.resync ||
-    wire.Event_Kind.notSet => this,
+    wire.EventKindHistoryReset() => Transcript.unloaded(state: state),
+    wire.EventKindWorkspace() ||
+    wire.EventKindShellOutput() ||
+    wire.EventKindShellExited() ||
+    wire.EventKindStatus() ||
+    wire.EventKindNotify() ||
+    wire.EventKindResync() ||
+    wire.EventKindNotSet() => this,
   };
 }
 
@@ -175,31 +176,42 @@ extension Items on IList<Item> {
   IList<Item> extended(String id, String text) {
     final at = indexWhere((existing) => existing.id == id);
     if (at < 0) {
-      return add(Item(id: id, assistantText: text));
+      return add(Item(id: id, content: .assistantText(text)));
     }
     final item = this[at];
-    return replace(
-      at,
-      item.hasThinking()
-          ? (item.deepCopy()..thinking = item.thinking + text)
-          : (item.deepCopy()..assistantText = item.assistantText + text),
-    );
+    return replace(at, switch (item.content) {
+      ItemContentThinking(:final thinking) =>
+        (item.deepCopy()..content = .thinking(thinking + text)),
+      ItemContentAssistantText(:final assistantText) =>
+        (item.deepCopy()..content = .assistantText(assistantText + text)),
+      ItemContentNotSet() => (item.deepCopy()..content = .assistantText(text)),
+      ItemContentUserText() ||
+      ItemContentToolCall() ||
+      ItemContentPermission() ||
+      ItemContentQuestion() ||
+      ItemContentPlan() ||
+      ItemContentCompaction() ||
+      ItemContentNotice() ||
+      ItemContentInterrupted() ||
+      ItemContentClaudeNotice() ||
+      ItemContentWorkedMs() => item,
+    });
   }
 }
 
 extension TabEvent on wire.Event {
-  String? get claudeTab => switch (whichKind()) {
-    wire.Event_Kind.claudeState => claudeState.tabId,
-    wire.Event_Kind.item => item.tabId,
-    wire.Event_Kind.textDelta => textDelta.tabId,
-    wire.Event_Kind.historyReset => historyReset.tabId,
-    wire.Event_Kind.workspace ||
-    wire.Event_Kind.shellOutput ||
-    wire.Event_Kind.shellExited ||
-    wire.Event_Kind.status ||
-    wire.Event_Kind.notify ||
-    wire.Event_Kind.resync ||
-    wire.Event_Kind.notSet => null,
+  String? get claudeTab => switch (kind) {
+    wire.EventKindClaudeState(:final claudeState) => claudeState.tabId,
+    wire.EventKindItem(:final item) => item.tabId,
+    wire.EventKindTextDelta(:final textDelta) => textDelta.tabId,
+    wire.EventKindHistoryReset(:final historyReset) => historyReset.tabId,
+    wire.EventKindWorkspace() ||
+    wire.EventKindShellOutput() ||
+    wire.EventKindShellExited() ||
+    wire.EventKindStatus() ||
+    wire.EventKindNotify() ||
+    wire.EventKindResync() ||
+    wire.EventKindNotSet() => null,
   };
 }
 

@@ -46,12 +46,14 @@ void main() {
       window: WindowLayout(
         focusedTab: "shownAuto-a",
         root: layout.Split(
-          branch: layout.Branch(
-            id: "tabs",
-            axis: layout.Axis.AXIS_ROW,
-            ratio: 0.5,
-            first: layout.Split(leaf: "shownAuto-a"),
-            second: layout.Split(leaf: "shownClosed-a"),
+          node: .branch(
+            layout.Branch(
+              id: "tabs",
+              axis: layout.Axis.AXIS_ROW,
+              ratio: 0.5,
+              first: layout.Split(node: const .leaf("shownAuto-a")),
+              second: layout.Split(node: const .leaf("shownClosed-a")),
+            ),
           ),
         ),
       ),

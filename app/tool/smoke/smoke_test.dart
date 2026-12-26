@@ -149,7 +149,9 @@ void main() {
       final transcript = scope.read(transcripts)[claudeTab];
       return transcript is Loaded &&
           transcript.items.any(
-            (item) => item.assistantText.toLowerCase().contains("pong"),
+            (item) => (item.content as ItemContentAssistantText).assistantText
+                .toLowerCase()
+                .contains("pong"),
           ) &&
           transcript.state.turn == TurnState.TURN_STATE_IDLE;
     }, seconds: 90);

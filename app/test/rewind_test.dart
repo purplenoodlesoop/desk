@@ -44,7 +44,12 @@ void main() {
           home: Material(
             child: UserMessage(
               tab: "t",
-              item: Item(id: "m", userText: "hello", parentToolUseId: parent),
+              text: "hello",
+              item: Item(
+                id: "m",
+                content: const .userText("hello"),
+                parentToolUseId: parent,
+              ),
             ),
           ),
         ),

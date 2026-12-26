@@ -117,7 +117,8 @@ class _Mark extends StatelessWidget {
       color: Tone.quiet.color,
       size: 9,
     ),
-    _ => SymbolGlyph("✓", color: Tone.quiet.color, size: 11),
+    RunStatus.RUN_STATUS_UNSPECIFIED || RunStatus.RUN_STATUS_COMPLETED =>
+      SymbolGlyph("✓", color: Tone.quiet.color, size: 11),
   };
 }
 

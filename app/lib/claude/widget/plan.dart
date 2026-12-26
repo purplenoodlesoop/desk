@@ -21,7 +21,7 @@ class PlanView extends StatelessWidget {
       AnswerRequest(
         tabId: tab,
         requestId: request.requestId,
-        deny: Deny(message: feedback),
+        answer: .deny(Deny(message: feedback)),
       ),
     );
     if (composer != null) {
@@ -58,7 +58,7 @@ class PlanView extends StatelessWidget {
                   AnswerRequest(
                     tabId: tab,
                     requestId: request.requestId,
-                    allow: Allow(),
+                    answer: .allow(Allow()),
                   ),
                 ),
               ),

@@ -93,8 +93,8 @@ final paletteSelection = Store<int>.accum((ctx) {
             ctx,
             OpenRequest(
               projectId: project.id,
-              attachClaude: AttachClaude(sessionId: session.sessionId),
-              placement: Placement(alone: Alone()),
+              what: .attachClaude(AttachClaude(sessionId: session.sessionId)),
+              placement: Placement(where: .alone(Alone())),
             ),
           );
         case CommandJump(:final command):

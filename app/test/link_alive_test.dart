@@ -54,7 +54,7 @@ class _Events extends EventsServiceBase {
     return Stream.fromIterable([
       for (final number in says)
         SubscribeResponse(
-          event: wire.Event(sequence: Int64(number), notify: Notify()),
+          event: wire.Event(sequence: Int64(number), kind: .notify(Notify())),
         ),
     ]).followedByForEver;
   }

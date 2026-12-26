@@ -22,17 +22,17 @@ class SplitView extends StatelessWidget {
   final LeafBuilder leaf;
 
   @override
-  Widget build(BuildContext context) => switch (split.whichNode()) {
-    layout.Split_Node.leaf => KeyedSubtree(
-      key: ValueKey(split.leaf),
-      child: leaf(split.leaf),
+  Widget build(BuildContext context) => switch (split.node) {
+    layout.SplitNodeLeaf(leaf: final theLeaf) => KeyedSubtree(
+      key: ValueKey(theLeaf),
+      child: leaf(theLeaf),
     ),
-    layout.Split_Node.branch => _Branch(
-      branch: split.branch,
+    layout.SplitNodeBranch(:final branch) => _Branch(
+      branch: branch,
       gap: gap,
       leaf: leaf,
     ),
-    layout.Split_Node.notSet => const SizedBox.shrink(),
+    layout.SplitNodeNotSet() => const SizedBox.shrink(),
   };
 }
 

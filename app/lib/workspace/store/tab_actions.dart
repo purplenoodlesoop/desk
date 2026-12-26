@@ -47,25 +47,26 @@ final closingTab = Store<String?>.accum((ctx) {
   void opened(OpenRequest request) {
     final placement = request.placement;
     final offscreen = request.deepCopy()
-      ..placement = Placement(offscreen: Offscreen());
+      ..placement = Placement(where: .offscreen(Offscreen()));
     send("open the tab", (d) async {
       final tab = (await d.tabs.open(offscreen)).tabId;
       final leaf = at.leaf(request.projectId, tab);
-      await (placement.hasBeside()
-              ? at.fire(tabSplit, (
-                  leaf,
-                  leafOf(placement.beside.tabId),
-                  placement.beside.edge,
-                ))
-              : at.fire(tabFocused, leaf))
-          .settled;
+      await (switch (placement.where) {
+        PlacementWhereBeside(:final beside) => at.fire(tabSplit, (
+          leaf,
+          leafOf(beside.tabId),
+          beside.edge,
+        )),
+        _ => at.fire(tabFocused, leaf),
+      }).settled;
       return tab;
     });
   }
 
   ctx
     ..on(tabOpened).run((request) {
-      if (at.machine == null || request.placement.hasOffscreen()) {
+      if (at.machine == null ||
+          request.placement.where is PlacementWhereOffscreen) {
         send("open the tab", (d) => d.tabs.open(request));
       } else {
         opened(request);

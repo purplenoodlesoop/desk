@@ -25,7 +25,7 @@ class Asked extends StatelessWidget {
     AnswerRequest(
       tabId: tab,
       requestId: request.requestId,
-      answers: Answers(answers: answers.entries),
+      answer: .answers(Answers(answers: answers.entries)),
     ),
   );
 

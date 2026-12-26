@@ -44,7 +44,11 @@ class _Task extends StatelessWidget {
         Tone.accent.color,
         TextStyle(color: Tone.bright.color),
       ),
-      _ => ("○", Tone.quiet.color, TextStyle(color: Tone.muted.color)),
+      TaskStatus.TASK_STATUS_UNSPECIFIED || TaskStatus.TASK_STATUS_PENDING => (
+        "○",
+        Tone.quiet.color,
+        TextStyle(color: Tone.muted.color),
+      ),
     };
     return Text.rich(
       TextSpan(

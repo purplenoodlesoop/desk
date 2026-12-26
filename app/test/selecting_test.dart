@@ -43,12 +43,14 @@ final _snapshot = WorkspaceSnapshot(
   window: WindowLayout(
     focusedTab: "a",
     root: layout.Split(
-      branch: layout.Branch(
-        id: "ab",
-        axis: layout.Axis.AXIS_ROW,
-        ratio: 0.5,
-        first: layout.Split(leaf: "a"),
-        second: layout.Split(leaf: "b"),
+      node: .branch(
+        layout.Branch(
+          id: "ab",
+          axis: layout.Axis.AXIS_ROW,
+          ratio: 0.5,
+          first: layout.Split(node: const .leaf("a")),
+          second: layout.Split(node: const .leaf("b")),
+        ),
       ),
     ),
   ),
@@ -57,7 +59,9 @@ final _snapshot = WorkspaceSnapshot(
 Transcript _transcript(String tab) => Transcript.loaded(
   sequence: 1,
   state: ClaudeTabState(tabId: tab),
-  items: IList([Item(id: "1", assistantText: "Words of $tab to copy")]),
+  items: IList([
+    Item(id: "1", content: .assistantText("Words of $tab to copy")),
+  ]),
 );
 
 class _Window extends StatelessWidget {

@@ -12,19 +12,24 @@ void main() {
   const summary = 'Background command "Wait for CI" completed (exit code 0)';
 
   final items = [
-    Item(id: "u1", userText: "Tidy the sidebar"),
+    Item(id: "u1", content: const .userText("Tidy the sidebar")),
     for (var step = 0; step < 10; step++)
-      Item(id: "a$step", assistantText: "Step $step. ${"Some words. " * 30}"),
+      Item(
+        id: "a$step",
+        content: .assistantText("Step $step. ${"Some words. " * 30}"),
+      ),
     Item(
       id: "task:run-1",
-      claudeNotice: ClaudeNotice(
-        summary: summary,
-        text:
-            "<task-notification>\n<summary>$summary</summary>\n"
-            "</task-notification>",
+      content: .claudeNotice(
+        ClaudeNotice(
+          summary: summary,
+          text:
+              "<task-notification>\n<summary>$summary</summary>\n"
+              "</task-notification>",
+        ),
       ),
     ),
-    Item(id: "a10", assistantText: "Done."),
+    Item(id: "a10", content: const .assistantText("Done.")),
   ].lock;
 
   testWidgets(
@@ -79,7 +84,9 @@ void main() {
                 )
                 .hitTestable(),
           )
-          .map((message) => message.item.userText)
+          .map(
+            (message) => (message.item.content as ItemContentUserText).userText,
+          )
           .toList();
       expect(pinned, ["Tidy the sidebar"]);
     },

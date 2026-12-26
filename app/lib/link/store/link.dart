@@ -67,12 +67,12 @@ final link = Store<Link>.accum((ctx) {
         ctx,
         wire.Event(
           sequence: workspace.sequence,
-          workspace: workspace.workspace,
+          kind: .workspace(workspace.workspace),
         ),
       ).settled;
       await incoming(
         ctx,
-        wire.Event(sequence: status.sequence, status: status.status),
+        wire.Event(sequence: status.sequence, kind: .status(status.status)),
       ).settled;
       final after = [
         workspace.sequence,
@@ -92,7 +92,7 @@ final link = Store<Link>.accum((ctx) {
       watch();
       linked(ctx);
       await for (final response in stream) {
-        if (response.event.hasResync()) {
+        if (response.event.kind is wire.EventKindResync) {
           connect(ctx, 0);
           return;
         }
