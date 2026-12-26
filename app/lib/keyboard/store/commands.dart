@@ -53,18 +53,18 @@ final commands = Store<bool>.accum((ctx) {
     }
     final beside = tabOf(aim);
     final placement = edge == null || beside.isEmpty
-        ? Placement(alone: Alone())
+        ? Placement(where: .alone(Alone()))
         : Placement(
-            beside: Beside(tabId: beside, edge: edge),
+            where: .beside(Beside(tabId: beside, edge: edge)),
           );
     final request = OpenRequest(projectId: project.id, placement: placement);
     what(request);
     tabOpened(ctx, request);
   }
 
-  void claude(OpenRequest request) => request.newClaude = NewClaude();
+  void claude(OpenRequest request) => request.what = .newClaude(NewClaude());
 
-  void shell(OpenRequest request) => request.newShell = NewShell();
+  void shell(OpenRequest request) => request.what = .newShell(NewShell());
 
   void stepProject(int step) {
     final projects = workspace(ctx).projects;
@@ -174,7 +174,11 @@ final commands = Store<bool>.accum((ctx) {
     ..on(aimed).run((aimed) => run(aimed.$1, aimed.$2))
     ..on(agentOpened).run((agent) {
       final (id, edge, aim) = agent;
-      open(aim, edge, (request) => request.newAgent = NewAgent(agentId: id));
+      open(
+        aim,
+        edge,
+        (request) => request.what = .newAgent(NewAgent(agentId: id)),
+      );
     })
     ..on(folderWanted).drop((_) async* {
       if (remoteMachine(ctx) != null) {

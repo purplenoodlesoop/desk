@@ -366,42 +366,48 @@ void main() {
           turn: TurnState.TURN_STATE_WAITING_FOR_YOU,
         ),
         items: IList([
-          Item(id: "1", assistantText: "Two tests pin the old ratio type."),
+          Item(
+            id: "1",
+            content: const .assistantText("Two tests pin the old ratio type."),
+          ),
           Item(
             id: "2",
-            question: QuestionRequest(
-              requestId: "q",
-              questions: [
-                Question(
-                  question:
-                      "Rewrite the old tests for the new type, or delete them?",
-                  options: [
-                    QuestionOption(
-                      label: "Rewrite them",
-                      description: "Keep the coverage, update the type",
-                    ),
-                    QuestionOption(
-                      label: "Delete them",
-                      description: "The new property covers both",
-                    ),
-                  ],
-                ),
-                Question(
-                  question: "What else goes into this change?",
-                  multiSelect: true,
-                  options: [
-                    QuestionOption(
-                      label: "The migration",
-                      description: "Old layouts open as one split",
-                    ),
-                    QuestionOption(
-                      label: "The changelog",
-                      description: "One line under Unreleased",
-                    ),
-                    QuestionOption(label: "The docs"),
-                  ],
-                ),
-              ],
+            content: .question(
+              QuestionRequest(
+                requestId: "q",
+                questions: [
+                  Question(
+                    question:
+                        "Rewrite the old tests for the new type, "
+                        "or delete them?",
+                    options: [
+                      QuestionOption(
+                        label: "Rewrite them",
+                        description: "Keep the coverage, update the type",
+                      ),
+                      QuestionOption(
+                        label: "Delete them",
+                        description: "The new property covers both",
+                      ),
+                    ],
+                  ),
+                  Question(
+                    question: "What else goes into this change?",
+                    multiSelect: true,
+                    options: [
+                      QuestionOption(
+                        label: "The migration",
+                        description: "Old layouts open as one split",
+                      ),
+                      QuestionOption(
+                        label: "The changelog",
+                        description: "One line under Unreleased",
+                      ),
+                      QuestionOption(label: "The docs"),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
         ]),
@@ -452,23 +458,27 @@ void main() {
               items: loaded.items.addAll([
                 Item(
                   id: "6",
-                  toolCall: ToolCall(
-                    toolUseId: "ta",
-                    name: "Agent",
-                    summary: "Find every path that cancels a wake-up",
+                  content: .toolCall(
+                    ToolCall(
+                      toolUseId: "ta",
+                      name: "Agent",
+                      summary: "Find every path that cancels a wake-up",
+                    ),
                   ),
                 ),
                 Item(
                   id: "7",
-                  toolCall: ToolCall(
-                    toolUseId: "tp",
-                    name: "Agent",
-                    summary: "Plan the focus tree",
-                    done: true,
-                    agent: AgentUsage(
-                      toolUses: 23,
-                      tokens: Int64(45200),
-                      durationMs: Int64(70000),
+                  content: .toolCall(
+                    ToolCall(
+                      toolUseId: "tp",
+                      name: "Agent",
+                      summary: "Plan the focus tree",
+                      done: true,
+                      agent: AgentUsage(
+                        toolUses: 23,
+                        tokens: Int64(45200),
+                        durationMs: Int64(70000),
+                      ),
                     ),
                   ),
                 ),

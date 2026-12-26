@@ -17,38 +17,46 @@ final fed = Event<wire.Event>();
 
 extension on int {
   Item get item => switch (this % 5) {
-    0 => Item(id: "$this", userText: "Question $this about the layout tree"),
+    0 => Item(
+      id: "$this",
+      content: .userText("Question $this about the layout tree"),
+    ),
     1 => Item(
       id: "$this",
-      assistantText:
-          "## Step $this\n\nThe **tree** keeps one focus.\n\n"
-          "- first point\n- second point with `code`\n\n"
-          "```dart\nfinal value = $this;\n```\n",
+      content: .assistantText(
+        "## Step $this\n\nThe **tree** keeps one focus.\n\n"
+        "- first point\n- second point with `code`\n\n"
+        "```dart\nfinal value = $this;\n```\n",
+      ),
     ),
     2 => Item(
       id: "$this",
-      toolCall: ToolCall(
-        toolUseId: "t$this",
-        name: "Edit",
-        summary: "lib/file_$this.dart",
-        done: true,
-        diff: [
-          "--- a",
-          "+++ b",
-          for (var line = 0; line < 30; line++)
-            if (line.isEven) "-  old line $line" else "+  new line $line",
-        ].join("\n"),
+      content: .toolCall(
+        ToolCall(
+          toolUseId: "t$this",
+          name: "Edit",
+          summary: "lib/file_$this.dart",
+          done: true,
+          diff: [
+            "--- a",
+            "+++ b",
+            for (var line = 0; line < 30; line++)
+              if (line.isEven) "-  old line $line" else "+  new line $line",
+          ].join("\n"),
+        ),
       ),
     ),
-    3 => Item(id: "$this", thinking: "Weighing option $this"),
+    3 => Item(id: "$this", content: .thinking("Weighing option $this")),
     _ => Item(
       id: "$this",
-      toolCall: ToolCall(
-        toolUseId: "t$this",
-        name: "Bash",
-        summary: "nix flake check",
-        result: "ok",
-        done: true,
+      content: .toolCall(
+        ToolCall(
+          toolUseId: "t$this",
+          name: "Bash",
+          summary: "nix flake check",
+          result: "ok",
+          done: true,
+        ),
       ),
     ),
   };
@@ -82,7 +90,7 @@ void main() {
   ) async {
     final items = [
       for (var at = 0; at < 499; at++) at.item,
-      Item(id: "live", assistantText: "Streaming "),
+      Item(id: "live", content: const .assistantText("Streaming ")),
     ];
     final start = Transcript.loaded(
       state: ClaudeTabState(tabId: "t", turn: TurnState.TURN_STATE_WORKING),
@@ -135,7 +143,9 @@ void main() {
             fed,
             wire.Event(
               sequence: Int64(sequence++),
-              textDelta: wire.TextDelta(tabId: "t", itemId: "live", text: text),
+              kind: .textDelta(
+                wire.TextDelta(tabId: "t", itemId: "live", text: text),
+              ),
             ),
           )
           .settled;
@@ -156,7 +166,7 @@ void main() {
           fed,
           wire.Event(
             sequence: Int64(sequence++),
-            item: wire.ItemChanged(tabId: "t", item: 500.item),
+            kind: .item(wire.ItemChanged(tabId: "t", item: 500.item)),
           ),
         )
         .settled;

@@ -1,4 +1,5 @@
 import "package:caffeine/caffeine.dart";
+import "package:desk/gen/desk/v1/events.pb.dart" show EventKindWorkspace;
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/link/store/link.dart";
 import "package:desk/machine/model/remote_tab.dart";
@@ -9,8 +10,8 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 /// The workspace as this machine's deskd sends it.
 final deskWorkspace = Store<WorkspaceSnapshot>.accum((ctx) {
   ctx.on(incoming).parallel((event) async* {
-    if (event.hasWorkspace()) {
-      yield (_) => event.workspace;
+    if (event.kind case EventKindWorkspace(:final workspace)) {
+      yield (_) => workspace;
     }
   });
   return WorkspaceSnapshot();

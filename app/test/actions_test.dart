@@ -72,12 +72,14 @@ final _snapshot = WorkspaceSnapshot(
   window: WindowLayout(
     focusedTab: "a",
     root: layout.Split(
-      branch: layout.Branch(
-        id: "ab",
-        axis: layout.Axis.AXIS_ROW,
-        ratio: 0.5,
-        first: layout.Split(leaf: "a"),
-        second: layout.Split(leaf: "b"),
+      node: .branch(
+        layout.Branch(
+          id: "ab",
+          axis: layout.Axis.AXIS_ROW,
+          ratio: 0.5,
+          first: layout.Split(node: const .leaf("a")),
+          second: layout.Split(node: const .leaf("b")),
+        ),
       ),
     ),
   ),
@@ -405,18 +407,22 @@ void main() {
       tab.kind = TabKind.TAB_KIND_CLAUDE;
     }
     three.window.root = layout.Split(
-      branch: layout.Branch(
-        id: "a-bc",
-        axis: layout.Axis.AXIS_ROW,
-        ratio: 0.5,
-        first: layout.Split(leaf: "a"),
-        second: layout.Split(
-          branch: layout.Branch(
-            id: "bc",
-            axis: layout.Axis.AXIS_COLUMN,
-            ratio: 0.5,
-            first: layout.Split(leaf: "b"),
-            second: layout.Split(leaf: "c"),
+      node: .branch(
+        layout.Branch(
+          id: "a-bc",
+          axis: layout.Axis.AXIS_ROW,
+          ratio: 0.5,
+          first: layout.Split(node: const .leaf("a")),
+          second: layout.Split(
+            node: .branch(
+              layout.Branch(
+                id: "bc",
+                axis: layout.Axis.AXIS_COLUMN,
+                ratio: 0.5,
+                first: layout.Split(node: const .leaf("b")),
+                second: layout.Split(node: const .leaf("c")),
+              ),
+            ),
           ),
         ),
       ),

@@ -58,7 +58,9 @@ extension StateLabels on ClaudeTabState {
     TurnState.TURN_STATE_WORKING ||
     TurnState.TURN_STATE_WAITING_FOR_YOU ||
     TurnState.TURN_STATE_STARTING => true,
-    _ => false,
+    TurnState.TURN_STATE_UNSPECIFIED ||
+    TurnState.TURN_STATE_IDLE ||
+    TurnState.TURN_STATE_FAILED => false,
   };
 }
 
@@ -69,6 +71,6 @@ extension McpLabel on McpStatus {
     McpStatus.MCP_STATUS_NEEDS_SIGN_IN => "needs sign-in",
     McpStatus.MCP_STATUS_DISABLED => "disabled",
     McpStatus.MCP_STATUS_PENDING => "connecting",
-    _ => "unknown",
+    McpStatus.MCP_STATUS_UNSPECIFIED => "unknown",
   };
 }

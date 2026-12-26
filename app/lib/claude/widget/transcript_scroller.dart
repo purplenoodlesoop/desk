@@ -201,7 +201,6 @@ class _TranscriptScrollerState extends State<TranscriptScroller> {
 
   Widget _turn(Threaded threaded, IList<Item> items) {
     final first = items.first;
-    final prompt = first.hasUserText() ? first : null;
     final rows = [for (final item in items) _row(threaded, item)];
     final cached = _turns[first.id];
     if (cached != null &&
@@ -214,12 +213,14 @@ class _TranscriptScrollerState extends State<TranscriptScroller> {
     final sliver = SliverMainAxisGroup(
       key: _keys.putIfAbsent(first.id, GlobalKey.new),
       slivers: [
-        if (prompt != null)
+        if (first.content case ItemContentUserText(:final userText)) ...[
           PromptHeader(
             full: rows.first,
-            compact: UserMessage(item: prompt, compact: true),
+            compact: UserMessage(item: first, text: userText, compact: true),
           ),
-        SliverList.list(children: prompt == null ? rows : rows.sublist(1)),
+          SliverList.list(children: rows.sublist(1)),
+        ] else
+          SliverList.list(children: rows),
       ],
     );
     _turns[first.id] = (rows: rows, sliver: sliver);
@@ -346,7 +347,7 @@ extension Turns on IList<Item> {
   IList<IList<Item>> get turns {
     final starts = [
       for (final (at, item) in indexed)
-        if (at == 0 || item.hasUserText()) at,
+        if (at == 0 || item.content is ItemContentUserText) at,
     ];
     return [
       for (final (index, start) in starts.indexed)

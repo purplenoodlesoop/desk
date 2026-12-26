@@ -44,7 +44,9 @@ sealed class Feed with _$Feed {
   ) {
     terminal.write(Uint8List.fromList(read.data));
     for (final event in pending.where((e) => e.sequence > read.sequence)) {
-      terminal.write(Uint8List.fromList(event.shellOutput.data));
+      if (event.kind case wire.EventKindShellOutput(:final shellOutput)) {
+        terminal.write(Uint8List.fromList(shellOutput.data));
+      }
     }
     return Feed.live(
       terminal: terminal,

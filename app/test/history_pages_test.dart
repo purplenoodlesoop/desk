@@ -28,8 +28,9 @@ final _all = [
     Item(
       id: "$at",
       at: Timestamp(seconds: Int64(1000 + at)),
-      userText: at.isEven ? "prompt $at" : null,
-      assistantText: at.isOdd ? "reply $at" : null,
+      content: at.isEven
+          ? .userText("prompt $at")
+          : .assistantText("reply $at"),
     ),
 ];
 
@@ -137,10 +138,10 @@ void main() {
       incoming,
       wire.Event(
         sequence: Int64(sequence),
-        item: wire.ItemChanged(tabId: "t", item: item),
+        kind: .item(wire.ItemChanged(tabId: "t", item: item)),
       ),
     );
-    item(6, _all[3].deepCopy()..assistantText = "changed");
+    item(6, _all[3].deepCopy()..content = const .assistantText("changed"));
     item(
       7,
       Item(

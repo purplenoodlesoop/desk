@@ -41,13 +41,18 @@ extension LivenessWords on Liveness {
       runningTools > 1 ? "Running $runningTools tools…" : tool.toolVerb,
     Phase.PHASE_COMPACTING => "Compacting conversation…",
     Phase.PHASE_RETRYING => "Retrying…",
-    _ => "Working…",
+    Phase.PHASE_UNSPECIFIED => "Working…",
   };
 
   String detail(DateTime now) => switch (phase) {
     Phase.PHASE_TOOL => toolSummary,
     Phase.PHASE_RETRYING => retry.words(now),
-    _ => "",
+    Phase.PHASE_UNSPECIFIED ||
+    Phase.PHASE_STARTING ||
+    Phase.PHASE_THINKING ||
+    Phase.PHASE_RESPONDING ||
+    Phase.PHASE_COMPACTING ||
+    Phase.PHASE_REQUESTING => "",
   };
 
   String meta(DateTime now) {

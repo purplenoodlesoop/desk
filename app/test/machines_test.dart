@@ -60,7 +60,7 @@ WorkspaceSnapshot _snapshot(
   ],
   window: WindowLayout(
     focusedTab: tabs.keys.first,
-    root: layout.Split(leaf: tabs.keys.first),
+    root: layout.Split(node: .leaf(tabs.keys.first)),
   ),
 );
 

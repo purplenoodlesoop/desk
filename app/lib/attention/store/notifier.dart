@@ -4,6 +4,7 @@ import "dart:io";
 import "package:caffeine/caffeine.dart";
 import "package:desk/app/headless.dart";
 import "package:desk/attention/store/window_focus.dart";
+import "package:desk/gen/desk/v1/events.pb.dart" show EventKindNotify;
 import "package:desk/link/store/link.dart";
 import "package:desk/workspace/store/actions.dart";
 import "package:flutter_local_notifications/flutter_local_notifications.dart";
@@ -28,7 +29,8 @@ final notifier = Store<int>.accum((ctx) {
     ),
   );
   ctx.on(incoming).parallel((event) async* {
-    if (!event.hasNotify() ||
+    final kind = event.kind;
+    if (kind is! EventKindNotify ||
         windowFocused(ctx) ||
         Platform.environment.headless) {
       return;
@@ -44,9 +46,9 @@ final notifier = Store<int>.accum((ctx) {
     }
     await plugin.show(
       id: id,
-      title: event.notify.title,
-      body: event.notify.body,
-      payload: event.notify.tabId,
+      title: kind.notify.title,
+      body: kind.notify.body,
+      payload: kind.notify.tabId,
     );
   });
   return 0;

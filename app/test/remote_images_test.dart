@@ -21,7 +21,8 @@ void main() {
         child: MaterialApp(
           home: Material(
             child: UserMessage(
-              item: Item(id: "1", userText: "hi there"),
+              text: "hi there",
+              item: Item(id: "1", content: const .userText("hi there")),
             ),
           ),
         ),

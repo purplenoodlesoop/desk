@@ -27,7 +27,7 @@ extension WorkspaceShown on WorkspaceSnapshot {
     }
     final zoomed = window.zoomedTab;
     if (zoomed.isNotEmpty && window.root.holds(zoomed)) {
-      return Split(leaf: zoomed);
+      return Split(node: .leaf(zoomed));
     }
     return window.root;
   }

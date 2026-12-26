@@ -9,7 +9,9 @@ extension ClaudeNewsWords on ClaudeNews {
       "Claude Code on $machine is not checked",
     ClaudeNewsKind.CLAUDE_NEWS_KIND_TRIAL =>
       "Trial: Claude Code has changed on $machine",
-    _ => "Claude Code has changed on $machine",
+    ClaudeNewsKind.CLAUDE_NEWS_KIND_UNSPECIFIED ||
+    ClaudeNewsKind.CLAUDE_NEWS_KIND_DIFFERENT =>
+      "Claude Code has changed on $machine",
   };
 
   String get body {
@@ -19,7 +21,8 @@ extension ClaudeNewsWords on ClaudeNews {
         "Claude Code $version couldn't be checked for a day: $all.",
       ClaudeNewsKind.CLAUDE_NEWS_KIND_TRIAL =>
         "Nothing has changed, this only shows what it would look like: $all.",
-      _ =>
+      ClaudeNewsKind.CLAUDE_NEWS_KIND_UNSPECIFIED ||
+      ClaudeNewsKind.CLAUDE_NEWS_KIND_DIFFERENT =>
         "Claude Code $version no longer does something desk relies on: $all.",
     };
   }

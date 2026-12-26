@@ -2,6 +2,7 @@
   config,
   lib,
   pkgs,
+  inputs,
   ...
 }:
 let
@@ -30,13 +31,15 @@ let
       {
         nativeBuildInputs = [
           pkgs.protobuf
-          pkgs.protoc-gen-dart
+          inputs.protoc-gen-dart-adt.packages.${pkgs.stdenv.hostPlatform.system}.default
         ];
       }
       ''
         mkdir -p "$out"
         protoc \
-          --plugin=protoc-gen-dart=${pkgs.protoc-gen-dart}/bin/protoc-gen-dart \
+          --plugin=protoc-gen-dart=${
+            inputs.protoc-gen-dart-adt.packages.${pkgs.stdenv.hostPlatform.system}.default
+          }/bin/protoc-gen-dart \
           --dart_out=grpc:"$out" \
           -I ${protoSrc} -I ${pkgs.protobuf}/include \
           ${protoFiles} google/protobuf/timestamp.proto

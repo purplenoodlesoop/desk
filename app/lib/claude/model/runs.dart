@@ -10,13 +10,18 @@ extension RunWords on Run {
     RunKind.RUN_KIND_SHELL => "shell",
     RunKind.RUN_KIND_MONITOR => "monitor",
     RunKind.RUN_KIND_WORKFLOW => "workflow",
-    _ => "task",
+    RunKind.RUN_KIND_UNSPECIFIED || RunKind.RUN_KIND_OTHER => "task",
   };
 
   String get title => switch (kind) {
     RunKind.RUN_KIND_SHELL when command.isNotEmpty => command,
     _ when description.isNotEmpty => description,
-    _ => command,
+    RunKind.RUN_KIND_UNSPECIFIED ||
+    RunKind.RUN_KIND_AGENT ||
+    RunKind.RUN_KIND_SHELL ||
+    RunKind.RUN_KIND_MONITOR ||
+    RunKind.RUN_KIND_WORKFLOW ||
+    RunKind.RUN_KIND_OTHER => command,
   };
 
   String get label => kind == RunKind.RUN_KIND_AGENT
@@ -31,7 +36,7 @@ extension RunWords on Run {
     RunStatus.RUN_STATUS_COMPLETED => "Done",
     RunStatus.RUN_STATUS_FAILED => "Failed",
     RunStatus.RUN_STATUS_STOPPED => "Stopped",
-    _ => "",
+    RunStatus.RUN_STATUS_UNSPECIFIED || RunStatus.RUN_STATUS_RUNNING => "",
   };
 
   Duration took(DateTime now) {

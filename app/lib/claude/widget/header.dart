@@ -139,9 +139,9 @@ void _openSignIn(BuildContext context, Project project, Tab tab) {
     tabOpened,
     OpenRequest(
       projectId: project.id,
-      newShell: NewShell(command: command),
+      what: .newShell(NewShell(command: command)),
       placement: Placement(
-        beside: Beside(tabId: tab.id, edge: Edge.EDGE_BELOW),
+        where: .beside(Beside(tabId: tab.id, edge: Edge.EDGE_BELOW)),
       ),
     ),
   );

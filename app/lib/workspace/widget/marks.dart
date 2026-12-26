@@ -29,7 +29,8 @@ class AttentionDot extends StatelessWidget {
         border: Border.all(color: Tone.accent.color, width: 1.5),
       ),
     ),
-    _ => const SizedBox.shrink(),
+    Attention.ATTENTION_UNSPECIFIED ||
+    Attention.ATTENTION_NONE => const SizedBox.shrink(),
   };
 }
 
@@ -58,6 +59,7 @@ class KindMark extends StatelessWidget {
     ),
     _ when spinning => Spinner(color: color),
     TabKind.TAB_KIND_AGENT => SymbolGlyph("◆", color: color, size: 11),
-    _ => SymbolGlyph("✳", color: color),
+    TabKind.TAB_KIND_UNSPECIFIED ||
+    TabKind.TAB_KIND_CLAUDE => SymbolGlyph("✳", color: color),
   };
 }

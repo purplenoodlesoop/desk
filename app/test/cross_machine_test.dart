@@ -64,12 +64,14 @@ Project _project(String id, List<String> tabs) => Project(
 );
 
 layout.Split _beside(String first, String second) => layout.Split(
-  branch: layout.Branch(
-    id: "b",
-    axis: layout.Axis.AXIS_ROW,
-    ratio: 0.5,
-    first: layout.Split(leaf: first),
-    second: layout.Split(leaf: second),
+  node: .branch(
+    layout.Branch(
+      id: "b",
+      axis: layout.Axis.AXIS_ROW,
+      ratio: 0.5,
+      first: layout.Split(node: .leaf(first)),
+      second: layout.Split(node: .leaf(second)),
+    ),
   ),
 );
 

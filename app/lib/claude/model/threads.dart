@@ -22,8 +22,9 @@ extension Threads on IList<Item> {
       } else if (root != null) {
         family.putIfAbsent(root, () => []).add(item);
       }
-      if (root != null && item.hasToolCall()) {
-        roots[item.toolCall.toolUseId] = root;
+      if (item.content case ItemContentToolCall(:final toolCall)
+          when root != null) {
+        roots[toolCall.toolUseId] = root;
       }
     }
     return (
@@ -41,22 +42,24 @@ extension Threads on IList<Item> {
 }
 
 extension ItemText on Item {
-  String get text => switch (whichContent()) {
-    Item_Content.userText => userText,
-    Item_Content.assistantText => assistantText,
-    Item_Content.thinking => thinking,
-    Item_Content.toolCall =>
+  String get text => switch (content) {
+    ItemContentUserText(:final userText) => userText,
+    ItemContentAssistantText(:final assistantText) => assistantText,
+    ItemContentThinking(:final thinking) => thinking,
+    ItemContentToolCall(:final toolCall) =>
       "${toolCall.name} ${toolCall.summary} ${toolCall.result}",
-    Item_Content.permission => "${permission.toolName} ${permission.summary}",
-    Item_Content.question =>
+    ItemContentPermission(:final permission) =>
+      "${permission.toolName} ${permission.summary}",
+    ItemContentQuestion(:final question) =>
       question.questions.map((q) => "${q.header} ${q.question}").join(" "),
-    Item_Content.plan => plan.plan,
-    Item_Content.compaction => compaction,
-    Item_Content.notice => notice,
-    Item_Content.interrupted => interrupted,
-    Item_Content.claudeNotice => "${claudeNotice.summary} ${claudeNotice.text}",
-    Item_Content.workedMs => "",
-    Item_Content.notSet => "",
+    ItemContentPlan(:final plan) => plan.plan,
+    ItemContentCompaction(:final compaction) => compaction,
+    ItemContentNotice(:final notice) => notice,
+    ItemContentInterrupted(:final interrupted) => interrupted,
+    ItemContentClaudeNotice(:final claudeNotice) =>
+      "${claudeNotice.summary} ${claudeNotice.text}",
+    ItemContentWorkedMs() => "",
+    ItemContentNotSet() => "",
   };
 }
 

@@ -2,6 +2,8 @@ import "dart:async";
 import "dart:typed_data";
 
 import "package:caffeine/caffeine.dart";
+import "package:desk/gen/desk/v1/events.pb.dart"
+    show EventKindShellExited, EventKindShellOutput;
 import "package:desk/gen/desk/v1/shell.pb.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/keyboard/store/overlays.dart";
@@ -80,26 +82,26 @@ final shells = Store<IMap<String, Feed>>.accum((ctx) {
       }
     })
     ..on(incoming).parallel((event) async* {
-      if (event.hasShellOutput()) {
-        final feed = ctx.current[event.shellOutput.tabId];
+      if (event.kind case EventKindShellOutput(:final shellOutput)) {
+        final feed = ctx.current[shellOutput.tabId];
         switch (feed) {
           case Reading(:final pending):
             yield (now) => now.add(
-              event.shellOutput.tabId,
+              shellOutput.tabId,
               feed.copyWith(pending: pending.add(event)),
             );
           case Live(:final terminal):
-            terminal.write(Uint8List.fromList(event.shellOutput.data));
+            terminal.write(Uint8List.fromList(shellOutput.data));
           case null:
             break;
         }
       }
-      if (event.hasShellExited()) {
-        final feed = ctx.current[event.shellExited.tabId];
+      if (event.kind case EventKindShellExited(:final shellExited)) {
+        final feed = ctx.current[shellExited.tabId];
         if (feed is Live) {
           yield (now) => now.add(
-            event.shellExited.tabId,
-            feed.copyWith(exited: true, exitCode: event.shellExited.exitCode),
+            shellExited.tabId,
+            feed.copyWith(exited: true, exitCode: shellExited.exitCode),
           );
         }
       }

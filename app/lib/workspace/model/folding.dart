@@ -6,7 +6,7 @@ extension Fold on Project {
   bool listsTabs({required bool shown}) => switch (folding) {
     Folding.FOLDING_OPEN => true,
     Folding.FOLDING_CLOSED => false,
-    _ => shown,
+    Folding.FOLDING_UNSPECIFIED || Folding.FOLDING_AUTO => shown,
   };
 
   /// Folded by hand, which also hides the projects inside it; one folded only

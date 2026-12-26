@@ -37,48 +37,57 @@ extension on int {
   Item get item => switch (this % 6) {
     0 => Item(
       id: "$this",
-      userText: this % 4 == 0
-          ? "Question $this: why does the layout tree keep two focus "
-                "owners when a tab is split, and what happens to the "
-                "composer's draft when the split closes? Please check the "
-                "store and the widget, then propose the smallest fix."
-          : "Question $this about the layout tree",
+      content: .userText(
+        this % 4 == 0
+            ? "Question $this: why does the layout tree keep two focus "
+                  "owners when a tab is split, and what happens to the "
+                  "composer's draft when the split closes? Please check the "
+                  "store and the widget, then propose the smallest fix."
+            : "Question $this about the layout tree",
+      ),
     ),
     1 => Item(
       id: "$this",
-      assistantText:
-          "## Step $this\n\nThe **tree** keeps one focus.\n\n"
-          "- first point\n- second point with `code`\n\n"
-          "```dart\nfinal value = $this;\n```\n",
+      content: .assistantText(
+        "## Step $this\n\nThe **tree** keeps one focus.\n\n"
+        "- first point\n- second point with `code`\n\n"
+        "```dart\nfinal value = $this;\n```\n",
+      ),
     ),
     2 => Item(
       id: "$this",
-      toolCall: ToolCall(
-        toolUseId: "t$this",
-        name: "Edit",
-        summary: "lib/file_$this.dart",
-        done: true,
-        diff: [
-          "--- a",
-          "+++ b",
-          for (var line = 0; line < 12; line++)
-            if (line.isEven) "-  old line $line" else "+  new line $line",
-        ].join("\n"),
+      content: .toolCall(
+        ToolCall(
+          toolUseId: "t$this",
+          name: "Edit",
+          summary: "lib/file_$this.dart",
+          done: true,
+          diff: [
+            "--- a",
+            "+++ b",
+            for (var line = 0; line < 12; line++)
+              if (line.isEven) "-  old line $line" else "+  new line $line",
+          ].join("\n"),
+        ),
       ),
     ),
-    3 => Item(id: "$this", thinking: "Weighing option $this"),
+    3 => Item(id: "$this", content: .thinking("Weighing option $this")),
     4 => Item(
       id: "$this",
-      assistantText: "Checked it. ${"The change is small and local. " * 8}",
+      content: .assistantText(
+        "Checked it. ${"The change is small and local. " * 8}",
+      ),
     ),
     _ => Item(
       id: "$this",
-      toolCall: ToolCall(
-        toolUseId: "t$this",
-        name: "Bash",
-        summary: "nix flake check",
-        result: "ok",
-        done: true,
+      content: .toolCall(
+        ToolCall(
+          toolUseId: "t$this",
+          name: "Bash",
+          summary: "nix flake check",
+          result: "ok",
+          done: true,
+        ),
       ),
     ),
   };
@@ -126,24 +135,29 @@ final class DevScene {
       ),
     ],
     window: WindowLayout(
-      root: Split(leaf: tab),
+      root: Split(node: const .leaf(tab)),
       focusedTab: tab,
     ),
   );
 
   Transcript grown(Transcript transcript, String text) => switch (transcript) {
-    Loaded(:final items) when items.last.hasAssistantText() =>
+    Loaded(:final items) when items.last.content is ItemContentAssistantText =>
       transcript.copyWith(
         items: items.replace(
           items.length - 1,
           Item(
             id: items.last.id,
-            assistantText: "${items.last.assistantText}$text",
+            content: .assistantText(
+              (items.last.content as ItemContentAssistantText).assistantText +
+                  text,
+            ),
           ),
         ),
       ),
     Loaded(:final items) => transcript.copyWith(
-      items: items.add(Item(id: "live${items.length}", assistantText: text)),
+      items: items.add(
+        Item(id: "live${items.length}", content: .assistantText(text)),
+      ),
     ),
     _ => transcript,
   };

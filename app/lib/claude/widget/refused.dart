@@ -80,8 +80,8 @@ class Refused extends StatelessWidget {
                   tabOpened,
                   OpenRequest(
                     projectId: project.id,
-                    newShell: NewShell(command: signInCommand),
-                    placement: Placement(alone: Alone()),
+                    what: .newShell(NewShell(command: signInCommand)),
+                    placement: Placement(where: .alone(Alone())),
                   ),
                 ),
                 child: Container(

@@ -20,11 +20,14 @@ final class _Chat {
   final WidgetTester tester;
   final List<Item> items = [
     for (var turn = 0; turn < 30; turn++) ...[
-      Item(id: "u$turn", userText: "Prompt number $turn, asking something"),
+      Item(
+        id: "u$turn",
+        content: .userText("Prompt number $turn, asking something"),
+      ),
       for (var step = 0; step < 8; step++)
         Item(
           id: "a$turn-$step",
-          assistantText: "Reply $turn.$step. ${"Some words. " * 20}",
+          content: .assistantText("Reply $turn.$step. ${"Some words. " * 20}"),
         ),
     ],
   ];
@@ -47,7 +50,9 @@ final class _Chat {
   );
 
   String? get pinned => switch (compact.hitTestable().evaluate().toList()) {
-    [final element] => (element.widget as UserMessage).item.userText,
+    [final element] =>
+      ((element.widget as UserMessage).item.content as ItemContentUserText)
+          .userText,
     _ => null,
   };
 
@@ -112,8 +117,15 @@ final class _Chat {
   }
 
   Future<void> grow(String text) async {
-    final last = items.removeLast();
-    items.add(Item(id: last.id, assistantText: "${last.assistantText}$text"));
+    final last = items.last;
+    if (last.content case ItemContentAssistantText(:final assistantText)) {
+      items.last = Item(
+        id: last.id,
+        content: .assistantText("$assistantText$text"),
+      );
+    } else {
+      items.add(Item(id: "${last.id}-reply", content: .assistantText(text)));
+    }
     await show();
   }
 
@@ -154,11 +166,17 @@ void main() {
         await chat.frames(30);
         expect(chat.atEnd, isTrue, reason: "growth $at");
       }
-      await chat.add(Item(id: "new", assistantText: "A new step.\n\n" * 6));
+      await chat.add(
+        Item(id: "new", content: .assistantText("A new step.\n\n" * 6)),
+      );
       await chat.frames(30);
       expect(chat.atEnd, isTrue, reason: "new item");
-      await chat.add(Item(id: "u-new", userText: "Another prompt"));
-      await chat.add(Item(id: "new2", assistantText: "Its reply.\n\n" * 6));
+      await chat.add(
+        Item(id: "u-new", content: const .userText("Another prompt")),
+      );
+      await chat.add(
+        Item(id: "new2", content: .assistantText("Its reply.\n\n" * 6)),
+      );
       await chat.frames(30);
       expect(chat.atEnd, isTrue, reason: "new turn");
     },
@@ -173,7 +191,9 @@ void main() {
       await chat.frames(2);
       final before = chat.position.maxScrollExtent;
       final from = chat.painted.length;
-      await chat.add(Item(id: "line", assistantText: "One more line."));
+      await chat.add(
+        Item(id: "line", content: const .assistantText("One more line.")),
+      );
       await chat.frames(30);
       final grown = chat.position.maxScrollExtent - before;
       final moves = chat.painted.sublist(from);
@@ -244,8 +264,12 @@ void main() {
       for (var at = 0; at < 20; at++) {
         await chat.grow(" streamed $at" * 4);
       }
-      await chat.add(Item(id: "new", assistantText: "A new step.\n\n" * 6));
-      await chat.add(Item(id: "u-new", userText: "Another prompt"));
+      await chat.add(
+        Item(id: "new", content: .assistantText("A new step.\n\n" * 6)),
+      );
+      await chat.add(
+        Item(id: "u-new", content: const .userText("Another prompt")),
+      );
       expect(chat.position.pixels, pixels);
       await chat.swipe(4000);
       await chat.frames(240);

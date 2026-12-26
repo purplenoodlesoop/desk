@@ -138,7 +138,7 @@ class _EdgeZone extends StatelessWidget {
         height: 72,
         child: target,
       ),
-      _ => Positioned(
+      layout.Edge.EDGE_UNSPECIFIED || layout.Edge.EDGE_BELOW => Positioned(
         left: 72,
         right: 72,
         bottom: 0,

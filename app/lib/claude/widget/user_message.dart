@@ -12,12 +12,14 @@ import "package:material_ui/material_ui.dart";
 class UserMessage extends StatelessWidget {
   const UserMessage({
     required this.item,
+    required this.text,
     this.tab,
     this.compact = false,
     super.key,
   });
 
   final Item item;
+  final String text;
 
   /// The tab it was sent in, when it can be gone back to from here.
   final String? tab;
@@ -30,12 +32,12 @@ class UserMessage extends StatelessWidget {
         .map((key) => KeptImage(imageKey: key, read: read))
         .toIList();
     return compact
-        ? _Compact(text: item.userText, images: images)
+        ? _Compact(text: text, images: images)
         : Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             spacing: 4,
             children: [
-              _Full(text: item.userText, images: images),
+              _Full(text: text, images: images),
               if (tab case final tab? when item.parentToolUseId.isEmpty)
                 RewindLine(tab: tab, item: item)
               else if (item.at.time case final at?)

@@ -42,7 +42,7 @@ class _Claude extends ClaudeServiceBase {
 }
 
 HistoryResponse _page(List<int> ids, {bool earlier = false}) => HistoryResponse(
-  items: [for (final id in ids) Item(id: "$id", userText: "$id")],
+  items: [for (final id in ids) Item(id: "$id", content: .userText("$id"))],
   state: ClaudeTabState(tabId: "t"),
   sequence: Int64(1),
   earlier: earlier,
