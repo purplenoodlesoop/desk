@@ -5,6 +5,9 @@
   ...
 }:
 {
+  # The app needs all of Flutter, and nothing else does.
+  ci.parts.app = [ "app" ];
+
   tasks = {
     check = {
       description = "Run every check: the contract, the backend and the app";

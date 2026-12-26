@@ -139,6 +139,22 @@ let
         touch $out
       '';
 
+  storyChecks =
+    lib.mapAttrs' (story: lib.nameValuePair "story-${story}") (lib.genAttrs stories lived)
+    // lib.mapAttrs' (
+      rev: before: lib.nameValuePair "story-older-${rev}" (livedWith "${before} ${package}" "older")
+    ) older;
+
+  # Stories mostly wait, and Nix lives only as many at once as there are processors.
+  isLong =
+    name:
+    lib.any (story: lib.hasPrefix "story-${story}" name) [
+      "agents"
+      "older"
+      "day"
+      "lives"
+    ];
+
   # Desk/V1, as protoc-gen-kelp writes them from the contract.
   messages =
     pkgs.runCommandLocal "deskd-messages"
@@ -160,11 +176,17 @@ in
 {
   flake.packages.deskd = package;
 
+  ci.parts = {
+    stories = lib.filter (name: !isLong name) (lib.attrNames storyChecks);
+    stories-long = lib.filter isLong (lib.attrNames storyChecks);
+  };
+
   # nix build .#check, .#test.<Module> and .#doc, as in every project of Kelp.
   flake.output.legacyPackages = project.legacyPackages.${system};
 
   flake.output.checks =
     lib.mapAttrs' (name: lib.nameValuePair "deskd-${name}") project.checks.${system}
+    // storyChecks
     // {
       deskd-messages = pkgs.runCommandLocal "deskd-messages-check" { } ''
         diff -ru ${../deskd/Desk} ${messages}/Desk || {
@@ -174,12 +196,6 @@ in
         touch "$out"
       '';
 
-      deskd-stories = pkgs.linkFarm "deskd-stories" (
-        lib.genAttrs stories lived
-        // lib.mapAttrs' (
-          rev: before: lib.nameValuePair "older-${rev}" (livedWith "${before} ${package}" "older")
-        ) older
-      );
     };
 
   tasks = {

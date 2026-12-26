@@ -9,15 +9,13 @@ on:
 permissions:
   contents: read
 
+# A newer push ends the run of a branch. Each commit of main has a run of its own, and waits for none.
 concurrency:
-  group: ci-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ci-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   check:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-      - uses: cachix/install-nix-action@3dc140bfc76c49fbd4dd958429132e3746bcb086
-      - run: nix flake check --keep-going --print-build-logs
+    uses: purplenoodlesoop/core-flake/.github/workflows/check.yml@504de195d908bc0dd0c6f0b73f60efedeb7aead0
+    with:
+      parts: '["app", "rest", "stories", "stories-long"]'
