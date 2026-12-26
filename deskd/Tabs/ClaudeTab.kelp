@@ -1450,6 +1450,7 @@ _hear[Working](Said said) {
     Compacted(uuid, trigger, tokensBefore) -> {
       compaction = "Compacted (${trigger}, ${tokensBefore} tokens before)"
       _put((transcript, at) -> transcript.put(uuid, None, Compaction(compaction), [], at))
+      _askContext()
     },
     CommandsChanged(names) -> _stands((standing) -> Standing(...standing, commands = names)),
     CommandPrinted(text) -> _line(Notice(notice = text)),
@@ -1654,6 +1655,8 @@ _prompted[Working](Prompt prompt) {
       }
     )
     _changeRuns((_) -> runs)
+    // A long turn fills the context long before its end.
+    if !results.isEmpty() { _askContext() }
   }
   // A tool that has its result was allowed or refused, whatever is known of the answer.
   _tab().questions

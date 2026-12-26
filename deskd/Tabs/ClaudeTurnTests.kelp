@@ -345,3 +345,13 @@ aTabHasTheNameOfItsSession[Test]() {
   world = Worlds.working().hears([Worlds.ended(Claude.Done)])
   Test.assert(world.news.contains(NameIs("about s")))
 }
+
+theContextIsKnownDuringATurn[Test]() {
+  after = (World world, Int context, Said said) -> World(...world, context).hears([said])
+  used = (World world) -> world.state().context.map((context) -> context.usedTokens)
+  called = Worlds.working().hears([Worlds.claude("m1", [Samples.use("t1", "Bash", "{}")])])
+  fills = after(called, 96, _returns("t1", "ok", None))
+  Test.assertEqual(Some(96), used(fills))
+  compacts = after(fills, 8, Compacted(uuid = "c", trigger = "auto", tokensBefore = 96))
+  Test.assertEqual(Some(8), used(compacts))
+}

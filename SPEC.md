@@ -174,8 +174,8 @@ Nerd Font Mono 14 for shells and code. No light mode in 0.1.0.
   proposes shows as a card with **Approve** and **Keep planning** (the latter
   sends what the user types as feedback).
 - **Context meter.** The header shows how full the session's context is (what
-  Claude Code says of it after each turn). A compaction shows as one line in the
-  transcript.
+  Claude Code says of it after each turn, each tool result and each compaction).
+  A compaction shows as one line in the transcript.
 - **Permission requests** appear inline in the tab: tool, input, and Allow / Deny.
   `AskUserQuestion` shows its question and options as buttons. Until answered, the
   session waits, even with the window closed. In a tab a program opened with

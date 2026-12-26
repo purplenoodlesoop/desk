@@ -33,6 +33,8 @@ type World(
   Array<Told> told,
   /// The messages that sessions were given, by their names.
   Array<(String, String)> given,
+  /// How full its context is, of a hundred.
+  Int context,
   /// It answers late when it is asked to end a turn.
   Bool isSlow,
   Int closed,
@@ -85,6 +87,7 @@ World world(Setup setup, Session session, Queue queue, Bool isHeld) {
     openings = [],
     told = [],
     given = [],
+    context = 10,
     isSlow = False,
     closed = 0,
     answers = [],
@@ -192,7 +195,8 @@ a _answering[State<World>, r](a fn[Claude, Conversations, r]() action) {
     },
     Claude.setMode(_, mode) -> Ok(Textual.toText(mode)),
     Claude.setEffort(_, _) -> Ok(()),
-    Claude.contextUse(_) -> Ok(ContextUse(used = 10, most = 100, model = "claude-opus-5-5")),
+    Claude.contextUse(_) ->
+      Ok(ContextUse(used = State.get().context, most = 100, model = "claude-opus-5-5")),
     Claude.servers(_) -> Ok([]),
     Claude.reconnect(_, _) -> Ok(()),
     Claude.toggle(_, _, _) -> Ok(()),
