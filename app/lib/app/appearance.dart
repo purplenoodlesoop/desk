@@ -25,18 +25,18 @@ enum Appearance {
   };
 }
 
-final appearanceCycled = Event<void>(debugLabel: "appearanceCycled");
+final appearanceCycled = Event<void>();
 
 /// The chosen look, kept in desk's directory across launches.
 final appearance = Store<Appearance>.accum((ctx) {
-  ctx.on(appearanceCycled, (_) async* {
+  ctx.on(appearanceCycled).parallel((_) async* {
     final next = ctx.current.next;
-    yield next;
+    yield (_) => next;
     await _file.parent.create(recursive: true);
     await _file.writeAsString(next.name);
   });
   return _saved();
-}, debugLabel: "appearance");
+});
 
 File get _file => File("${Desk.home}/appearance");
 

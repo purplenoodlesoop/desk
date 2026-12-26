@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/glyph.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/keyboard/model/hint.dart";
@@ -28,7 +26,7 @@ class FindBar extends StatelessWidget {
   Widget build(BuildContext context) => CallbackShortcuts(
     bindings: {
       const SingleActivator(LogicalKeyboardKey.escape): () =>
-          unawaited(context.fire(findClosed, tab)),
+          context.fire(findClosed, tab),
       const SingleActivator(LogicalKeyboardKey.enter, shift: true): () =>
           onPrevious?.call(),
     },
@@ -51,8 +49,7 @@ class FindBar extends StatelessWidget {
                 hintText: "Find",
                 hintStyle: TextStyle(color: Tone.quiet.color),
               ),
-              onChanged: (query) =>
-                  unawaited(context.fire(findTyped, (tab, query))),
+              onChanged: (query) => context.fire(findTyped, (tab, query)),
               onEditingComplete: () => onNext?.call(),
             ),
           ),
@@ -73,7 +70,7 @@ class FindBar extends StatelessWidget {
           _Action(
             glyph: Glyph.close,
             hint: const Hint.key("Close", "Esc"),
-            onTap: () => unawaited(context.fire(findClosed, tab)),
+            onTap: () => context.fire(findClosed, tab),
           ),
         ],
       ),

@@ -54,9 +54,7 @@ void main() {
             workspace.overrideWith(Store.accum((_) => _snapshot)),
             workspaceActions.overrideWith(
               Store.accum((ctx) {
-                ctx.on(tabRevealed, (tab) async* {
-                  revealed.add(tab);
-                });
+                ctx.on(tabRevealed).run(revealed.add);
                 return true;
               }),
             ),
@@ -74,7 +72,7 @@ void main() {
       ),
     );
     final hit = _snapshot.hitsFor("ratio", ("ratio", IList([_hit("b", "3")])));
-    await context.fire(paletteChosen, hit.single);
+    await context.fire(paletteChosen, hit.single).settled;
     await tester.pump();
     expect(revealed, ["b"]);
     expect(context.state(jumps, listen: false).unlock, {"b": "3"});

@@ -129,9 +129,7 @@ final class _Pair {
         ),
         fault.overrideWith(
           Store.accum((ctx) {
-            ctx.on(call, (request) async* {
-              forgeCalls.add(request.what);
-            });
+            ctx.on(call).run((request) => forgeCalls.add(request.what));
             return null;
           }),
         ),
@@ -155,12 +153,8 @@ final class _Pair {
             WorkspaceSnapshot focus(String leaf) =>
                 ctx.current.deepCopy()..window.focusedTab = leaf;
             ctx
-              ..on(tabRevealed, (leaf) async* {
-                yield focus(leaf);
-              })
-              ..on(tabFocused, (leaf) async* {
-                yield focus(leaf);
-              });
+              ..on(tabRevealed).set(focus)
+              ..on(tabFocused).set(focus);
             return window;
           }),
         ),
@@ -168,34 +162,28 @@ final class _Pair {
           Store.accum((ctx) {
             void moved(Object move) => moves.add(move);
             ctx
-              ..on(tabFocused, (leaf) async* {
-                moved(("focus", leaf));
-              })
-              ..on(tabSplit, (split) async* {
-                moved(("split", split.$1, split.$2));
-              })
-              ..on(tabUnsplit, (leaf) async* {
-                moved(("unsplit", leaf));
-              })
-              ..on(tabHidden, (leaf) async* {
-                moved(("hide", leaf));
-              });
+              ..on(tabFocused).run((leaf) => moved(("focus", leaf)))
+              ..on(tabSplit)
+                  .run((split) => moved(("split", split.$1, split.$2)))
+              ..on(tabUnsplit).run((leaf) => moved(("unsplit", leaf)))
+              ..on(tabHidden).run((leaf) => moved(("hide", leaf)));
             return null;
           }),
         ),
         workspaceActions.overrideWith(
           Store.accum((ctx) {
-            ctx.on(sidebarSet, (sidebar) async* {
-              moves.add(("sidebar", sidebar.foldedMachines.join(",")));
-            });
+            ctx
+                .on(sidebarSet)
+                .run(
+                  (sidebar) =>
+                      moves.add(("sidebar", sidebar.foldedMachines.join(","))),
+                );
             return true;
           }),
         ),
         fault.overrideWith(
           Store.accum((ctx) {
-            ctx.on(call, (request) async* {
-              hereCalls.add(request.what);
-            });
+            ctx.on(call).run((request) => hereCalls.add(request.what));
             return null;
           }),
         ),
@@ -382,7 +370,7 @@ void main() {
     );
     await tester.pump();
 
-    await pair.forge.fire(folderAsked, true);
+    await pair.forge.fire(folderAsked, true).settled;
     await tester.pump();
     final field = find.widgetWithText(TextField, "Folder on forge");
     expect(field, findsOneWidget);

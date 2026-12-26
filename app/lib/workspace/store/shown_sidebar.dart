@@ -12,4 +12,4 @@ final shownSidebar = Store<Sidebar>.derive((source) {
     Sent(:final sidebar) => sidebar,
     null => stored,
   };
-}, debugLabel: "shownSidebar");
+});

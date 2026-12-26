@@ -18,4 +18,4 @@ final imageReader = Store<ImageReader>.accum((ctx) {
       (await client.claude.readImage(pb.ReadImageRequest(key: key)))
           .image
           .bytes;
-}, debugLabel: "imageReader");
+});

@@ -85,9 +85,7 @@ final class _Chat {
         scopeFactory: (_) => Scope()
           ..read(
             Store<bool>.accum((ctx) {
-              ctx.on(earlierWanted, (tab) async* {
-                asks.add(tab);
-              });
+              ctx.on(earlierWanted).run(asks.add);
               return true;
             }),
           ),
@@ -339,7 +337,7 @@ void main() {
     await chat.frames(3);
     final context = tester.element(find.byType(TranscriptScroller));
     for (final item in ["a2-5", "u1", "a27-7"]) {
-      await context.fire(jumpWanted, ("t", item));
+      await context.fire(jumpWanted, ("t", item)).settled;
       await chat.frames(40);
       final row = find.byKey(ValueKey(item)).hitTestable();
       expect(row, findsWidgets, reason: item);

@@ -13,33 +13,27 @@ import "package:desk/status/store/status.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 
 /// Takes a line about Claude Code away, by its id, on every device.
-final claudeNewsDismissed = Event<String>(debugLabel: "claudeNewsDismissed");
+final claudeNewsDismissed = Event<String>();
 
 /// Calls up a trial finding, to see once what a real one looks like.
-final claudeNewsTried = Event<void>(debugLabel: "claudeNewsTried");
+final claudeNewsTried = Event<void>();
 
-final newsBell = Store<NewsBell>.accum(
-  (_) => const NewsBell(),
-  debugLabel: "newsBell",
-);
+final newsBell = Store<NewsBell>.accum((_) => const NewsBell());
 
-final toldNews = Store<ToldNews>.accum(
-  (_) => ToldNews.instance,
-  debugLabel: "toldNews",
-);
+final toldNews = Store<ToldNews>.accum((_) => ToldNews.instance);
 
 final _looked = Event<void>(debugLabel: "claudeNewsLooked");
 
 /// The ids of what this machine's deskd tells of its Claude Code. Each is
 /// told by the system once, and no longer when it is gone.
 final claudeNews = Store<ISet<String>>.accum((ctx) {
-  Stream<ISet<String>> look(StatusSnapshot now) async* {
+  Stream<Edit<ISet<String>>> look(StatusSnapshot now) async* {
     final machine = remoteMachine(ctx) ?? Machine.thisMac;
     final news = now.claudeCheck.news;
     final ids = news.map((one) => one.id).toISet();
     final before = ctx.current;
     if (ids != before) {
-      yield ids;
+      yield (_) => ids;
     }
     before.removeAll(ids).forEach(newsBell(ctx).hush);
     for (final one in news) {
@@ -50,31 +44,27 @@ final claudeNews = Store<ISet<String>>.accum((ctx) {
   }
 
   ctx
-    ..on(status, look)
-    ..on(_looked, (_) => look(status(ctx)))
-    ..on(claudeNewsDismissed, (id) async* {
-      unawaited(
-        call(
-          ctx,
-          Call(
-            "dismiss it",
-            (desk) =>
-                desk.status.dismissClaudeNews(DismissClaudeNewsRequest(id: id)),
-          ),
+    ..on(status).parallel(look)
+    ..on(_looked).parallel((_) => look(status(ctx)))
+    ..on(claudeNewsDismissed).run(
+      (id) => call(
+        ctx,
+        Call(
+          "dismiss it",
+          (desk) =>
+              desk.status.dismissClaudeNews(DismissClaudeNewsRequest(id: id)),
         ),
-      );
-    })
-    ..on(claudeNewsTried, (_) async* {
-      unawaited(
-        call(
-          ctx,
-          Call(
-            "show a trial finding",
-            (desk) => desk.status.tryClaudeNews(TryClaudeNewsRequest()),
-          ),
+      ),
+    )
+    ..on(claudeNewsTried).run(
+      (_) => call(
+        ctx,
+        Call(
+          "show a trial finding",
+          (desk) => desk.status.tryClaudeNews(TryClaudeNewsRequest()),
         ),
-      );
-    });
-  unawaited(_looked(ctx));
+      ),
+    );
+  _looked(ctx);
   return const ISetConst({});
-}, debugLabel: "claudeNews");
+});

@@ -107,16 +107,16 @@ void main() {
     await smoke.until(() => scope.read(link) is Up);
     expect(scope.read(link), isA<Up>());
 
-    await projectAdded(scope, "${Smoke.home}/proj-a");
+    await projectAdded(scope, "${Smoke.home}/proj-a").settled;
     await smoke.until(() => scope.read(workspace).projects.isNotEmpty);
     final project = scope.read(workspace).projects.first;
-    await projectShown(scope, project.id);
+    await projectShown(scope, project.id).settled;
     await smoke.until(
       () => scope.read(workspace).shownProjects.contains(project.id),
     );
     await smoke.shot("smoke-1-project");
 
-    await commanded(scope, Command.newShell);
+    await commanded(scope, Command.newShell).settled;
     await smoke.until(
       () =>
           scope.read(workspace).focusedTab.isNotEmpty &&
@@ -128,7 +128,7 @@ void main() {
     await smoke.until(() => false, seconds: 2);
     await smoke.shot("smoke-2-shell");
 
-    await commanded(scope, Command.newClaude);
+    await commanded(scope, Command.newClaude).settled;
     await smoke.until(
       () =>
           scope.read(workspace).focusedTab != shellTab &&
@@ -138,7 +138,7 @@ void main() {
     scope.read(composers)[claudeTab]?.field.text =
         "Write the numbers one to forty in words, one per line, "
         "then a last line with exactly: pong";
-    await submitted(scope, (claudeTab, false));
+    await submitted(scope, (claudeTab, false)).settled;
     await smoke.until(
       () => scope.read(transcripts)[claudeTab]?.known?.hasLiveness() ?? false,
       seconds: 60,
@@ -155,7 +155,7 @@ void main() {
     }, seconds: 90);
     await smoke.shot("smoke-3-claude");
 
-    await tabSplit(scope, (shellTab, claudeTab, Edge.EDGE_RIGHT));
+    await tabSplit(scope, (shellTab, claudeTab, Edge.EDGE_RIGHT)).settled;
     await smoke.until(() => scope.read(workspace).shownTabs.length == 2);
     await smoke.until(() => false, seconds: 2);
     await smoke.shot("smoke-4-split");

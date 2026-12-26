@@ -47,9 +47,7 @@ class _Scoped extends StatelessWidget {
         ),
         closingTab.overrideWith(
           Store.accum((ctx) {
-            ctx.on(tabOpened, (request) async* {
-              opened.add(request);
-            });
+            ctx.on(tabOpened).run(opened.add);
             return null;
           }),
         ),

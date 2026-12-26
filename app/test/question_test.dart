@@ -29,12 +29,14 @@ Future<List<Map<String, String>>> _asked(
         overrides: {
           claudeActions.overrideWith(
             Store.accum((ctx) {
-              ctx.on(answered, (answer) async* {
-                sent.add({
-                  for (final entry in answer.answers.answers.entries)
-                    entry.key: entry.value,
-                });
-              });
+              ctx
+                  .on(answered)
+                  .run(
+                    (answer) => sent.add({
+                      for (final entry in answer.answers.answers.entries)
+                        entry.key: entry.value,
+                    }),
+                  );
               return true;
             }),
           ),

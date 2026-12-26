@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/glyph.dart";
 import "package:desk/app/menu_button.dart";
 import "package:desk/app/menu_entry.dart";
@@ -50,8 +48,7 @@ class NewTabMenu extends StatelessWidget {
             (Edge.EDGE_BELOW, "below"),
           ])
             MenuEntry(
-              onPressed: () =>
-                  unawaited(context.fire(agentOpened, (agent.id, edge, aim))),
+              onPressed: () => context.fire(agentOpened, (agent.id, edge, aim)),
               child: Text("${agent.name} $side"),
             ),
       ],

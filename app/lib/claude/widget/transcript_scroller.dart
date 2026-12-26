@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/scroll/smooth_scroll.dart";
 import "package:desk/claude/model/threads.dart";
 import "package:desk/claude/store/jumps.dart";
@@ -162,7 +160,7 @@ class _TranscriptScrollerState extends State<TranscriptScroller> {
     final from = turns.indexWhere((turn) => turn.first.id == _first);
     if (from <= 0) {
       if (widget.earlier) {
-        unawaited(context.fire(earlierWanted, widget.tab));
+        context.fire(earlierWanted, widget.tab);
       }
       return;
     }
@@ -293,7 +291,7 @@ class _TranscriptScrollerState extends State<TranscriptScroller> {
 
   void _finishJump() {
     _jumping = null;
-    unawaited(context.fire(jumpDone, widget.tab));
+    context.fire(jumpDone, widget.tab);
   }
 
   /// The built row of [item], found among this list's elements.

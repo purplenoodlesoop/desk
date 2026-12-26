@@ -19,21 +19,17 @@ import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:material_ui/material_ui.dart";
 
-final paletteMoved = Event<int>(debugLabel: "paletteMoved");
-final paletteTyped = Event<String>(debugLabel: "paletteTyped");
-final paletteChosen = Event<Jump?>(debugLabel: "paletteChosen");
+final paletteMoved = Event<int>();
+final paletteTyped = Event<String>();
+final paletteChosen = Event<Jump?>();
 
 final paletteQuery = Store<TextEditingController>.accum((ctx) {
   final field = TextEditingController();
   ctx
-    ..on(paletteToggled, (_) async* {
-      field.clear();
-    })
-    ..on(ctx.dispose, (_) async* {
-      field.dispose();
-    });
+    ..on(paletteToggled).run((_) => field.clear())
+    ..on(ctx.dispose).run((_) => field.dispose());
   return field;
-}, debugLabel: "paletteQuery");
+});
 
 final paletteEntries = Store<IList<Jump>>.derive((source) {
   final snapshot = workspace(source);
@@ -53,73 +49,65 @@ final paletteEntries = Store<IList<Jump>>.derive((source) {
     for (final command in Command.values)
       if (command != Command.palette) Jump.command(command),
   ]);
-}, debugLabel: "paletteEntries");
+});
 
 /// What deskd found in every tab's conversation for the words typed, with
 /// the words it was found for.
 final paletteHits = Store<(String, IList<SearchHit>)>.accum((ctx) {
   ctx
-    ..on(paletteTyped, (typed) async* {
+    ..on(paletteTyped).restart((typed) async* {
       final query = typed.trim();
       if (query.length < _searchFrom) {
-        yield (query, const IListConst<SearchHit>([]));
+        yield (_) => (query, const IListConst<SearchHit>([]));
         return;
       }
       await Future<void>.delayed(const Duration(milliseconds: 160));
       try {
         final found = await desk(ctx).claude
             .search(SearchRequest(query: query));
-        yield (query, found.hits.toIList());
+        yield (_) => (query, found.hits.toIList());
       } on Object catch (_) {
         return;
       }
-    }, concurrency: Concurrency.restart)
-    ..on(paletteToggled, (_) async* {
-      yield ("", const IListConst<SearchHit>([]));
-    });
+    })
+    ..on(paletteToggled).set((_) => ("", const IListConst<SearchHit>([])));
   return ("", const IListConst<SearchHit>([]));
-}, debugLabel: "paletteHits");
+});
 
 /// Conversations are searched once this many letters are typed.
 const _searchFrom = 2;
 
 final paletteSelection = Store<int>.accum((ctx) {
   ctx
-    ..on(paletteToggled, (_) async* {
-      yield 0;
-    })
-    ..on(paletteMoved, (step) async* {
-      yield step == 0 ? 0 : ctx.current + step;
-    })
-    ..on(paletteChosen, (entry) async* {
-      unawaited(paletteToggled(ctx, false));
+    ..on(paletteToggled).set((_) => 0)
+    ..on(paletteMoved).set((step) => step == 0 ? 0 : ctx.current + step)
+    ..on(paletteChosen).run((entry) {
+      paletteToggled(ctx, false);
       switch (entry) {
         case ProjectJump(:final project):
-          unawaited(projectShown(ctx, project.id));
+          projectShown(ctx, project.id);
         case TabJump(:final tab):
-          unawaited(tabRevealed(ctx, tab.id));
+          tabRevealed(ctx, tab.id);
         case SessionJump(:final session, :final project):
-          unawaited(
-            tabOpened(
-              ctx,
-              OpenRequest(
-                projectId: project.id,
-                attachClaude: AttachClaude(sessionId: session.sessionId),
-                placement: Placement(alone: Alone()),
-              ),
+          tabOpened(
+            ctx,
+            OpenRequest(
+              projectId: project.id,
+              attachClaude: AttachClaude(sessionId: session.sessionId),
+              placement: Placement(alone: Alone()),
             ),
           );
         case CommandJump(:final command):
-          unawaited(commanded(ctx, command));
+          commanded(ctx, command);
         case HitJump(:final hit):
-          unawaited(tabRevealed(ctx, hit.tabId));
-          unawaited(jumpWanted(ctx, (hit.tabId, hit.itemId)));
+          tabRevealed(ctx, hit.tabId);
+          jumpWanted(ctx, (hit.tabId, hit.itemId));
         case null:
           break;
       }
     });
   return 0;
-}, debugLabel: "paletteSelection");
+});
 
 extension PaletteMatches on IList<Jump> {
   IList<Jump> forQuery(String query) => matching(query).take(12).toIList();

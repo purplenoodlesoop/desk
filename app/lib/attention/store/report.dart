@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:caffeine/caffeine.dart";
 import "package:desk/attention/store/window_focus.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
@@ -10,21 +8,17 @@ import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 
-final viewWanted = Event<void>(debugLabel: "viewWanted");
+final viewWanted = Event<void>();
 
 final viewReport = Store<ReportViewRequest>.accum((ctx) {
   ctx
-    ..on(windowFocused, (_) async* {
-      unawaited(viewWanted(ctx));
+    ..on(windowFocused).run((_) => viewWanted(ctx))
+    ..on(shownTabs).run((_) => viewWanted(ctx))
+    ..on(linked).parallel((_) async* {
+      yield (_) => ReportViewRequest();
+      viewWanted(ctx);
     })
-    ..on(shownTabs, (_) async* {
-      unawaited(viewWanted(ctx));
-    })
-    ..on(linked, (_) async* {
-      yield ReportViewRequest();
-      unawaited(viewWanted(ctx));
-    })
-    ..on(viewWanted, (_) async* {
+    ..on(viewWanted).parallel((_) async* {
       // The window is this Mac's; each machine reports its own tabs in it.
       final snapshot = workspace(ctx);
       final report = ReportViewRequest(
@@ -35,16 +29,14 @@ final viewReport = Store<ReportViewRequest>.accum((ctx) {
           report.shownTabIds.toIList() == ctx.current.shownTabIds.toIList()) {
         return;
       }
-      yield report;
-      unawaited(
-        call(
-          ctx,
-          Call(
-            "report what is on screen",
-            (desk) => desk.workspace.reportView(report),
-          ),
+      yield (_) => report;
+      call(
+        ctx,
+        Call(
+          "report what is on screen",
+          (desk) => desk.workspace.reportView(report),
         ),
       );
     });
   return ReportViewRequest(windowFocused: true);
-}, debugLabel: "viewReport");
+});

@@ -617,7 +617,7 @@ latest then; a package is never held back to avoid a migration.
   HTTP and programs over Go's (`deskd/go.mod`).
 - **desk.app:** Flutter 3.47, `material_ui` 1.13 (never
   `package:flutter/material.dart`), `auto_route` 11.2 for the screens (the
-  window, Sign in, later Settings), `caffeine` 5, `freezed` 4,
+  window, Sign in, later Settings), `caffeine` 6, `freezed` 4,
   `fast_immutable_collections` 12, `grpc` 5.2 and `protobuf` 6.1 over the Unix
   socket, `flterm` for shell tabs, `gpt_markdown` 1.4 for streamed Markdown,
   `flutter_local_notifications` 23. No drift: deskd owns all state. No split-view

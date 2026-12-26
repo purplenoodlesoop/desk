@@ -8,7 +8,7 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 
 /// A project folder on the phone was opened or closed, by its key
 /// `machine/project`.
-final foldToggled = Event<String>(debugLabel: "foldToggled");
+final foldToggled = Event<String>();
 
 final _foldsRead = Event<void>(debugLabel: "foldsRead");
 
@@ -45,32 +45,29 @@ final class FileFoldShelf implements FoldShelf {
       (await _file).writeAsString(jsonEncode(folded.toList()));
 }
 
-final foldShelf = Store<FoldShelf>.accum(
-  (_) => const FileFoldShelf(),
-  debugLabel: "foldShelf",
-);
+final foldShelf = Store<FoldShelf>.accum((_) => const FileFoldShelf());
 
 /// The project folders the owner closed on the phone, as `machine/project`
 /// keys; every other folder is open.
 final folded = Store<ISet<String>>.accum((ctx) {
   final shelf = foldShelf(ctx);
   ctx
-    ..on(_foldsRead, (_) async* {
+    ..on(_foldsRead).parallel((_) async* {
       if (await shelf.read() case final saved?) {
-        yield saved;
+        yield (_) => saved;
       }
     })
-    ..on(foldToggled, (key) async* {
+    ..on(foldToggled).parallel((key) async* {
       final next = ctx.current.contains(key)
           ? ctx.current.remove(key)
           : ctx.current.add(key);
-      yield next;
+      yield (_) => next;
       try {
         await shelf.write(next);
       } on Exception {
         // Kept for this run; the next launch opens it again.
       }
     });
-  unawaited(_foldsRead(ctx));
+  _foldsRead(ctx);
   return const ISetConst<String>({});
-}, debugLabel: "folded");
+});

@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/motion.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/workspace/model/sidebar_drag.dart";
@@ -21,9 +19,8 @@ class SidebarEdge extends StatefulWidget {
 class _SidebarEdgeState extends State<SidebarEdge> {
   var _hovered = false;
 
-  void _drag(DragUpdateDetails details) => unawaited(
-    context.fire(sidebarDragged, details.globalPosition.dx - widget.left),
-  );
+  void _drag(DragUpdateDetails details) =>
+      context.fire(sidebarDragged, details.globalPosition.dx - widget.left);
 
   @override
   Widget build(BuildContext context) {
@@ -36,10 +33,8 @@ class _SidebarEdgeState extends State<SidebarEdge> {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onHorizontalDragUpdate: _drag,
-        onHorizontalDragEnd: (_) =>
-            unawaited(context.fire(sidebarReleased, null)),
-        onHorizontalDragCancel: () =>
-            unawaited(context.fire(sidebarReleased, null)),
+        onHorizontalDragEnd: (_) => context.fire(sidebarReleased, null),
+        onHorizontalDragCancel: () => context.fire(sidebarReleased, null),
         child: SizedBox(
           width: SidebarEdge.width,
           child: Center(

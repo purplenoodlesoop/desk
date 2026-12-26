@@ -174,11 +174,11 @@
       "dependency": "direct main",
       "description": {
         "name": "caffeine",
-        "sha256": "f644b4917d08f4be02690456f02c83bc3b64bb5367f4a6790e9bbe127b0f993c",
+        "sha256": "f098d69adcc928356399f382b9d91cbe023eeb8fd34aeeb41660dca664afb75e",
         "url": "https://pub.dev"
       },
       "source": "hosted",
-      "version": "5.0.0"
+      "version": "6.0.0"
     },
     "characters": {
       "dependency": "transitive",
@@ -390,11 +390,11 @@
       "dependency": "direct main",
       "description": {
         "name": "flutter_caffeine",
-        "sha256": "83d4b3e0f11fe4215704534254bf1572d2620aa34b8f09b22f6175ce3b322a8d",
+        "sha256": "ef17c364d8812c219fbea3cb1812239579c3ff961b13f76c8c67db37a3afb4a7",
         "url": "https://pub.dev"
       },
       "source": "hosted",
-      "version": "5.0.0"
+      "version": "6.0.0"
     },
     "flutter_local_notifications": {
       "dependency": "direct main",

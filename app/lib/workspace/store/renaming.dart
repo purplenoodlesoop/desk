@@ -6,26 +6,22 @@ enum RenamePlace { sidebar, header }
 
 typedef Renaming = ({String id, RenamePlace place});
 
-final renameStarted = Event<Renaming>(debugLabel: "renameStarted");
-final renameEnded = Event<void>(debugLabel: "renameEnded");
+final renameStarted = Event<Renaming>();
+final renameEnded = Event<void>();
 
 final renaming = Store<Renaming?>.accum((ctx) {
   ctx
-    ..on(renameStarted, (what) async* {
-      yield what;
-    })
-    ..on(renameEnded, (_) async* {
-      yield null;
-    })
-    ..on(workspace, (snapshot) async* {
+    ..on(renameStarted).set((what) => what)
+    ..on(renameEnded).set((_) => null)
+    ..on(workspace).parallel((snapshot) async* {
       final id = ctx.current?.id;
       final there = snapshot.projects.any(
         (project) =>
             project.id == id || project.tabs.any((tab) => tab.id == id),
       );
       if (id != null && !there) {
-        yield null;
+        yield (_) => null;
       }
     });
   return null;
-}, debugLabel: "renaming");
+});

@@ -25,7 +25,7 @@ Future<void> askForProject(BuildContext context, String machine) async {
     builder: (sheet) => _FolderSheet(machine: machine),
   );
   if (folder != null && folder.trim().isNotEmpty) {
-    await scope.fire(projectAdded, folder.trim());
+    await scope.fire(projectAdded, folder.trim()).settled;
   }
 }
 
@@ -119,7 +119,7 @@ Future<void> askForTab(
         in scope.read(workspace).project(project.id)?.tabs ?? <Tab>[])
       tab.id,
   };
-  await scope.fire(tabOpened, request);
+  await scope.fire(tabOpened, request).settled;
   for (var waited = 0; waited < 50; waited++) {
     final now = scope.read(workspace).project(project.id)?.tabs ?? <Tab>[];
     final fresh = now.where((tab) => !before.contains(tab.id)).firstOrNull;

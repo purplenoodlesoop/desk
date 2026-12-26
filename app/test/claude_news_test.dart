@@ -60,9 +60,7 @@ Scope _forge(
     remoteMachine.overrideWith(Store.accum((_) => "forge")),
     status.overrideWith(
       Store.accum((ctx) {
-        ctx.on(_next, (next) async* {
-          yield next;
-        });
+        ctx.on(_next).set((next) => next);
         return first;
       }),
     ),
@@ -72,9 +70,7 @@ Scope _forge(
     if (asked != null)
       fault.overrideWith(
         Store<Fault?>.accum((ctx) {
-          ctx.on(call, (request) async* {
-            asked.add(request.what);
-          });
+          ctx.on(call).run((request) => asked.add(request.what));
           return null;
         }),
       ),
@@ -103,8 +99,8 @@ void main() {
     final app = start(StatusSnapshot());
     await pumpEventQueue();
     expect(bell.heard, isEmpty);
-    await app.fire(_next, _status([_news("a")]));
-    await app.fire(_next, _status([_news("a")]));
+    await app.fire(_next, _status([_news("a")])).settled;
+    await app.fire(_next, _status([_news("a")])).settled;
     await _until(() => bell.heard.isNotEmpty);
     expect(bell.heard, ["a: Claude Code has changed on forge"]);
     app.dispose();
@@ -112,10 +108,12 @@ void main() {
     final again = start(_status([_news("a")]));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(bell.heard, hasLength(1));
-    await again.fire(
-      _next,
-      _status([_news("b", ClaudeNewsKind.CLAUDE_NEWS_KIND_TRIAL)]),
-    );
+    await again
+        .fire(
+          _next,
+          _status([_news("b", ClaudeNewsKind.CLAUDE_NEWS_KIND_TRIAL)]),
+        )
+        .settled;
     await _until(() => bell.heard.length > 2);
     expect(bell.heard.skip(1), [
       "a is gone",
@@ -187,7 +185,7 @@ void main() {
     await tester.tap(find.text("Show a trial finding"));
     await tester.pumpAndSettle();
     expect(asked, ["dismiss it", "show a trial finding"]);
-    await forge.fire(_next, _status([]));
+    await forge.fire(_next, _status([])).settled;
     await tester.pumpAndSettle();
     expect(find.text("Dismiss"), findsNothing);
   });

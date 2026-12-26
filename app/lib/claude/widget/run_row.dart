@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/family.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/symbol_glyph.dart";
@@ -44,7 +42,7 @@ class _RunRowState extends State<RunRow> {
           children: [
             Press(
               onTap: run.hasOutput
-                  ? () => unawaited(context.fire(expandToggled, key))
+                  ? () => context.fire(expandToggled, key)
                   : null,
               cursor: run.hasOutput
                   ? SystemMouseCursors.click
@@ -151,9 +149,8 @@ class _Stop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Press(
-    onTap: () => unawaited(
-      context.fire(runStopped, StopRunRequest(tabId: tab, runId: run.id)),
-    ),
+    onTap: () =>
+        context.fire(runStopped, StopRunRequest(tabId: tab, runId: run.id)),
     decoration: BoxDecoration(
       color: Tone.field.color,
       borderRadius: BorderRadius.circular(5),

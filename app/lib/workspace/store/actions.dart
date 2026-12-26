@@ -12,23 +12,23 @@ import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 
-final projectAdded = Event<String>(debugLabel: "projectAdded");
-final projectRenamed = Event<(String, String)>(debugLabel: "projectRenamed");
-final projectRemoved = Event<String>(debugLabel: "projectRemoved");
-final projectsReordered = Event<IList<String>>(debugLabel: "projectsReordered");
-final projectShown = Event<String>(debugLabel: "projectShown");
-final projectHidden = Event<String>(debugLabel: "projectHidden");
-final ratioDragged = Event<(String, double)>(debugLabel: "ratioDragged");
-final nextNeedingYou = Event<void>(debugLabel: "nextNeedingYou");
-final tabRevealed = Event<String>(debugLabel: "tabRevealed");
-final sidebarSet = Event<Sidebar>(debugLabel: "sidebarSet");
-final projectFolded = Event<(String, Folding)>(debugLabel: "projectFolded");
+final projectAdded = Event<String>();
+final projectRenamed = Event<(String, String)>();
+final projectRemoved = Event<String>();
+final projectsReordered = Event<IList<String>>();
+final projectShown = Event<String>();
+final projectHidden = Event<String>();
+final ratioDragged = Event<(String, double)>();
+final nextNeedingYou = Event<void>();
+final tabRevealed = Event<String>();
+final sidebarSet = Event<Sidebar>();
+final projectFolded = Event<(String, Folding)>();
 
 /// What the workspace does. On another machine a move of the window is made
 /// through its tabs (see closingTab), since the window is this Mac's.
 final workspaceActions = Store<bool>.accum((ctx) {
   void send(String what, Future<Object?> Function(Desk desk) run) =>
-      unawaited(call(ctx, Call(what, run)));
+      call(ctx, Call(what, run));
 
   final remote = screen(ctx).machine != null;
 
@@ -47,40 +47,40 @@ final workspaceActions = Store<bool>.accum((ctx) {
   }
 
   ctx
-    ..on(projectAdded, (folder) async* {
-      send(
+    ..on(projectAdded).run(
+      (folder) => send(
         "add the project",
         (d) => d.workspace.addProject(AddProjectRequest(folder: folder)),
-      );
-    })
-    ..on(projectRenamed, (rename) async* {
-      send(
+      ),
+    )
+    ..on(projectRenamed).run(
+      (rename) => send(
         "rename the project",
         (d) => d.workspace.renameProject(
           RenameProjectRequest(projectId: rename.$1, name: rename.$2),
         ),
-      );
-    })
-    ..on(projectRemoved, (id) async* {
-      send(
+      ),
+    )
+    ..on(projectRemoved).run(
+      (id) => send(
         "remove the project",
         (d) => d.workspace.removeProject(RemoveProjectRequest(projectId: id)),
-      );
-    })
-    ..on(projectsReordered, (ids) async* {
-      send(
+      ),
+    )
+    ..on(projectsReordered).run(
+      (ids) => send(
         "reorder the projects",
         (d) => d.workspace.reorderProjects(
           ReorderProjectsRequest(projectIds: ids),
         ),
-      );
-    })
-    ..on(projectShown, (id) async* {
+      ),
+    )
+    ..on(projectShown).run((id) {
       if (remote) {
         final project = workspace(ctx).project(id);
         final tab = project == null ? null : showing(project);
         if (tab != null) {
-          unawaited(tabFocused(ctx, tab));
+          tabFocused(ctx, tab);
         }
         return;
       }
@@ -89,14 +89,14 @@ final workspaceActions = Store<bool>.accum((ctx) {
         (d) => d.workspace.showProject(ShowProjectRequest(projectId: id)),
       );
     })
-    ..on(projectHidden, (id) async* {
+    ..on(projectHidden).run((id) {
       if (remote) {
         final snapshot = workspace(ctx);
         final tabs = snapshot.project(id)?.tabs.map((tab) => tab.id);
         for (final tab in (tabs ?? const <String>[]).where(
           snapshot.shownTabs.contains,
         )) {
-          unawaited(tabHidden(ctx, tab));
+          tabHidden(ctx, tab);
         }
         return;
       }
@@ -105,9 +105,9 @@ final workspaceActions = Store<bool>.accum((ctx) {
         (d) => d.workspace.hideProject(HideProjectRequest(projectId: id)),
       );
     })
-    ..on(ratioDragged, (drag) async* {
+    ..on(ratioDragged).run((drag) {
       if (remote) {
-        unawaited(screen(ctx).fire(ratioDragged, drag));
+        screen(ctx).fire(ratioDragged, drag);
         return;
       }
       send(
@@ -116,15 +116,15 @@ final workspaceActions = Store<bool>.accum((ctx) {
           ResizeRequest(branchId: drag.$1, ratio: drag.$2),
         ),
       );
-    }, concurrency: Concurrency.restart)
-    ..on(nextNeedingYou, (_) async* {
+    })
+    ..on(nextNeedingYou).run((_) {
       if (remote) {
         final next = workspace(ctx).projects
             .expand((project) => project.tabs)
             .where((tab) => tab.attention == Attention.ATTENTION_NEEDS_YOU)
             .firstOrNull;
         if (next != null) {
-          unawaited(tabFocused(ctx, next.id));
+          tabFocused(ctx, next.id);
         }
         return;
       }
@@ -135,26 +135,26 @@ final workspaceActions = Store<bool>.accum((ctx) {
         return next;
       });
     })
-    ..on(sidebarSet, (sidebar) async* {
-      send(
+    ..on(sidebarSet).run(
+      (sidebar) => send(
         "change the sidebar",
         (d) => d.workspace.setSidebar(SetSidebarRequest(sidebar: sidebar)),
-      );
-    }, concurrency: Concurrency.queue)
-    ..on(projectFolded, (fold) async* {
-      send(
+      ),
+    )
+    ..on(projectFolded).run(
+      (fold) => send(
         "fold the project",
         (d) => d.workspace.foldProject(
           FoldProjectRequest(projectId: fold.$1, folding: fold.$2),
         ),
-      );
-    }, concurrency: Concurrency.queue)
-    ..on(tabRevealed, (tab) async* {
+      ),
+    )
+    ..on(tabRevealed).run((tab) {
       if (remote) {
-        unawaited(tabFocused(ctx, tab));
+        tabFocused(ctx, tab);
         return;
       }
       send("show the tab", (d) => d.tabs.focus(FocusRequest(tabId: tab)));
     });
   return true;
-}, debugLabel: "workspaceActions");
+});

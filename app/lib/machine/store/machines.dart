@@ -14,18 +14,17 @@ import "package:desk/machine/store/screen.dart";
 import "package:desk/phone/store/seen.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 
-final appearanceMirrored = Event<Appearance>(debugLabel: "appearanceMirrored");
+final appearanceMirrored = Event<Appearance>();
 
 final machineAddresses = Store<IMap<String, String>>.accum(
   (_) => const MachineFile().read(),
-  debugLabel: "machineAddresses",
 );
 
 /// Whether the app runs beside a deskd of its own, as on a Mac. The phone
 /// has none: every machine is remote, and no window of its own is kept.
-final localMachine = Store<bool>.accum((_) => true, debugLabel: "localMachine");
+final localMachine = Store<bool>.accum((_) => true);
 
-Future<void> _nowhere<T>(Event<T> event, T value) => Future.value();
+Firing _nowhere<T>(Event<T> event, T value) => Firing(Future.value());
 
 /// Every deskd desk connects to: this Mac's first, then the others, each in
 /// a root scope of its own, so no store of one machine is shared with
@@ -42,32 +41,32 @@ final machines = Store<IList<Machine>>.accum((ctx) {
           scope: address.open(
             name: key,
             look: appearance(ctx),
-            cycle: () => appearanceCycled(ctx),
+            cycle: () => appearanceCycled(ctx).settled,
             here: local ? ctx.fire : _nowhere,
             reportsView: local,
           ),
         ),
   ];
   ctx
-    ..on(appearance, (look) async* {
+    ..on(appearance).run((look) {
       for (final machine in remote) {
-        unawaited(machine.scope.fire(appearanceMirrored, look));
+        machine.scope.fire(appearanceMirrored, look);
       }
     })
-    ..on(ctx.dispose, (_) async* {
+    ..on(ctx.dispose).run((_) {
       for (final machine in remote) {
         machine.scope.dispose();
       }
     });
   return [if (local) const Machine.local(), ...remote].lock;
-}, debugLabel: "machines");
+});
 
 extension on Address {
   Scope open({
     required String name,
     required Appearance look,
     required Future<void> Function() cycle,
-    required Future<void> Function<T>(Event<T> event, T value) here,
+    required Firing Function<T>(Event<T> event, T value) here,
     required bool reportsView,
   }) {
     final scope = Scope(
@@ -84,10 +83,8 @@ extension on Address {
         appearance.overrideWith(
           Store<Appearance>.accum((ctx) {
             ctx
-              ..on(appearanceMirrored, (next) async* {
-                yield next;
-              })
-              ..on(appearanceCycled, (_) async* {
+              ..on(appearanceMirrored).set((next) => next)
+              ..on(appearanceCycled).parallel((_) async* {
                 await cycle();
               });
             return look;

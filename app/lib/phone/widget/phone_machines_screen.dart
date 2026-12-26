@@ -72,7 +72,7 @@ class _PhoneMachinesScreenState extends State<PhoneMachinesScreen> {
               ),
               TextButton(
                 onPressed: () {
-                  unawaited(context.fire(machinesSaved, _saved));
+                  context.fire(machinesSaved, _saved);
                   unawaited(context.router.maybePop());
                 },
                 child: const Text("Save"),

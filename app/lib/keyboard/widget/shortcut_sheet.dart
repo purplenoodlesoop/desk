@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/ring.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/keyboard/model/command.dart";
@@ -86,7 +84,7 @@ class ShortcutSheet extends StatelessWidget {
     if (!context.state(shortcutsOpen)) {
       return const SizedBox.shrink();
     }
-    void close() => unawaited(context.fire(shortcutsToggled, false));
+    void close() => context.fire(shortcutsToggled, false);
     return Positioned.fill(
       child: CallbackShortcuts(
         bindings: {const SingleActivator(LogicalKeyboardKey.escape): close},

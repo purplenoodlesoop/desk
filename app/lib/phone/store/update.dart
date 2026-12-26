@@ -26,25 +26,25 @@ const _every = Duration(minutes: 30);
 const _installer = MethodChannel("desk/install");
 
 /// The owner asked to install the newer release.
-final updateWanted = Event<void>(debugLabel: "updateWanted");
+final updateWanted = Event<void>();
 final _checked = Event<void>(debugLabel: "updateChecked");
 
 /// Whether a newer desk is out, checked now and every half hour, and its
 /// download and install when the owner asks for it.
 final phoneUpdate = Store<PhoneUpdate>.accum((ctx) {
   ctx
-    ..on(_checked, (_) async* {
+    ..on(_checked).restart((_) async* {
       final running = await _thisBuild();
       if (await _fetch(Uri.parse(_latest)) case final text?) {
         if (releaseOf(text) case final release?
             when release.build > running && ctx.current is! Fetching) {
-          yield PhoneUpdate.available(release: release);
+          yield (_) => PhoneUpdate.available(release: release);
         }
       }
       await Future<void>.delayed(_every);
-      unawaited(_checked(ctx));
-    }, concurrency: Concurrency.restart)
-    ..on(updateWanted, (_) async* {
+      _checked(ctx);
+    })
+    ..on(updateWanted).drop((_) async* {
       final release = switch (ctx.current) {
         Available(:final release) => release,
         Failed() || Current() || Fetching() => null,
@@ -52,18 +52,18 @@ final phoneUpdate = Store<PhoneUpdate>.accum((ctx) {
       if (release == null) {
         return;
       }
-      yield PhoneUpdate.fetching(release: release);
+      yield (_) => PhoneUpdate.fetching(release: release);
       try {
         final apk = await _download(release);
         await _installer.invokeMethod<void>("install", apk.path);
-        yield PhoneUpdate.available(release: release);
+        yield (_) => PhoneUpdate.available(release: release);
       } on Object catch (error) {
-        yield PhoneUpdate.failed(reason: "$error");
+        yield (_) => PhoneUpdate.failed(reason: "$error");
       }
-    }, concurrency: Concurrency.drop);
-  unawaited(_checked(ctx));
+    });
+  _checked(ctx);
   return const PhoneUpdate.current();
-}, debugLabel: "phoneUpdate");
+});
 
 Future<String?> _fetch(Uri uri) async {
   final client = HttpClient();

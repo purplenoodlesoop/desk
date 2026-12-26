@@ -58,21 +58,21 @@ class SettingsMenu extends StatelessWidget {
                         ? model.value
                         : model.displayName,
                     chosen: model == current,
-                    onPressed: () => unawaited(
-                      context.fire(
-                        modelSet,
-                        SetModelRequest(tabId: tab, model: model.value),
-                      ),
+                    onPressed: () => context.fire(
+                      modelSet,
+                      SetModelRequest(tabId: tab, model: model.value),
                     ),
                   ),
                 MenuEntry(
                   onPressed: () => unawaited(() async {
                     final id = await askModelId(context);
                     if (id != null && context.mounted) {
-                      await context.fire(
-                        modelSet,
-                        SetModelRequest(tabId: tab, model: id),
-                      );
+                      await context
+                          .fire(
+                            modelSet,
+                            SetModelRequest(tabId: tab, model: id),
+                          )
+                          .settled;
                     }
                   }()),
                   child: Text(
@@ -98,11 +98,9 @@ class SettingsMenu extends StatelessWidget {
                     _Choice(
                       label: effort,
                       chosen: effort == state.effort,
-                      onPressed: () => unawaited(
-                        context.fire(
-                          effortSet,
-                          SetEffortRequest(tabId: tab, effort: effort),
-                        ),
+                      onPressed: () => context.fire(
+                        effortSet,
+                        SetEffortRequest(tabId: tab, effort: effort),
                       ),
                     ),
                 ],
@@ -115,14 +113,9 @@ class SettingsMenu extends StatelessWidget {
                     _Choice(
                       label: mode.label,
                       chosen: mode.value == state.permissionMode,
-                      onPressed: () => unawaited(
-                        context.fire(
-                          modeSet,
-                          SetPermissionModeRequest(
-                            tabId: tab,
-                            mode: mode.value,
-                          ),
-                        ),
+                      onPressed: () => context.fire(
+                        modeSet,
+                        SetPermissionModeRequest(tabId: tab, mode: mode.value),
                       ),
                     ),
                 ],
@@ -138,7 +131,7 @@ class SettingsMenu extends StatelessWidget {
           } else {
             // What a tab offers changes under a running app: a newer deskd, an
             // agent's update, another model.
-            unawaited(context.fire(modelsWanted, tab));
+            context.fire(modelsWanted, tab);
             menu.open();
           }
         },

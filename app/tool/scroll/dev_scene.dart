@@ -29,9 +29,9 @@ import "package:material_ui/material_ui.dart" hide Split, Tab;
 
 import "../shots/scene.dart";
 
-final streamed = Event<String>(debugLabel: "streamed");
+final streamed = Event<String>();
 
-final stepped = Event<int>(debugLabel: "stepped");
+final stepped = Event<int>();
 
 extension on int {
   Item get item => switch (this % 6) {
@@ -158,16 +158,18 @@ final class DevScene {
 
 final sceneTranscripts = Store<IMap<String, Transcript>>.accum((ctx) {
   ctx
-    ..on(streamed, (text) async* {
+    ..on(streamed).parallel((text) async* {
       final now = ctx.current[DevScene.tab];
       if (now != null) {
-        yield ctx.current.add(DevScene.tab, const DevScene().grown(now, text));
+        yield (state) =>
+            state.add(DevScene.tab, const DevScene().grown(now, text));
       }
     })
-    ..on(stepped, (at) async* {
+    ..on(stepped).parallel((at) async* {
       final now = ctx.current[DevScene.tab];
       if (now != null) {
-        yield ctx.current.add(DevScene.tab, const DevScene().stepped(now, at));
+        yield (state) =>
+            state.add(DevScene.tab, const DevScene().stepped(now, at));
       }
     });
   return IMap({DevScene.tab: const DevScene().start});
@@ -185,9 +187,9 @@ void main() {
     while (clock.elapsedMilliseconds < millis) {
       await Future<void>.delayed(Duration(milliseconds: every));
       at++;
-      await scope.fire(streamed, "word $at, and more words ");
+      await scope.fire(streamed, "word $at, and more words ").settled;
       if (at % 25 == 0) {
-        await scope.fire(stepped, at);
+        await scope.fire(stepped, at).settled;
       }
     }
     return ServiceExtensionResponse.result(jsonEncode({"deltas": at}));

@@ -26,7 +26,7 @@ class PhoneHomeScreen extends StatelessWidget {
     final set = MachineSet.of(context);
     final machines = set?.machines ?? const IListConst<Machine>([]);
     final closed = context.state(folded);
-    void fold(String key) => unawaited(context.fire(foldToggled, key));
+    void fold(String key) => context.fire(foldToggled, key);
     return SafeArea(
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,

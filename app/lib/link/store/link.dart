@@ -14,29 +14,24 @@ import "package:desk/machine/store/remote.dart";
 import "package:fixnum/fixnum.dart";
 import "package:grpc/grpc.dart";
 
-final connect = Event<int>(debugLabel: "connect");
-final incoming = Event<wire.Event>(debugLabel: "incoming");
-final linked = Event<void>(debugLabel: "linked");
+final connect = Event<int>();
+final incoming = Event<wire.Event>();
+final linked = Event<void>();
 
 /// Asks another machine whether the link still answers.
-final checked = Event<void>(debugLabel: "checked");
+final checked = Event<void>();
 
 /// How often a link that is up is checked: often while desk is in front,
 /// seldom behind, where a phone pays for each.
 final heartbeat = Store<Duration>.accum((ctx) {
   Duration every({required bool focused}) =>
       Duration(seconds: focused ? 15 : 60);
-  ctx.on(windowFocused, (focused) async* {
-    yield every(focused: focused);
-  });
+  ctx.on(windowFocused).set((focused) => every(focused: focused));
   return every(focused: windowFocused(ctx));
-}, debugLabel: "heartbeat");
+});
 
 /// How long a check waits before the link counts as dead.
-final patience = Store<Duration>.accum(
-  (_) => const Duration(seconds: 5),
-  debugLabel: "patience",
-);
+final patience = Store<Duration>.accum((_) => const Duration(seconds: 5));
 
 final link = Store<Link>.accum((ctx) {
   // A handler replaced by a newer attempt runs on to its next yield, so an
@@ -54,15 +49,15 @@ final link = Store<Link>.accum((ctx) {
     rest();
     // This Mac's own deskd is a local socket, which never dies unheard.
     if (remoteMachine(ctx) != null) {
-      beat = Timer(heartbeat(ctx), () => unawaited(checked(ctx)));
+      beat = Timer(heartbeat(ctx), () => checked(ctx));
     }
   }
 
-  ctx.on(connect, (attempt) async* {
+  ctx.on(connect).restart((attempt) async* {
     final mine = ++latest;
     rest();
     if (attempt == 0) {
-      yield const Link.connecting();
+      yield (_) => const Link.connecting();
     }
     final client = desk(ctx);
     try {
@@ -74,11 +69,11 @@ final link = Store<Link>.accum((ctx) {
           sequence: workspace.sequence,
           workspace: workspace.workspace,
         ),
-      );
+      ).settled;
       await incoming(
         ctx,
         wire.Event(sequence: status.sequence, status: status.status),
-      );
+      ).settled;
       final after = [
         workspace.sequence,
         status.sequence,
@@ -93,18 +88,18 @@ final link = Store<Link>.accum((ctx) {
       if (seen == Int64.ZERO) {
         seen = after;
       }
-      yield const Link.up();
+      yield (_) => const Link.up();
       watch();
-      unawaited(linked(ctx));
+      linked(ctx);
       await for (final response in stream) {
         if (response.event.hasResync()) {
-          unawaited(connect(ctx, 0));
+          connect(ctx, 0);
           return;
         }
         if (response.event.sequence > seen) {
           seen = response.event.sequence;
         }
-        await incoming(ctx, response.event);
+        await incoming(ctx, response.event).settled;
       }
       throw const Failure.ended();
     } on Object catch (error) {
@@ -121,7 +116,7 @@ final link = Store<Link>.accum((ctx) {
         Down(:final since) => since,
         _ => now,
       };
-      yield Link.down(
+      yield (_) => Link.down(
         reason: failure.reasonAfter(now.difference(since)),
         detail: failure.technical,
         retryAt: now.add(wait),
@@ -129,12 +124,12 @@ final link = Store<Link>.accum((ctx) {
       );
       await Future<void>.delayed(wait);
       if (mine == latest) {
-        unawaited(connect(ctx, attempt + 1));
+        connect(ctx, attempt + 1);
       }
     }
-  }, concurrency: Concurrency.restart);
+  });
   ctx
-    ..on(checked, (_) async* {
+    ..on(checked).drop((_) async* {
       if (ctx.current is! Up) {
         return;
       }
@@ -150,33 +145,33 @@ final link = Store<Link>.accum((ctx) {
         }
       } on Object catch (_) {
         if (mine == latest) {
-          unawaited(connect(ctx, 0));
+          connect(ctx, 0);
           client.channel.redial();
         }
       }
-    }, concurrency: Concurrency.drop)
+    })
     // Back in front: what was missed behind is asked for at once, not at the
     // next beat or the next retry. A machine already known to be away stays
     // shown as away meanwhile.
-    ..on(windowFocused, (focused) async* {
+    ..on(windowFocused).run((focused) {
       if (!focused) {
         return;
       }
       switch (ctx.current) {
         case Up() when remoteMachine(ctx) != null:
-          unawaited(checked(ctx));
+          checked(ctx);
         case Down():
-          unawaited(connect(ctx, 1));
+          connect(ctx, 1);
         case Up() || Connecting():
       }
     })
-    ..on(ctx.dispose, (_) async* {
+    ..on(ctx.dispose).run((_) {
       latest++;
       rest();
     });
-  unawaited(connect(ctx, 0));
+  connect(ctx, 0);
   return const Link.connecting();
-}, debugLabel: "link");
+});
 
 /// Whether the link was down for a short time only, if at all.
 bool _isRecent(DateTime? lost) =>

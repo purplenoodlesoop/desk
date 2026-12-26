@@ -37,12 +37,16 @@ void main() {
         ),
         workspace.overrideWith(
           Store.accum((ctx) {
-            ctx.on(_tabAppeared, (id) async* {
-              yield _with([
-                ...ctx.current.projects.expand((p) => p.tabs).map((t) => t.id),
-                id,
-              ]);
-            });
+            ctx
+                .on(_tabAppeared)
+                .set(
+                  (id) => _with([
+                    ...ctx.current.projects
+                        .expand((p) => p.tabs)
+                        .map((t) => t.id),
+                    id,
+                  ]),
+                );
             return _with(const []);
           }),
         ),
@@ -52,18 +56,14 @@ void main() {
     final watcher = Store<bool>.accum((ctx) {
       void note(String id) => asked.add(id);
       ctx
-        ..on(historyAhead, (id) async* {
-          note(id);
-        })
-        ..on(historyWanted, (id) async* {
-          note(id);
-        });
+        ..on(historyAhead).run(note)
+        ..on(historyWanted).run(note);
       return true;
     });
     scope
       ..read(watcher)
       ..read(transcripts);
-    await scope.fire(_tabAppeared, "seat");
+    await scope.fire(_tabAppeared, "seat").settled;
     await Future<void>.delayed(Duration.zero);
     expect(asked, contains("seat"));
   });
@@ -82,15 +82,13 @@ void main() {
       );
       addTearDown(scope.dispose);
       final watcher = Store<bool>.accum((ctx) {
-        ctx.on(historyWanted, (id) async* {
-          now.add(id);
-        });
+        ctx.on(historyWanted).run(now.add);
         return true;
       });
       scope
         ..read(watcher)
         ..read(transcripts);
-      await scope.fire(tabRead, "open");
+      await scope.fire(tabRead, "open").settled;
       await Future<void>.delayed(Duration.zero);
       expect(now, ["open"]);
     },
@@ -106,9 +104,9 @@ void main() {
         ),
         workspace.overrideWith(
           Store.accum((ctx) {
-            ctx.on(_tabAppeared, (id) async* {
-              yield _with(["kiro", id], kind: TabKind.TAB_KIND_AGENT);
-            });
+            ctx
+                .on(_tabAppeared)
+                .set((id) => _with(["kiro", id], kind: TabKind.TAB_KIND_AGENT));
             return _with(["kiro"], kind: TabKind.TAB_KIND_AGENT);
           }),
         ),
@@ -117,22 +115,18 @@ void main() {
     addTearDown(scope.dispose);
     final watcher = Store<bool>.accum((ctx) {
       ctx
-        ..on(historyAhead, (id) async* {
-          asked.add(id);
-        })
-        ..on(historyWanted, (id) async* {
-          asked.add(id);
-        });
+        ..on(historyAhead).run(asked.add)
+        ..on(historyWanted).run(asked.add);
       return true;
     });
     scope
       ..read(watcher)
       ..read(transcripts);
-    await scope.fire(linked, null);
-    await scope.fire(_tabAppeared, "seat");
+    await scope.fire(linked, null).settled;
+    await scope.fire(_tabAppeared, "seat").settled;
     await Future<void>.delayed(Duration.zero);
     expect(asked, isEmpty);
-    await scope.fire(tabRead, "kiro");
+    await scope.fire(tabRead, "kiro").settled;
     await Future<void>.delayed(Duration.zero);
     expect(asked, ["kiro"]);
   });
@@ -156,15 +150,13 @@ void main() {
     );
     addTearDown(scope.dispose);
     final watcher = Store<bool>.accum((ctx) {
-      ctx.on(historyAhead, (id) async* {
-        asked.add(id);
-      });
+      ctx.on(historyAhead).run(asked.add);
       return true;
     });
     scope
       ..read(watcher)
       ..read(transcripts);
-    await scope.fire(linked, null);
+    await scope.fire(linked, null).settled;
     await Future<void>.delayed(Duration.zero);
     expect(asked, contains("kept"));
     expect(asked, isNot(contains("not")));

@@ -110,7 +110,7 @@ class Folded extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Press(
-          onTap: () => unawaited(context.fire(expandToggled, foldKey)),
+          onTap: () => context.fire(expandToggled, foldKey),
           decoration: BoxDecoration(borderRadius: BorderRadius.circular(5)),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 1),

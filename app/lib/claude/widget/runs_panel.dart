@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/motion.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/symbol_glyph.dart";
@@ -59,7 +57,7 @@ class _Runs extends StatelessWidget {
             child: _Count(
               runs: runs,
               open: open,
-              onTap: () => unawaited(context.fire(expandToggled, key)),
+              onTap: () => context.fire(expandToggled, key),
             ),
           ),
           if (open)

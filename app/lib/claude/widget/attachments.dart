@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/claude/model/composer.dart";
@@ -22,20 +20,16 @@ class Attachments extends StatelessWidget {
   void _remove(BuildContext context, int index) {
     final composer = context.state(composers, listen: false)[tab];
     final kept = images.removeAt(index);
-    unawaited(
-      context.fire(composerChanged, (
-        tab,
-        (Composer c) => c.copyWith(images: kept),
-      )),
-    );
+    context.fire(composerChanged, (
+      tab,
+      (Composer c) => c.copyWith(images: kept),
+    ));
     if (composer != null) {
-      unawaited(
-        context.fire(
-          draftTyped,
-          pb.SaveDraftRequest(
-            tabId: tab,
-            draft: pb.Draft(text: composer.field.text, images: kept),
-          ),
+      context.fire(
+        draftTyped,
+        pb.SaveDraftRequest(
+          tabId: tab,
+          draft: pb.Draft(text: composer.field.text, images: kept),
         ),
       );
     }

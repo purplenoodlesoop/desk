@@ -105,17 +105,13 @@ void main() {
         ),
         workspace.overrideWith(
           Store.accum((ctx) {
-            ctx.on(_changed, (next) async* {
-              yield next;
-            });
+            ctx.on(_changed).set((next) => next);
             return first;
           }),
         ),
         windowFocused.overrideWith(
           Store.accum((ctx) {
-            ctx.on(_front, (front) async* {
-              yield front;
-            });
+            ctx.on(_front).set((front) => front);
             return true;
           }),
         ),
@@ -138,23 +134,23 @@ void main() {
     final (scope, service, _) = await machine(_with(.ATTENTION_UNSEEN));
     await Future<void>.delayed(settle);
     expect(service.seen, isEmpty, reason: "nothing is open");
-    await scope.fire(tabRead, "open");
+    await scope.fire(tabRead, "open").settled;
     await _until(() => service.seen.isNotEmpty);
-    await scope.fire(_changed, _with(.ATTENTION_NONE));
+    await scope.fire(_changed, _with(.ATTENTION_NONE)).settled;
     await Future<void>.delayed(settle);
     expect(service.seen, ["open"]);
 
     // A turn that finishes behind the lock screen is not read.
-    await scope.fire(_front, false);
-    await scope.fire(_changed, _with(.ATTENTION_UNSEEN));
+    await scope.fire(_front, false).settled;
+    await scope.fire(_changed, _with(.ATTENTION_UNSEEN)).settled;
     await Future<void>.delayed(settle);
     expect(service.seen, ["open"]);
-    await scope.fire(_front, true);
+    await scope.fire(_front, true).settled;
     await _until(() => service.seen.length == 2);
 
-    await scope.fire(_changed, _with(.ATTENTION_NONE));
-    await scope.fire(tabLeft, "open");
-    await scope.fire(_changed, _with(.ATTENTION_UNSEEN));
+    await scope.fire(_changed, _with(.ATTENTION_NONE)).settled;
+    await scope.fire(tabLeft, "open").settled;
+    await scope.fire(_changed, _with(.ATTENTION_UNSEEN)).settled;
     await Future<void>.delayed(settle);
     expect(service.seen, ["open", "open"], reason: "it was closed");
   });
@@ -167,7 +163,7 @@ void main() {
     scope.read(models);
     await Future<void>.delayed(settle);
     expect(claude.asked, isEmpty);
-    await scope.fire(tabRead, "open");
+    await scope.fire(tabRead, "open").settled;
     await _until(() => scope.read(models)["open"]?.isNotEmpty ?? false);
     expect(claude.asked, ["open"]);
   });

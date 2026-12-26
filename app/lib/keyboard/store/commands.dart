@@ -23,13 +23,13 @@ import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:material_ui/material_ui.dart" hide Tab;
 
-final commanded = Event<Command>(debugLabel: "commanded");
-final aimed = Event<(Command, Aim)>(debugLabel: "aimed");
-final agentOpened = Event<(String, Edge, Aim)>(debugLabel: "agentOpened");
-final folderWanted = Event<void>(debugLabel: "folderWanted");
-final projectAt = Event<int>(debugLabel: "projectAt");
-final tabAt = Event<int>(debugLabel: "tabAt");
-final escaped = Event<void>(debugLabel: "escaped");
+final commanded = Event<Command>();
+final aimed = Event<(Command, Aim)>();
+final agentOpened = Event<(String, Edge, Aim)>();
+final folderWanted = Event<void>();
+final projectAt = Event<int>();
+final tabAt = Event<int>();
+final escaped = Event<void>();
 
 final commands = Store<bool>.accum((ctx) {
   Project? focused() => workspace(ctx).focusedProject;
@@ -59,7 +59,7 @@ final commands = Store<bool>.accum((ctx) {
           );
     final request = OpenRequest(projectId: project.id, placement: placement);
     what(request);
-    unawaited(tabOpened(ctx, request));
+    tabOpened(ctx, request);
   }
 
   void claude(OpenRequest request) => request.newClaude = NewClaude();
@@ -72,7 +72,7 @@ final commands = Store<bool>.accum((ctx) {
       return;
     }
     final at = projects.indexWhere((p) => p.id == focused()?.id);
-    unawaited(projectShown(ctx, projects[(at + step) % projects.length].id));
+    projectShown(ctx, projects[(at + step) % projects.length].id);
   }
 
   void stepTab(int step) {
@@ -82,7 +82,7 @@ final commands = Store<bool>.accum((ctx) {
       return;
     }
     final at = tabs.indexWhere((t) => t.id == project.focusedTab);
-    unawaited(tabFocused(ctx, tabs[(at + step) % tabs.length].id));
+    tabFocused(ctx, tabs[(at + step) % tabs.length].id);
   }
 
   void neighbour(AxisDirection direction) {
@@ -92,7 +92,7 @@ final commands = Store<bool>.accum((ctx) {
         .tabRects(view.physicalSize / view.devicePixelRatio)
         .neighbour(snapshot.focusedTab, direction);
     if (target != null) {
-      unawaited(tabRevealed(ctx, target));
+      tabRevealed(ctx, target);
     }
   }
 
@@ -101,7 +101,7 @@ final commands = Store<bool>.accum((ctx) {
     final shown = snapshot.shownTabs;
     if (shown.length > 1) {
       final at = shown.indexOf(snapshot.focusedTab);
-      unawaited(tabRevealed(ctx, shown[(at + step) % shown.length]));
+      tabRevealed(ctx, shown[(at + step) % shown.length]);
     }
   }
 
@@ -115,7 +115,7 @@ final commands = Store<bool>.accum((ctx) {
   void run(Command command, Aim aim) {
     switch (command) {
       case Command.addProject:
-        unawaited(folderWanted(ctx));
+        folderWanted(ctx);
       case Command.previousProject:
         stepProject(-1);
       case Command.nextProject:
@@ -149,64 +149,60 @@ final commands = Store<bool>.accum((ctx) {
       case Command.focusPrevious:
         stepShown(-1);
       case Command.zoomTab:
-        onTab(aim, (tab) => tabZoomed(ctx, tab));
+        onTab(aim, (tab) => tabZoomed(ctx, tab).settled);
       case Command.hideTab:
-        onTab(aim, (tab) => tabHidden(ctx, tab));
+        onTab(aim, (tab) => tabHidden(ctx, tab).settled);
       case Command.closeTab:
-        onTab(aim, (tab) => tabClosed(ctx, tab));
+        onTab(aim, (tab) => tabClosed(ctx, tab).settled);
       case Command.palette:
-        unawaited(paletteToggled(ctx, true));
+        paletteToggled(ctx, true);
       case Command.nextNeedingYou:
-        unawaited(nextNeedingYou(ctx));
+        nextNeedingYou(ctx);
       case Command.sidebar:
-        unawaited(sidebarSet(ctx, workspace(ctx).sidebar.toggled));
+        sidebarSet(ctx, workspace(ctx).sidebar.toggled);
       case Command.theme:
-        unawaited(appearanceCycled(ctx));
+        appearanceCycled(ctx);
       case Command.find:
-        onTab(aim, (tab) => findOpened(ctx, tab));
+        onTab(aim, (tab) => findOpened(ctx, tab).settled);
       case Command.shortcuts:
-        unawaited(shortcutsToggled(ctx, !shortcutsOpen(ctx)));
+        shortcutsToggled(ctx, !shortcutsOpen(ctx));
     }
   }
 
   ctx
-    ..on(commanded, (command) async* {
-      run(command, const Aim.focused());
-    }, concurrency: Concurrency.queue)
-    ..on(aimed, (aimed) async* {
-      run(aimed.$1, aimed.$2);
-    }, concurrency: Concurrency.queue)
-    ..on(agentOpened, (agent) async* {
+    ..on(commanded).run((command) => run(command, const Aim.focused()))
+    ..on(aimed).run((aimed) => run(aimed.$1, aimed.$2))
+    ..on(agentOpened).run((agent) {
       final (id, edge, aim) = agent;
       open(aim, edge, (request) => request.newAgent = NewAgent(agentId: id));
-    }, concurrency: Concurrency.queue)
-    ..on(folderWanted, (_) async* {
+    })
+    ..on(folderWanted).drop((_) async* {
       if (remoteMachine(ctx) != null) {
-        unawaited(folderAsked(ctx, true));
+        folderAsked(ctx, true);
         return;
       }
       final folder = await const FolderPicker().pick();
       if (folder != null) {
-        unawaited(projectAdded(ctx, folder));
+        projectAdded(ctx, folder);
       }
-    }, concurrency: Concurrency.drop)
-    ..on(projectAt, (index) async* {
+    })
+    ..on(projectAt).run((index) {
       final projects = workspace(ctx).projects;
       if (index < projects.length) {
-        unawaited(projectShown(ctx, projects[index].id));
+        projectShown(ctx, projects[index].id);
       }
     })
-    ..on(escaped, (_) async* {
+    ..on(escaped).run((_) {
       final tab = workspace(ctx).focusedTab;
       if (transcripts(ctx)[tab]?.known?.duringTurn ?? false) {
-        unawaited(interrupted(ctx, tab));
+        interrupted(ctx, tab);
       }
     })
-    ..on(tabAt, (index) async* {
+    ..on(tabAt).run((index) {
       final tabs = focused()?.listedTabs ?? const <Tab>[];
       if (index < tabs.length) {
-        unawaited(tabFocused(ctx, tabs[index].id));
+        tabFocused(ctx, tabs[index].id);
       }
     });
   return true;
-}, debugLabel: "commands");
+});

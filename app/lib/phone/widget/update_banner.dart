@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/tone.dart";
 import "package:desk/phone/model/phone_update.dart";
 import "package:desk/phone/store/update.dart";
@@ -28,9 +26,7 @@ class UpdateBanner extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
-          onTap: tappable
-              ? () => unawaited(context.fire(updateWanted, null))
-              : null,
+          onTap: tappable ? () => context.fire(updateWanted, null) : null,
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Text(text, style: TextStyle(color: Tone.bright.color)),

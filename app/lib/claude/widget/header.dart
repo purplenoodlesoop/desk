@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/claude/model/labels.dart";
@@ -137,15 +135,13 @@ void _openSignIn(BuildContext context, Project project, Tab tab) {
   if (command.isEmpty) {
     return;
   }
-  unawaited(
-    context.fire(
-      tabOpened,
-      OpenRequest(
-        projectId: project.id,
-        newShell: NewShell(command: command),
-        placement: Placement(
-          beside: Beside(tabId: tab.id, edge: Edge.EDGE_BELOW),
-        ),
+  context.fire(
+    tabOpened,
+    OpenRequest(
+      projectId: project.id,
+      newShell: NewShell(command: command),
+      placement: Placement(
+        beside: Beside(tabId: tab.id, edge: Edge.EDGE_BELOW),
       ),
     ),
   );

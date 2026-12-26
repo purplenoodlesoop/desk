@@ -16,12 +16,12 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flterm/flterm.dart";
 import "package:material_ui/material_ui.dart";
 
-final shellRead = Event<String>(debugLabel: "shellRead");
-final shellSized = Event<String>(debugLabel: "shellSized");
+final shellRead = Event<String>();
+final shellSized = Event<String>();
 
 final shells = Store<IMap<String, Feed>>.accum((ctx) {
   void send(String what, Future<Object?> Function(Desk desk) run) =>
-      unawaited(call(ctx, Call(what, run)));
+      call(ctx, Call(what, run));
 
   TerminalController open(String tab) {
     void output(Uint8List bytes) => send(
@@ -35,7 +35,7 @@ final shells = Store<IMap<String, Feed>>.accum((ctx) {
           ResizeTerminalRequest(tabId: tab, columns: columns, rows: rows),
         ),
       );
-      unawaited(shellSized(ctx, tab));
+      shellSized(ctx, tab);
     }
 
     return TerminalController(
@@ -53,7 +53,7 @@ final shells = Store<IMap<String, Feed>>.accum((ctx) {
           !now.containsKey(id),
     );
     for (final id in wanted) {
-      unawaited(shellRead(ctx, id));
+      shellRead(ctx, id);
     }
     return wanted.fold(
       now,
@@ -63,7 +63,7 @@ final shells = Store<IMap<String, Feed>>.accum((ctx) {
   }
 
   ctx
-    ..on(shownTabs, (_) async* {
+    ..on(shownTabs).parallel((_) async* {
       final alive = workspace(ctx).projects
           .expand((project) => project.tabs)
           .map((tab) => tab.id)
@@ -76,15 +76,15 @@ final shells = Store<IMap<String, Feed>>.accum((ctx) {
         ctx.current.removeWhere((id, _) => !alive.contains(id)),
       );
       if (gone.isNotEmpty || next.length != ctx.current.length) {
-        yield next;
+        yield (_) => next;
       }
     })
-    ..on(incoming, (event) async* {
+    ..on(incoming).parallel((event) async* {
       if (event.hasShellOutput()) {
         final feed = ctx.current[event.shellOutput.tabId];
         switch (feed) {
           case Reading(:final pending):
-            yield ctx.current.add(
+            yield (now) => now.add(
               event.shellOutput.tabId,
               feed.copyWith(pending: pending.add(event)),
             );
@@ -97,46 +97,44 @@ final shells = Store<IMap<String, Feed>>.accum((ctx) {
       if (event.hasShellExited()) {
         final feed = ctx.current[event.shellExited.tabId];
         if (feed is Live) {
-          yield ctx.current.add(
+          yield (now) => now.add(
             event.shellExited.tabId,
             feed.copyWith(exited: true, exitCode: event.shellExited.exitCode),
           );
         }
       }
     })
-    ..on(linked, (_) async* {
+    ..on(linked).parallel((_) async* {
       for (final feed in ctx.current.values) {
         feed.dispose();
       }
-      yield opened(const IMapConst({}));
+      yield (_) => opened(const IMapConst({}));
     })
-    ..on(shellRead, (tab) async* {
+    ..on(shellRead).parallel((tab) async* {
       try {
         final read = await desk(ctx).shell.read(ReadRequest(tabId: tab));
         final feed = ctx.current[tab];
         if (feed is Reading) {
-          yield ctx.current.add(tab, feed.copyWith(read: read).flushed);
+          yield (now) => now.add(tab, feed.copyWith(read: read).flushed);
         }
       } on Object catch (_) {
         return;
       }
     })
-    ..on(shellSized, (tab) async* {
+    ..on(shellSized).parallel((tab) async* {
       final feed = ctx.current[tab];
       if (feed is Reading && !feed.sized) {
-        yield ctx.current.add(tab, feed.copyWith(sized: true).flushed);
+        yield (now) => now.add(tab, feed.copyWith(sized: true).flushed);
       }
     })
-    ..on(findTyped, (typed) async* {
-      ctx.current[typed.$1]?.controller.search.search(typed.$2);
-    })
-    ..on(findClosed, (tab) async* {
-      ctx.current[tab]?.controller.search.clear();
-    })
-    ..on(ctx.dispose, (_) async* {
+    ..on(
+      findTyped,
+    ).run((typed) => ctx.current[typed.$1]?.controller.search.search(typed.$2))
+    ..on(findClosed).run((tab) => ctx.current[tab]?.controller.search.clear())
+    ..on(ctx.dispose).run((_) {
       for (final feed in ctx.current.values) {
         feed.dispose();
       }
     });
   return const IMapConst({});
-}, debugLabel: "shells");
+});

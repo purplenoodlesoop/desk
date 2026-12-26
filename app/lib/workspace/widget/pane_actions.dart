@@ -121,7 +121,7 @@ class TabTitle extends StatelessWidget {
                     name: tab.name,
                     style: _style,
                     onRenamed: (name) =>
-                        unawaited(context.fire(tabRenamed, (tab.id, name))),
+                        context.fire(tabRenamed, (tab.id, name)),
                   )
                 : tab.link.isNotEmpty
                 ? Tooltip(
@@ -132,12 +132,10 @@ class TabTitle extends StatelessWidget {
                     ),
                   )
                 : DoubleClick(
-                    onDoubleClick: () => unawaited(
-                      context.fire(renameStarted, (
-                        id: tab.id,
-                        place: RenamePlace.header,
-                      )),
-                    ),
+                    onDoubleClick: () => context.fire(renameStarted, (
+                      id: tab.id,
+                      place: RenamePlace.header,
+                    )),
                     child: _Name(name: tab.name),
                   ),
           ),

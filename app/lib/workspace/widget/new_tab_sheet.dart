@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/press.dart";
 import "package:desk/app/ring.dart";
 import "package:desk/app/tone.dart";
@@ -25,13 +23,15 @@ class NewTabSheet extends StatelessWidget {
   final Project project;
 
   void _open(BuildContext context, OpenRequest request) {
-    unawaited(context.fire(tabOpened, request));
-    unawaited(context.fire(newTabClosed, null));
+    context
+      ..fire(tabOpened, request)
+      ..fire(newTabClosed, null);
   }
 
   void _run(BuildContext context, Command command) {
-    unawaited(context.fire(aimed, (command, Aim.project(project.id))));
-    unawaited(context.fire(newTabClosed, null));
+    context
+      ..fire(aimed, (command, Aim.project(project.id)))
+      ..fire(newTabClosed, null);
   }
 
   OpenRequest get _alone => OpenRequest(

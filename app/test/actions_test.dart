@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:caffeine/caffeine.dart";
 import "package:desk/app/menu_button.dart";
 import "package:desk/app/theme.dart";
@@ -112,12 +110,10 @@ Set<StoreOverride> _overrides(List<Object> ran, [WorkspaceSnapshot? snapshot]) {
     link.overrideWith(Store.accum((_) => const Link.up())),
     workspace.overrideWith(
       Store.accum((ctx) {
-        ctx.on(_moved, (next) async* {
-          yield next;
-        });
-        ctx.on(tabRevealed, (id) async* {
-          yield ctx.current.deepCopy()..window.focusedTab = id;
-        });
+        ctx.on(_moved).set((next) => next);
+        ctx
+            .on(tabRevealed)
+            .set((id) => ctx.current.deepCopy()..window.focusedTab = id);
         return snapshot ?? _snapshot;
       }),
     ),
@@ -140,21 +136,11 @@ Set<StoreOverride> _overrides(List<Object> ran, [WorkspaceSnapshot? snapshot]) {
     workspaceActions.overrideWith(
       Store.accum((ctx) {
         ctx
-          ..on(tabOpened, (request) async* {
-            record(request);
-          })
-          ..on(tabClosed, (id) async* {
-            record(("tabClosed", id));
-          })
-          ..on(tabHidden, (id) async* {
-            record(("tabHidden", id));
-          })
-          ..on(tabZoomed, (id) async* {
-            record(("tabZoomed", id));
-          })
-          ..on(findOpened, (id) async* {
-            record(("findOpened", id));
-          });
+          ..on(tabOpened).run(record)
+          ..on(tabClosed).run((id) => record(("tabClosed", id)))
+          ..on(tabHidden).run((id) => record(("tabHidden", id)))
+          ..on(tabZoomed).run((id) => record(("tabZoomed", id)))
+          ..on(findOpened).run((id) => record(("findOpened", id)));
         return true;
       }),
     ),
@@ -498,8 +484,8 @@ void main() {
         matching: find.text("focus"),
       ),
     );
-    final context = tester.element(find.byType(SidebarContent));
-    unawaited(context.fire(_moved, _snapshot));
+    final context = tester.element(find.byType(SidebarContent))
+      ..fire(_moved, _snapshot);
     await tester.pumpAndSettle();
     expect(tester.renamed.focusNode.hasFocus, isTrue);
 

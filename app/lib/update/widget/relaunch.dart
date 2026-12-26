@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/update/store/build.dart";
@@ -15,7 +13,7 @@ class RelaunchNotice extends StatelessWidget {
       return const SizedBox.shrink();
     }
     return Press(
-      onTap: () => unawaited(context.fire(relaunched, null)),
+      onTap: () => context.fire(relaunched, null),
       child: Padding(
         padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
         child: Row(

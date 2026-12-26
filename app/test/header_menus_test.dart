@@ -35,21 +35,12 @@ Future<void> _pump(
           claudeActions.overrideWith(
             Store.accum((ctx) {
               ctx
-                ..on(modelSet, (request) async* {
-                  ran.add(request.model);
-                })
-                ..on(effortSet, (request) async* {
-                  ran.add(request.effort);
-                })
-                ..on(modeSet, (request) async* {
-                  ran.add(request.mode);
-                })
-                ..on(modelsWanted, (tab) async* {
-                  asked?.add(tab);
-                })
-                ..on(mcpReconnected, (request) async* {
-                  ran.add(("reconnect", request.name));
-                });
+                ..on(modelSet).run((request) => ran.add(request.model))
+                ..on(effortSet).run((request) => ran.add(request.effort))
+                ..on(modeSet).run((request) => ran.add(request.mode))
+                ..on(modelsWanted).run((tab) => asked?.add(tab))
+                ..on(mcpReconnected)
+                    .run((request) => ran.add(("reconnect", request.name)));
               return true;
             }),
           ),

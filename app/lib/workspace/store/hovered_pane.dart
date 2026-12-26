@@ -1,15 +1,15 @@
 import "package:caffeine/caffeine.dart";
 
-final paneHovered = Event<(String, bool)>(debugLabel: "paneHovered");
+final paneHovered = Event<(String, bool)>();
 
 final hoveredPane = Store<String?>.accum((ctx) {
-  ctx.on(paneHovered, (hover) async* {
+  ctx.on(paneHovered).parallel((hover) async* {
     final (tab, inside) = hover;
     if (inside) {
-      yield tab;
+      yield (_) => tab;
     } else if (ctx.current == tab) {
-      yield null;
+      yield (_) => null;
     }
   });
   return null;
-}, debugLabel: "hoveredPane");
+});

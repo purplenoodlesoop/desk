@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/motion.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/gen/desk/v1/layout.pb.dart" as layout;
@@ -100,7 +98,7 @@ class _DividerState extends State<_Divider> {
     }
     final along = vertical ? local.dy : local.dx;
     final ratio = ((along - gap / 2) / length).clamp(0.1, 0.9);
-    unawaited(context.fire(ratioDragged, (widget.branch.id, ratio)));
+    context.fire(ratioDragged, (widget.branch.id, ratio));
   }
 
   @override

@@ -13,45 +13,40 @@ import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 
-final historyWanted = Event<String>(debugLabel: "historyWanted");
+final historyWanted = Event<String>();
 
 /// A tab that is not on screen, loaded ahead in the background, one at a
 /// time, so switching to it never waits on its history. Not an agent's
 /// tab whose deskd does not keep its conversation yet: reading that starts its
 /// agent, so it waits until the tab is opened.
-final historyAhead = Event<String>(debugLabel: "historyAhead");
+final historyAhead = Event<String>();
 
 /// The tab a screen without a window (the phone's) has open.
-final tabRead = Event<String>(debugLabel: "tabRead");
+final tabRead = Event<String>();
 
 /// That screen closed its tab.
-final tabLeft = Event<String>(debugLabel: "tabLeft");
+final tabLeft = Event<String>();
 
 final reading = Store<String?>.accum((ctx) {
   ctx
-    ..on(tabRead, (tab) async* {
-      yield tab;
-    })
-    ..on(tabLeft, (tab) async* {
+    ..on(tabRead).set((tab) => tab)
+    ..on(tabLeft).parallel((tab) async* {
       if (ctx.current == tab) {
-        yield null;
+        yield (_) => null;
       }
     });
   return null;
-}, debugLabel: "reading");
+});
 
 /// The turns before the first one loaded are wanted: the view nears its top,
 /// or something looked for is not among those loaded.
-final earlierWanted = Event<String>(debugLabel: "earlierWanted");
+final earlierWanted = Event<String>();
 
 /// A trimmed tool call was opened. (tab, item)
-final insideWanted = Event<(String, String)>(debugLabel: "insideWanted");
+final insideWanted = Event<(String, String)>();
 
 /// How long after a failed load the tab on screen is asked for again.
-final loadAgain = Store<Duration>.accum(
-  (_) => const Duration(seconds: 3),
-  debugLabel: "loadAgain",
-);
+final loadAgain = Store<Duration>.accum((_) => const Duration(seconds: 3));
 
 final transcripts = Store<IMap<String, Transcript>>.accum((ctx) {
   // Tabs whose earlier turns are on their way.
@@ -68,7 +63,7 @@ final transcripts = Store<IMap<String, Transcript>>.accum((ctx) {
   void seek() {
     for (final MapEntry(key: tab, :value) in ctx.current.entries) {
       if (value is Loaded && value.earlier && searched(tab, value)) {
-        unawaited(earlierWanted(ctx, tab));
+        earlierWanted(ctx, tab);
       }
     }
   }
@@ -82,7 +77,7 @@ final transcripts = Store<IMap<String, Transcript>>.accum((ctx) {
         now[id] is! Loading &&
         now[id] is! Loaded;
     for (final id in shown.where(missing)) {
-      unawaited(historyWanted(ctx, id));
+      historyWanted(ctx, id);
     }
     final rest = snapshot.projects
         .expand((project) => project.tabs)
@@ -90,7 +85,7 @@ final transcripts = Store<IMap<String, Transcript>>.accum((ctx) {
         .map((tab) => tab.id)
         .where((id) => !shown.contains(id) && missing(id));
     for (final id in rest) {
-      unawaited(historyAhead(ctx, id));
+      historyAhead(ctx, id);
     }
   }
 
@@ -103,17 +98,17 @@ final transcripts = Store<IMap<String, Transcript>>.accum((ctx) {
     brief: remoteMachine(ctx) != null,
   );
 
-  Stream<IMap<String, Transcript>> load(String tab) async* {
-    yield ctx.current.loading(tab);
+  Stream<Edit<IMap<String, Transcript>>> load(String tab) async* {
+    yield (now) => now.loading(tab);
     try {
       final history = await desk(ctx).claude
           .history(page(tab), options: Desk.patient);
-      yield ctx.current.withHistory(tab, history);
+      yield (now) => now.withHistory(tab, history);
       seek();
     } on Object catch (_) {
       final transcript = ctx.current[tab];
       if (transcript != null) {
-        yield ctx.current.add(tab, transcript.refused);
+        yield (now) => now.add(tab, transcript.refused);
       }
       bool looked() => shownTabs(ctx).contains(tab) || reading(ctx) == tab;
       if (!looked()) {
@@ -121,56 +116,48 @@ final transcripts = Store<IMap<String, Transcript>>.accum((ctx) {
       }
       await Future<void>.delayed(loadAgain(ctx));
       if (looked() && ctx.current[tab] is Unloaded) {
-        unawaited(historyWanted(ctx, tab));
+        historyWanted(ctx, tab);
       }
     }
   }
 
   ctx
-    ..on(incoming, (event) async* {
+    ..on(incoming).parallel((event) async* {
       final next = ctx.current.applied(event);
       if (!identical(next, ctx.current)) {
-        yield next;
+        yield (_) => next;
       }
       final tab = event.claudeTab;
       if (event.hasHistoryReset() && tab != null) {
-        unawaited(historyWanted(ctx, tab));
+        historyWanted(ctx, tab);
       }
     })
-    ..on(shownTabs, (_) async* {
+    ..on(shownTabs).parallel((_) async* {
       final alive = workspace(ctx).projects
           .expand((project) => project.tabs)
           .map((tab) => tab.id)
           .toISet();
       final kept = ctx.current.removeWhere((id, _) => !alive.contains(id));
       if (kept.length != ctx.current.length) {
-        yield kept;
+        yield (_) => kept;
       }
       want(kept);
     })
-    ..on(reading, (_) async* {
-      want(ctx.current);
-    })
+    ..on(reading).run((_) => want(ctx.current))
     // A tab that appears later (a seat loop opened, a tab opened on another
     // device) has its history loaded too, shown or not: a phone shows no
     // window, so waiting for the window would leave it empty.
-    ..on(workspace, (_) async* {
-      want(ctx.current);
-    })
-    ..on(linked, (_) async* {
+    ..on(workspace).run((_) => want(ctx.current))
+    ..on(linked).parallel((_) async* {
       final forgotten = ctx.current.map(
         (id, transcript) => MapEntry(id, transcript.forgotten),
       );
-      yield forgotten;
+      yield (_) => forgotten;
       want(forgotten);
     })
-    ..on(finding, (_) async* {
-      seek();
-    })
-    ..on(jumps, (_) async* {
-      seek();
-    })
-    ..on(earlierWanted, (tab) async* {
+    ..on(finding).run((_) => seek())
+    ..on(jumps).run((_) => seek())
+    ..on(earlierWanted).parallel((tab) async* {
       final now = ctx.current[tab];
       if (now is! Loaded || !now.earlier || !fetching.add(tab)) {
         return;
@@ -181,7 +168,7 @@ final transcripts = Store<IMap<String, Transcript>>.accum((ctx) {
             .history(page(tab, before: before), options: Desk.patient);
         final then = ctx.current[tab];
         if (then is Loaded && then.items.first.id == before) {
-          yield ctx.current.add(tab, then.withEarlier(history));
+          yield (state) => state.add(tab, then.withEarlier(history));
         }
       } on Object catch (_) {
         return;
@@ -189,27 +176,27 @@ final transcripts = Store<IMap<String, Transcript>>.accum((ctx) {
         fetching.remove(tab);
       }
       seek();
-    }, concurrency: Concurrency.parallel)
-    ..on(insideWanted, (wanted) async* {
+    })
+    ..on(insideWanted).parallel((wanted) async* {
       final (tab, item) = wanted;
       try {
         final whole = await desk(ctx).claude
             .readItem(ReadItemRequest(tabId: tab, itemId: item));
         final then = ctx.current[tab];
         if (then != null) {
-          yield ctx.current.add(tab, then.withWhole(whole.item));
+          yield (now) => now.add(tab, then.withWhole(whole.item));
         }
       } on Object catch (_) {
         // Asked for again when it is opened again.
         return;
       }
-    }, concurrency: Concurrency.parallel)
-    ..on(historyWanted, load)
-    ..on(historyAhead, (tab) async* {
+    })
+    ..on(historyWanted).parallel(load)
+    ..on(historyAhead).queue((tab) async* {
       final now = ctx.current[tab];
       if (now is! Loading && now is! Loaded) {
         yield* load(tab);
       }
-    }, concurrency: Concurrency.queue);
+    });
   return const IMapConst({});
-}, debugLabel: "transcripts");
+});

@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/ring.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/machine/store/remote.dart";
@@ -22,7 +20,7 @@ class FolderSheet extends StatelessWidget {
       // another machine's open sheet could not be seen.
       return const Positioned(top: 0, left: 0, child: SizedBox.shrink());
     }
-    void close() => unawaited(context.fire(folderAsked, false));
+    void close() => context.fire(folderAsked, false);
     return Positioned.fill(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
@@ -64,7 +62,7 @@ class FolderSheet extends StatelessWidget {
                       onSubmitted: (path) {
                         final folder = path.trim();
                         if (folder.isNotEmpty) {
-                          unawaited(context.fire(projectAdded, folder));
+                          context.fire(projectAdded, folder);
                         }
                         close();
                       },

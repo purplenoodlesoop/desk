@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/menu.dart";
 import "package:desk/app/menu_entry.dart";
 import "package:desk/app/press.dart";
@@ -138,7 +136,7 @@ class _Checked extends StatelessWidget {
   Widget build(BuildContext context) => Menu(
     entries: [
       MenuEntry(
-        onPressed: () => unawaited(context.fire(claudeNewsTried, null)),
+        onPressed: () => context.fire(claudeNewsTried, null),
         child: const Text("Show a trial finding"),
       ),
     ],

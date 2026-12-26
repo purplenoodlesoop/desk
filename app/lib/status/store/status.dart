@@ -3,10 +3,10 @@ import "package:desk/gen/desk/v1/status.pb.dart";
 import "package:desk/link/store/link.dart";
 
 final status = Store<StatusSnapshot>.accum((ctx) {
-  ctx.on(incoming, (event) async* {
+  ctx.on(incoming).parallel((event) async* {
     if (event.hasStatus()) {
-      yield event.status;
+      yield (_) => event.status;
     }
   });
   return StatusSnapshot();
-}, debugLabel: "status");
+});

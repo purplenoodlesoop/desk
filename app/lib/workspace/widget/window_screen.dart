@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:auto_route/auto_route.dart";
 import "package:desk/app/motion.dart";
 import "package:desk/app/press.dart";
@@ -149,7 +147,7 @@ class _NewTab extends StatelessWidget {
       return const SizedBox.shrink();
     }
     return TapRegion(
-      onTapOutside: (_) => unawaited(context.fire(newTabClosed, null)),
+      onTapOutside: (_) => context.fire(newTabClosed, null),
       child: NewTabSheet(project: sheetFor),
     );
   }
@@ -168,7 +166,7 @@ class _Empty extends StatelessWidget {
             style: TextStyle(fontSize: 13, color: Tone.muted.color),
           )
         : Press(
-            onTap: () => unawaited(context.fire(commanded, Command.addProject)),
+            onTap: () => context.fire(commanded, Command.addProject),
             child: Text(
               "Add a project to start · ${Command.addProject.keys}",
               style: TextStyle(fontSize: 13, color: Tone.muted.color),

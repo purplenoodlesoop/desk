@@ -10,30 +10,26 @@ import "package:desk/link/store/desk.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 
-final messageSent = Event<SendRequest>(debugLabel: "messageSent");
+final messageSent = Event<SendRequest>();
 
 /// A message that did not go through, for the owner to send again.
-final messageKept = Event<SendRequest>(debugLabel: "messageKept");
-final queuedEdited = Event<EditQueuedRequest>(debugLabel: "queuedEdited");
-final queuedReordered = Event<ReorderQueuedRequest>(
-  debugLabel: "queuedReordered",
-);
-final queuedDropped = Event<DropQueuedRequest>(debugLabel: "queuedDropped");
-final queuedSteered = Event<(String, QueuedMessage)>(
-  debugLabel: "queuedSteered",
-);
-final interrupted = Event<String>(debugLabel: "interrupted");
+final messageKept = Event<SendRequest>();
+final queuedEdited = Event<EditQueuedRequest>();
+final queuedReordered = Event<ReorderQueuedRequest>();
+final queuedDropped = Event<DropQueuedRequest>();
+final queuedSteered = Event<(String, QueuedMessage)>();
+final interrupted = Event<String>();
 
 /// The owner goes back to before one of their messages. (tab, item)
-final rewound = Event<(String, String)>(debugLabel: "rewound");
-final answered = Event<AnswerRequest>(debugLabel: "answered");
-final modeSet = Event<SetPermissionModeRequest>(debugLabel: "modeSet");
-final modelSet = Event<SetModelRequest>(debugLabel: "modelSet");
-final effortSet = Event<SetEffortRequest>(debugLabel: "effortSet");
-final mcpReconnected = Event<ReconnectMcpRequest>(debugLabel: "mcpReconnected");
-final mcpToggled = Event<ToggleMcpRequest>(debugLabel: "mcpToggled");
-final draftTyped = Event<SaveDraftRequest>(debugLabel: "draftTyped");
-final modelsWanted = Event<String>(debugLabel: "modelsWanted");
+final rewound = Event<(String, String)>();
+final answered = Event<AnswerRequest>();
+final modeSet = Event<SetPermissionModeRequest>();
+final modelSet = Event<SetModelRequest>();
+final effortSet = Event<SetEffortRequest>();
+final mcpReconnected = Event<ReconnectMcpRequest>();
+final mcpToggled = Event<ToggleMcpRequest>();
+final draftTyped = Event<SaveDraftRequest>();
+final modelsWanted = Event<String>();
 
 final claudeActions = Store<bool>.accum((ctx) {
   void send(
@@ -41,29 +37,33 @@ final claudeActions = Store<bool>.accum((ctx) {
     Future<Object?> Function(Desk desk) run, {
     Lane lane = Lane.orders,
     void Function()? failed,
-  }) => unawaited(call(ctx, Call(what, run, lane: lane, failed: failed)));
+  }) => call(ctx, Call(what, run, lane: lane, failed: failed));
 
   ctx
-    ..on(messageSent, (request) async* {
-      // It is answered once the session runs, which may take a while to start.
-      send(
+    ..on(messageSent).run(
+      (request) => send(
         "send the message",
         (d) => d.claude.send(request, options: Desk.patient),
         lane: Lane.messages,
-        failed: () => unawaited(messageKept(ctx, request)),
-      );
-    })
-    ..on(queuedEdited, (request) async* {
-      send("edit the queued message", (d) => d.claude.editQueued(request));
-    })
-    ..on(queuedReordered, (request) async* {
-      send("reorder the queue", (d) => d.claude.reorderQueued(request));
-    })
-    ..on(queuedDropped, (request) async* {
-      send("remove the queued message", (d) => d.claude.dropQueued(request));
-    })
-    ..on(queuedSteered, (steer) async* {
-      send("steer the queued message", (d) async {
+        failed: () => messageKept(ctx, request),
+      ),
+    )
+    ..on(queuedEdited).run(
+      (request) =>
+          send("edit the queued message", (d) => d.claude.editQueued(request)),
+    )
+    ..on(queuedReordered).run(
+      (request) =>
+          send("reorder the queue", (d) => d.claude.reorderQueued(request)),
+    )
+    ..on(queuedDropped).run(
+      (request) => send(
+        "remove the queued message",
+        (d) => d.claude.dropQueued(request),
+      ),
+    )
+    ..on(queuedSteered).run(
+      (steer) => send("steer the queued message", (d) async {
         await d.claude.dropQueued(
           DropQueuedRequest(tabId: steer.$1, queuedId: steer.$2.id),
         );
@@ -75,62 +75,68 @@ final claudeActions = Store<bool>.accum((ctx) {
             priority: Priority.PRIORITY_NOW,
           ),
         );
-      });
-    })
-    ..on(interrupted, (tab) async* {
-      send(
+      }),
+    )
+    ..on(interrupted).run(
+      (tab) => send(
         "interrupt the turn",
         (d) => d.claude.interrupt(InterruptRequest(tabId: tab)),
-      );
-    })
-    ..on(rewound, (where) async* {
-      send(
+      ),
+    )
+    ..on(rewound).run(
+      (where) => send(
         "go back",
         (d) =>
             d.claude.rewind(RewindRequest(tabId: where.$1, itemId: where.$2)),
-      );
-    })
-    ..on(answered, (request) async* {
-      send("answer", (d) => d.claude.answer(request));
-    })
-    ..on(modeSet, (request) async* {
-      send(
+      ),
+    )
+    ..on(answered)
+        .run((request) => send("answer", (d) => d.claude.answer(request)))
+    ..on(modeSet).run(
+      (request) => send(
         "switch the permission mode",
         (d) => d.claude.setPermissionMode(request),
-      );
-    })
-    ..on(modelSet, (request) async* {
-      send("switch the model", (d) async {
+      ),
+    )
+    ..on(modelSet).run(
+      (request) => send("switch the model", (d) async {
         final answer = await d.claude.setModel(request);
         // An id typed in by hand joins the list deskd offers every tab.
-        unawaited(modelsWanted(ctx, request.tabId));
+        modelsWanted(ctx, request.tabId);
         return answer;
-      });
-    })
-    ..on(effortSet, (request) async* {
-      send("switch the effort", (d) => d.claude.setEffort(request));
-    })
-    ..on(mcpReconnected, (request) async* {
-      send("reconnect the MCP server", (d) => d.claude.reconnectMcp(request));
-    })
-    ..on(mcpToggled, (request) async* {
-      send("turn the MCP server on or off", (d) => d.claude.toggleMcp(request));
-    })
-    ..on(draftTyped, (request) async* {
+      }),
+    )
+    ..on(effortSet).run(
+      (request) =>
+          send("switch the effort", (d) => d.claude.setEffort(request)),
+    )
+    ..on(mcpReconnected).run(
+      (request) => send(
+        "reconnect the MCP server",
+        (d) => d.claude.reconnectMcp(request),
+      ),
+    )
+    ..on(mcpToggled).run(
+      (request) => send(
+        "turn the MCP server on or off",
+        (d) => d.claude.toggleMcp(request),
+      ),
+    )
+    ..on(draftTyped).restart((request) async* {
       await Future<void>.delayed(const Duration(milliseconds: 600));
       send(
         "save the draft",
         (d) => d.claude.saveDraft(request),
         lane: Lane.drafts,
       );
-    }, concurrency: Concurrency.restart);
+    });
   return true;
-}, debugLabel: "claudeActions");
+});
 
 /// Each opened tab's models, asked for once its conversation is loaded and it
 /// is on screen: asking an agent starts it, which only opening its tab may do.
 final models = Store<IMap<String, IList<Model>>>.accum((ctx) {
-  Stream<IMap<String, IList<Model>>> want() async* {
+  Stream<Edit<IMap<String, IList<Model>>>> want() async* {
     final loaded = transcripts(ctx);
     final wanted = {...shownTabs(ctx), ?reading(ctx)}
         .where((tab) => loaded[tab] is Loaded && !ctx.current.containsKey(tab))
@@ -138,27 +144,25 @@ final models = Store<IMap<String, IList<Model>>>.accum((ctx) {
     if (wanted.isEmpty) {
       return;
     }
-    yield wanted.fold(
-      ctx.current,
-      (known, tab) => known.add(tab, const IListConst([])),
-    );
+    yield (now) =>
+        wanted.fold(now, (known, tab) => known.add(tab, const IListConst([])));
     for (final tab in wanted) {
-      unawaited(modelsWanted(ctx, tab));
+      modelsWanted(ctx, tab);
     }
   }
 
   ctx
-    ..on(transcripts, (_) => want())
-    ..on(shownTabs, (_) => want())
-    ..on(reading, (_) => want())
-    ..on(modelsWanted, (tab) async* {
+    ..on(transcripts).parallel((_) => want())
+    ..on(shownTabs).parallel((_) => want())
+    ..on(reading).parallel((_) => want())
+    ..on(modelsWanted).parallel((tab) async* {
       try {
         final answer = await desk(ctx).claude
             .listModels(ListModelsRequest(tabId: tab));
-        yield ctx.current.add(tab, answer.models.toIList());
+        yield (now) => now.add(tab, answer.models.toIList());
       } on Object catch (_) {
         return;
       }
-    }, concurrency: Concurrency.parallel);
+    });
   return const IMapConst({});
-}, debugLabel: "models");
+});

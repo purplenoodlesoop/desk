@@ -1,11 +1,9 @@
-import "dart:async";
-
 import "package:caffeine/caffeine.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
 /// A menu opened or closed; its controller says which.
-final menuToggled = Event<MenuController>(debugLabel: "menuToggled");
+final menuToggled = Event<MenuController>();
 
 /// A menu anchor that tells when it opens and closes, so what it belongs to
 /// can stay while it is open.
@@ -30,7 +28,7 @@ class Menu extends StatefulWidget {
 class _MenuState extends State<Menu> {
   final _controller = MenuController();
 
-  void _toggled() => unawaited(context.fire(menuToggled, _controller));
+  void _toggled() => context.fire(menuToggled, _controller);
 
   @override
   Widget build(BuildContext context) => MenuAnchor(

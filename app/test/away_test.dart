@@ -96,12 +96,10 @@ void main() {
       ..read(
         Store<bool>.accum((ctx) {
           ctx
-            ..on(messageSent, (message) async* {
-              said.add("sent ${message.text}");
-            })
-            ..on(faulted, (fault) async* {
-              said.add("${fault.what}: ${fault.failure.plain}");
-            });
+            ..on(messageSent).run((message) => said.add("sent ${message.text}"))
+            ..on(
+              faulted,
+            ).run((fault) => said.add("${fault.what}: ${fault.failure.plain}"));
           return true;
         }),
       );
@@ -116,12 +114,12 @@ void main() {
     final film = File("${folder.path}/ролик en.mp4");
     final bytes = [for (var at = 0; at < 300000; at++) at % 251];
     await film.writeAsBytes(bytes);
-    await scope.fire(dropped, ("t", [film.path].lock));
+    await scope.fire(dropped, ("t", [film.path].lock)).settled;
     expect(claude.files["ролик en.mp4"], bytes);
     expect(composer.field.text.trim(), "/forge/files/ролик en.mp4");
     expect(said, isEmpty);
 
-    await scope.fire(dropped, ("t", [folder.path].lock));
+    await scope.fire(dropped, ("t", [folder.path].lock)).settled;
     expect(said.single, contains("it is a folder"));
   });
 
@@ -135,7 +133,7 @@ void main() {
       ),
     );
     composer.field.text = "a long thought";
-    await scope.fire(submitted, ("t", false));
+    await scope.fire(submitted, ("t", false)).settled;
     expect(composer.field.text, "a long thought");
     expect(said.single, contains("forge is offline"));
   });

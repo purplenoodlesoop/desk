@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/double_click.dart";
 import "package:desk/app/emoji.dart";
 import "package:desk/app/glyph.dart";
@@ -45,11 +43,9 @@ class ProjectRow extends StatelessWidget {
 
   void _droppedOn(BuildContext context, String dragged) {
     final rest = order.remove(dragged);
-    unawaited(
-      context.fire(
-        projectsReordered,
-        rest.insert(rest.indexOf(project.id), dragged),
-      ),
+    context.fire(
+      projectsReordered,
+      rest.insert(rest.indexOf(project.id), dragged),
     );
   }
 
@@ -59,22 +55,20 @@ class ProjectRow extends StatelessWidget {
     final entries = [
       if (look != RowLook.hidden) ...[
         MenuEntry(
-          onPressed: () => unawaited(context.fire(projectHidden, project.id)),
+          onPressed: () => context.fire(projectHidden, project.id),
           child: const Text("Hide all"),
         ),
         const MenuRule(),
       ],
       MenuEntry(
-        onPressed: () => unawaited(
-          context.fire(renameStarted, (
-            id: project.id,
-            place: RenamePlace.sidebar,
-          )),
-        ),
+        onPressed: () => context.fire(renameStarted, (
+          id: project.id,
+          place: RenamePlace.sidebar,
+        )),
         child: const Text("Rename"),
       ),
       MenuEntry(
-        onPressed: () => unawaited(context.fire(projectRemoved, project.id)),
+        onPressed: () => context.fire(projectRemoved, project.id),
         child: const Text("Remove"),
       ),
     ];
@@ -107,14 +101,11 @@ class ProjectRow extends StatelessWidget {
                   hovered: hovered,
                   reserve: true,
                   dropping: candidates.isNotEmpty,
-                  onTap: () =>
-                      unawaited(context.fire(projectShown, project.id)),
-                  onFold: () => unawaited(
-                    context.fire(projectFolded, (
-                      project.id,
-                      project.flipped(shown: look != RowLook.hidden),
-                    )),
-                  ),
+                  onTap: () => context.fire(projectShown, project.id),
+                  onFold: () => context.fire(projectFolded, (
+                    project.id,
+                    project.flipped(shown: look != RowLook.hidden),
+                  )),
                   onSecondaryTapDown: (details) =>
                       menu.open(position: details.localPosition),
                 ),
@@ -209,17 +200,14 @@ class _Face extends StatelessWidget {
                     ? RenameField(
                         name: project.name,
                         style: style,
-                        onRenamed: (name) => unawaited(
-                          context.fire(projectRenamed, (project.id, name)),
-                        ),
+                        onRenamed: (name) =>
+                            context.fire(projectRenamed, (project.id, name)),
                       )
                     : DoubleClick(
-                        onDoubleClick: () => unawaited(
-                          context.fire(renameStarted, (
-                            id: project.id,
-                            place: RenamePlace.sidebar,
-                          )),
-                        ),
+                        onDoubleClick: () => context.fire(renameStarted, (
+                          id: project.id,
+                          place: RenamePlace.sidebar,
+                        )),
                         child: Text.rich(
                           emojiSpan(project.name),
                           style: style,

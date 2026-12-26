@@ -6,13 +6,13 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 typedef Sending = ({String name, double part});
 
 /// (tab, file), the file null once it is there or could not be sent.
-final sendingChanged = Event<(String, Sending?)>(debugLabel: "sendingChanged");
+final sendingChanged = Event<(String, Sending?)>();
 
 /// The file each tab is being sent, by tab.
 final sending = Store<IMap<String, Sending>>.accum((ctx) {
-  ctx.on(sendingChanged, (change) async* {
+  ctx.on(sendingChanged).parallel((change) async* {
     final (tab, file) = change;
-    yield file == null ? ctx.current.remove(tab) : ctx.current.add(tab, file);
+    yield (now) => file == null ? now.remove(tab) : now.add(tab, file);
   });
   return const IMapConst({});
-}, debugLabel: "sending");
+});

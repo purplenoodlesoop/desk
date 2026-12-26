@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/press.dart";
 import "package:desk/app/ring.dart";
 import "package:desk/app/tone.dart";
@@ -18,11 +16,10 @@ class NewTabRow extends StatelessWidget {
 
   final Project project;
 
-  void _open(BuildContext context) =>
-      unawaited(context.fire(newTabToggled, project.id));
+  void _open(BuildContext context) => context.fire(newTabToggled, project.id);
 
   void _dropped(BuildContext context, String dragged) {
-    unawaited(context.fire(tabsReordered, (project.id, project.last(dragged))));
+    context.fire(tabsReordered, (project.id, project.last(dragged)));
   }
 
   @override

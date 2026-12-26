@@ -8,7 +8,7 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter/services.dart";
 
 /// The owner saved a new list of machines.
-final machinesSaved = Event<IMap<String, String>>(debugLabel: "machinesSaved");
+final machinesSaved = Event<IMap<String, String>>();
 
 final _shelfRead = Event<void>(debugLabel: "shelfRead");
 
@@ -41,10 +41,7 @@ final class FileShelf implements MachineShelf {
       (await _file).writeAsString(machinesToJson(machines));
 }
 
-final machineShelf = Store<MachineShelf>.accum(
-  (_) => const FileShelf(),
-  debugLabel: "machineShelf",
-);
+final machineShelf = Store<MachineShelf>.accum((_) => const FileShelf());
 
 /// The phone's machines: the saved list once read, the defaults until then
 /// and when none was saved.
@@ -52,15 +49,15 @@ Store<IMap<String, String>> phoneMachines() =>
     Store<IMap<String, String>>.accum((ctx) {
       final shelf = machineShelf(ctx);
       ctx
-        ..on(_shelfRead, (_) async* {
+        ..on(_shelfRead).parallel((_) async* {
           if (await shelf.read() case final saved?) {
-            yield saved;
+            yield (_) => saved;
           }
         })
-        ..on(machinesSaved, (machines) async* {
-          yield machines;
+        ..on(machinesSaved).parallel((machines) async* {
+          yield (_) => machines;
           await shelf.write(machines);
         });
-      unawaited(_shelfRead(ctx));
+      _shelfRead(ctx);
       return defaultMachines;
     }, debugLabel: "phoneMachines");

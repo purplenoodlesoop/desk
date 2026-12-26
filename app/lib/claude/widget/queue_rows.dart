@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/claude/store/actions.dart";
@@ -30,13 +28,11 @@ class QueueRows extends StatelessWidget {
     physics: const NeverScrollableScrollPhysics(),
     onReorderItem: (from, to) {
       final ids = queue.map((message) => message.id).toIList();
-      unawaited(
-        context.fire(
-          queuedReordered,
-          ReorderQueuedRequest(
-            tabId: tab,
-            queuedIds: ids.removeAt(from).insert(to, ids[from]),
-          ),
+      context.fire(
+        queuedReordered,
+        ReorderQueuedRequest(
+          tabId: tab,
+          queuedIds: ids.removeAt(from).insert(to, ids[from]),
         ),
       );
     },
@@ -76,7 +72,7 @@ class _Row extends StatelessWidget {
         Text("Queued", style: TextStyle(fontSize: 12, color: Tone.quiet.color)),
         Expanded(
           child: Press(
-            onTap: () => unawaited(context.fire(queuedPicked, (tab, message))),
+            onTap: () => context.fire(queuedPicked, (tab, message)),
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(5)),
             child: Text(
               message.text,
@@ -88,7 +84,7 @@ class _Row extends StatelessWidget {
         ),
         if (steers)
           Press(
-            onTap: () => unawaited(context.fire(queuedSteered, (tab, message))),
+            onTap: () => context.fire(queuedSteered, (tab, message)),
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(5)),
             child: Text(
               KeyHints.shown ? "⌥↩ steer now" : "Steer now",

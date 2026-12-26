@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/glyph.dart";
 import "package:desk/keyboard/model/aim.dart";
 import "package:desk/keyboard/model/command.dart";
@@ -43,7 +41,7 @@ class CommandButton extends StatelessWidget {
       lit: lit,
       active: active,
       small: small,
-      onTap: () => unawaited(context.fire(aimed, (command, aim))),
+      onTap: () => context.fire(aimed, (command, aim)),
     );
     final label = this.label;
     return label == null

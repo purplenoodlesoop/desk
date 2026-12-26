@@ -8,5 +8,4 @@ final needingYou = Store<int>.derive(
           .expand((project) => project.tabs)
           .where((tab) => tab.attention == Attention.ATTENTION_NEEDS_YOU)
           .length,
-  debugLabel: "needingYou",
 );

@@ -24,7 +24,7 @@ class _RunOutputState extends State<RunOutput> {
   ReadRunOutputRequest get _request =>
       ReadRunOutputRequest(tabId: widget.tab, runId: widget.run.id);
 
-  void _read() => unawaited(context.fire(runOutputWanted, _request));
+  void _read() => context.fire(runOutputWanted, _request);
 
   @override
   void initState() {

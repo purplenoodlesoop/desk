@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/glyph.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
@@ -50,7 +48,7 @@ class _RewindLineState extends State<RewindLine> {
 
   void _go() {
     _ask(asking: false);
-    unawaited(context.fire(rewound, (widget.tab, widget.item.id)));
+    context.fire(rewound, (widget.tab, widget.item.id));
   }
 
   @override

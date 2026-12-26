@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/double_click.dart";
 import "package:desk/app/emoji.dart";
 import "package:desk/app/hover.dart";
@@ -102,17 +100,14 @@ class TabFace extends StatelessWidget {
                           ? RenameField(
                               name: tab.name,
                               style: style,
-                              onRenamed: (name) => unawaited(
-                                context.fire(tabRenamed, (tab.id, name)),
-                              ),
+                              onRenamed: (name) =>
+                                  context.fire(tabRenamed, (tab.id, name)),
                             )
                           : DoubleClick(
-                              onDoubleClick: () => unawaited(
-                                context.fire(renameStarted, (
-                                  id: tab.id,
-                                  place: RenamePlace.sidebar,
-                                )),
-                              ),
+                              onDoubleClick: () => context.fire(renameStarted, (
+                                id: tab.id,
+                                place: RenamePlace.sidebar,
+                              )),
                               child: Text.rich(
                                 emojiSpan(tab.name),
                                 style: style,

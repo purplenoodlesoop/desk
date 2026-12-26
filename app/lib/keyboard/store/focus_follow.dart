@@ -30,18 +30,18 @@ final focusFollower = Store<String>.accum((ctx) {
   }
 
   ctx
-    ..on(workspace, (snapshot) async* {
+    ..on(workspace).parallel((snapshot) async* {
       final tab = snapshot.focusedTab;
       if (tab == ctx.current) {
         return;
       }
-      yield tab;
+      yield (_) => tab;
       follow(tab);
     })
-    ..on(renaming, (what) async* {
+    ..on(renaming).run((what) {
       if (what == null && owed) {
         follow(ctx.current);
       }
     });
   return "";
-}, debugLabel: "focusFollower");
+});

@@ -126,9 +126,7 @@ void main() {
         remoteMachine.overrideWith(Store.accum((_) => "forge")),
         windowFocused.overrideWith(
           Store.accum((ctx) {
-            ctx.on(_focus, (focused) async* {
-              yield focused;
-            });
+            ctx.on(_focus).set((focused) => focused);
             return false;
           }),
         ),
@@ -158,7 +156,7 @@ void main() {
   test("coming back to the front checks the link at once", () async {
     final scope = await linkedScope(beat: const Duration(hours: 1));
     network.go();
-    await scope.fire(_focus, true);
+    await scope.fire(_focus, true).settled;
     await _until(() => events.subscribed == 2 && scope.read(link) is Up);
   });
 
@@ -173,12 +171,12 @@ void main() {
       );
       events.says = [7];
       network.go();
-      await scope.fire(_focus, true);
+      await scope.fire(_focus, true).settled;
       await _until(() => events.subscribed == 2 && scope.read(link) is Up);
       await Future<void>.delayed(const Duration(milliseconds: 200));
       network.go();
-      await scope.fire(_focus, false);
-      await scope.fire(_focus, true);
+      await scope.fire(_focus, false).settled;
+      await scope.fire(_focus, true).settled;
       await _until(() => events.subscribed == 3);
       expect(events.asked.last.seenSequence, Int64(7));
     },

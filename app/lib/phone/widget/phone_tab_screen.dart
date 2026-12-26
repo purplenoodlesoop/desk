@@ -82,7 +82,7 @@ class _TabState extends State<_Tab> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _scope = Caffeine.of(context);
-        unawaited(context.fire(tabRead, widget.tab));
+        context.fire(tabRead, widget.tab);
       }
     });
   }
@@ -95,7 +95,7 @@ class _TabState extends State<_Tab> {
       scheduleMicrotask(() {
         // A machine taken off the list goes with its tab.
         if (!scope.isDisposed) {
-          unawaited(scope.fire(tabLeft, tab));
+          scope.fire(tabLeft, tab);
         }
       });
     }

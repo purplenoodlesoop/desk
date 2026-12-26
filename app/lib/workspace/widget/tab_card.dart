@@ -32,13 +32,13 @@ class TabCard extends StatelessWidget {
       return const SizedBox.shrink();
     }
     return MouseRegion(
-      onEnter: (_) => unawaited(context.fire(paneHovered, (tabId, true))),
-      onExit: (_) => unawaited(context.fire(paneHovered, (tabId, false))),
+      onEnter: (_) => context.fire(paneHovered, (tabId, true)),
+      onExit: (_) => context.fire(paneHovered, (tabId, false)),
       child: Listener(
         behavior: HitTestBehavior.translucent,
         onPointerDown: (_) {
           if (snapshot.focusedTab != tabId) {
-            unawaited(context.fire(tabFocused, tabId));
+            context.fire(tabFocused, tabId);
           }
         },
         child: Stack(

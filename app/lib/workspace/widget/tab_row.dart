@@ -48,14 +48,14 @@ class TabRow extends StatelessWidget {
   void _moved(BuildContext context, DragTargetDetails<TabDrag> details) {
     final spot = _spotAt(context, details.offset);
     if (spot != null) {
-      unawaited(context.fire(dropMoved, DropSpot(tab.id, spot)));
+      context.fire(dropMoved, DropSpot(tab.id, spot));
     }
   }
 
   /// Dropped onto the row, the tab splits beside this one, from any machine;
   /// above or below, a tab of the same project moves there.
   void _dropped(BuildContext context, DragTargetDetails<TabDrag> details) {
-    unawaited(context.fire(dropLeft, tab.id));
+    context.fire(dropLeft, tab.id);
     final dragged = details.data;
     final spot = _spotAt(context, details.offset);
     final here = context.state(screen, listen: false);
@@ -73,12 +73,10 @@ class TabRow extends StatelessWidget {
       return;
     }
     if (_ownProject(here, dragged)) {
-      unawaited(
-        context.fire(tabsReordered, (
-          project.id,
-          project.placed(dragged.tab, tab.id, spot),
-        )),
-      );
+      context.fire(tabsReordered, (
+        project.id,
+        project.placed(dragged.tab, tab.id, spot),
+      ));
     }
   }
 
@@ -96,7 +94,7 @@ class TabRow extends StatelessWidget {
     return DragTarget<TabDrag>(
       onWillAcceptWithDetails: (details) => details.data.leaf != leaf,
       onMove: (details) => _moved(context, details),
-      onLeave: (_) => unawaited(context.fire(dropLeft, tab.id)),
+      onLeave: (_) => context.fire(dropLeft, tab.id),
       onAcceptWithDetails: (details) => _dropped(context, details),
       builder: (context, candidates, _) => Draggable<TabDrag>(
         data: TabDrag(tab: tab.id, leaf: leaf),
@@ -106,12 +104,10 @@ class TabRow extends StatelessWidget {
         child: Menu(
           entries: [
             MenuEntry(
-              onPressed: () => unawaited(
-                context.fire(renameStarted, (
-                  id: tab.id,
-                  place: RenamePlace.sidebar,
-                )),
-              ),
+              onPressed: () => context.fire(renameStarted, (
+                id: tab.id,
+                place: RenamePlace.sidebar,
+              )),
               child: const Text("Rename"),
             ),
             if (onScreen)
@@ -123,7 +119,7 @@ class TabRow extends StatelessWidget {
             focused: focused,
             onScreen: onScreen,
             spot: candidates.isEmpty ? null : spot,
-            onTap: () => unawaited(context.fire(tabRevealed, tab.id)),
+            onTap: () => context.fire(tabRevealed, tab.id),
             onSecondaryTapDown: (details) =>
                 menu.open(position: details.localPosition),
             close: CommandButton(

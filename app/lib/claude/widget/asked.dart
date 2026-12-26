@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/glyph.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/ring.dart";
@@ -22,14 +20,12 @@ class Asked extends StatelessWidget {
   bool get _instant =>
       request.questions.length == 1 && !request.questions.first.multiSelect;
 
-  void _send(BuildContext context, Map<String, String> answers) => unawaited(
-    context.fire(
-      answered,
-      AnswerRequest(
-        tabId: tab,
-        requestId: request.requestId,
-        answers: Answers(answers: answers.entries),
-      ),
+  void _send(BuildContext context, Map<String, String> answers) => context.fire(
+    answered,
+    AnswerRequest(
+      tabId: tab,
+      requestId: request.requestId,
+      answers: Answers(answers: answers.entries),
     ),
   );
 
@@ -92,14 +88,12 @@ class Asked extends StatelessWidget {
                 if (_instant) {
                   _send(context, {question.question: option.label});
                 } else {
-                  unawaited(
-                    context.fire(picked, (
-                      request.requestId,
-                      question.question,
-                      option.label,
-                      question.multiSelect,
-                    )),
-                  );
+                  context.fire(picked, (
+                    request.requestId,
+                    question.question,
+                    option.label,
+                    question.multiSelect,
+                  ));
                 }
               },
             ),
@@ -108,23 +102,19 @@ class Asked extends StatelessWidget {
             description: "",
             several: question.multiSelect,
             chosen: chosen[question.question]?.other != null,
-            onTap: () => unawaited(
-              context.fire(otherPicked, (
-                request.requestId,
-                question.question,
-                question.multiSelect,
-              )),
-            ),
+            onTap: () => context.fire(otherPicked, (
+              request.requestId,
+              question.question,
+              question.multiSelect,
+            )),
           ),
           if (chosen[question.question]?.other != null)
             _OwnAnswer(
-              onChanged: (text) => unawaited(
-                context.fire(otherTyped, (
-                  request.requestId,
-                  question.question,
-                  text,
-                )),
-              ),
+              onChanged: (text) => context.fire(otherTyped, (
+                request.requestId,
+                question.question,
+                text,
+              )),
               onSubmitted: sendIfComplete,
             ),
         ],

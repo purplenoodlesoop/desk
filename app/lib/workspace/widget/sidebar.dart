@@ -127,7 +127,7 @@ class _Shortcuts extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Press(
-    onTap: () => unawaited(context.fire(commanded, Command.shortcuts)),
+    onTap: () => context.fire(commanded, Command.shortcuts),
     decoration: BoxDecoration(borderRadius: BorderRadius.circular(9)),
     child: SizedBox(
       height: 32,
@@ -164,15 +164,13 @@ class _AddProject extends StatelessWidget {
       if (!ids.contains(details.data.id)) {
         return;
       }
-      unawaited(
-        context.fire(
-          projectsReordered,
-          ids.remove(details.data.id).add(details.data.id),
-        ),
+      context.fire(
+        projectsReordered,
+        ids.remove(details.data.id).add(details.data.id),
       );
     },
     builder: (context, candidates, _) => Press(
-      onTap: () => unawaited(context.fire(commanded, Command.addProject)),
+      onTap: () => context.fire(commanded, Command.addProject),
       decoration: BoxDecoration(borderRadius: BorderRadius.circular(9)),
       foreground: candidates.isEmpty ? null : Tone.accent.color.inset(9),
       child: SizedBox(

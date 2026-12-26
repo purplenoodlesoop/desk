@@ -22,19 +22,19 @@ final notifier = Store<int>.accum((ctx) {
       onDidReceiveNotificationResponse: (response) {
         final tab = response.payload;
         if (tab != null && tab.isNotEmpty) {
-          unawaited(tabRevealed(ctx, tab));
+          tabRevealed(ctx, tab);
         }
       },
     ),
   );
-  ctx.on(incoming, (event) async* {
+  ctx.on(incoming).parallel((event) async* {
     if (!event.hasNotify() ||
         windowFocused(ctx) ||
         Platform.environment.headless) {
       return;
     }
     final id = ctx.current + 1;
-    yield id;
+    yield (_) => id;
     if (id == 1) {
       await plugin
           .resolvePlatformSpecificImplementation<
@@ -50,4 +50,4 @@ final notifier = Store<int>.accum((ctx) {
     );
   });
   return 0;
-}, debugLabel: "notifier");
+});

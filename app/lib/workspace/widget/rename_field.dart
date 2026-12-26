@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/tone.dart";
 import "package:desk/workspace/store/renaming.dart";
 import "package:flutter/services.dart";
@@ -49,7 +47,7 @@ class _RenameFieldState extends State<RenameField> {
     if (name.isNotEmpty && name != widget.name) {
       widget.onRenamed(name);
     }
-    unawaited(context.fire(renameEnded, null));
+    context.fire(renameEnded, null);
   }
 
   // The field sits in a row with a right-click menu, whose anchor binds the
@@ -60,7 +58,7 @@ class _RenameFieldState extends State<RenameField> {
     child: CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): () =>
-            unawaited(context.fire(renameEnded, null)),
+            context.fire(renameEnded, null),
       },
       child: TextField(
         controller: _field,

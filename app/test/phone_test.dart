@@ -96,17 +96,13 @@ Scope _forge(
     if (heard != null) ...{
       workspaceActions.overrideWith(
         Store.accum((ctx) {
-          ctx.on(projectAdded, (folder) async* {
-            heard.add(("added", folder));
-          });
+          ctx.on(projectAdded).run((folder) => heard.add(("added", folder)));
           return true;
         }),
       ),
       closingTab.overrideWith(
         Store.accum((ctx) {
-          ctx.on(tabOpened, (request) async* {
-            heard.add(request);
-          });
+          ctx.on(tabOpened).run((request) => heard.add(request));
           return null;
         }),
       ),
@@ -116,9 +112,7 @@ Scope _forge(
     remoteMachine.overrideWith(Store.accum((_) => "forge")),
     deskWorkspace.overrideWith(
       Store.accum((ctx) {
-        ctx.on(_next, (next) async* {
-          yield next;
-        });
+        ctx.on(_next).set((next) => next);
         return snapshot;
       }),
     ),
@@ -126,7 +120,7 @@ Scope _forge(
       Store.accum(
         (_) => Screen.remote(
           machine: "forge",
-          toWindow: <T>(event, value) => Future.value(),
+          toWindow: <T>(event, value) => Firing(Future<void>.value()),
         ),
       ),
     ),
@@ -235,9 +229,7 @@ void main() {
         remoteMachine.overrideWith(Store.accum((_) => "forge")),
         deskWorkspace.overrideWith(
           Store.accum((ctx) {
-            ctx.on(_next, (next) async* {
-              yield next;
-            });
+            ctx.on(_next).set((next) => next);
             return WorkspaceSnapshot();
           }),
         ),
@@ -246,18 +238,22 @@ void main() {
     );
     addTearDown(forge.dispose);
     forge.read(needingAlerts);
-    await forge.fire(
-      _next,
-      _snapshot([_tab("1", attention: Attention.ATTENTION_NEEDS_YOU)]),
-    );
+    await forge
+        .fire(
+          _next,
+          _snapshot([_tab("1", attention: Attention.ATTENTION_NEEDS_YOU)]),
+        )
+        .settled;
     expect(shown, isEmpty);
-    await forge.fire(
-      _next,
-      _snapshot([
-        _tab("1", attention: Attention.ATTENTION_NEEDS_YOU),
-        _tab("2", attention: Attention.ATTENTION_NEEDS_YOU),
-      ]),
-    );
+    await forge
+        .fire(
+          _next,
+          _snapshot([
+            _tab("1", attention: Attention.ATTENTION_NEEDS_YOU),
+            _tab("2", attention: Attention.ATTENTION_NEEDS_YOU),
+          ]),
+        )
+        .settled;
     expect(shown.map((alert) => (alert.machine, alert.tab)), [("forge", "2")]);
   });
 

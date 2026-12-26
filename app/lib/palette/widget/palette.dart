@@ -31,7 +31,7 @@ class Palette extends StatelessWidget {
     return Positioned.fill(
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
-        onTap: () => unawaited(context.fire(paletteToggled, false)),
+        onTap: () => context.fire(paletteToggled, false),
         child: ColoredBox(
           color: Tone.ground.color.withValues(alpha: 0.5),
           child: Align(
@@ -94,7 +94,7 @@ class _PanelState extends State<_Panel> {
     super.didUpdateWidget(old);
     if (old.query != widget.query) {
       for (final (_, scope) in _elsewhere) {
-        unawaited(scope.fire(paletteTyped, widget.query));
+        scope.fire(paletteTyped, widget.query);
       }
     }
   }
@@ -126,9 +126,10 @@ class _PanelState extends State<_Panel> {
       return;
     }
     final scope = found.first.$2;
-    unawaited(context.fire(paletteToggled, false));
-    unawaited(scope.fire(tabRevealed, hit.hit.tabId));
-    unawaited(scope.fire(jumpWanted, (hit.hit.tabId, hit.hit.itemId)));
+    context.fire(paletteToggled, false);
+    scope
+      ..fire(tabRevealed, hit.hit.tabId)
+      ..fire(jumpWanted, (hit.hit.tabId, hit.hit.itemId));
   }
 
   @override
@@ -151,7 +152,7 @@ class _PanelState extends State<_Panel> {
         : context.state(paletteSelection).clamp(0, entries.length - 1);
     void chosen(Jump? entry) => entry is HitJump && entry.machine.isNotEmpty
         ? _chooseElsewhere(entry)
-        : unawaited(context.fire(paletteChosen, entry));
+        : context.fire(paletteChosen, entry);
     void choose() => chosen(entries.isEmpty ? null : entries[selected]);
     return Container(
       width: 520,
@@ -169,11 +170,11 @@ class _PanelState extends State<_Panel> {
           CallbackShortcuts(
             bindings: {
               const SingleActivator(LogicalKeyboardKey.escape): () =>
-                  unawaited(context.fire(paletteToggled, false)),
+                  context.fire(paletteToggled, false),
               const SingleActivator(LogicalKeyboardKey.arrowDown): () =>
-                  unawaited(context.fire(paletteMoved, 1)),
+                  context.fire(paletteMoved, 1),
               const SingleActivator(LogicalKeyboardKey.arrowUp): () =>
-                  unawaited(context.fire(paletteMoved, -1)),
+                  context.fire(paletteMoved, -1),
               const SingleActivator(LogicalKeyboardKey.enter): choose,
             },
             child: Container(
@@ -190,8 +191,9 @@ class _PanelState extends State<_Panel> {
                 style: const TextStyle(fontSize: 13.5),
                 cursorColor: Tone.accent.color,
                 onChanged: (text) {
-                  unawaited(context.fire(paletteMoved, 0));
-                  unawaited(context.fire(paletteTyped, text));
+                  context
+                    ..fire(paletteMoved, 0)
+                    ..fire(paletteTyped, text);
                 },
                 decoration: const InputDecoration.collapsed(hintText: null),
               ),

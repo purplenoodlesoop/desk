@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/hover.dart";
 import "package:desk/app/menu.dart";
 import "package:desk/app/menu_entry.dart";
@@ -46,9 +44,8 @@ class MachineList extends StatelessWidget {
               child: MachineFolder(
                 name: machine.name,
                 open: !sidebar.foldedMachines.contains(machine.name),
-                onFold: () => unawaited(
-                  set.app.fire(sidebarSet, sidebar.folding(machine.name)),
-                ),
+                onFold: () =>
+                    set.app.fire(sidebarSet, sidebar.folding(machine.name)),
               ),
             ),
         ],
@@ -131,7 +128,7 @@ class _MachineRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    void add() => unawaited(context.fire(folderWanted, null));
+    void add() => context.fire(folderWanted, null);
     return Hover(
       builder: (context, hovered) => Menu(
         entries: [MenuEntry(onPressed: add, child: const Text("Add project"))],

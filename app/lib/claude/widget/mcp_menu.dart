@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/hover.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
@@ -136,40 +134,31 @@ class _Server extends StatelessWidget {
                       if (server.status == McpStatus.MCP_STATUS_NEEDS_SIGN_IN)
                         _Action(
                           label: "Sign in",
-                          onTap: () => unawaited(
-                            context.fire(
-                              tabOpened,
-                              OpenRequest(
-                                projectId: project.id,
-                                newShell: NewShell(command: "claude"),
-                                placement: Placement(alone: Alone()),
-                              ),
+                          onTap: () => context.fire(
+                            tabOpened,
+                            OpenRequest(
+                              projectId: project.id,
+                              newShell: NewShell(command: "claude"),
+                              placement: Placement(alone: Alone()),
                             ),
                           ),
                         ),
                       if (!off)
                         _Action(
                           label: "Reconnect",
-                          onTap: () => unawaited(
-                            context.fire(
-                              mcpReconnected,
-                              ReconnectMcpRequest(
-                                tabId: tab,
-                                name: server.name,
-                              ),
-                            ),
+                          onTap: () => context.fire(
+                            mcpReconnected,
+                            ReconnectMcpRequest(tabId: tab, name: server.name),
                           ),
                         ),
                       _Action(
                         label: off ? "Turn on" : "Turn off",
-                        onTap: () => unawaited(
-                          context.fire(
-                            mcpToggled,
-                            ToggleMcpRequest(
-                              tabId: tab,
-                              name: server.name,
-                              enabled: off,
-                            ),
+                        onTap: () => context.fire(
+                          mcpToggled,
+                          ToggleMcpRequest(
+                            tabId: tab,
+                            name: server.name,
+                            enabled: off,
                           ),
                         ),
                       ),

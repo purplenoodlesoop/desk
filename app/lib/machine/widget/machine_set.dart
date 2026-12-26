@@ -143,13 +143,14 @@ extension FireOnActive on BuildContext {
   /// Fires [event] in this Mac's scope, where the window is, from a widget of
   /// any machine.
   Future<void> fireOnWindow<T>(Event<T> event, T value) =>
-      (MachineSet.read(this)?.app ?? Caffeine.of(this)).fire(event, value);
+      (MachineSet.read(this)?.app ?? Caffeine.of(this))
+          .fire(event, value)
+          .settled;
 
   /// Fires where [command] acts (see [MachineSet.scopeFor]), from a widget
   /// that sits above every machine's scope, as the shortcuts do.
   Future<void> fireOnActive<T>(Event<T> event, T value, {Command? command}) =>
-      (MachineSet.read(this)?.scopeFor(command) ?? Caffeine.of(this)).fire(
-        event,
-        value,
-      );
+      (MachineSet.read(this)?.scopeFor(command) ?? Caffeine.of(this))
+          .fire(event, value)
+          .settled;
 }

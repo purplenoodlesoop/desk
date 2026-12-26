@@ -13,5 +13,4 @@ final refusedTabs = Store<ISet<String>>.derive(
       })
       .map((entry) => entry.key)
       .toISet(),
-  debugLabel: "refusedTabs",
 );

@@ -79,9 +79,9 @@ final class _Machine {
     link.overrideWith(Store.accum((_) => const Link.up())),
     workspace.overrideWith(
       Store.accum((ctx) {
-        ctx.on(tabRevealed, (id) async* {
-          yield ctx.current.deepCopy()..window.focusedTab = id;
-        });
+        ctx
+            .on(tabRevealed)
+            .set((id) => ctx.current.deepCopy()..window.focusedTab = id);
         return snapshot;
       }),
     ),
@@ -103,9 +103,7 @@ final class _Machine {
     closingTab.overrideWith(Store.accum((_) => null)),
     workspaceActions.overrideWith(
       Store.accum((ctx) {
-        ctx.on(tabOpened, (request) async* {
-          ran.add(request);
-        });
+        ctx.on(tabOpened).run(ran.add);
         return true;
       }),
     ),
@@ -123,16 +121,14 @@ void main() {
           ),
           appearance.overrideWith(
             Store.accum((ctx) {
-              ctx.on(appearanceCycled, (_) async* {
-                yield ctx.current.next;
-              });
+              ctx.on(appearanceCycled).set((_) => ctx.current.next);
               return Appearance.system;
             }),
           ),
         },
       );
       final remote = app.read(machines).whereType<Remote>().single;
-      await remote.scope.fire(appearanceCycled, null);
+      await remote.scope.fire(appearanceCycled, null).settled;
       await Future<void>.delayed(Duration.zero);
       expect(app.read(appearance), Appearance.dark);
       expect(remote.scope.read(appearance), Appearance.dark);
@@ -186,7 +182,7 @@ void main() {
         ),
       ),
     );
-    await near.scope.fire(paletteToggled, true);
+    await near.scope.fire(paletteToggled, true).settled;
     await tester.pump();
     await tester.enterText(find.byType(TextField), "ratio");
     await tester.pump();

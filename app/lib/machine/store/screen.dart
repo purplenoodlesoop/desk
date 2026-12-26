@@ -20,14 +20,14 @@ final class Screen {
 
   const Screen.remote({
     required String this.machine,
-    required Future<void> Function<T>(Event<T> event, T value) this.toWindow,
+    required Firing Function<T>(Event<T> event, T value) this.toWindow,
   });
 
   /// The machine whose scope this is, or null on this Mac.
   final String? machine;
 
   /// Fires an event in this Mac's scope.
-  final Future<void> Function<T>(Event<T> event, T value)? toWindow;
+  final Firing Function<T>(Event<T> event, T value)? toWindow;
 
   /// The window's name for [tab] of [project].
   String leaf(String project, String tab) => switch (machine) {
@@ -36,24 +36,19 @@ final class Screen {
   };
 
   /// Fires [event] in this Mac's scope, where the window is.
-  Future<void> fire<T>(Event<T> event, T value) =>
-      toWindow?.call(event, value) ?? Future.value();
+  Firing fire<T>(Event<T> event, T value) =>
+      toWindow?.call(event, value) ?? Firing(Future.value());
 }
 
-final screen = Store<Screen>.accum(
-  (_) => const Screen.here(),
-  debugLabel: "screen",
-);
+final screen = Store<Screen>.accum((_) => const Screen.here());
 
 /// This Mac's window, sent to every other machine's scope as it changes.
-final screenShown = Event<WindowLayout>(debugLabel: "screenShown");
+final screenShown = Event<WindowLayout>();
 
 final screenWindow = Store<WindowLayout>.accum((ctx) {
-  ctx.on(screenShown, (window) async* {
-    yield window;
-  });
+  ctx.on(screenShown).set((window) => window);
   return WindowLayout();
-}, debugLabel: "screenWindow");
+});
 
 /// Hands this Mac's window to every other machine, so each draws its own tabs
 /// in it and knows which of them are seen.
@@ -62,23 +57,21 @@ final screenFeed = Store<WindowLayout?>.accum((ctx) {
     final window = workspace(ctx).window;
     for (final machine in machines(ctx)) {
       if (machine case Remote(:final scope)) {
-        unawaited(scope.fire(screenShown, window));
+        scope.fire(screenShown, window);
       }
     }
     return window;
   }
 
   ctx
-    ..on(workspace, (snapshot) async* {
+    ..on(workspace).parallel((snapshot) async* {
       if (snapshot.window != ctx.current) {
-        yield feed();
+        yield (_) => feed();
       }
     })
-    ..on(machines, (_) async* {
-      yield feed();
-    });
+    ..on(machines).set((_) => feed());
   return feed();
-}, debugLabel: "screenFeed");
+});
 
 /// A tab of this machine closed while this Mac's window still shows it, by a
 /// program or on the machine itself, leaves the window once the machine
@@ -99,14 +92,14 @@ final screenTidy = Store<bool>.accum((ctx) {
     }
   }
 
-  ctx.on(workspace, (_) async* {
+  ctx.on(workspace).drop((_) async* {
     if (stale().isEmpty) {
       return;
     }
     await Future<void>.delayed(const Duration(seconds: 3));
     for (final leaf in stale().toList()) {
-      unawaited(screen(ctx).fire(tabUnsplit, leaf));
+      screen(ctx).fire(tabUnsplit, leaf);
     }
-  }, concurrency: Concurrency.drop);
+  });
   return true;
-}, debugLabel: "screenTidy");
+});

@@ -120,25 +120,24 @@ void main() {
   test("a tab opens with its last turns and gets the ones before as they are "
       "wanted, each page once, in order", () async {
     final (scope, claude) = await machine();
-    await scope.fire(tabRead, "t");
+    await scope.fire(tabRead, "t").settled;
     await _until(() => ids(scope).isNotEmpty);
     expect(ids(scope), from(16));
     expect(claude.asked.single.brief, isTrue, reason: "over a network");
 
-    unawaited(scope.fire(earlierWanted, "t"));
-    unawaited(scope.fire(earlierWanted, "t"));
+    scope
+      ..fire(earlierWanted, "t")
+      ..fire(earlierWanted, "t");
     await _until(() => ids(scope).length == 8);
     expect(ids(scope), from(12));
     expect(claude.asked.map((asked) => asked.before), ["", "16"]);
 
     // What changes further back comes with its own page, not at the end.
-    void item(int sequence, Item item) => unawaited(
-      scope.fire(
-        incoming,
-        wire.Event(
-          sequence: Int64(sequence),
-          item: wire.ItemChanged(tabId: "t", item: item),
-        ),
+    void item(int sequence, Item item) => scope.fire(
+      incoming,
+      wire.Event(
+        sequence: Int64(sequence),
+        item: wire.ItemChanged(tabId: "t", item: item),
       ),
     );
     item(6, _all[3].deepCopy()..assistantText = "changed");
@@ -156,14 +155,14 @@ void main() {
   test("what is looked for further back is loaded: a found message, and all "
       "of it for a search", () async {
     final (scope, _) = await machine();
-    await scope.fire(tabRead, "t");
+    await scope.fire(tabRead, "t").settled;
     await _until(() => ids(scope).isNotEmpty);
-    await scope.fire(jumpWanted, ("t", "9"));
+    await scope.fire(jumpWanted, ("t", "9")).settled;
     await _until(() => ids(scope).contains("9"));
     await Future<void>.delayed(const Duration(milliseconds: 100));
     expect(ids(scope), from(8), reason: "no further than the message");
-    await scope.fire(jumpDone, "t");
-    await scope.fire(findTyped, ("t", "prompt"));
+    await scope.fire(jumpDone, "t").settled;
+    await scope.fire(findTyped, ("t", "prompt")).settled;
     await _until(() => ids(scope).length == 20);
     expect(ids(scope), from(0));
   });
@@ -173,7 +172,7 @@ void main() {
     final (scope, claude) = await machine(failures: 2);
     final failed = <bool>[];
     final watcher = Store<bool>.accum((ctx) {
-      ctx.on(transcripts, (all) async* {
+      ctx.on(transcripts).run((all) {
         if (all["t"] case Unloaded(failed: true)) {
           failed.add(true);
         }
@@ -181,7 +180,7 @@ void main() {
       return true;
     });
     scope.read(watcher);
-    await scope.fire(tabRead, "t");
+    await scope.fire(tabRead, "t").settled;
     await _until(() => ids(scope).isNotEmpty);
     expect(failed, isNotEmpty);
     expect(claude.asked.length, 3);
@@ -203,9 +202,7 @@ void main() {
       "before", (tester) async {
     final wanted = <(String, String)>[];
     final watcher = Store<bool>.accum((ctx) {
-      ctx.on(insideWanted, (what) async* {
-        wanted.add(what);
-      });
+      ctx.on(insideWanted).run(wanted.add);
       return true;
     });
     await tester.pumpWidget(

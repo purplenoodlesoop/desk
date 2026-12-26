@@ -1,4 +1,3 @@
-import "dart:async";
 import "dart:convert";
 
 import "package:desk/app/family.dart";
@@ -89,9 +88,7 @@ class _InsideState extends State<_Inside> {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        unawaited(
-          context.fire(insideWanted, (widget.tab, widget.call.toolUseId)),
-        );
+        context.fire(insideWanted, (widget.tab, widget.call.toolUseId));
       }
     });
   }
@@ -122,7 +119,7 @@ class _DiffBox extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           Press(
-            onTap: () => unawaited(context.fire(expandToggled, key)),
+            onTap: () => context.fire(expandToggled, key),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               child: Row(

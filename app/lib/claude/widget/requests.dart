@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/family.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
@@ -99,21 +97,15 @@ class PermissionView extends StatelessWidget {
   final String tab;
   final PermissionRequest request;
 
-  void _answer(BuildContext context, {required bool allow}) => unawaited(
-    context.fire(
-      answered,
-      allow
-          ? AnswerRequest(
-              tabId: tab,
-              requestId: request.requestId,
-              allow: Allow(),
-            )
-          : AnswerRequest(
-              tabId: tab,
-              requestId: request.requestId,
-              deny: Deny(),
-            ),
-    ),
+  void _answer(BuildContext context, {required bool allow}) => context.fire(
+    answered,
+    allow
+        ? AnswerRequest(
+            tabId: tab,
+            requestId: request.requestId,
+            allow: Allow(),
+          )
+        : AnswerRequest(tabId: tab, requestId: request.requestId, deny: Deny()),
   );
 
   @override

@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/claude/model/composer.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/store/composers.dart";
@@ -18,20 +16,16 @@ class PlanView extends StatelessWidget {
   void _keepPlanning(BuildContext context) {
     final composer = context.state(composers, listen: false)[tab];
     final feedback = composer?.field.text ?? "";
-    unawaited(
-      context.fire(
-        answered,
-        AnswerRequest(
-          tabId: tab,
-          requestId: request.requestId,
-          deny: Deny(message: feedback),
-        ),
+    context.fire(
+      answered,
+      AnswerRequest(
+        tabId: tab,
+        requestId: request.requestId,
+        deny: Deny(message: feedback),
       ),
     );
     if (composer != null) {
-      unawaited(
-        context.fire(composerChanged, (tab, (Composer c) => c.cleared)),
-      );
+      context.fire(composerChanged, (tab, (Composer c) => c.cleared));
     }
   }
 
@@ -59,14 +53,12 @@ class PlanView extends StatelessWidget {
               Choice(
                 label: "Approve",
                 primary: true,
-                onTap: () => unawaited(
-                  context.fire(
-                    answered,
-                    AnswerRequest(
-                      tabId: tab,
-                      requestId: request.requestId,
-                      allow: Allow(),
-                    ),
+                onTap: () => context.fire(
+                  answered,
+                  AnswerRequest(
+                    tabId: tab,
+                    requestId: request.requestId,
+                    allow: Allow(),
                   ),
                 ),
               ),

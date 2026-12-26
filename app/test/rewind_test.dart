@@ -36,9 +36,7 @@ void main() {
               },
             )..read(
               Store<bool>.accum((ctx) {
-                ctx.on(rewound, (where) async* {
-                  went.add(where);
-                });
+                ctx.on(rewound).run(went.add);
                 return true;
               }),
             ),

@@ -29,9 +29,7 @@ void main() {
           overrides: {
             composing.overrideWith(
               Store.accum((ctx) {
-                ctx.on(dropped, (drop) async* {
-                  drops.add(drop);
-                });
+                ctx.on(dropped).run(drops.add);
                 return false;
               }),
             ),

@@ -13,7 +13,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:gpt_markdown/gpt_markdown.dart";
 import "package:material_ui/material_ui.dart";
 
-final fed = Event<wire.Event>(debugLabel: "fed");
+final fed = Event<wire.Event>();
 
 extension on int {
   Item get item => switch (this % 5) {
@@ -90,9 +90,7 @@ void main() {
       sequence: 1,
     );
     final store = Store<Transcript>.accum((ctx) {
-      ctx.on(fed, (event) async* {
-        yield ctx.current.applied(event);
-      });
+      ctx.on(fed).set((event) => ctx.current.applied(event));
       return start;
     });
     final counts = _Counts();
@@ -132,13 +130,15 @@ void main() {
 
     var sequence = 2;
     Future<void> delta(String text) async {
-      await scope.fire(
-        fed,
-        wire.Event(
-          sequence: Int64(sequence++),
-          textDelta: wire.TextDelta(tabId: "t", itemId: "live", text: text),
-        ),
-      );
+      await scope
+          .fire(
+            fed,
+            wire.Event(
+              sequence: Int64(sequence++),
+              textDelta: wire.TextDelta(tabId: "t", itemId: "live", text: text),
+            ),
+          )
+          .settled;
       await tester.pump(const Duration(milliseconds: 16));
     }
 
@@ -151,13 +151,15 @@ void main() {
     }
 
     counts.reset();
-    await scope.fire(
-      fed,
-      wire.Event(
-        sequence: Int64(sequence++),
-        item: wire.ItemChanged(tabId: "t", item: 500.item),
-      ),
-    );
+    await scope
+        .fire(
+          fed,
+          wire.Event(
+            sequence: Int64(sequence++),
+            item: wire.ItemChanged(tabId: "t", item: 500.item),
+          ),
+        )
+        .settled;
     await tester.pump(const Duration(milliseconds: 16));
     expect(counts.items.keys, everyElement("500"));
 

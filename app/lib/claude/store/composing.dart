@@ -22,17 +22,15 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter/services.dart";
 import "package:pasteboard/pasteboard.dart";
 
-final submitted = Event<(String, bool)>(debugLabel: "submitted");
-final pasted = Event<(String, bool)>(debugLabel: "pasted");
-final dropped = Event<(String, IList<String>)>(debugLabel: "dropped");
-final recalled = Event<(String, int)>(debugLabel: "recalled");
-final queuedPicked = Event<(String, pb.QueuedMessage)>(
-  debugLabel: "queuedPicked",
-);
+final submitted = Event<(String, bool)>();
+final pasted = Event<(String, bool)>();
+final dropped = Event<(String, IList<String>)>();
+final recalled = Event<(String, int)>();
+final queuedPicked = Event<(String, pb.QueuedMessage)>();
 
 final composing = Store<bool>.accum((ctx) {
   Future<void> change(String tab, Composer Function(Composer) how) =>
-      composerChanged(ctx, (tab, how));
+      composerChanged(ctx, (tab, how)).settled;
 
   Future<void> attach(String tab, IList<pb.Image> pasted) async {
     final composer = composers(ctx)[tab];
@@ -53,17 +51,10 @@ final composing = Store<bool>.accum((ctx) {
       await change(tab, (c) => c.withImages(kept));
       final now = composers(ctx)[tab];
       if (now != null) {
-        unawaited(
-          draftTyped(ctx, pb.SaveDraftRequest(tabId: tab, draft: now.draft)),
-        );
+        draftTyped(ctx, pb.SaveDraftRequest(tabId: tab, draft: now.draft));
       }
     } on Object catch (error) {
-      unawaited(
-        faulted(
-          ctx,
-          Fault(what: "attach the image", failure: Failure.of(error)),
-        ),
-      );
+      faulted(ctx, Fault(what: "attach the image", failure: Failure.of(error)));
     }
   }
 
@@ -81,9 +72,7 @@ final composing = Store<bool>.accum((ctx) {
             sent: (part) {
               if (part - told >= 0.01) {
                 told = part;
-                unawaited(
-                  sendingChanged(ctx, (tab, (name: file.name, part: part))),
-                );
+                sendingChanged(ctx, (tab, (name: file.name, part: part)));
               }
             },
           ),
@@ -91,21 +80,19 @@ final composing = Store<bool>.accum((ctx) {
         );
         there.add(saved.path);
       } on Object catch (error) {
-        unawaited(
-          faulted(
-            ctx,
-            Fault(what: "send ${file.name}", failure: Failure.of(error)),
-          ),
+        faulted(
+          ctx,
+          Fault(what: "send ${file.name}", failure: Failure.of(error)),
         );
       } finally {
-        await sendingChanged(ctx, (tab, null));
+        await sendingChanged(ctx, (tab, null)).settled;
       }
     }
     return there;
   }
 
   ctx
-    ..on(submitted, (submit) async* {
+    ..on(submitted).queue((submit) async* {
       final (tab, steer) = submit;
       final composer = composers(ctx)[tab];
       final state = transcripts(ctx)[tab]?.known;
@@ -115,38 +102,28 @@ final composing = Store<bool>.accum((ctx) {
       final text = composer.field.text;
       final editing = composer.editing;
       if (editing != null) {
-        unawaited(
-          text.trim().isEmpty
-              ? queuedDropped(
-                  ctx,
-                  pb.DropQueuedRequest(tabId: tab, queuedId: editing),
-                )
-              : queuedEdited(
-                  ctx,
-                  pb.EditQueuedRequest(
-                    tabId: tab,
-                    queuedId: editing,
-                    text: text,
-                  ),
-                ),
-        );
+        text.trim().isEmpty
+            ? queuedDropped(
+                ctx,
+                pb.DropQueuedRequest(tabId: tab, queuedId: editing),
+              )
+            : queuedEdited(
+                ctx,
+                pb.EditQueuedRequest(tabId: tab, queuedId: editing, text: text),
+              );
         await change(tab, (c) => c.cleared);
-        unawaited(
-          draftTyped(ctx, pb.SaveDraftRequest(tabId: tab, draft: pb.Draft())),
-        );
+        draftTyped(ctx, pb.SaveDraftRequest(tabId: tab, draft: pb.Draft()));
         return;
       }
       // Sent to a machine that is away it would be gone: it stays typed.
       if (link(ctx) case Down()) {
-        unawaited(
-          faulted(
-            ctx,
-            Fault(
-              what: "send the message",
-              failure: Failure.said(
-                "${remoteMachine(ctx) ?? "deskd"} is offline. It stays in the "
-                "input box; send it again later.",
-              ),
+        faulted(
+          ctx,
+          Fault(
+            what: "send the message",
+            failure: Failure.said(
+              "${remoteMachine(ctx) ?? "deskd"} is offline. It stays in the "
+              "input box; send it again later.",
             ),
           ),
         );
@@ -155,7 +132,7 @@ final composing = Store<bool>.accum((ctx) {
       if (text.trim().isEmpty && composer.images.isEmpty) {
         final queue = state?.queue ?? const <pb.QueuedMessage>[];
         if (steer && queue.isNotEmpty) {
-          unawaited(queuedSteered(ctx, (tab, queue.first)));
+          queuedSteered(ctx, (tab, queue.first));
         }
         return;
       }
@@ -165,25 +142,21 @@ final composing = Store<bool>.accum((ctx) {
         pb.TurnState.TURN_STATE_STARTING => true,
         _ => false,
       };
-      unawaited(
-        messageSent(
-          ctx,
-          pb.SendRequest(
-            tabId: tab,
-            text: text,
-            images: composer.images,
-            priority: during && !steer
-                ? pb.Priority.PRIORITY_NEXT
-                : pb.Priority.PRIORITY_NOW,
-          ),
+      messageSent(
+        ctx,
+        pb.SendRequest(
+          tabId: tab,
+          text: text,
+          images: composer.images,
+          priority: during && !steer
+              ? pb.Priority.PRIORITY_NEXT
+              : pb.Priority.PRIORITY_NOW,
         ),
       );
       await change(tab, (c) => c.cleared);
-      unawaited(
-        draftTyped(ctx, pb.SaveDraftRequest(tabId: tab, draft: pb.Draft())),
-      );
-    }, concurrency: Concurrency.queue)
-    ..on(pasted, (paste) async* {
+      draftTyped(ctx, pb.SaveDraftRequest(tabId: tab, draft: pb.Draft()));
+    })
+    ..on(pasted).queue((paste) async* {
       final (tab, inline) = paste;
       final field = composers(ctx)[tab]?.field;
       if (field == null) {
@@ -192,7 +165,7 @@ final composing = Store<bool>.accum((ctx) {
       if (!inline) {
         final files = await Pasteboard.files();
         if (files.isNotEmpty) {
-          await dropped(ctx, (tab, files.toIList()));
+          await dropped(ctx, (tab, files.toIList())).settled;
           return;
         }
         final image = await Pasteboard.image;
@@ -219,8 +192,8 @@ final composing = Store<bool>.accum((ctx) {
         return;
       }
       field.insert(text);
-    }, concurrency: Concurrency.queue)
-    ..on(dropped, (drop) async* {
+    })
+    ..on(dropped).queue((drop) async* {
       final (tab, paths) = drop;
       final images = await Future.wait(
         paths
@@ -247,11 +220,11 @@ final composing = Store<bool>.accum((ctx) {
       if (there.isNotEmpty) {
         composers(ctx)[tab]?.field.insert(there.join(" "));
       }
-    }, concurrency: Concurrency.queue)
-    ..on(recalled, (recall) async* {
+    })
+    ..on(recalled).queue((recall) async* {
       final (tab, step) = recall;
       if (composers(ctx)[tab]?.prompts == null) {
-        await promptsWanted(ctx, tab);
+        await promptsWanted(ctx, tab).settled;
       }
       final composer = composers(ctx)[tab];
       final prompts = composer?.prompts ?? const IListConst<String>([]);
@@ -261,9 +234,7 @@ final composing = Store<bool>.accum((ctx) {
       final at = (composer.recalled ?? -1) + step;
       if (at < 0) {
         await change(tab, (c) => c.cleared);
-        unawaited(
-          draftTyped(ctx, pb.SaveDraftRequest(tabId: tab, draft: pb.Draft())),
-        );
+        draftTyped(ctx, pb.SaveDraftRequest(tabId: tab, draft: pb.Draft()));
         return;
       }
       final index = at.clamp(0, prompts.length - 1);
@@ -272,8 +243,8 @@ final composing = Store<bool>.accum((ctx) {
         selection: TextSelection.collapsed(offset: prompts[index].length),
       );
       await change(tab, (c) => c.copyWith(recalled: index));
-    }, concurrency: Concurrency.queue)
-    ..on(queuedPicked, (pick) async* {
+    })
+    ..on(queuedPicked).parallel((pick) async* {
       final (tab, message) = pick;
       final composer = composers(ctx)[tab];
       if (composer == null) {
@@ -287,4 +258,4 @@ final composing = Store<bool>.accum((ctx) {
       await change(tab, (c) => c.copyWith(editing: message.id));
     });
   return true;
-}, debugLabel: "composing");
+});

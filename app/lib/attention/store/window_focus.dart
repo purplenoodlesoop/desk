@@ -1,7 +1,7 @@
 import "package:caffeine/caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
-final focusChanged = Event<bool>(debugLabel: "focusChanged");
+final focusChanged = Event<bool>();
 
 final windowFocused = Store<bool>.accum((ctx) {
   final listener = AppLifecycleListener(
@@ -9,13 +9,11 @@ final windowFocused = Store<bool>.accum((ctx) {
         focusChanged(ctx, state == AppLifecycleState.resumed),
   );
   ctx
-    ..on(focusChanged, (focused) async* {
+    ..on(focusChanged).parallel((focused) async* {
       if (focused != ctx.current) {
-        yield focused;
+        yield (_) => focused;
       }
     })
-    ..on(ctx.dispose, (_) async* {
-      listener.dispose();
-    });
+    ..on(ctx.dispose).run((_) => listener.dispose());
   return WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
-}, debugLabel: "windowFocused");
+});

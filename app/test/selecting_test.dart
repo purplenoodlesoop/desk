@@ -95,9 +95,9 @@ extension on WidgetTester {
             link.overrideWith(Store.accum((_) => const Link.up())),
             workspace.overrideWith(
               Store.accum((ctx) {
-                ctx.on(tabFocused, (tab) async* {
+                ctx.on(tabFocused).parallel((tab) async* {
                   await Future<void>.delayed(lag);
-                  yield ctx.current.deepCopy()..window.focusedTab = tab;
+                  yield (now) => now.deepCopy()..window.focusedTab = tab;
                 });
                 return _snapshot;
               }),

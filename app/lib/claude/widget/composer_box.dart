@@ -88,12 +88,10 @@ class ImageDrop extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => DropTarget(
-    onDragDone: (details) => unawaited(
-      context.fire(dropped, (
-        tab,
-        details.files.map((file) => file.path).toIList(),
-      )),
-    ),
+    onDragDone: (details) => context.fire(dropped, (
+      tab,
+      details.files.map((file) => file.path).toIList(),
+    )),
     child: child,
   );
 }
@@ -137,8 +135,7 @@ class _Field extends StatelessWidget {
     }
     final empty = composer.field.text.isEmpty;
     final matches = composer.slashMatches(commands);
-    void fire<T>(Event<T> what, T value) =>
-        unawaited(context.fire(what, value));
+    void fire<T>(Event<T> what, T value) => context.fire(what, value);
     if (key == LogicalKeyboardKey.enter ||
         key == LogicalKeyboardKey.numpadEnter) {
       if (keys.isShiftPressed || keys.isMetaPressed) {
@@ -252,20 +249,20 @@ class _Field extends StatelessWidget {
               onTap: () => unawaited(() async {
                 final paths = await pick();
                 if (paths.isNotEmpty && context.mounted) {
-                  await context.fire(dropped, (tab, paths.toIList()));
+                  await context.fire(dropped, (tab, paths.toIList())).settled;
                 }
               }()),
             ),
           ComposerButton(
             hint: Hint.key(during ? "Queue" : "Send", "↩"),
             glyph: Glyph.send,
-            onTap: () => unawaited(context.fire(submitted, (tab, false))),
+            onTap: () => context.fire(submitted, (tab, false)),
           ),
           if (during)
             ComposerButton(
               hint: const Hint.key("Interrupt", "Esc"),
               glyph: Glyph.stop,
-              onTap: () => unawaited(context.fire(interrupted, tab)),
+              onTap: () => context.fire(interrupted, tab),
             ),
         ],
       ),

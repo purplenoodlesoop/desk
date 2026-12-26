@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/family.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
@@ -78,14 +76,12 @@ class Refused extends StatelessWidget {
                   borderRadius: BorderRadius.circular(7),
                   border: Border.all(color: Tone.accent.color),
                 ),
-                onTap: () => unawaited(
-                  context.fire(
-                    tabOpened,
-                    OpenRequest(
-                      projectId: project.id,
-                      newShell: NewShell(command: signInCommand),
-                      placement: Placement(alone: Alone()),
-                    ),
+                onTap: () => context.fire(
+                  tabOpened,
+                  OpenRequest(
+                    projectId: project.id,
+                    newShell: NewShell(command: signInCommand),
+                    placement: Placement(alone: Alone()),
                   ),
                 ),
                 child: Container(

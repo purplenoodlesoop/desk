@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/app/when.dart";
@@ -98,7 +96,7 @@ class _Line extends StatelessWidget {
             ),
           ),
           Press(
-            onTap: () => unawaited(context.fire(claudeNewsDismissed, news.id)),
+            onTap: () => context.fire(claudeNewsDismissed, news.id),
             decoration: BoxDecoration(borderRadius: BorderRadius.circular(8)),
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),

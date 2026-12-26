@@ -79,9 +79,7 @@ void main() {
         deskWorkspace.overrideWith(Store.accum((_) => _workspace)),
         link.overrideWith(
           Store.accum((ctx) {
-            ctx.on(checked, (_) async* {
-              checks.add("checked");
-            });
+            ctx.on(checked).run((_) => checks.add("checked"));
             return const Link.up();
           }),
         ),
@@ -106,9 +104,9 @@ void main() {
 
   test("a message goes while a draft before it has no answer", () async {
     final (scope, claude, _) = await tab();
-    unawaited(scope.fire(draftTyped, SaveDraftRequest(tabId: "t")));
+    scope.fire(draftTyped, SaveDraftRequest(tabId: "t"));
     await Future<void>.delayed(const Duration(milliseconds: 700));
-    unawaited(scope.fire(messageSent, SendRequest(tabId: "t", text: "now")));
+    scope.fire(messageSent, SendRequest(tabId: "t", text: "now"));
     await until(() => claude.sent.contains("now"));
     claude.drafts.complete();
     claude.sends.complete();
@@ -118,7 +116,7 @@ void main() {
 
   test("a call that takes long is told, and has the link asked", () async {
     final (scope, claude, checks) = await tab();
-    unawaited(scope.fire(messageSent, SendRequest(tabId: "t", text: "now")));
+    scope.fire(messageSent, SendRequest(tabId: "t", text: "now"));
     await until(() => scope.read(lagging).isNotEmpty);
     expect(scope.read(lagging).single.what, "send the message");
     expect(checks, ["checked"]);
@@ -130,14 +128,12 @@ void main() {
       "what was typed since", () async {
     final (scope, claude, _) = await tab();
     final composer = scope.read(composers)["t"]!;
-    unawaited(
-      scope.fire(
-        messageSent,
-        SendRequest(
-          tabId: "t",
-          text: "first",
-          images: [Image(key: "k")],
-        ),
+    scope.fire(
+      messageSent,
+      SendRequest(
+        tabId: "t",
+        text: "first",
+        images: [Image(key: "k")],
       ),
     );
     await until(() => claude.sent.isNotEmpty);

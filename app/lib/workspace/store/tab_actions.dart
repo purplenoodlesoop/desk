@@ -13,25 +13,23 @@ import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 
-final tabOpened = Event<OpenRequest>(debugLabel: "tabOpened");
-final tabClosed = Event<String>(debugLabel: "tabClosed");
-final tabsReordered = Event<(String, IList<String>)>(
-  debugLabel: "tabsReordered",
-);
-final tabFocused = Event<String>(debugLabel: "tabFocused");
-final tabSplit = Event<(String, String, Edge)>(debugLabel: "tabSplit");
-final tabUnsplit = Event<String>(debugLabel: "tabUnsplit");
-final tabHidden = Event<String>(debugLabel: "tabHidden");
-final tabZoomed = Event<String>(debugLabel: "tabZoomed");
-final tabRenamed = Event<(String, String)>(debugLabel: "tabRenamed");
-final closeLapsed = Event<void>(debugLabel: "closeLapsed");
+final tabOpened = Event<OpenRequest>();
+final tabClosed = Event<String>();
+final tabsReordered = Event<(String, IList<String>)>();
+final tabFocused = Event<String>();
+final tabSplit = Event<(String, String, Edge)>();
+final tabUnsplit = Event<String>();
+final tabHidden = Event<String>();
+final tabZoomed = Event<String>();
+final tabRenamed = Event<(String, String)>();
+final closeLapsed = Event<void>();
 
 /// What tabs do. A move of the window is made by this Mac's deskd, which
 /// keeps the window: from another machine's scope it goes there under the
 /// tab's remote leaf, and that machine's own window is never moved.
 final closingTab = Store<String?>.accum((ctx) {
   void send(String what, Future<Object?> Function(Desk desk) run) =>
-      unawaited(call(ctx, Call(what, run)));
+      call(ctx, Call(what, run));
 
   final at = screen(ctx);
 
@@ -42,7 +40,7 @@ final closingTab = Store<String?>.accum((ctx) {
     if (at.machine == null) {
       here();
     } else {
-      unawaited(at.fire(event, leafOf(tab)));
+      at.fire(event, leafOf(tab));
     }
   }
 
@@ -54,74 +52,70 @@ final closingTab = Store<String?>.accum((ctx) {
       final tab = (await d.tabs.open(offscreen)).tabId;
       final leaf = at.leaf(request.projectId, tab);
       await (placement.hasBeside()
-          ? at.fire(tabSplit, (
-              leaf,
-              leafOf(placement.beside.tabId),
-              placement.beside.edge,
-            ))
-          : at.fire(tabFocused, leaf));
+              ? at.fire(tabSplit, (
+                  leaf,
+                  leafOf(placement.beside.tabId),
+                  placement.beside.edge,
+                ))
+              : at.fire(tabFocused, leaf))
+          .settled;
       return tab;
     });
   }
 
   ctx
-    ..on(tabOpened, (request) async* {
+    ..on(tabOpened).run((request) {
       if (at.machine == null || request.placement.hasOffscreen()) {
         send("open the tab", (d) => d.tabs.open(request));
       } else {
         opened(request);
       }
     })
-    ..on(tabClosed, (tab) async* {
+    ..on(tabClosed).drop((tab) async* {
       final confirmed = ctx.current == tab;
       try {
         final answer = await desk(ctx).tabs
             .close(CloseRequest(tabId: tab, duringTurnConfirmed: confirmed));
         if (answer.needsConfirmation && !confirmed) {
-          yield tab;
-          unawaited(closeLapsed(ctx));
+          yield (_) => tab;
+          closeLapsed(ctx);
         } else {
-          yield null;
+          yield (_) => null;
           if (at.machine != null) {
-            unawaited(at.fire(tabUnsplit, leafOf(tab)));
+            at.fire(tabUnsplit, leafOf(tab));
           }
         }
       } on Object catch (error) {
-        yield null;
-        unawaited(
-          faulted(
-            ctx,
-            Fault(what: "close the tab", failure: Failure.of(error)),
-          ),
-        );
+        yield (_) => null;
+        faulted(ctx, Fault(what: "close the tab", failure: Failure.of(error)));
       }
-    }, concurrency: Concurrency.drop)
-    ..on(closeLapsed, (_) async* {
+    })
+    ..on(closeLapsed).restart((_) async* {
       await Future<void>.delayed(const Duration(seconds: 3));
-      yield null;
-    }, concurrency: Concurrency.restart)
-    ..on(tabsReordered, (order) async* {
-      send(
+      yield (_) => null;
+    })
+    ..on(tabsReordered).run(
+      (order) => send(
         "reorder the tabs",
         (d) => d.tabs.reorder(
           ReorderRequest(projectId: order.$1, tabIds: order.$2),
         ),
-      );
-    })
-    ..on(tabFocused, (tab) async* {
-      onWindow(
+      ),
+    )
+    ..on(tabFocused).run(
+      (tab) => onWindow(
         tabFocused,
         tab,
         () => send(
           "focus the tab",
           (d) => d.tabs.focus(FocusRequest(tabId: tab)),
         ),
-      );
-    })
-    ..on(tabSplit, (split) async* {
+      ),
+    )
+    ..on(tabSplit).run((split) {
       final (tab, target, edge) = split;
       if (at.machine != null) {
-        unawaited(at.fire(tabSplit, (leafOf(tab), leafOf(target), edge)));
+        at.fire(tabSplit, (leafOf(tab), leafOf(target), edge));
         return;
       }
       send(
@@ -131,35 +125,35 @@ final closingTab = Store<String?>.accum((ctx) {
         ),
       );
     })
-    ..on(tabUnsplit, (tab) async* {
-      onWindow(
+    ..on(tabUnsplit).run(
+      (tab) => onWindow(
         tabUnsplit,
         tab,
         () => send(
           "unsplit the tab",
           (d) => d.tabs.unsplit(UnsplitRequest(tabId: tab)),
         ),
-      );
-    })
-    ..on(tabHidden, (tab) async* {
-      onWindow(
+      ),
+    )
+    ..on(tabHidden).run(
+      (tab) => onWindow(
         tabHidden,
         tab,
         () => send("hide the tab", (d) => d.tabs.hide(HideRequest(tabId: tab))),
-      );
-    })
-    ..on(tabZoomed, (tab) async* {
-      onWindow(
+      ),
+    )
+    ..on(tabZoomed).run(
+      (tab) => onWindow(
         tabZoomed,
         tab,
         () => send("zoom the tab", (d) => d.tabs.zoom(ZoomRequest(tabId: tab))),
-      );
-    })
-    ..on(tabRenamed, (rename) async* {
-      send(
+      ),
+    )
+    ..on(tabRenamed).run(
+      (rename) => send(
         "rename the tab",
         (d) => d.tabs.rename(RenameRequest(tabId: rename.$1, name: rename.$2)),
-      );
-    });
+      ),
+    );
   return null;
-}, debugLabel: "closingTab");
+});

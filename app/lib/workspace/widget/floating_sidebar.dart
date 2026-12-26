@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:desk/app/motion.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/workspace/model/sidebar_width.dart";
@@ -59,8 +57,8 @@ class _Hover extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => MouseRegion(
-    onEnter: (_) => unawaited(context.fire(sidebarHovered, true)),
-    onExit: (_) => unawaited(context.fire(sidebarHovered, false)),
+    onEnter: (_) => context.fire(sidebarHovered, true),
+    onExit: (_) => context.fire(sidebarHovered, false),
     child: child,
   );
 }

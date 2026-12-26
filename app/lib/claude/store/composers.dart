@@ -1,5 +1,3 @@
-import "dart:async";
-
 import "package:caffeine/caffeine.dart";
 import "package:desk/claude/model/composer.dart";
 import "package:desk/claude/store/actions.dart";
@@ -12,23 +10,19 @@ import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:material_ui/material_ui.dart";
 
-final composerChanged = Event<(String, Composer Function(Composer))>(
-  debugLabel: "composerChanged",
-);
-final promptsWanted = Event<String>(debugLabel: "promptsWanted");
+final composerChanged = Event<(String, Composer Function(Composer))>();
+final promptsWanted = Event<String>();
 
 final composers = Store<IMap<String, Composer>>.accum((ctx) {
   Composer open(String tab) {
     final field = TextEditingController();
     final composer = Composer(field: field, focus: FocusNode());
     field.addListener(
-      () => unawaited(
-        draftTyped(
-          ctx,
-          pb.SaveDraftRequest(
-            tabId: tab,
-            draft: (ctx.current[tab] ?? composer).draft,
-          ),
+      () => draftTyped(
+        ctx,
+        pb.SaveDraftRequest(
+          tabId: tab,
+          draft: (ctx.current[tab] ?? composer).draft,
         ),
       ),
     );
@@ -42,7 +36,7 @@ final composers = Store<IMap<String, Composer>>.accum((ctx) {
       .toISet();
 
   ctx
-    ..on(workspace, (snapshot) async* {
+    ..on(workspace).parallel((snapshot) async* {
       final wanted = claudeTabs(snapshot);
       final gone = ctx.current.removeWhere((id, _) => wanted.contains(id));
       for (final composer in gone.values) {
@@ -53,17 +47,17 @@ final composers = Store<IMap<String, Composer>>.accum((ctx) {
           .where((id) => !kept.containsKey(id))
           .fold(kept, (all, id) => all.add(id, open(id)));
       if (gone.isNotEmpty || next.length != ctx.current.length) {
-        yield next;
+        yield (_) => next;
       }
     })
-    ..on(transcripts, (all) async* {
+    ..on(transcripts).parallel((all) async* {
       final restoring = ctx.current.entries.where(
         (entry) => !entry.value.restored && all[entry.key]?.known != null,
       );
       if (restoring.isEmpty) {
         return;
       }
-      yield restoring.fold(ctx.current, (composers, entry) {
+      yield (now) => restoring.fold(now, (composers, entry) {
         final draft = all[entry.key]?.known?.draft ?? pb.Draft();
         if (entry.value.field.text.isEmpty && draft.text.isNotEmpty) {
           entry.value.field.text = draft.text;
@@ -74,25 +68,25 @@ final composers = Store<IMap<String, Composer>>.accum((ctx) {
         return composers.add(entry.key, composer.copyWith(restored: true));
       });
     })
-    ..on(composerChanged, (change) async* {
+    ..on(composerChanged).parallel((change) async* {
       final composer = ctx.current[change.$1];
       if (composer != null) {
-        yield ctx.current.add(change.$1, change.$2(composer));
+        yield (now) => now.add(change.$1, change.$2(composer));
       }
     })
-    ..on(messageKept, (message) async* {
+    ..on(messageKept).parallel((message) async* {
       final composer = ctx.current[message.tabId];
       if (composer != null) {
-        yield ctx.current.add(message.tabId, composer.holding(message));
+        yield (now) => now.add(message.tabId, composer.holding(message));
       }
     })
-    ..on(promptsWanted, (tab) async* {
+    ..on(promptsWanted).drop((tab) async* {
       try {
         final answer = await desk(ctx).claude
             .prompts(pb.PromptsRequest(tabId: tab));
         final composer = ctx.current[tab];
         if (composer != null) {
-          yield ctx.current.add(
+          yield (now) => now.add(
             tab,
             composer.copyWith(prompts: answer.prompts.toIList()),
           );
@@ -100,12 +94,12 @@ final composers = Store<IMap<String, Composer>>.accum((ctx) {
       } on Object catch (_) {
         return;
       }
-    }, concurrency: Concurrency.drop)
-    ..on(ctx.dispose, (_) async* {
+    })
+    ..on(ctx.dispose).run((_) {
       for (final composer in ctx.current.values) {
         composer.dispose();
       }
     });
   return claudeTabs(workspace(ctx))
       .fold(const IMapConst({}), (all, id) => all.add(id, open(id)));
-}, debugLabel: "composers");
+});
