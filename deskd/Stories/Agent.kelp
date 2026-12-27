@@ -7,6 +7,7 @@
 /// | `notify` | what it tells beside the protocol |
 /// | `ask` | whether the command may run, and it says what was chosen |
 /// | `run` | a command, and it waits for its end |
+/// | `read` | it waits for a message into its turn and says, as Kiro does, that it has read it |
 /// | `rest`, `wait`, `exit` | it waits, waits to be cancelled, ends with a status |
 
 import Lib.Command (CommandError)
@@ -23,7 +24,14 @@ import Std.Task
 import Std.Time
 import Stories.Turns (Turns)
 
-type _Who(String kind, Array<String> arguments, Turns turns, Chan<()> cancelled, Chan<Json> answers)
+type _Who(
+  String kind,
+  Array<String> arguments,
+  Turns turns,
+  Chan<()> cancelled,
+  Chan<Json> answers,
+  Chan<String> handed
+)
 
 type _Now(String model, String effort)
 
@@ -36,7 +44,8 @@ stand[Go, Async](String turns, Array<String> arguments) {
     arguments = arguments.slice(1, arguments.length()),
     turns = Turns.parse(written.toOption().getOr("")),
     cancelled = Chan.make(1),
-    answers = Chan.make(1)
+    answers = Chan.make(1),
+    handed = Chan.make(8)
   )
   effort = if who.kind == "kiro" { who._given("--effort").getOr("") } else { "medium" }
   _ = runState(_Now(model = "auto", effort), () -> Task.scope(() -> {
@@ -60,6 +69,10 @@ _hears[_Living](_Who who) {
         _answers(id, ("result", Fields.object([("stopReason", JsonString(reason))])))
       }),
       (Some("session/cancel"), _) -> who.cancelled.send(()),
+      (Some("_session/steer"), Some(id)) -> {
+        who.handed.send(Fields.text(params, "message").getOr(""))
+        _answers(id, ("result", Fields.object([("queued", JsonBool(True))])))
+      },
       (Some(method), Some(id)) -> _answers(id, who._answer(method, params)),
       (None, _) -> who.answers.send(Fields.field(line, "result").getOr(JsonNull)),
       else -> ()
@@ -191,6 +204,7 @@ String _sceneFor(_Who who, String asked) {
       .find((start) -> action.startsWith(start))
       .fold("judge", (_, start) -> "judge ${start}"),
     ("kiro", _) if asked.contains("take your time") -> "kiro slowly",
+    ("kiro", _) if asked.contains("wait for my word") -> "kiro reads",
     else -> who.kind
   }
 }
@@ -208,6 +222,13 @@ _does[_Living](_Who who, Json step) {
     words = command.words()
     _ = try(() -> Command.of(words.get(0).getOr(""), words.slice(1, words.length())).outputOf())
   })
+  if text("read") != None {
+    content = who.handed.receive().getOr("")
+    kind = JsonString("AgentExecutionSteeringInjected")
+    update = Fields.object([("sessionUpdate", kind), ("content", JsonString(content))])
+    news = Fields.object([("sessionId", JsonString(_id)), ("update", update)])
+    _writes([("method", JsonString("_kiro.dev/session/update")), ("params", news)])
+  }
   Fields.number(step, "rest").forEach((rest) -> Task.sleep(Time.milliseconds(rest)))
   if text("wait") != None { _ = who.cancelled.receive() }
   Fields.number(step, "exit").forEach((status) -> Process.exit(status))

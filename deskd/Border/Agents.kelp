@@ -63,6 +63,11 @@ effect Agents {
   takeUp(AgentId agent, Int after),
   /// What it said up to and with this line is not needed again.
   done(AgentId agent, Int line),
+  /// Hands a message to the turn that runs, which reads it before its next step: `TookIn` tells so. Not
+  /// every agent can.
+  Result<AgentError, ()> steer(AgentId agent, AgentSessionId session, String text),
+  /// Takes back what was handed so and has not been read.
+  Result<AgentError, ()> takeBack(AgentId agent, AgentSessionId session),
   /// Ends the turn that runs.
   Result<AgentError, ()> cancel(AgentId agent, AgentSessionId session),
   Result<AgentError, Array<Choice>> choose(
@@ -144,6 +149,8 @@ type Update =
   | AgentCommands(Array<String> names)
   | Titled(String)
   | Noticed(String title, Option<String> description)
+  /// The turn has read this message, which `steer` had handed to it.
+  | TookIn(String text)
   /// One that deskd does not show, by its name.
   | OtherUpdate(String kind)
 

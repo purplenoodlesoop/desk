@@ -32,6 +32,8 @@ type Spec(
   /// Starts it so that it can change model and effort while it runs. The owner's tabs are started
   /// with these, and those of programs whose tools run unasked with the flags.
   Option<Array<String>> liveArgs,
+  /// It takes a message into the turn that runs.
+  Bool canSteer,
   /// Of a tab that was given none, where the agent has them.
   Option<String> model,
   Option<String> effort,
@@ -56,6 +58,7 @@ Spec _plain(String id, String name, String command, Array<String> args, String s
     effortFlag = None,
     trustArgs = [],
     liveArgs = None,
+    canSteer = False,
     model = None,
     effort = None,
     judge = None,
@@ -73,6 +76,7 @@ Array<Spec> defaults = [
     effortFlag = Some("--effort"),
     trustArgs = ["--trust-all-tools"],
     liveArgs = Some(["--agent-engine", "v3"]),
+    canSteer = True,
     model = Some("claude-opus-5.5"),
     effort = Some("high"),
     judge = Some(JudgeModel(
@@ -199,6 +203,7 @@ Spec _with(Spec spec, _Entry entry) {
     effortFlag = _or(entry.effortFlag, spec.effortFlag),
     trustArgs = entry.trustArgs.getOr(spec.trustArgs),
     liveArgs = _or(entry.liveArgs, spec.liveArgs),
+    canSteer = spec.canSteer,
     model = _or(entry.model, spec.model),
     effort = _or(entry.effort, spec.effort),
     judge = _or(judge, spec.judge),

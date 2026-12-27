@@ -158,3 +158,21 @@ anyLineCanBeRead[Test]() {
     else -> True
   }))
 }
+
+// As Kiro 3.14 said it, with its engine before v3 and with v3.
+whatTheTurnWasHandedIsHeardWhenItIsRead[Test]() {
+  older =
+    "{\"jsonrpc\":\"2.0\",\"method\":\"_kiro.dev/session/update\",\"params\":{\"sessionId\":\"s\"," ++
+    "\"update\":{\"sessionUpdate\":\"AgentExecutionSTEP\",\"messageId\":\"steer-1\"," ++
+    "\"content\":\"Stop\"}}}"
+  said = (String step) -> _read(older.replace("STEP", step))
+  read = Updated(session = AgentSessionId("s"), update = TookIn(text = "Stop"))
+  Test.assertEqual(Says(read), said("SteeringInjected"))
+  Test.assert(said("UserMessageQueued") != Says(read))
+  newer = (String kind) -> _update(
+    "{\"sessionUpdate\":\"session_info_update\",\"_meta\":{\"kiro\":{\"kind\":\"${kind}\"," ++
+      "\"messageId\":\"steer-1\",\"content\":\"Stop\"}}}"
+  )
+  Test.assertEqual(Some(TookIn(text = "Stop")), newer("steering_injected"))
+  Test.assertEqual(Some(OtherUpdate(kind = "session_info_update")), newer("steering_queued"))
+}

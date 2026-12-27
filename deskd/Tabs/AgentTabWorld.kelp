@@ -29,6 +29,8 @@ type Deed =
   | Wants(String use, String title, Option<String> file)
   /// Waits until the turn is cancelled.
   | Waits
+  /// Reads what it was handed since the turn began.
+  | Reads
   | Fails(AgentError)
 
 /// How the agent has its models.
@@ -54,6 +56,8 @@ type World(
   Array<Array<String>> prompts,
   String model,
   String effort,
+  /// What the turn was handed and has not read.
+  Array<String> steers,
   /// What is left of the script of this turn.
   Array<Deed> deeds,
   Option<PermissionQuestion> asked,
@@ -95,6 +99,7 @@ Spec spec = Spec(
   effortFlag = None,
   trustArgs = [],
   liveArgs = None,
+  canSteer = True,
   model = None,
   effort = None,
   judge = None,
@@ -121,6 +126,7 @@ World world(Spec spec, Models models, Session session, Array<Deed> fn(World, Str
     prompts = [],
     model = "auto",
     effort = "medium",
+    steers = [],
     deeds = [],
     asked = None,
     isAllowing = True,
@@ -210,12 +216,20 @@ Input _of(World world, Outcome outcome) {
     Forget(...) | Join(...) -> (world, []),
     Prepare -> (world, [ReadyTo(environment = Empty.empty())]),
     Begin(plan, ...) -> world._begins(plan),
-    AgentTab.Prompt(request, instructions, text, ...) -> {
+    AgentTab.Prompt(request, instructions, text, takesBack, ...) -> {
       parts = instructions.fold([], (_, one) -> [one]) ++ [text]
-      told = World(...world, prompts = world.prompts ++ [parts], request, fed = world.fed + 1)
+      told = World(
+        ...world,
+        prompts = world.prompts ++ [parts],
+        steers = if takesBack { [] } else { world.steers },
+        request,
+        fed = world.fed + 1
+      )
       (after, more) = World(...told, deeds = world.script(told, text))._play()
       (after, [world._of(IsSent(request, result = Ok(())))] ++ more)
     },
+    AgentTab.Steer(isAnew, texts, ...) ->
+      (World(...world, steers = (if isAnew { [] } else { world.steers }) ++ texts), []),
     AgentTab.EndTurn(call, ...) -> {
       told = World(...world, deeds = [], fed = world.fed + 1)
       (after, over) = told._hear(told._isOver(Ok(Cancelled)))
@@ -362,6 +376,15 @@ AgentSaid _isOver(World world, Result<AgentError, StopReason> result) {
           (after, [heard] ++ more)
         },
         Waits -> (next, []),
+        Reads -> {
+          unread = (World(...next, steers = []), [])
+          (told, heard) = next.steers.fold(unread, ((before, all), text) -> {
+            (after, one) = before._hear(Updated(session = _session, update = TookIn(text)))
+            (after, all ++ [one])
+          })
+          (after, more) = told._play()
+          (after, heard ++ more)
+        },
         Fails(error) -> World(...next, deeds = [])._ends(Err(error)),
         Wants(use, title, file) -> {
           question = _question(use, title, file)
@@ -460,6 +483,17 @@ World asks(World world, Request request) {
 
 World sends(World world, String text) {
   world.asks(Send(text, images = [], isIntoTurn = False))
+}
+
+World steers(World world, String text) {
+  world.asks(Send(text, images = [], isIntoTurn = True))
+}
+
+/// The turn that runs reads what it was handed.
+World reads(World world) {
+  world.steers.fold(World(...world, steers = []), (before, text) ->
+    before.tells(Updated(session = _session, update = TookIn(text)))
+  )
 }
 
 ClaudeTabState state(World world) {

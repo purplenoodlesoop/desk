@@ -285,7 +285,22 @@ Claude/Send until=live:idle {"tabId":"$live","text":"say","priority":"PRIORITY_N
 Claude/Send until=kiro:idle {"tabId":"$kiro","text":"say","priority":"PRIORITY_NEXT"}
   $kiro item id 34 = {"id":"id 34","at":"<time>","userText":"say"}
   $kiro item id 22 line 2 = {"id":"id 22 line 2","at":"<time>","assistantText":"[\"--model\",\"claude-opus-5.5\",\"--effort\",\"max\",\"--trust\"];"}
+Claude/Send until=kiro:working {"tabId":"$kiro","text":"wait for my word","priority":"PRIORITY_NEXT"}
+  $kiro item id 35 = {"id":"id 35","at":"<time>","userText":"wait for my word"}
+  $kiro item id 22 line 3 = {"id":"id 22 line 3","at":"<time>","assistantText":"I begin. "}
+  $kiro.liveness = {"turnStartedAt":"<time>","phase":"PHASE_RESPONDING","phaseStartedAt":"<time>","outputTokens":"2"}
+  $kiro.turn = "TURN_STATE_WORKING"
+  workspace.projects[$project].tabs[$kiro].activity = "ACTIVITY_WORKING"
+  workspace.projects[$project].working = 1
+Claude/Send until=kiro:idle {"tabId":"$kiro","text":"go on","priority":"PRIORITY_NOW"}
+  = {"queuedId":"id 36"}
+  $kiro item id 22 line 4 = {"id":"id 22 line 4","at":"<time>","userText":"go on"}
+  $kiro item id 22 line 5 = {"id":"id 22 line 5","at":"<time>","assistantText":"I have read it."}
+  $kiro.liveness is gone
+  $kiro.turn = "TURN_STATE_IDLE"
+  workspace.projects[$project].tabs[$kiro].activity = "ACTIVITY_IDLE"
+  workspace.projects[$project].working is gone
 Claude/History {"tabId":"$kiro"}
-  = {"items":["id 19 as told","id 20 line 1 as told","id 21 as told","id 22 line 1 as told","id 34 as told","id 22 line 2 as told"],"state":"as told"}
+  = {"items":["id 19 as told","id 20 line 1 as told","id 21 as told","id 22 line 1 as told","id 34 as told","id 22 line 2 as told","id 35 as told","id 22 line 3 as told","id 22 line 4 as told","id 22 line 5 as told"],"state":"as told"}
 Tabs/Close {"tabId":"$turn"}
   workspace.projects[$project].tabs = ["$permission","$folder","$live","$kiro","$cancel","$auth","$env"]

@@ -54,13 +54,18 @@ type Wish =
   /// Hears it again, from behind the line. `WasSaid` follows.
   | Join(Int number, AgentId agent, Int after)
   /// `text` is the owner's, behind the instructions of the program that opened the tab, if they are due.
+  /// With `takesBack` what the turn before was handed and did not read is taken back first.
   | Prompt(
     Int request,
     AgentSessionId session,
+    Bool takesBack,
     Option<String> instructions,
     String text,
     Array<Attachment> images
   )
+  /// The turn that runs is handed these messages, which stay queued until it has read them. With
+  /// `isAnew` they take the place of all that it was handed before.
+  | Steer(AgentSessionId session, Bool isAnew, Array<String> texts)
   | EndTurn(CallId call, AgentSessionId session)
   | Choose(AgentSessionId session, String choice, String value)
   | Reply(Int line, PermissionId question, PermissionAnswer answer)
@@ -123,7 +128,7 @@ type _Phase =
 
 // What waits for the agent to be there.
 type _Entry =
-  | _Sends(CallId call, String text, Array<Attachment> images)
+  | _Sends(CallId call, String text, Array<Attachment> images, Bool isIntoTurn)
   | _SendsNext
   | _GoesOn
   | _SetsModel(CallId call, String model)
@@ -153,6 +158,8 @@ opaque type AgentTab(
   /// The last line that was heard.
   Int line,
   Array<_Entry> waiting,
+  /// Those of the queue that the turn was handed.
+  Array<MessageId> steered,
   Array<_Choosing> choosing,
   /// What was heard of choices before the session was known to be open.
   Array<Array<Choice>> early,
@@ -189,6 +196,7 @@ AgentTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Opti
     memory = memory.getOr(Empty.empty()),
     line = 0,
     waiting = [],
+    steered = [],
     choosing = [],
     early = [],
     skipsReplay = False,
@@ -530,10 +538,10 @@ _admitWaiting[_Working]() {
 
 _admit[_Working](_Entry entry) {
   match entry {
-    _Sends(call, text, images) -> Talk.answer(call, _send(text, images)),
+    _Sends(call, text, images, isIntoTurn) -> Talk.answer(call, _send(text, images, isIntoTurn)),
     _SendsNext -> _sendNext(),
     _GoesOn -> {
-      _ = _send(Asked.carryOn, [])
+      _ = _send(Asked.carryOn, [], False)
       Talk.noteCut("its turn was cut by the restart; told to carry on")
     },
     _SetsModel(call, model) -> _setsModel(call, model),
@@ -931,13 +939,17 @@ Refusal _cannot[_Working](String what) {
 
 _asked[_Working](CallId call, Request request) {
   match request {
-    Send(text, images, ...) -> _enter(_Sends(call, text, images)),
+    Send(text, images, isIntoTurn) -> _enter(_Sends(call, text, images, isIntoTurn)),
     AtOnce(request = small) -> {
       match small {
         Asked.ReadItem(_) -> _recall(),
         else -> ()
       }
       Talk.atOnce(call, small)
+      match small {
+        Asked.EditQueued(...) | Asked.DropQueued(_) -> _steer(True),
+        else -> ()
+      }
     },
     Interrupt -> _interrupt(call),
     Settle(request = id, decision) -> _settle(call, id, decision),
@@ -1011,29 +1023,73 @@ _interrupt[_Working](CallId call) {
 
 // What is said to the agent
 
-Result<Refusal, Asked.Answer> _send[_Working](String text, Array<Attachment> images) {
+Result<Refusal, Asked.Answer> _send[_Working](
+  String text,
+  Array<Attachment> images,
+  Bool isIntoTurn
+) {
   if !images.isEmpty() && !_tab().memory.running.any((running) -> running.takesImages) {
     Err(Invalid("${_name()} does not take images"))
   } else {
     match Talk.takes(text, images) {
       None -> {
-        _push(text, images)
+        _push(text, images, False)
         Ok(Asked.Sent(None))
       },
       Some(id) -> {
         _sendNext()
-        Ok(Asked.Sent(if Queue.contains(Talking.now().queue, id) { Some(id) } else { None }))
+        isWaiting = Queue.contains(Talking.now().queue, id)
+        // It is handed over without pictures only.
+        if isWaiting && isIntoTurn && images.isEmpty() {
+          State.update((tab) -> AgentTab(...tab, steered = tab.steered ++ [id]))
+          _steer(False)
+        }
+        Ok(Asked.Sent(if isWaiting { Some(id) } else { None }))
       }
     }
   }
 }
 
-_sendNext[_Working]() {
-  if _tab().isOpen() { Talk.next().forEach((head) -> _push(head.text, head.images)) }
+Bool _canSteer[_Working]() {
+  Around.agent().any((agent) -> agent.spec.canSteer)
 }
 
-_push[_Working](String text, Array<Attachment> images) {
+// The turn is handed the last of what it is to be handed, or all of it anew. An agent that cannot take
+// it reads it in the next turn: until it has been read it stays in the queue.
+_steer[_Working](Bool isAnew) {
+  tab = _tab()
+  all = tab.talk.queue
+    .filter((message) -> tab.steered.contains(message.id))
+    .map((message) -> message.text)
+  if tab.isOpen() && tab.talk.isWorking && _canSteer() {
+    texts = if isAnew { all } else { all.slice(all.length() - 1, all.length()) }
+    tab.memory.running.forEach((running) -> _do(Steer(session = running.session, isAnew, texts)))
+  }
+}
+
+// The turn has read it, so it waits no longer. One that the owner has dropped in that moment is shown all
+// the same.
+_tookIn[_Working](String text) {
   _breakText()
+  isIt = (Queued message) -> message.text.trim() == text.trim()
+  Talking.now().queue
+    .find(isIt)
+    .forEach((read) ->
+      Talking.change((talk) -> Talk(...talk, queue = Queue.drop(talk.queue, read.id)))
+    )
+  id = _tab()._idOf(_tab().line)
+  _put((transcript, now) -> transcript.said(id, text, [], now)).forEach((item) ->
+    Talking.tell(ItemIs(item))
+  )
+}
+
+_sendNext[_Working]() {
+  if _tab().isOpen() { Talk.next().forEach((head) -> _push(head.text, head.images, _canSteer())) }
+}
+
+_push[_Working](String text, Array<Attachment> images, Bool takesBack) {
+  _breakText()
+  State.update((tab) -> AgentTab(...tab, steered = []))
   id = Ids.uuid()
   keys = images.map((image) -> image.key)
   _put((transcript, now) -> transcript.said(id, text, keys, now)).forEach((item) ->
@@ -1053,6 +1109,7 @@ _push[_Working](String text, Array<Attachment> images) {
   tab.memory.running.forEach((running) -> _do(Prompt(
     request,
     session = running.session,
+    takesBack,
     instructions = if isDue { tab.setup.instructions } else { None },
     text,
     images = if running.takesImages { images } else { [] }
@@ -1227,6 +1284,7 @@ _update[_Working](Update update) {
       parts = [title, description.getOr("")].filter((part) -> part != "")
       _show(_tab()._idOf(_tab().line), Notice(notice = String.join(parts, "\n")))
     },
+    TookIn(text) -> _tookIn(text),
     OtherUpdate(...) -> ()
   }
 }

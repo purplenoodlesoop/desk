@@ -90,6 +90,13 @@ Incoming _notification[Fail<JsonError>](String method, Json params) {
       session = Fields.given(params, "sessionId"),
       update = _update(Fields.given(params, "update"))
     )),
+    // Kiro's engine before v3 tells this beside the protocol, and v3 within it.
+    "_kiro.dev/session/update" if Fields.field(params, "update").flatMap(_tookIn) != None -> Says(
+      Updated(
+        session = Fields.given(params, "sessionId"),
+        update = _update(Fields.given(params, "update"))
+      )
+    ),
     "$/cancel_request" -> {
       id = Fields.given(params, "requestId")
       if _isId(id) { Withdraws(_named(id)) } else { MeansNothing }
@@ -120,7 +127,22 @@ Json _failed(Json id, Failure failure) {
 
 Update _update(Json update) {
   kind = Fields.maybe(update, "sessionUpdate").getOr("")
-  try(() -> _known(kind, update)).toOption().getOr(OtherUpdate(kind))
+  match _tookIn(update) {
+    Some(text) -> TookIn(text),
+    None -> try(() -> _known(kind, update)).toOption().getOr(OtherUpdate(kind))
+  }
+}
+
+// The message that Kiro has handed to its model in the turn that runs.
+Option<String> _tookIn(Json update) {
+  kiro = Fields.field(update, "_meta").flatMap((meta) -> Fields.field(meta, "kiro"))
+  if Fields.text(update, "sessionUpdate") == Some("AgentExecutionSteeringInjected") {
+    Fields.text(update, "content")
+  } else if kiro.flatMap((one) -> Fields.text(one, "kind")) == Some("steering_injected") {
+    kiro.flatMap((one) -> Fields.text(one, "content"))
+  } else {
+    None
+  }
 }
 
 Update _known[Fail<JsonError>](String kind, Json update) {
