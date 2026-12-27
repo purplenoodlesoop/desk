@@ -34,6 +34,11 @@ kiro slowly
   {"run":"await-word time"}
   {"say":"I am done."}
 
+kiro reads
+  {"say":"I begin. "}
+  {"read":"message"}
+  {"say":"I have read it."}
+
 live
   {"say":"$words $model $effort;"}
 

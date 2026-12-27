@@ -97,6 +97,10 @@ a _serve[_Speaking, r](a fn[Agents, Go, Async, Clock, r]() action) {
       _ = _join(agent, Held(_name(agent)), nothing, after, Some([]))
     },
     Agents.done(agent, line) -> _find(agent).forEach((open) -> open.talk.asks.send(IsDone(line))),
+    Agents.steer(agent, session, text) ->
+      try(() -> { _ = _patiently(agent, "_session/steer", (sessionId = session, message = text)) }),
+    Agents.takeBack(agent, session) ->
+      try(() -> { _ = _patiently(agent, "_session/steer/clear", (sessionId = session)) }),
     Agents.cancel(agent, session) ->
       try(() -> _write(agent, Lines.notification("session/cancel", (sessionId = session)))),
     Agents.choose(agent, session, choice, value) -> try(() -> {

@@ -277,7 +277,11 @@ them.
   `session_info_update` as the tab's name. The status line, queue, drafts,
   recall, attention, the working and waiting counts and notifications work as in
   a Claude tab. Messages sent during a turn are queued for the next one: ACP has
-  no steering. The model and the effort can be switched from the header when the
+  no steering. Kiro has it beside ACP (`_session/steer`): there a message sent
+  into the turn is read before the agent's next step, and ends no command that
+  runs. It stays in the queue until Kiro says that it was read; what is left at the
+  end of the turn is taken back (`_session/steer/clear`) and goes as the next one,
+  so that nothing is lost or said twice. Pictures wait for the next turn. The model and the effort can be switched from the header when the
   agent reports them as session options (`model`, `thought_level`). The owner's
   Kiro tabs run on its engine that does (`--agent-engine v3`), and a new one
   starts on Opus 5.5 at high; its `auto` takes no effort. A tab a program opened

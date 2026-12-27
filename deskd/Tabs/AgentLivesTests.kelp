@@ -20,9 +20,15 @@ import Tabs.Asked (Decision, News, Request)
 import Tabs.Memory (Memory)
 
 // What the agent does in its turns, and what the owner does meanwhile.
-type _Does = _Speaks | _UsesTool | _Asks | _Plans | _WaitsLong
+type _Does = _Speaks | _UsesTool | _Asks | _Plans | _WaitsLong | _Reads
 
-type _Owner = _Sends(Array<_Does> turn) | _Allows | _Denies | _Interrupts | _KeepsNow
+type _Owner =
+  | _Sends(Array<_Does> turn)
+  | _Steers(Array<_Does> turn)
+  | _Allows
+  | _Denies
+  | _Interrupts
+  | _KeepsNow
 
 Deed _deed(_Does does, Int place) {
   match does {
@@ -34,7 +40,8 @@ Deed _deed(_Does does, Int place) {
     ))),
     _Asks -> Wants(use = "ask ${place}", title = "rm ${place}", file = None),
     _Plans -> Tells(Noticed(title = "news ${place}", description = None)),
-    _WaitsLong -> Worlds.Waits
+    _WaitsLong -> Worlds.Waits,
+    _Reads -> Worlds.Reads
   }
 }
 
@@ -46,7 +53,8 @@ String _written(Array<_Does> turn) {
       _UsesTool -> "u",
       _Asks -> "a",
       _Plans -> "p",
-      _WaitsLong -> "w"
+      _WaitsLong -> "w",
+      _Reads -> "r"
     }),
     ""
   )
@@ -63,6 +71,7 @@ Array<Deed> _script(World world, String text) {
         'u' -> _UsesTool,
         'a' -> _Asks,
         'p' -> _Plans,
+        'r' -> _Reads,
         else -> _WaitsLong
       },
       first + index
@@ -79,6 +88,7 @@ World _on(World world, _Owner owner) {
     .fold(world, (_, item) -> world.asks(Settle(request = item.id, decision)))
   match owner {
     _Sends(turn) -> world.sends(_written(turn)),
+    _Steers(turn) -> world.steers(_written(turn)),
     _Allows -> settles(Allowed),
     _Denies -> settles(Denied(message = "no")),
     _Interrupts -> world.asks(Interrupt),

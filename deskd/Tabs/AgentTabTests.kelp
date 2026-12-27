@@ -2,6 +2,7 @@ import Agents.Commands (Process)
 import Agents.Registry (Known, Spec)
 import Border.Agents (AgentError, Chunk, PlanEntry, PlanStatus, StopReason, ToolContent, ToolNews, ToolStatus, Update)
 import Border.Claude (Effort)
+import Conversation.Queue (MessageId)
 import Conversation.Samples
 import Desk.V1.Claude as Wire (Content, TurnState)
 import Layout.Workspace (Session)
@@ -153,6 +154,42 @@ messagesWaitForTheEndOfTheTurn[Test]() {
   held = queued.asks(Interrupt)
   Test.assertEqual("", held.said())
   Test.assertEqual("two;three;four;", held.sends("four").said())
+}
+
+Array<String> _queued(World world) {
+  world.state().queue.map((message) -> message.text)
+}
+
+aMessageIntoTheTurnWaitsUntilItIsRead[Test]() {
+  world = Worlds.world(Worlds.spec, _plain, Workspace.fresh, (_, text) ->
+    if text == "one" { [Worlds.Waits] } else { [Tells(Worlds.says("${text};"))] }
+  )
+  handed = world.sends("one").sends("two").steers("three").steers("four")
+  Test.assertEqual((["two", "three", "four"], ["three", "four"]), (_queued(handed), handed.steers))
+  read = handed.reads()
+  Test.assertEqual(["two"], _queued(read))
+  Test.assertEqual(["owner: one", "owner: three", "owner: four"], read.inShort())
+  Test.assertEqual("two;", read.over(Ok(Agents.EndTurn)).said())
+}
+
+whatTheTurnDidNotReadIsSaidOnceInTheNext[Test]() {
+  world = Worlds.world(Worlds.spec, _plain, Workspace.fresh, (_, text) ->
+    if text == "one" { [Worlds.Waits] } else { [Worlds.Reads, Tells(Worlds.says("${text};"))] }
+  )
+  over = world.sends("one").steers("two").over(Ok(Agents.EndTurn))
+  Test.assertEqual(["owner: one", "owner: two", "Claude: two;"], over.inShort())
+  // The owner may take one back, or say it otherwise.
+  handed = world.sends("one").steers("two").steers("three")
+  ids = handed.state().queue.map((message) -> MessageId(message.id))
+  changed = ids.get(0).fold(handed, (all, id) -> all.asks(AtOnce(request = Asked.DropQueued(id))))
+  Test.assertEqual(["three"], changed.steers)
+}
+
+anAgentThatCannotTakeItReadsItInTheNextTurn[Test]() {
+  world = _world(Spec(...Worlds.spec, canSteer = False), _plain, [Worlds.Waits])
+  handed = world.sends("one").steers("two")
+  Test.assertEqual((["two"], []), (_queued(handed), handed.steers))
+  Test.assertEqual([["one"], ["two"]], handed.over(Ok(Agents.EndTurn)).prompts)
 }
 
 aFailedTurnSaysWhy[Test]() {

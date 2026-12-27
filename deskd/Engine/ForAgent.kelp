@@ -48,10 +48,23 @@ perform[Doing](TabId id, Wish wish) {
       Agents.takeUp(agent, after)
     },
     Forget(line) -> { _ = _withAgent(id, (agent) -> Ok(Agents.done(agent, line))) },
-    Prompt(request, session, instructions, text, images) -> Order.start(() -> {
-      parts = _parts(instructions, text, images)
-      sent = _withAgent(id, (agent) -> Agents.begin(agent, request, session, parts))
-      of(IsSent(request, result = sent))
+    Prompt(request, session, takesBack, instructions, text, images) -> {
+      say = () -> {
+        parts = _parts(instructions, text, images)
+        // What an agent does not take back it reads twice, which is better than never.
+        if takesBack { _ = _withAgent(id, (agent) -> Agents.takeBack(agent, session)) }
+        sent = _withAgent(id, (agent) -> Agents.begin(agent, request, session, parts))
+        of(IsSent(request, result = sent))
+      }
+      // Behind the messages that are still on their way into the turn before.
+      if takesBack { Order.inLine(id, say) } else { Order.start(say) }
+    },
+    Steer(session, isAnew, texts) -> Order.inLine(id, () -> {
+      if isAnew { _ = _withAgent(id, (agent) -> Agents.takeBack(agent, session)) }
+      texts.forEach((text) -> match _withAgent(id, (agent) -> Agents.steer(agent, session, text)) {
+        Ok(_) -> (),
+        Err(error) -> _note(id, "a message waits for the next turn: ${error.errorMessage()}")
+      })
     }),
     EndTurn(call, session) -> Order.start(() ->
       of(TurnIsEnding(call, result = _withAgent(id, (agent) -> Agents.cancel(agent, session))))
