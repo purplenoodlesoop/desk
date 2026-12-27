@@ -1215,8 +1215,8 @@ _hears[_Working](Int line, AgentSaid said) {
     WasSaid(_) -> (),
     PermissionWithdrawn(id) -> _withdrawn(id),
     Notified(method = "_kiro.dev/metadata", params) -> {
-      Reported.reasoning(params).forEach(
-        (reasoning) -> _learn((memory) -> Memory(...memory, reasoning = Some(reasoning)))
+      Reported.reasoning(params).forEach((reasoning) ->
+        _learn((memory) -> Memory(...memory, reasoning = Some(reasoning)))
       )
       if Fields.maybe(params, "sessionId") == _tab().talk.session.id {
         Fields.number(params, "contextUsagePercentage").forEach((used) ->

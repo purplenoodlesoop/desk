@@ -1,5 +1,6 @@
 {
   config,
+  inputs,
   lib,
   pkgs,
   ...
@@ -32,10 +33,11 @@
     };
 
     fmt = {
-      description = "Format Nix and the contract";
+      description = "Format Kelp, Nix and the contract";
       body = ''
         set -euo pipefail
         cd "$(${pkgs.git}/bin/git rev-parse --show-toplevel)"
+        ${inputs.kelp.packages.${pkgs.stdenv.hostPlatform.system}.kelp}/bin/kelp fmt deskd
         ${pkgs.nixfmt}/bin/nixfmt flake.nix nix/*.nix
         ${pkgs.buf}/bin/buf format -w
       '';
