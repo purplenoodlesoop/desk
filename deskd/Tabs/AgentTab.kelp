@@ -1214,9 +1214,16 @@ _hears[_Working](Int line, AgentSaid said) {
     TurnOver(request, result) -> _isOver(request, result),
     WasSaid(_) -> (),
     PermissionWithdrawn(id) -> _withdrawn(id),
-    Notified(method = "_kiro.dev/metadata", params) -> Reported.reasoning(params).forEach(
-      (reasoning) -> _learn((memory) -> Memory(...memory, reasoning = Some(reasoning)))
-    ),
+    Notified(method = "_kiro.dev/metadata", params) -> {
+      Reported.reasoning(params).forEach(
+        (reasoning) -> _learn((memory) -> Memory(...memory, reasoning = Some(reasoning)))
+      )
+      if Fields.maybe(params, "sessionId") == _tab().talk.session.id {
+        Fields.number(params, "contextUsagePercentage").forEach((used) ->
+          _learn((memory) -> Memory(...memory, context = Some(Context(used, most = 100))))
+        )
+      }
+    },
     Notified(...) -> (),
     AgentComplained(text) -> _noteThat("stderr", text.trim().slice(0, 500)),
     AgentGarbled(why) -> _note("a line of the agent's could not be read: ${why}"),

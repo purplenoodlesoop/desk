@@ -538,6 +538,22 @@ whatOnlyClaudeHasIsRefused[Test]() {
 
 // What the agent tells
 
+// Kiro tells it beside the protocol, for the sessions of its helpers too.
+theContextOfItsOwnSessionIsKnownFromKiro[Test]() {
+  told = (String session, String used) -> Agents.Notified(
+    method = "_kiro.dev/metadata",
+    params = Samples.json("{\"sessionId\": \"${session}\", \"contextUsagePercentage\": ${used}}")
+  )
+  world = _world(Worlds.spec, _plain, [])
+    .sends("go")
+    .tells(told("fake-session", "25.4"))
+    .tells(told("a-helper", "3.5"))
+  Test.assertEqual(
+    Some((25, 100)),
+    world.state().context.map((context) -> (context.usedTokens, context.maxTokens))
+  )
+}
+
 whatTheAgentTellsBesideItsWordsIsShown[Test]() {
   world = _world(Worlds.spec, _plain, [
     Tells(ContextUsed(used = 10, most = 100)),
