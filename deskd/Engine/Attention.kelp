@@ -1,7 +1,6 @@
 /// Which tabs need the owner, and which finished turns they have not seen.
 
 import Border.Tab (TabId)
-import Std.Array (Descending)
 import Std.Set (Set)
 import Std.Time (Instant)
 
@@ -71,13 +70,4 @@ Bool isNews(Mark before, Mark after, View view) {
 /// The first of the strongest.
 Mark strongest(Array<Mark> marks) {
   marks.fold(NoMark, (best, mark) -> if mark._rank() > best._rank() { mark } else { best })
-}
-
-/// The one that needs the owner most, and among such for the longest time.
-Option<TabId> longestWaiting(Array<(TabId, Mark)> marks) {
-  waiting = marks.filterMap(((tab, mark)) -> match mark {
-    NoMark -> None,
-    Unseen(since) | NeedsYou(since) -> Some((Descending(mark._rank()), since, tab))
-  })
-  waiting.sort(((rank, since, _)) -> (rank, since)).get(0).map(((_, _, tab)) -> tab)
 }

@@ -1,107 +1,71 @@
+import "package:caffeine/caffeine.dart";
 import "package:desk/app/motion.dart";
 import "package:desk/app/tone.dart";
-import "package:desk/claude/widget/spinner.dart";
+import "package:desk/app/watch.dart";
+import "package:desk/claude/model/at_work.dart";
+import "package:desk/claude/model/transcript.dart";
+import "package:desk/claude/store/transcripts.dart";
+import "package:desk/claude/widget/tab_watch.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
-import "package:desk/workspace/widget/marks.dart";
-import "package:material_ui/material_ui.dart";
+import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:material_ui/material_ui.dart" hide Tab;
 
-class ProjectCounts extends StatelessWidget {
-  const ProjectCounts({required this.project, super.key});
+/// How much runs in all these projects' tabs: main sessions, subagents,
+/// shells and the rest, as the numbers beside the tabs add up.
+class RunningIn extends Watch<IMap<String, Transcript>, int> {
+  const RunningIn({required this.projects, super.key});
 
-  final Project project;
+  final Iterable<Project> projects;
 
   @override
-  Widget build(BuildContext context) {
-    final quiet = project.working == 0 && project.waiting == 0;
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _Appearing(
-          shown: project.working > 0,
-          child: _Count(
-            mark: Spinner(color: Tone.accent.color, size: 12),
-            count: project.working,
-            color: Tone.accent.color,
-          ),
-        ),
-        _Appearing(
-          shown: project.waiting > 0,
-          child: _Count(
-            mark: Text(
-              "●",
-              style: TextStyle(fontSize: 9, height: 1, color: Tone.amber.color),
-            ),
-            count: project.waiting,
-            color: Tone.amber.color,
-          ),
-        ),
-        _Appearing(
-          shown: quiet && project.attention == Attention.ATTENTION_UNSEEN,
-          child: const Padding(
-            padding: EdgeInsets.only(left: 8),
-            child: AttentionDot(attention: Attention.ATTENTION_UNSEEN),
-          ),
-        ),
-        _Appearing(
-          shown: quiet && project.attention == Attention.ATTENTION_NEEDS_YOU,
-          child: const Padding(
-            padding: EdgeInsets.only(left: 8),
-            child: AttentionDot(attention: Attention.ATTENTION_NEEDS_YOU),
-          ),
-        ),
-      ],
-    );
-  }
+  Store<IMap<String, Transcript>> get store => transcripts;
+
+  @override
+  int pick(IMap<String, Transcript> value) =>
+      projects.fold(0, (sum, project) => sum + value.running(project));
+
+  @override
+  Widget show(BuildContext context, int value) =>
+      _Running(count: value, word: " running");
 }
 
-class _Appearing extends StatelessWidget {
-  const _Appearing({required this.shown, required this.child});
+/// How much runs in a tab, its main session among it: its part of the number
+/// on its project's row. What it is made of is told on hover.
+class RunningInTab extends TabWatch<AtWork> {
+  RunningInTab({required this.entry, super.key}) : super(tab: entry.id);
 
-  final bool shown;
-  final Widget child;
+  final Tab entry;
+
+  @override
+  AtWork pick(IMap<String, Transcript> value) => value.atWork(entry);
+
+  @override
+  Widget show(BuildContext context, AtWork value) => Tooltip(
+    message: value.words,
+    child: _Running(count: value.count),
+  );
+}
+
+class _Running extends StatelessWidget {
+  const _Running({required this.count, this.word = ""});
+
+  final int count;
+  final String word;
 
   @override
   Widget build(BuildContext context) => AnimatedSize(
     duration: Motion.count.duration,
     curve: Motion.curve,
-    child: AnimatedSwitcher(
-      duration: Motion.count.duration,
-      switchInCurve: Motion.curve,
-      switchOutCurve: Motion.curve,
-      transitionBuilder: (child, animation) => FadeTransition(
-        opacity: animation,
-        child: ScaleTransition(scale: animation, child: child),
-      ),
-      child: shown ? child : const SizedBox.shrink(),
-    ),
-  );
-}
-
-class _Count extends StatelessWidget {
-  const _Count({required this.mark, required this.count, required this.color});
-
-  final Widget mark;
-  final int count;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.only(left: 8),
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 4,
-      children: [
-        mark,
-        Text(
-          "$count",
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w500,
-            color: color,
-            fontFeatures: const [FontFeature.tabularFigures()],
+    child: count == 0
+        ? const SizedBox.shrink()
+        : Text(
+            "$count$word",
+            maxLines: 1,
+            style: TextStyle(
+              fontSize: 11,
+              color: Tone.accent.color,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
-        ),
-      ],
-    ),
   );
 }

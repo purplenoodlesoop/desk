@@ -19,7 +19,6 @@ final projectsReordered = Event<IList<String>>();
 final projectShown = Event<String>();
 final projectHidden = Event<String>();
 final ratioDragged = Event<(String, double)>();
-final nextNeedingYou = Event<void>();
 final tabRevealed = Event<String>();
 final sidebarSet = Event<Sidebar>();
 final projectFolded = Event<(String, Folding)>();
@@ -116,24 +115,6 @@ final workspaceActions = Store<bool>.accum((ctx) {
           ResizeRequest(branchId: drag.$1, ratio: drag.$2),
         ),
       );
-    })
-    ..on(nextNeedingYou).run((_) {
-      if (remote) {
-        final next = workspace(ctx).projects
-            .expand((project) => project.tabs)
-            .where((tab) => tab.attention == Attention.ATTENTION_NEEDS_YOU)
-            .firstOrNull;
-        if (next != null) {
-          tabFocused(ctx, next.id);
-        }
-        return;
-      }
-      send("show the next tab that needs you", (d) async {
-        final next = await d.workspace.showNextNeedingYou(
-          ShowNextNeedingYouRequest(),
-        );
-        return next;
-      });
     })
     ..on(sidebarSet).run(
       (sidebar) => send(

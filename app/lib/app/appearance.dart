@@ -1,20 +1,14 @@
 import "dart:io";
 
 import "package:caffeine/caffeine.dart";
-import "package:desk/app/glyph.dart";
 import "package:desk/link/store/desk.dart";
 import "package:material_ui/material_ui.dart";
 
 /// Which look desk shows: the macOS appearance, or always dark or light.
 enum Appearance {
-  system("System", Glyph.system),
-  dark("Dark", Glyph.dark),
-  light("Light", Glyph.light);
-
-  const Appearance(this.label, this.glyph);
-
-  final String label;
-  final Glyph glyph;
+  system,
+  dark,
+  light;
 
   Appearance get next => values[(index + 1) % values.length];
 

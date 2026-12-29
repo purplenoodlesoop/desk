@@ -1,6 +1,5 @@
 import "package:caffeine/caffeine.dart";
 import "package:desk/app/theme.dart";
-import "package:desk/attention/store/needing_you.dart";
 import "package:desk/attention/store/report.dart";
 import "package:desk/attention/store/window_focus.dart";
 import "package:desk/claude/model/transcript.dart";
@@ -77,7 +76,6 @@ const _forgeTab = "@forge/far/f-2";
 
 /// What the stores of every machine need that these tests do not look at.
 Set<StoreOverride> get _quiet => {
-  needingYou.overrideWith(Store.accum((_) => 0)),
   status.overrideWith(Store.accum((_) => StatusSnapshot())),
   transcripts.overrideWith(
     Store.accum((_) => const IMapConst<String, Transcript>({})),

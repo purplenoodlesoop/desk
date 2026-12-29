@@ -1,18 +1,15 @@
 import "dart:async";
 
 import "package:auto_route/auto_route.dart";
-import "package:desk/app/appearance.dart";
-import "package:desk/app/glyph.dart";
 import "package:desk/app/motion.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/ring.dart";
 import "package:desk/app/router.gr.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/app/when.dart";
-import "package:desk/attention/store/needing_you.dart";
+import "package:desk/attention/widget/awaiting_tabs.dart";
 import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/store/commands.dart";
-import "package:desk/keyboard/widget/command_button.dart";
 import "package:desk/keyboard/widget/keystroke.dart";
 import "package:desk/link/store/calls.dart";
 import "package:desk/machine/widget/machine_list.dart";
@@ -71,82 +68,14 @@ class SidebarContent extends StatelessWidget {
     crossAxisAlignment: CrossAxisAlignment.stretch,
     children: [
       SizedBox(height: 28),
-      _Top(),
+      AwaitingTabs(),
       Expanded(child: MachineList()),
       OnActive(child: _AddProject()),
-      OnActive(child: _Shortcuts()),
       OnActive(child: _SignInReminder()),
       RelaunchNotice(),
       OnActive(child: _FaultLine()),
       OnActive(child: UsageCard()),
     ],
-  );
-}
-
-class _Top extends StatelessWidget {
-  const _Top();
-
-  @override
-  Widget build(BuildContext context) => Padding(
-    padding: const EdgeInsets.fromLTRB(12, 8, 6, 4),
-    child: Row(
-      spacing: 4,
-      children: [
-        const Spacer(),
-        CommandButton(
-          command: Command.theme,
-          glyph: context.state(appearance).glyph,
-        ),
-        const OnActive(
-          child: CommandButton(command: Command.palette, glyph: Glyph.search),
-        ),
-        const OnActive(child: _NeedingYou()),
-        CommandButton(
-          command: Command.sidebar,
-          glyph: Glyph.sidebar,
-          lit: context.state(shownSidebar).pinned,
-        ),
-      ],
-    ),
-  );
-}
-
-class _NeedingYou extends StatelessWidget {
-  const _NeedingYou();
-
-  @override
-  Widget build(BuildContext context) => CommandButton(
-    command: Command.nextNeedingYou,
-    glyph: Glyph.waiting,
-    badge: context.state(needingYou),
-  );
-}
-
-class _Shortcuts extends StatelessWidget {
-  const _Shortcuts();
-
-  @override
-  Widget build(BuildContext context) => Press(
-    onTap: () => context.fire(commanded, Command.shortcuts),
-    decoration: BoxDecoration(borderRadius: BorderRadius.circular(9)),
-    child: SizedBox(
-      height: 32,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        child: Row(
-          spacing: 8,
-          children: [
-            Expanded(
-              child: Text(
-                "Shortcuts",
-                style: TextStyle(fontSize: 13, color: Tone.muted.color),
-              ),
-            ),
-            const Keystroke(Command.shortcuts),
-          ],
-        ),
-      ),
-    ),
   );
 }
 

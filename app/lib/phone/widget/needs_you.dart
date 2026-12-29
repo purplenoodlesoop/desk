@@ -1,7 +1,12 @@
 import "dart:async";
 
 import "package:auto_route/auto_route.dart";
+import "package:caffeine/caffeine.dart";
 import "package:desk/app/tone.dart";
+import "package:desk/app/watch.dart";
+import "package:desk/claude/model/at_work.dart";
+import "package:desk/claude/model/transcript.dart";
+import "package:desk/claude/store/transcripts.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/machine/model/machine.dart";
 import "package:desk/machine/widget/machine_set.dart";
@@ -13,8 +18,8 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart" hide Tab;
 
-/// Every tab on every machine that waits on the owner, first on the home
-/// screen: one tap opens it.
+/// Every tab on every machine that waits for the owner, or is done and not
+/// seen yet, first on the home screen: one tap opens it.
 class NeedsYou extends StatelessWidget {
   const NeedsYou({super.key});
 
@@ -41,20 +46,34 @@ class _Waiting extends StatelessWidget {
   final String machine;
 
   @override
-  Widget build(BuildContext context) {
-    final waiting = [
-      for (final project in context.state(workspace).projects)
+  Widget build(BuildContext context) => _Entries(
+    machine: machine,
+    projects: context.state(workspace).projects.toIList(),
+  );
+}
+
+class _Entries extends Watch<IMap<String, Transcript>, ISet<String>> {
+  const _Entries({required this.machine, required this.projects});
+
+  final String machine;
+  final IList<Project> projects;
+
+  @override
+  Store<IMap<String, Transcript>> get store => transcripts;
+
+  @override
+  ISet<String> pick(IMap<String, Transcript> value) => value.awaiting(projects);
+
+  @override
+  Widget show(BuildContext context, ISet<String> value) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      for (final project in projects)
         for (final tab in project.listedTabs)
-          if (tab.attention == Attention.ATTENTION_NEEDS_YOU) (project, tab),
-    ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        for (final (project, tab) in waiting)
-          _Entry(machine: machine, project: project, tab: tab),
-      ],
-    );
-  }
+          if (value.contains(tab.id))
+            _Entry(machine: machine, project: project, tab: tab),
+    ],
+  );
 }
 
 class _Entry extends StatelessWidget {
@@ -72,7 +91,7 @@ class _Entry extends StatelessWidget {
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 8),
     child: Material(
-      color: Tone.amberRing.color,
+      color: tab.asks ? Tone.amberRing.color : Tone.accentWash.color,
       borderRadius: BorderRadius.circular(10),
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
@@ -84,7 +103,11 @@ class _Entry extends StatelessWidget {
           child: Row(
             spacing: 10,
             children: [
-              const AttentionDot(attention: Attention.ATTENTION_NEEDS_YOU),
+              AttentionDot(
+                attention: tab.asks
+                    ? Attention.ATTENTION_NEEDS_YOU
+                    : Attention.ATTENTION_UNSEEN,
+              ),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -96,7 +119,8 @@ class _Entry extends StatelessWidget {
                       style: TextStyle(color: Tone.bright.color),
                     ),
                     Text(
-                      "${project.name} · $machine · needs you",
+                      "${project.name} · $machine · "
+                      "${tab.asks ? "needs you" : "finished"}",
                       style: TextStyle(fontSize: 12, color: Tone.soft.color),
                     ),
                   ],

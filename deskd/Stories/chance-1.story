@@ -23,7 +23,6 @@ Claude/Send queued=queuedId {"tabId":"none","text":"too many","priority":"PRIORI
 Tabs/SetLabels {"tabId":"none","labels":{"stage":"done"}}
   ! not_found: No such tab
 Workspace/MarkSeen {"tabIds":["none"]}
-Workspace/ShowNextNeedingYou
 Claude/SaveDraft {"tabId":"none","draft":{"text":""}}
   ! not_found: Not a Claude tab
 Claude/SetEffort {"tabId":"none","effort":""}

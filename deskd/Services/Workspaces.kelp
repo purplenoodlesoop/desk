@@ -46,9 +46,6 @@ Array<Route<[Living, r]>> routes = [
     folding = _folding(request.folding)
     Asks.arrange((all, _) -> all.foldProject(ProjectId(request.projectId), folding))
   }),
-  Refusals.answers(Wire.workspaceShowNextNeedingYou, (_) ->
-    Wire.ShowNextNeedingYouResponse(tabId = Asks.showNext().fold("", (_, TabId(id)) -> id))
-  ),
   Refusals.does(Wire.workspaceMarkSeen, (request) -> Asks.markSeen(request.tabIds.map(TabId))),
   Refusals.does(Wire.workspaceReportView, (request) ->
     Asks.reportView(request.windowFocused, request.shownTabIds.map(TabId))

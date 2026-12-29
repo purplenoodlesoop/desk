@@ -82,7 +82,8 @@ void main() {
                 .byWidgetPredicate(
                   (widget) => widget is UserMessage && widget.compact,
                 )
-                .hitTestable(),
+                // The bubble hugs its text, at the right.
+                .hitTestable(at: const Alignment(0.95, 0)),
           )
           .map(
             (message) => (message.item.content as ItemContentUserText).userText,

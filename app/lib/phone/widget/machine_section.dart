@@ -1,10 +1,15 @@
 import "dart:async";
 
 import "package:auto_route/auto_route.dart";
+import "package:caffeine/caffeine.dart";
 import "package:desk/app/glyph.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
+import "package:desk/app/watch.dart";
 import "package:desk/app/when.dart";
+import "package:desk/claude/model/at_work.dart";
+import "package:desk/claude/model/transcript.dart";
+import "package:desk/claude/store/transcripts.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/link/model/failure.dart";
 import "package:desk/link/model/link.dart";
@@ -157,7 +162,7 @@ class ProjectFolder extends StatelessWidget {
                   ),
                 ),
               ),
-              ProjectCounts(project: project),
+              RunningIn(projects: [project]),
               GlyphButton(
                 glyph: Glyph.add,
                 small: true,
@@ -170,22 +175,40 @@ class ProjectFolder extends StatelessWidget {
       if (open)
         Padding(
           padding: const EdgeInsets.only(left: 22, bottom: 6),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            spacing: 6,
-            children: [
-              for (final tab in project.listedTabs)
-                TabCardOutline(
-                  tab: tab,
-                  onTap: () => unawaited(
-                    context.router.push(
-                      PhoneTabRoute(machine: machine, tab: tab.id),
-                    ),
-                  ),
-                ),
-            ],
-          ),
+          child: _Tabs(machine: machine, project: project),
         ),
+    ],
+  );
+}
+
+/// The project's tabs, but for those that wait for the owner, which stand
+/// first on the screen.
+class _Tabs extends Watch<IMap<String, Transcript>, ISet<String>> {
+  const _Tabs({required this.machine, required this.project});
+
+  final String machine;
+  final Project project;
+
+  @override
+  Store<IMap<String, Transcript>> get store => transcripts;
+
+  @override
+  ISet<String> pick(IMap<String, Transcript> value) =>
+      value.awaiting([project]);
+
+  @override
+  Widget show(BuildContext context, ISet<String> value) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 6,
+    children: [
+      for (final tab in project.listedTabs)
+        if (!value.contains(tab.id))
+          TabCardOutline(
+            tab: tab,
+            onTap: () => unawaited(
+              context.router.push(PhoneTabRoute(machine: machine, tab: tab.id)),
+            ),
+          ),
     ],
   );
 }

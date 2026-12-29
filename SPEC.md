@@ -57,9 +57,14 @@ The README records these so they are not asked again.
 - The sidebar lists projects vertically, in the order the user drags them into.
   A project whose folder lies inside another project's is listed under that one,
   a step in, however deep; folding a project by hand hides those inside it too.
-- Each row shows a ▾/▸ disclosure, the name, and its working and waiting counts
-  or an attention dot when any tab in the project needs the user (see
-  *Attention*).
+- Each row shows a ▾/▸ disclosure, the name, and how much runs in its tabs
+  ("5 running"): main sessions, subagents, shells, monitors and workflows alike.
+  Beside each of its tabs stands that tab's part of the number, and hovering it
+  says what it is made of ("main session · 3 agents · 1 shell"); a machine's row
+  has the sum of its projects. A tab's mark turns only while its main session
+  works, so one that is done itself and waits for its agents is told apart.
+  On hover the row has one button; its menu, also on a right click, opens a new
+  tab of each kind and renames, hides or removes the project.
 - Under an unfolded project its tabs are listed as indented rows on a thin guide
   line, ending with a "+ New tab" row. Each project's folding is auto, open or
   closed: auto lists the tabs while the project is shown in a card and folds them
@@ -107,8 +112,8 @@ The README records these so they are not asked again.
 - Tabs do not move between projects, because a tab belongs to its project's
   folder.
 - Dragging any divider resizes; every ratio is saved.
-- A tab that needs the user turns its mark amber in the sidebar; the project's
-  row gets an amber dot.
+- A tab that waits for the user moves to the top of the sidebar (see
+  *Attention*).
 
 ### Look
 
@@ -160,7 +165,9 @@ Nerd Font Mono 14 for shells and code. No light mode in 0.1.0.
 - **Images and files.** Paste or drag images into the input box; they show as
   thumbnails above it (click to see one whole, × to remove) and are sent as
   image blocks with the message. The owner's messages stand out in the
-  transcript as a purple-washed block, their images as thumbnails inside it. A dropped file of any other kind inserts its
+  transcript as a purple-washed bubble at the right, as wide as their text, their
+  images as thumbnails inside it. What a command of Claude Code itself printed
+  (`/cost`) is a quiet line, not a message. A dropped file of any other kind inserts its
   absolute path, for Claude to read. Dropped on another machine's tab, it is
   sent there first, however large, and the path inserted is the one it has there
   (under `files/` in that deskd's folder); the input box says how much has gone. A paste of 32 KiB or more is saved as a file
@@ -355,17 +362,23 @@ is out of desk's sight. The rule then rests on how the agent is configured.
 
 ### Attention
 
-A tab needs the user when its session waits on a permission request or a
-question, or when a turn finished in a tab the user has not looked at since. Its
-mark in the sidebar turns amber (a hollow ring for an unseen finished turn), and its
-project's row in the sidebar gets a dot. If the window
-is open but not focused, desk also posts one macOS notification for it.
+A tab waits for the user when its session waits on a permission request or a
+question, or when it is done and the user has not looked at it since. It then
+stands at the top of the sidebar, above all projects and always in view, with
+its project's name, and not under its project: in amber when it asks something,
+in the accent colour with a ✓ when it is done. The tabs of every machine
+gather there. Once answered or seen, it goes back to its place. A tab whose
+subagents or workflows still run is not done, as Claude goes on when they are; a
+shell that runs on, such as a server, holds nothing up. If the window is open but
+not focused, desk also posts one macOS notification for it.
 
 ### Usage
 
 The bottom of the sidebar shows the subscription's limits as Claude Code reports
-them for this plan, each as a bar, a percentage and its reset time; for this
-account that is the weekly limit. A bar turns amber from 80% and red when Claude
+them for this plan, two side by side, each as a bar and a percentage. One line
+under them has the plan, the time at which they reset, and the version of
+Claude Code that was checked last (amber when it is not as expected; hovering it
+tells of the check). A bar turns amber from 80% and red when Claude
 Code reports the limit reached; from then sends stop until it resets (gate check 7). desk draws only the windows Claude Code reports
 and never assumes one. The numbers come from Claude Code itself:
 
@@ -395,28 +408,23 @@ reads "not known yet".
 | ⌘1 – ⌘9, ⌘⇧[ / ⌘⇧] | Show tab N / previous / next of the focused project |
 | ⌘B | Pin the sidebar, or unpin it to slide in at the left edge |
 | ⌃⇥ / ⌃⇧⇥ | Focus the next / previous tab of the split, its input box or shell ready to type in |
-| ⌘/ | All shortcuts in one sheet (also from the sidebar) |
+| ⌘/ | All shortcuts in one sheet |
 | ⌘⌥ + arrow | Focus the neighbouring shown tab, across project cards too |
 | ⌘↩ / ⌘⇧↩ | Zoom the tab in its split / the project card in the window, or unzoom |
 | ⌘W | Close the focused tab |
 | ⌘K | Palette: jump to any project, tab or attachable session, or run any action |
-| ⌘J | Show the next tab that needs you (the longest waiting first), in any project |
 | ⌘F | Find in the focused tab: the transcript or the shell's scrollback |
 | Enter / ⌥Enter (Claude tab, during a turn) | Queue for the next turn / steer into this one |
 | ↑ (empty input box) | Recall this tab's earlier prompts |
 | ⌘⇧V | Paste inline, even 32 KiB or more |
 | Esc (Claude tab) | Interrupt the turn |
 
-Every shortcut is also a control, and hovering a control shows its short
-name and its keys (in neon purple) after half a second, so the keys are learnt
-by using the buttons: the sidebar's top has Palette, Next waiting (with an
-amber count of tabs that need you) and Pin sidebar; a project row shows, on
-hover, a new-tab menu and a menu with Card right, Card below and Close card; a
-tab row shows Close tab on hover; a project card's header has Card right, Card
-below, Zoom card and Close card; a tab's header has a new-tab menu (Claude,
-shell and each agent, right or below), Find, Zoom tab and Close tab; a Claude
-tab's input has Send and, during a turn, Interrupt. Rows and panes are clicked
-to move between projects, tabs and splits, and their hover names the
+The palette runs every command, and the sheet lists every shortcut. Only what
+is used by hand has a control, and hovering it shows its short name and its keys
+(in neon purple) after half a second: a project row has its menu, a tab row Hide
+or Close tab, a tab's header Zoom tab and Hide tab; a Claude tab's input has Send
+and, during a turn, Interrupt. The sidebar's top has no buttons. Rows and panes
+are clicked to move between projects, tabs and splits, and their hover names the
 shortcuts that do the same. Menus and the palette show each entry's keys.
 
 Closing a Claude tab during a turn asks for ⌘W a second time. Closing stops the
@@ -690,7 +698,7 @@ subscription.
 7. Switching the model and effort from the header applies to the next turn. After
    `/clear`, quitting and reopening shows the cleared conversation, not the old
    one.
-8. ⌘J reaches each tab that needs the user in turn, across projects; ⌘K finds a
+8. Each tab that waits for the user stands at the top of the sidebar; ⌘K finds a
    tab by name; ⌘F finds a word in a transcript and in a shell's scrollback.
 9. Esc stops a running turn within one second.
 10. With the window unfocused, a session that needs the user posts one
@@ -875,7 +883,7 @@ On Android a tap on "A newer desk is out" installs it.
   folded), and under it its projects and tabs, which work exactly as on this
   Mac. A machine's row adds a project there (hover "+", or its menu). The
   palette and search span every machine; each machine's usage card shows its
-  own account. The sidebar's top has its buttons and no heading.
+  own account.
 - **Transport.** gRPC over HTTP/2 on the machine's island address only. deskd
   serves a connection only from an island peer in its roster, and answers a
   call only with the key of a device that it knows. island says which machine
@@ -999,10 +1007,11 @@ links to other machines the same way.
   (10.66.0.41:7740). Each deskd admits the phone's island address in its
   `peers`, and this Mac's deskd listens on island for it.
 - **One tab at a time.** The home screen is every tab that needs the owner,
-  one tap from opening, then each machine as a card: its projects are folders
+  or is done and not seen yet, one tap from
+  opening, then each machine as a card: its projects are folders
   that close and open (which are closed is kept on the phone), and each tab
-  inside is an outlined card with the sidebar's marks (working, needs you,
-  unseen), hidden tabs left out. A tab opens full screen, edge to edge with
+  inside is an outlined card with the sidebar's marks (working, how much
+  runs), hidden tabs left out. A tab opens full screen, edge to edge with
   no frame: a Claude or agent tab's conversation with its questions, queue,
   composer, interrupt, model and effort; a shell with the on-screen keyboard.
   The keyboard pushes the screen up, so the focused field stays above it. No

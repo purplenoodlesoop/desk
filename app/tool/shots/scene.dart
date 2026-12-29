@@ -76,7 +76,7 @@ final class Scene {
             Activity.ACTIVITY_WAITING,
           ),
           shell("desk/zsh", "zsh"),
-          claude("desk/docs", "docs"),
+          claude("desk/docs", "docs", Attention.ATTENTION_UNSEEN),
           shell("desk/nix", "nix build"),
         ],
         focusedTab: "desk/focus",
@@ -217,9 +217,21 @@ final class Scene {
           status: LimitStatus.LIMIT_STATUS_WARNING,
           resetsAt: Timestamp.fromDateTime(DateTime(2026, 12, 17, 10)),
         ),
+        UsageWindow(
+          kind: "seven_day_fable",
+          label: "Weekly Fable limit",
+          utilization: 0.12,
+          status: LimitStatus.LIMIT_STATUS_ALLOWED,
+          resetsAt: Timestamp.fromDateTime(DateTime(2026, 12, 17, 10)),
+        ),
       ],
     ),
     signIn: SignIn(admitted: true),
+    claudeCheck: ClaudeCheck(
+      version: "2.1.358",
+      checkedAt: ago(600),
+      isAsExpected: true,
+    ),
   );
 
   /// Claude Code as the owner has it told when it has changed.

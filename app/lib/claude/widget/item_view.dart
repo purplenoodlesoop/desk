@@ -1,4 +1,5 @@
 import "package:desk/app/tone.dart";
+import "package:desk/claude/model/printed.dart";
 import "package:desk/claude/widget/claude_notice.dart";
 import "package:desk/claude/widget/items.dart";
 import "package:desk/claude/widget/plan.dart";
@@ -23,6 +24,12 @@ class ItemView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => switch (item.content) {
+    // The line of the compaction itself says it already.
+    ItemContentUserText() when item.printed == "Compacted" =>
+      const SizedBox.shrink(),
+    ItemContentUserText() when item.printed != null => NoteLine(
+      text: item.printed!,
+    ),
     ItemContentUserText(:final userText) => UserMessage(
       item: item,
       text: userText,

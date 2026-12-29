@@ -1,12 +1,15 @@
 import "package:desk/app/double_click.dart";
 import "package:desk/app/emoji.dart";
+import "package:desk/app/glyph.dart";
 import "package:desk/app/hover.dart";
 import "package:desk/app/motion.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/ring.dart";
 import "package:desk/app/tone.dart";
+import "package:desk/claude/model/at_work.dart";
+import "package:desk/claude/model/transcript.dart";
 import "package:desk/claude/store/refused.dart";
-import "package:desk/claude/widget/subagent_count.dart";
+import "package:desk/claude/widget/tab_watch.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/model/hint.dart";
@@ -14,6 +17,7 @@ import "package:desk/keyboard/widget/tip.dart";
 import "package:desk/workspace/model/drop_spot.dart";
 import "package:desk/workspace/store/renaming.dart";
 import "package:desk/workspace/store/tab_actions.dart";
+import "package:desk/workspace/widget/counts.dart";
 import "package:desk/workspace/widget/marks.dart";
 import "package:desk/workspace/widget/rename_field.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
@@ -24,6 +28,7 @@ class TabFace extends StatelessWidget {
   const TabFace({
     required this.tab,
     required this.focused,
+    this.away,
     this.onScreen = true,
     this.spot,
     this.onTap,
@@ -34,6 +39,10 @@ class TabFace extends StatelessWidget {
 
   final Tab tab;
   final bool focused;
+
+  /// Its project, when the tab stands apart from it, among those that wait
+  /// for the owner.
+  final Project? away;
 
   /// Whether the tab is on screen: on-screen tabs read bright with a thin
   /// accent bar, the rest are dimmed, so the sidebar shows what is visible.
@@ -50,9 +59,13 @@ class TabFace extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final away = this.away;
+    final wash = away == null
+        ? Tone.accentWash.color.withValues(alpha: focused ? 1 : 0)
+        : (tab.asks ? Tone.amberRing.color : Tone.accentWash.color);
     final style = TextStyle(
       fontSize: 12.5,
-      color: focused
+      color: focused || away != null
           ? Tone.bright.color
           : (onScreen ? Tone.text.color : Tone.quiet.color),
     );
@@ -65,7 +78,7 @@ class TabFace extends StatelessWidget {
         builder: (context, hovered) => Stack(
           clipBehavior: Clip.none,
           children: [
-            if (onScreen && !focused)
+            if (onScreen && !focused && away == null)
               Positioned(
                 left: 2,
                 top: 7,
@@ -82,19 +95,19 @@ class TabFace extends StatelessWidget {
               onTap: onTap,
               onSecondaryTapDown: onSecondaryTapDown,
               decoration: BoxDecoration(
-                color: focused
-                    ? Tone.accentWash.color
-                    : Tone.accentWash.color.withValues(alpha: 0),
+                color: wash,
                 borderRadius: BorderRadius.circular(7),
               ),
-              foreground: spot == Spot.onto ? Tone.accent.color.inset(7) : null,
+              foreground: spot == Spot.onto || (focused && away != null)
+                  ? Tone.accent.color.inset(7)
+                  : null,
               child: Container(
                 height: 28,
                 padding: const EdgeInsets.only(left: 10, right: 8),
                 child: Row(
                   spacing: 8,
                   children: [
-                    _Mark(tab: tab),
+                    _Mark(entry: tab, done: away != null && !tab.asks),
                     Expanded(
                       child: editing
                           ? RenameField(
@@ -109,7 +122,20 @@ class TabFace extends StatelessWidget {
                                 place: RenamePlace.sidebar,
                               )),
                               child: Text.rich(
-                                emojiSpan(tab.name),
+                                TextSpan(
+                                  children: [
+                                    if (away != null)
+                                      TextSpan(
+                                        style: TextStyle(
+                                          color: Tone.muted.color,
+                                        ),
+                                        children: [
+                                          emojiSpan("${away.name} · "),
+                                        ],
+                                      ),
+                                    emojiSpan(tab.name),
+                                  ],
+                                ),
                                 style: style,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -121,11 +147,9 @@ class TabFace extends StatelessWidget {
                       children: [
                         Reveal(
                           shown: !hovered || close == null,
-                          child: tab.attention == Attention.ATTENTION_UNSEEN
-                              ? const AttentionDot(
-                                  attention: Attention.ATTENTION_UNSEEN,
-                                )
-                              : const SizedBox.shrink(),
+                          child: tab.kind == TabKind.TAB_KIND_SHELL
+                              ? const SizedBox.shrink()
+                              : RunningInTab(entry: tab),
                         ),
                         if (close != null) Reveal(shown: hovered, child: close),
                       ],
@@ -143,42 +167,39 @@ class TabFace extends StatelessWidget {
   }
 }
 
-class _Mark extends StatelessWidget {
-  const _Mark({required this.tab});
+/// Its mark turns while its main session works; what that has started is
+/// counted beside the name.
+class _Mark extends TabWatch<bool> {
+  _Mark({required this.entry, required this.done}) : super(tab: entry.id);
 
-  final Tab tab;
+  final Tab entry;
+
+  /// It is done, and the owner has not seen it.
+  final bool done;
 
   @override
-  Widget build(BuildContext context) {
-    final refused = context.state(refusedTabs).contains(tab.id);
-    final waiting =
-        tab.attention == Attention.ATTENTION_NEEDS_YOU ||
-        tab.activity == Activity.ACTIVITY_WAITING;
-    final claude = tab.kind != TabKind.TAB_KIND_SHELL;
+  bool pick(IMap<String, Transcript> value) => value.atWork(entry).main;
+
+  @override
+  Widget show(BuildContext context, bool value) {
+    final refused = context.state(refusedTabs).contains(tab);
+    final claude = entry.kind != TabKind.TAB_KIND_SHELL;
     final color = refused
         ? Tone.red.color
-        : (waiting
+        : (entry.asks
               ? Tone.amber.color
               : (claude ? Tone.accent.color : Tone.muted.color));
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          width: 14,
-          child: Center(
-            child: KindMark(
-              kind: tab.kind,
-              color: color,
-              spinning:
-                  claude &&
-                  !refused &&
-                  !waiting &&
-                  tab.activity == Activity.ACTIVITY_WORKING,
-            ),
-          ),
-        ),
-        if (claude) SubagentCount(tab: tab.id),
-      ],
+    return SizedBox(
+      width: 14,
+      child: Center(
+        child: done && !refused
+            ? GlyphIcon(Glyph.check, color: color, size: 12)
+            : KindMark(
+                kind: entry.kind,
+                color: color,
+                spinning: claude && !refused && !entry.asks && value,
+              ),
+      ),
     );
   }
 }

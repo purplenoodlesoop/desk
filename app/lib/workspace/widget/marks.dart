@@ -25,8 +25,8 @@ class AttentionDot extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
+        color: Tone.accent.color,
         borderRadius: BorderRadius.circular(size),
-        border: Border.all(color: Tone.accent.color, width: 1.5),
       ),
     ),
     Attention.ATTENTION_UNSPECIFIED ||

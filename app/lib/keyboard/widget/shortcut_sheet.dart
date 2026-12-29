@@ -51,7 +51,6 @@ class ShortcutSheet extends StatelessWidget {
         Hint.command(Command.focusRight),
         Hint.command(Command.focusUp),
         Hint.command(Command.focusDown),
-        Hint.command(Command.nextNeedingYou),
         Hint.command(Command.palette),
         Hint.command(Command.sidebar),
         Hint.command(Command.theme),

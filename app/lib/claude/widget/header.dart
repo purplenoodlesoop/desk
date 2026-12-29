@@ -1,5 +1,6 @@
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
+import "package:desk/claude/model/at_work.dart";
 import "package:desk/claude/model/labels.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/widget/mcp_menu.dart";
@@ -50,7 +51,7 @@ class ClaudeHeader extends SteadyWatch {
             children: [
               KindMark(
                 kind: tab.kind,
-                spinning: !refused && tab.activity == Activity.ACTIVITY_WORKING,
+                spinning: state?.atWork.main ?? false,
                 color: refused
                     ? Tone.red.color
                     : (tab.attention == Attention.ATTENTION_NEEDS_YOU
@@ -91,9 +92,6 @@ class ClaudeHeader extends SteadyWatch {
                       ? () => _openSignIn(context, project, tab)
                       : null,
                 ),
-              if ((state?.weekShare ?? 0) > 0 &&
-                  constraints.maxWidth >= compactBelow)
-                _WeekShare(share: state?.weekShare ?? 0),
               if (percent != null && constraints.maxWidth >= tightBelow)
                 _Meter(
                   percent: percent,
@@ -229,26 +227,6 @@ class _Meter extends StatelessWidget {
   );
 }
 
-/// How much of the weekly limit this tab has used this week.
-class _WeekShare extends StatelessWidget {
-  const _WeekShare({required this.share});
-
-  final double share;
-
-  @override
-  Widget build(BuildContext context) {
-    final percent = share * 100;
-    final shown = percent < 1 ? "<1%" : "${percent.round()}%";
-    return Tooltip(
-      message: "This tab has used about $shown of the weekly limit this week",
-      child: Text(
-        "week $shown",
-        style: TextStyle(fontSize: 11.5, color: Tone.quiet.color),
-      ),
-    );
-  }
-}
-
 class _State extends StatelessWidget {
   const _State({required this.tab, required this.state, required this.compact});
 
@@ -275,6 +253,11 @@ class _State extends StatelessWidget {
             ),
             TurnState.TURN_STATE_FAILED => ("failed", Tone.red.color),
             TurnState.TURN_STATE_STARTING => ("starting", Tone.quiet.color),
+            // Done itself, and what it has started goes on.
+            _ when (state?.atWork.count ?? 0) > 0 => (
+              "${state?.atWork.count} running",
+              Tone.accent.color,
+            ),
             _ => ("idle", Tone.quiet.color),
           };
     return Tooltip(

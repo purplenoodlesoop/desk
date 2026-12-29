@@ -25,7 +25,7 @@ import "package:material_ui/material_ui.dart" hide Tab;
 
 final commanded = Event<Command>();
 final aimed = Event<(Command, Aim)>();
-final agentOpened = Event<(String, Edge, Aim)>();
+final agentOpened = Event<(String, Aim)>();
 final folderWanted = Event<void>();
 final projectAt = Event<int>();
 final tabAt = Event<int>();
@@ -156,8 +156,6 @@ final commands = Store<bool>.accum((ctx) {
         onTab(aim, (tab) => tabClosed(ctx, tab).settled);
       case Command.palette:
         paletteToggled(ctx, true);
-      case Command.nextNeedingYou:
-        nextNeedingYou(ctx);
       case Command.sidebar:
         sidebarSet(ctx, workspace(ctx).sidebar.toggled);
       case Command.theme:
@@ -173,10 +171,10 @@ final commands = Store<bool>.accum((ctx) {
     ..on(commanded).run((command) => run(command, const Aim.focused()))
     ..on(aimed).run((aimed) => run(aimed.$1, aimed.$2))
     ..on(agentOpened).run((agent) {
-      final (id, edge, aim) = agent;
+      final (id, aim) = agent;
       open(
         aim,
-        edge,
+        null,
         (request) => request.what = .newAgent(NewAgent(agentId: id)),
       );
     })

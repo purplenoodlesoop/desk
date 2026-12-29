@@ -19,7 +19,6 @@ import "package:desk/workspace/store/hovered_pane.dart";
 import "package:desk/workspace/store/renaming.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
-import "package:desk/workspace/widget/new_tab_menu.dart";
 import "package:desk/workspace/widget/rename_field.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
@@ -43,8 +42,6 @@ class PaneActions extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         spacing: 2,
         children: [
-          NewTabMenu(aim: aim),
-          CommandButton(command: Command.find, glyph: Glyph.search, aim: aim),
           CommandButton(
             command: Command.zoomTab,
             glyph: zoomed ? Glyph.unzoom : Glyph.zoom,

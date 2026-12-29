@@ -180,7 +180,7 @@ void main() {
     await tester.tap(find.text("Dismiss"));
     await tester.pumpAndSettle();
     expect(asked, ["dismiss it"]);
-    await tester.tap(find.textContaining("Claude Code 2.2.0 checked"));
+    await tester.tap(find.text("2.2.0"));
     await tester.pumpAndSettle();
     await tester.tap(find.text("Show a trial finding"));
     await tester.pumpAndSettle();

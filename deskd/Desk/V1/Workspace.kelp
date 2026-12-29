@@ -284,18 +284,6 @@ instance Described<ResizeResponse> {
   schema() { Schema(name = "desk.v1.ResizeResponse", file = protoFile) }
 }
 
-type ShowNextNeedingYouRequest
-
-instance Described<ShowNextNeedingYouRequest> {
-  schema() { Schema(name = "desk.v1.ShowNextNeedingYouRequest", file = protoFile) }
-}
-
-type ShowNextNeedingYouResponse(String tabId as "1")
-
-instance Described<ShowNextNeedingYouResponse> {
-  schema() { Schema(name = "desk.v1.ShowNextNeedingYouResponse", file = protoFile) }
-}
-
 type ReportViewRequest(Bool windowFocused as "1", Array<String> shownTabIds as "2")
 
 instance Described<ReportViewRequest> {
@@ -367,9 +355,6 @@ Unary<HideProjectRequest, HideProjectResponse> workspaceHideProject =
 
 Unary<ResizeRequest, ResizeResponse> workspaceResize = Unary(path = "/desk.v1.Workspace/Resize")
 
-Unary<ShowNextNeedingYouRequest, ShowNextNeedingYouResponse> workspaceShowNextNeedingYou =
-  Unary(path = "/desk.v1.Workspace/ShowNextNeedingYou")
-
 Unary<ReportViewRequest, ReportViewResponse> workspaceReportView =
   Unary(path = "/desk.v1.Workspace/ReportView")
 
@@ -417,20 +402,19 @@ ProtoFile protoFile = ProtoFile(
     c3BvbnNlIjMKElNob3dQcm9qZWN0UmVxdWVzdBIdCgpwcm9qZWN0X2lkGAEgASgJUglwcm9qZWN0SWQiFQoTU2hvd1By
     b2plY3RSZXNwb25zZSIzChJIaWRlUHJvamVjdFJlcXVlc3QSHQoKcHJvamVjdF9pZBgBIAEoCVIJcHJvamVjdElkIhUK
     E0hpZGVQcm9qZWN0UmVzcG9uc2UiQgoNUmVzaXplUmVxdWVzdBIbCglicmFuY2hfaWQYASABKAlSCGJyYW5jaElkEhQK
-    BXJhdGlvGAIgASgBUgVyYXRpbyIQCg5SZXNpemVSZXNwb25zZSIbChlTaG93TmV4dE5lZWRpbmdZb3VSZXF1ZXN0IjMK
-    GlNob3dOZXh0TmVlZGluZ1lvdVJlc3BvbnNlEhUKBnRhYl9pZBgBIAEoCVIFdGFiSWQiXgoRUmVwb3J0Vmlld1JlcXVl
-    c3QSJQoOd2luZG93X2ZvY3VzZWQYASABKAhSDXdpbmRvd0ZvY3VzZWQSIgoNc2hvd25fdGFiX2lkcxgCIAMoCVILc2hv
-    d25UYWJJZHMiFAoSUmVwb3J0Vmlld1Jlc3BvbnNlIioKD01hcmtTZWVuUmVxdWVzdBIXCgd0YWJfaWRzGAEgAygJUgZ0
-    YWJJZHMiEgoQTWFya1NlZW5SZXNwb25zZSI/ChFTZXRTaWRlYmFyUmVxdWVzdBIqCgdzaWRlYmFyGAEgASgLMhAuZGVz
-    ay52MS5TaWRlYmFyUgdzaWRlYmFyIhQKElNldFNpZGViYXJSZXNwb25zZSJfChJGb2xkUHJvamVjdFJlcXVlc3QSHQoK
-    cHJvamVjdF9pZBgBIAEoCVIJcHJvamVjdElkEioKB2ZvbGRpbmcYAiABKA4yEC5kZXNrLnYxLkZvbGRpbmdSB2ZvbGRp
-    bmciFQoTRm9sZFByb2plY3RSZXNwb25zZSppCglBdHRlbnRpb24SGQoVQVRURU5USU9OX1VOU1BFQ0lGSUVEEAASEgoO
-    QVRURU5USU9OX05PTkUQARIXChNBVFRFTlRJT05fTkVFRFNfWU9VEAISFAoQQVRURU5USU9OX1VOU0VFThADKmMKCEFj
-    dGl2aXR5EhgKFEFDVElWSVRZX1VOU1BFQ0lGSUVEEAASEQoNQUNUSVZJVFlfSURMRRABEhQKEEFDVElWSVRZX1dPUktJ
-    TkcQAhIUChBBQ1RJVklUWV9XQUlUSU5HEAMqWgoHRm9sZGluZxIXChNGT0xESU5HX1VOU1BFQ0lGSUVEEAASEAoMRk9M
-    RElOR19BVVRPEAESEAoMRk9MRElOR19PUEVOEAISEgoORk9MRElOR19DTE9TRUQQAypgCgdUYWJLaW5kEhgKFFRBQl9L
-    SU5EX1VOU1BFQ0lGSUVEEAASEwoPVEFCX0tJTkRfQ0xBVURFEAESEgoOVEFCX0tJTkRfU0hFTEwQAhISCg5UQUJfS0lO
-    RF9BR0VOVBADYgZwcm90bzM=
+    BXJhdGlvGAIgASgBUgVyYXRpbyIQCg5SZXNpemVSZXNwb25zZSJeChFSZXBvcnRWaWV3UmVxdWVzdBIlCg53aW5kb3df
+    Zm9jdXNlZBgBIAEoCFINd2luZG93Rm9jdXNlZBIiCg1zaG93bl90YWJfaWRzGAIgAygJUgtzaG93blRhYklkcyIUChJS
+    ZXBvcnRWaWV3UmVzcG9uc2UiKgoPTWFya1NlZW5SZXF1ZXN0EhcKB3RhYl9pZHMYASADKAlSBnRhYklkcyISChBNYXJr
+    U2VlblJlc3BvbnNlIj8KEVNldFNpZGViYXJSZXF1ZXN0EioKB3NpZGViYXIYASABKAsyEC5kZXNrLnYxLlNpZGViYXJS
+    B3NpZGViYXIiFAoSU2V0U2lkZWJhclJlc3BvbnNlIl8KEkZvbGRQcm9qZWN0UmVxdWVzdBIdCgpwcm9qZWN0X2lkGAEg
+    ASgJUglwcm9qZWN0SWQSKgoHZm9sZGluZxgCIAEoDjIQLmRlc2sudjEuRm9sZGluZ1IHZm9sZGluZyIVChNGb2xkUHJv
+    amVjdFJlc3BvbnNlKmkKCUF0dGVudGlvbhIZChVBVFRFTlRJT05fVU5TUEVDSUZJRUQQABISCg5BVFRFTlRJT05fTk9O
+    RRABEhcKE0FUVEVOVElPTl9ORUVEU19ZT1UQAhIUChBBVFRFTlRJT05fVU5TRUVOEAMqYwoIQWN0aXZpdHkSGAoUQUNU
+    SVZJVFlfVU5TUEVDSUZJRUQQABIRCg1BQ1RJVklUWV9JRExFEAESFAoQQUNUSVZJVFlfV09SS0lORxACEhQKEEFDVElW
+    SVRZX1dBSVRJTkcQAypaCgdGb2xkaW5nEhcKE0ZPTERJTkdfVU5TUEVDSUZJRUQQABIQCgxGT0xESU5HX0FVVE8QARIQ
+    CgxGT0xESU5HX09QRU4QAhISCg5GT0xESU5HX0NMT1NFRBADKmAKB1RhYktpbmQSGAoUVEFCX0tJTkRfVU5TUEVDSUZJ
+    RUQQABITCg9UQUJfS0lORF9DTEFVREUQARISCg5UQUJfS0lORF9TSEVMTBACEhIKDlRBQl9LSU5EX0FHRU5UEANiBnBy
+    b3RvMw==
     """,
   imports = [Layout.protoFile, Timestamp.protoFile]
 )

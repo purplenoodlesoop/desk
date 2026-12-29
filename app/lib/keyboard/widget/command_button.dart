@@ -13,8 +13,6 @@ class CommandButton extends StatelessWidget {
     required this.command,
     required this.glyph,
     this.aim = const Aim.focused(),
-    this.badge = 0,
-    this.lit = false,
     this.active = false,
     this.label,
     this.small = false,
@@ -24,8 +22,6 @@ class CommandButton extends StatelessWidget {
   final Command command;
   final Glyph glyph;
   final Aim aim;
-  final int badge;
-  final bool lit;
   final bool active;
 
   /// What the hint calls the command now, when its state changes what it
@@ -37,8 +33,6 @@ class CommandButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final button = GlyphButton(
       glyph: glyph,
-      badge: badge,
-      lit: lit,
       active: active,
       small: small,
       onTap: () => context.fire(aimed, (command, aim)),

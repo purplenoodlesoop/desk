@@ -1,4 +1,5 @@
 import "package:desk/app/scroll/smooth_scroll.dart";
+import "package:desk/claude/model/printed.dart";
 import "package:desk/claude/model/threads.dart";
 import "package:desk/claude/store/jumps.dart";
 import "package:desk/claude/store/transcripts.dart";
@@ -213,7 +214,8 @@ class _TranscriptScrollerState extends State<TranscriptScroller> {
     final sliver = SliverMainAxisGroup(
       key: _keys.putIfAbsent(first.id, GlobalKey.new),
       slivers: [
-        if (first.content case ItemContentUserText(:final userText)) ...[
+        if (first.content case ItemContentUserText(:final userText)
+            when first.printed == null) ...[
           PromptHeader(
             full: rows.first,
             compact: UserMessage(item: first, text: userText, compact: true),
@@ -347,7 +349,9 @@ extension Turns on IList<Item> {
   IList<IList<Item>> get turns {
     final starts = [
       for (final (at, item) in indexed)
-        if (at == 0 || item.content is ItemContentUserText) at,
+        if (at == 0 ||
+            (item.content is ItemContentUserText && item.printed == null))
+          at,
     ];
     return [
       for (final (index, start) in starts.indexed)

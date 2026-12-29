@@ -30,6 +30,7 @@ class TabRow extends StatelessWidget {
     required this.project,
     required this.tab,
     required this.focused,
+    this.awaiting = false,
     super.key,
   });
 
@@ -37,7 +38,14 @@ class TabRow extends StatelessWidget {
   final Tab tab;
   final bool focused;
 
+  /// Among those that wait for the owner, away from its project: the project
+  /// is named, and nothing is put in order here.
+  final bool awaiting;
+
   Spot? _spotAt(BuildContext context, Offset pointer) {
+    if (awaiting) {
+      return Spot.onto;
+    }
     final box = context.findRenderObject();
     if (box is! RenderBox) {
       return null;
@@ -88,7 +96,8 @@ class TabRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final drop = context.state(dropSpot);
     final spot = drop?.tab == tab.id ? drop?.spot : null;
-    final face = TabFace(tab: tab, focused: focused);
+    final away = awaiting ? project : null;
+    final face = TabFace(tab: tab, focused: focused, away: away);
     final onScreen = context.state(workspace).shownTabs.contains(tab.id);
     final leaf = context.state(screen).leaf(project.id, tab.id);
     return DragTarget<TabDrag>(
@@ -117,6 +126,7 @@ class TabRow extends StatelessWidget {
           builder: (context, menu, _) => TabFace(
             tab: tab,
             focused: focused,
+            away: away,
             onScreen: onScreen,
             spot: candidates.isEmpty ? null : spot,
             onTap: () => context.fire(tabRevealed, tab.id),

@@ -15,7 +15,6 @@ service Workspace {
   // Takes every tab of the project off the screen; their sessions go on.
   rpc HideProject(HideProjectRequest) returns (HideProjectResponse);
   rpc Resize(ResizeRequest) returns (ResizeResponse);
-  rpc ShowNextNeedingYou(ShowNextNeedingYouRequest) returns (ShowNextNeedingYouResponse);
   rpc ReportView(ReportViewRequest) returns (ReportViewResponse);
   // The owner read these tabs somewhere without a window (the phone): their
   // finished turns are seen. The window's own view is left as it is.
@@ -180,12 +179,6 @@ message ResizeRequest {
 }
 
 message ResizeResponse {}
-
-message ShowNextNeedingYouRequest {}
-
-message ShowNextNeedingYouResponse {
-  string tab_id = 1;
-}
 
 message ReportViewRequest {
   bool window_focused = 1;

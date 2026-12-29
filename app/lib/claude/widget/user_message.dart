@@ -32,7 +32,11 @@ class UserMessage extends StatelessWidget {
         .map((key) => KeptImage(imageKey: key, read: read))
         .toIList();
     return compact
-        ? _Compact(text: text, images: images)
+        ? Align(
+            alignment: Alignment.centerRight,
+            heightFactor: 1,
+            child: _Compact(text: text, images: images),
+          )
         : Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             spacing: 4,
@@ -85,9 +89,10 @@ class _Compact extends StatelessWidget {
   Widget build(BuildContext context) => _Block(
     padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
     child: Row(
+      mainAxisSize: MainAxisSize.min,
       spacing: 10,
       children: [
-        Expanded(child: _Text(text: text, lines: 2)),
+        Flexible(child: _Text(text: text, lines: 2)),
         if (images.isNotEmpty)
           Thumbnail(
             image: images.first,
@@ -107,7 +112,6 @@ class _Block extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Container(
-    width: double.infinity,
     padding: padding,
     decoration: BoxDecoration(
       color: Tone.accentWash.color,
@@ -128,6 +132,7 @@ class _Text extends StatelessWidget {
     final shown = Text(
       text,
       maxLines: lines,
+      textWidthBasis: TextWidthBasis.longestLine,
       overflow: lines == null ? null : TextOverflow.ellipsis,
       style: TextStyle(fontSize: 13.5, height: 1.6, color: Tone.text.color),
     );

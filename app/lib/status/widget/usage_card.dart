@@ -1,3 +1,4 @@
+import "package:collection/collection.dart";
 import "package:desk/app/menu.dart";
 import "package:desk/app/menu_entry.dart";
 import "package:desk/app/press.dart";
@@ -35,7 +36,7 @@ class UsageCard extends StatelessWidget {
     final shared = resets.length == 1 ? resets.single : null;
     return Container(
       margin: const EdgeInsets.only(top: 6),
-      padding: const EdgeInsets.all(12),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
       decoration: BoxDecoration(
         color: Tone.raised.color,
         borderRadius: BorderRadius.circular(10),
@@ -46,18 +47,38 @@ class UsageCard extends StatelessWidget {
         children: [
           if (!known && !onlyKnown) const _Quiet("not known yet"),
           if (known)
-            for (final window in usage.windows)
-              _Window(window: window, ownReset: shared == null),
+            for (final pair in usage.windows.slices(2))
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 12,
+                children: [
+                  for (final window in pair)
+                    Expanded(
+                      child: _Window(window: window, ownReset: shared == null),
+                    ),
+                ],
+              ),
           if (stopped != null && stopped.isAfter(DateTime.now()))
             _Quiet("Limit reached, resets ${stopped.weekdayTime}"),
-          if (usage.plan.isNotEmpty || shared != null)
-            _Quiet(
-              [
-                if (usage.plan.isNotEmpty) usage.plan.capitalized,
-                if (shared != null) "resets $shared",
-              ].join(" · "),
+          if (usage.plan.isNotEmpty || shared != null || up)
+            // One line, however narrow the sidebar.
+            FittedBox(
+              fit: BoxFit.scaleDown,
+              alignment: Alignment.centerLeft,
+              child: Row(
+                spacing: 7,
+                children: [
+                  if (usage.plan.isNotEmpty || shared != null)
+                    _Quiet(
+                      [
+                        if (usage.plan.isNotEmpty) usage.plan.capitalized,
+                        if (shared != null) "resets $shared",
+                      ].join(" · "),
+                    ),
+                  if (up) _Checked(now.claudeCheck),
+                ],
+              ),
             ),
-          if (up) _Checked(now.claudeCheck.line(DateTime.now())),
         ],
       ),
     );
@@ -86,10 +107,13 @@ class _Window extends StatelessWidget {
         Row(
           crossAxisAlignment: CrossAxisAlignment.baseline,
           textBaseline: TextBaseline.alphabetic,
+          spacing: 4,
           children: [
             Expanded(
               child: Text(
-                window.label.isEmpty ? window.kind : window.label,
+                window.short,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12, color: Tone.soft.color),
               ),
             ),
@@ -125,12 +149,13 @@ class _Window extends StatelessWidget {
   }
 }
 
-/// The last check of Claude Code. A tap offers to show what a finding would
-/// look like.
+/// The version of Claude Code that was checked last, amber when it is not as
+/// expected; how the check went is told on hover. A tap offers to show what a
+/// finding would look like.
 class _Checked extends StatelessWidget {
-  const _Checked(this.text);
+  const _Checked(this.check);
 
-  final String text;
+  final ClaudeCheck check;
 
   @override
   Widget build(BuildContext context) => Menu(
@@ -142,23 +167,42 @@ class _Checked extends StatelessWidget {
     ],
     builder: (context, menu, _) => Press(
       onTap: () => menu.isOpen ? menu.close() : menu.open(),
-      child: _Quiet(text),
+      child: Tooltip(
+        message: check.line(DateTime.now()),
+        child: _Quiet(
+          check.version.isEmpty ? "not checked" : check.version,
+          tone: check.version.isEmpty || check.isAsExpected
+              ? Tone.quiet
+              : Tone.amber,
+        ),
+      ),
     ),
   );
 }
 
 class _Quiet extends StatelessWidget {
-  const _Quiet(this.text);
+  const _Quiet(this.text, {this.tone = Tone.quiet});
 
   final String text;
+  final Tone tone;
 
   @override
   Widget build(BuildContext context) =>
-      Text(text, style: TextStyle(fontSize: 11, color: Tone.quiet.color));
+      Text(text, style: TextStyle(fontSize: 11, color: tone.color));
 }
 
 extension on UsageWindow {
   double get percent => utilization * 100;
+
+  /// Two stand side by side, so only what tells them apart: "Weekly" and
+  /// "Fable" for the weekly limit and the one of a model.
+  String get short {
+    final name = (label.isEmpty ? kind : label).replaceFirst(
+      RegExp(r" limit$"),
+      "",
+    );
+    return name.replaceFirst(RegExp("^Weekly "), "").capitalized;
+  }
 }
 
 extension on String {

@@ -1,5 +1,4 @@
 import "package:caffeine/caffeine.dart";
-import "package:desk/attention/store/needing_you.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/link.dart";
@@ -30,7 +29,6 @@ void main() {
             link.overrideWith(Store.accum((_) => const Link.up())),
             workspace.overrideWith(Store.accum((_) => snapshot)),
             shownSidebar.overrideWith(Store.accum((_) => snapshot.sidebar)),
-            needingYou.overrideWith(Store.accum((_) => 0)),
           },
         ),
         child: const MaterialApp(

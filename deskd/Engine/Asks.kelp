@@ -284,22 +284,6 @@ _without[Deciding, Fail<Refusal>](
   State.update((desk) -> Desk(...desk, kept = desk.kept.intersection(left)))
 }
 
-/// Focuses the tab that needs the owner most, if there is one.
-Option<TabId> showNext[Deciding, Fail<Refusal>]() {
-  Desk.alone(() -> {
-    signals = Desk.now().signals
-    marks = Desk.workspace()
-      .tabs()
-      .map((tab) -> (tab.id, signals.get(tab.id).fold(Attention.NoMark, (_, one) -> one.mark())))
-    next = Attention.longestWaiting(marks)
-    next.forEach((id) -> {
-      branch = _branch()
-      Desk.change((workspace) -> workspace.focusTab(id, branch))
-    })
-    next
-  })
-}
-
 /// The owner has this in front of them. A tab of another machine is for that one to know.
 reportView[Deciding](Bool isFocused, Array<TabId> shown) {
   Desk.alone(() -> {

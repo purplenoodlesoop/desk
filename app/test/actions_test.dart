@@ -1,7 +1,7 @@
 import "package:caffeine/caffeine.dart";
 import "package:desk/app/menu_button.dart";
+import "package:desk/app/menu_entry.dart";
 import "package:desk/app/theme.dart";
-import "package:desk/attention/store/needing_you.dart";
 import "package:desk/claude/model/transcript.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/store/composers.dart";
@@ -16,11 +16,12 @@ import "package:desk/keyboard/store/commands.dart";
 import "package:desk/keyboard/store/focus_follow.dart";
 import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/keyboard/widget/keys.dart";
-import "package:desk/keyboard/widget/keystroke.dart";
 import "package:desk/keyboard/widget/shortcut_sheet.dart";
 import "package:desk/keyboard/widget/tip.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/link.dart";
+import "package:desk/palette/model/jump.dart";
+import "package:desk/palette/store/palette.dart";
 import "package:desk/shell/model/feed.dart";
 import "package:desk/shell/store/shells.dart";
 import "package:desk/status/store/status.dart";
@@ -30,6 +31,7 @@ import "package:desk/workspace/store/shown_sidebar.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:desk/workspace/widget/pane_actions.dart";
+import "package:desk/workspace/widget/project_row.dart";
 import "package:desk/workspace/widget/rename_field.dart";
 import "package:desk/workspace/widget/sidebar.dart";
 import "package:desk/workspace/widget/tab_card.dart";
@@ -118,7 +120,6 @@ Set<StoreOverride> _overrides(List<Object> ran, [WorkspaceSnapshot? snapshot]) {
       }),
     ),
     shownSidebar.overrideWith(Store.accum((_) => _snapshot.sidebar)),
-    needingYou.overrideWith(Store.accum((_) => 2)),
     status.overrideWith(Store.accum((_) => StatusSnapshot())),
     transcripts.overrideWith(
       Store.accum((_) => const IMapConst<String, Transcript>({})),
@@ -216,12 +217,6 @@ extension on WidgetTester {
     ),
   );
 
-  Set<Command> taught() => {
-    for (final tip in widgetList<Tip>(find.byType(Tip))) ...tip.commands,
-    for (final key in widgetList<Keystroke>(find.byType(Keystroke)))
-      key.command,
-  };
-
   Future<void> chord(SingleActivator keys) async {
     final modifiers = [
       if (keys.meta) LogicalKeyboardKey.metaLeft,
@@ -242,23 +237,52 @@ extension on WidgetTester {
 
 void main() {
   setUp(() => WidgetController.hitTestWarningShouldBeFatal = true);
-  testWidgets("every command is reachable from a control or a menu entry", (
-    tester,
-  ) async {
+  test("the palette offers every command but itself", () {
+    final scope = Scope(
+      overrides: {
+        workspace.overrideWith(Store.accum((_) => _snapshot)),
+        sessions.overrideWith(
+          Store.accum(
+            (_) => const IMapConst<String, IList<SessionSummary>>({}),
+          ),
+        ),
+      },
+    );
+    addTearDown(scope.dispose);
+    expect(
+      scope
+          .read(paletteEntries)
+          .whereType<CommandJump>()
+          .map((jump) => jump.command),
+      Command.values.where((command) => command != Command.palette),
+    );
+  });
+
+  testWidgets("a project has one button, and its menu opens a tab of each kind "
+      "and renames, hides and removes the project", (tester) async {
     await tester.window([]);
-    final seen = tester.taught();
-    final menus = find.byType(MenuButton);
-    for (var index = 0; index < menus.evaluate().length; index++) {
-      final button = menus.at(index);
-      final mouse = await tester.hover(button);
-      await tester.tap(button);
-      await tester.pumpAndSettle();
-      seen.addAll(tester.taught());
-      await tester.tapAt(const Offset(700, 790));
-      await tester.pumpAndSettle();
-      await mouse.removePointer();
-    }
-    expect(Command.values.toSet().difference(seen), isEmpty);
+    final menus = find.descendant(
+      of: find.byType(ProjectRow).first,
+      matching: find.byType(MenuButton),
+    );
+    expect(menus, findsOneWidget);
+    final mouse = await tester.hover(menus);
+    await tester.tap(menus);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widgetList<MenuEntry>(find.byType(MenuEntry))
+          .map((entry) => (entry.child as Text).data),
+      [
+        "New Claude",
+        "New shell",
+        "New OpenCode",
+        "Rename",
+        "Hide all",
+        "Remove",
+      ],
+    );
+    await mouse.removePointer();
   });
 
   testWidgets("shortcuts work wherever the keyboard is, even on no field, "
@@ -291,11 +315,7 @@ void main() {
   testWidgets("a header button runs what its shortcut runs", (tester) async {
     final ran = <Object>[];
     await tester.window(ran);
-    for (final command in const [
-      Command.find,
-      Command.zoomTab,
-      Command.hideTab,
-    ]) {
+    for (final command in const [Command.zoomTab, Command.hideTab]) {
       ran.clear();
       await tester.chord(command.activator);
       final byKey = [...ran];

@@ -14,6 +14,7 @@ import "package:desk/workspace/model/folding.dart";
 import "package:desk/workspace/model/sidebar_width.dart";
 import "package:desk/workspace/store/actions.dart";
 import "package:desk/workspace/store/workspace.dart";
+import "package:desk/workspace/widget/counts.dart";
 import "package:desk/workspace/widget/disclosure.dart";
 import "package:desk/workspace/widget/project_list.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
@@ -138,7 +139,7 @@ class _MachineRow extends StatelessWidget {
               menu.open(position: details.localPosition),
           decoration: BoxDecoration(borderRadius: BorderRadius.circular(9)),
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(4, 4, 6, 4),
+            padding: const EdgeInsets.fromLTRB(4, 4, 10, 4),
             child: Row(
               spacing: 4,
               children: [
@@ -171,27 +172,38 @@ class _MachineRow extends StatelessWidget {
                     ],
                   ),
                 ),
-                Reveal(
-                  shown: hovered,
-                  child: Press(
-                    onTap: add,
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(6),
+                Stack(
+                  alignment: Alignment.centerRight,
+                  children: [
+                    Reveal(
+                      shown: !hovered && link is! Down,
+                      child: RunningIn(
+                        projects: context.state(workspace).projects,
+                      ),
                     ),
-                    child: SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: Center(
-                        child: Text(
-                          "+",
-                          style: TextStyle(
-                            fontSize: 14,
-                            color: Tone.muted.color,
+                    Reveal(
+                      shown: hovered,
+                      child: Press(
+                        onTap: add,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: SizedBox(
+                          width: 22,
+                          height: 22,
+                          child: Center(
+                            child: Text(
+                              "+",
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: Tone.muted.color,
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
               ],
             ),

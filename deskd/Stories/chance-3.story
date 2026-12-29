@@ -74,14 +74,12 @@ Claude/Send queued=queuedId {"tabId":"$t2","text":"look around","priority":"PRIO
   $t2 item m4#0 = {"id":"m4#0","at":"<time>","assistantText":"Done looking."}
   $t2 item worked:id 10 = {"id":"worked:id 10","at":"<time>","workedMs":"<a while>"}
   $t2.tasks = [{"content":"Read","status":"TASK_STATUS_COMPLETED","activeForm":"Reading"},{"content":"Write","status":"TASK_STATUS_IN_PROGRESS","activeForm":"Writing"}]
-Workspace/ShowNextNeedingYou
-  = {"tabId":"$t2"}
-  workspace.projects[$project].focusedTab = "$t2"
-  workspace.window.focusedTab = "$t2"
 Claude/Send queued=queuedId {"tabId":"none","text":"ask me","priority":"PRIORITY_NOW"}
   ! not_found: Not a Claude tab
 Tabs/Close {"tabId":"$t6","duringTurnConfirmed":true}
+  workspace.projects[$project].focusedTab = "$t2"
   workspace.projects[$project].tabs = ["$t2"]
+  workspace.window.focusedTab = "$t2"
   workspace.window.root.branch is gone
   workspace.window.root.leaf = "$t2"
 Claude/Send queued=queuedId {"tabId":"$t2","text":"fail this","priority":"PRIORITY_NOW"}
@@ -141,8 +139,6 @@ Claude/Answer {"tabId":"$t2","requestId":"$question","allow":{}}
   ! not_found: That request is no longer waiting
 Claude/Answer {"tabId":"$t3","requestId":"$question","answers":{"answers":{"Which colour?":"Red"}}}
   ! not_found: Not a Claude tab
-Workspace/ShowNextNeedingYou
-  = {"tabId":"$t25"}
 Claude/Interrupt {"tabId":"none"}
   ! not_found: Not a Claude tab
 Claude/Send queued=queuedId {"tabId":"$t6","text":"it has ended","priority":"PRIORITY_NEXT"}
@@ -150,14 +146,10 @@ Claude/Send queued=queuedId {"tabId":"$t6","text":"it has ended","priority":"PRI
 Workspace/ReportView {"windowFocused":true,"shownTabIds":["$t2","$t2"]}
   workspace.projects[$project].tabs[$t2].attention = "ATTENTION_NONE"
   workspace.projects[$project].tabs[$t2].attentionSince is gone
-Workspace/ShowNextNeedingYou
-  = {"tabId":"$t25"}
 Claude/DropQueued {"tabId":"$t3","queuedId":"$queued"}
   ! not_found: Not a Claude tab
 Claude/SetPermissionMode {"tabId":"$t3","mode":"plan"}
   ! not_found: Not a Claude tab
-Workspace/ShowNextNeedingYou
-  = {"tabId":"$t25"}
 Claude/Answer {"tabId":"none","requestId":"$question","allow":{}}
   ! not_found: Not a Claude tab
 Claude/Send queued=queuedId {"tabId":"$t3","text":"it has ended","priority":"PRIORITY_NEXT"}

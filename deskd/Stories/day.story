@@ -86,8 +86,6 @@ Claude/Send until=a:waiting {"tabId":"$a","text":"make a file","priority":"PRIOR
   workspace.projects[$project].tabs[$a].activity = "ACTIVITY_WAITING"
   workspace.projects[$project].tabs[$a].attention = "ATTENTION_NEEDS_YOU"
   workspace.projects[$project].waiting = 1
-Workspace/ShowNextNeedingYou
-  = {"tabId":"$a"}
 Claude/Answer {"tabId":"$a","requestId":"nothing","allow":{}}
   ! not_found: That request is no longer waiting
 Claude/Answer {"tabId":"$a","requestId":"$question"}
@@ -291,7 +289,6 @@ Workspace/MarkSeen {"tabIds":["$a","$b"]}
   workspace.projects[$project].attention = "ATTENTION_NONE"
   workspace.projects[$project].tabs[$b].attention = "ATTENTION_NONE"
   workspace.projects[$project].tabs[$b].attentionSince is gone
-Workspace/ShowNextNeedingYou
 
 # Shells.
 Tabs/Open s=tabId until=s:exited {"projectId":"$project","newShell":{"command":"printf shown; exit 3"},"placement":{"alone":{}}}

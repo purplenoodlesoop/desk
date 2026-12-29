@@ -6,7 +6,6 @@ import "package:caffeine/caffeine.dart";
 import "package:desk/app/app.dart";
 import "package:desk/app/theme.dart";
 import "package:desk/app/tone.dart";
-import "package:desk/attention/store/needing_you.dart";
 import "package:desk/attention/store/notifier.dart";
 import "package:desk/attention/store/report.dart";
 import "package:desk/claude/model/transcript.dart";
@@ -184,7 +183,6 @@ void main() {
     // dependency up under the original store), so the sidebar's shown
     // state is given directly.
     shownSidebar.overrideWith(Store.accum((_) => scene.workspace.sidebar)),
-    needingYou.overrideWith(Store.accum((_) => 1)),
     status.overrideWith(Store.accum((_) => told ?? scene.status)),
     transcripts.overrideWith(Store.accum((_) => shown ?? scene.transcripts)),
     models.overrideWith(Store.accum((_) => scene.models)),
@@ -536,7 +534,7 @@ void main() {
           }
         };
     await shots.take("hover-row", base(), act: hover("loop"));
-    await shots.take("hover-pill", base(), act: hover("docs"));
+    await shots.take("hover-pill", base(), act: hover("app"));
     await shots.take("hover-chip", base(), act: hover("Opus 5.5"));
     await shots.take(
       "press-add",

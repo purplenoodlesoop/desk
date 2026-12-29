@@ -3,7 +3,6 @@ import "dart:io";
 import "package:caffeine/caffeine.dart";
 import "package:desk/app/glyph.dart";
 import "package:desk/app/theme.dart";
-import "package:desk/attention/store/needing_you.dart";
 import "package:desk/attention/store/report.dart";
 import "package:desk/attention/store/window_focus.dart";
 import "package:desk/claude/model/image_source.dart";
@@ -66,7 +65,6 @@ final _next = Event<WorkspaceSnapshot>(debugLabel: "next snapshot");
 
 /// What the stores of a machine need that these tests do not look at.
 Set<StoreOverride> get _quiet => {
-  needingYou.overrideWith(Store.accum((_) => 0)),
   status.overrideWith(Store.accum((_) => StatusSnapshot())),
   models.overrideWith(
     Store.accum((_) => const IMapConst<String, IList<Model>>({})),
@@ -255,8 +253,8 @@ void main() {
     expect(find.text("mobile"), findsOneWidget);
     expect(find.text("#527 · build"), findsOneWidget);
     expect(find.text("#509 · build"), findsNothing);
-    // Once among what needs the owner, once in its project.
-    expect(find.text("#635 · build"), findsNWidgets(2));
+    // Among what needs the owner, and not in its project meanwhile.
+    expect(find.text("#635 · build"), findsOneWidget);
     expect(find.text("mobile · forge · needs you"), findsOneWidget);
   });
 
@@ -518,7 +516,7 @@ void main() {
       ),
     );
     await _phone(tester, _forge(_snapshot([_tab("527")]), limits: week));
-    expect(find.text("Weekly limit"), findsOneWidget);
+    expect(find.text("Weekly"), findsOneWidget);
     expect(find.textContaining("37%"), findsOneWidget);
   });
 
@@ -528,7 +526,7 @@ void main() {
       tester,
       _forge(_snapshot([_tab("527")]), limits: StatusSnapshot(usage: Usage())),
     );
-    expect(find.text("Weekly limit"), findsNothing);
+    expect(find.text("Weekly"), findsNothing);
     expect(find.textContaining("%"), findsNothing);
     expect(find.text("not known yet"), findsNothing);
   });

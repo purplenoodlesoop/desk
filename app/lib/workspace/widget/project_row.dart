@@ -12,14 +12,16 @@ import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/keyboard/model/aim.dart";
 import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/model/hint.dart";
+import "package:desk/keyboard/store/commands.dart";
+import "package:desk/keyboard/widget/command_entry.dart";
 import "package:desk/keyboard/widget/tip.dart";
 import "package:desk/workspace/model/folding.dart";
 import "package:desk/workspace/model/project_drag.dart";
 import "package:desk/workspace/store/actions.dart";
 import "package:desk/workspace/store/renaming.dart";
+import "package:desk/workspace/store/workspace.dart";
 import "package:desk/workspace/widget/counts.dart";
 import "package:desk/workspace/widget/disclosure.dart";
-import "package:desk/workspace/widget/new_tab_menu.dart";
 import "package:desk/workspace/widget/rename_field.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
@@ -52,14 +54,19 @@ class ProjectRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final aim = Aim.project(project.id);
+    final agents = context
+        .state(workspace)
+        .agents
+        .where((agent) => agent.available);
     final entries = [
-      if (look != RowLook.hidden) ...[
+      CommandEntry(command: Command.newClaude, aim: aim),
+      CommandEntry(command: Command.newShell, aim: aim),
+      for (final agent in agents)
         MenuEntry(
-          onPressed: () => context.fire(projectHidden, project.id),
-          child: const Text("Hide all"),
+          onPressed: () => context.fire(agentOpened, (agent.id, aim)),
+          child: Text("New ${agent.name}"),
         ),
-        const MenuRule(),
-      ],
+      const MenuRule(),
       MenuEntry(
         onPressed: () => context.fire(renameStarted, (
           id: project.id,
@@ -67,6 +74,11 @@ class ProjectRow extends StatelessWidget {
         )),
         child: const Text("Rename"),
       ),
+      if (look != RowLook.hidden)
+        MenuEntry(
+          onPressed: () => context.fire(projectHidden, project.id),
+          child: const Text("Hide all"),
+        ),
       MenuEntry(
         onPressed: () => context.fire(projectRemoved, project.id),
         child: const Text("Remove"),
@@ -116,13 +128,7 @@ class ProjectRow extends StatelessWidget {
                 right: 5,
                 child: Reveal(
                   shown: hovered,
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      NewTabMenu(aim: aim, alone: true),
-                      MenuButton(glyph: Glyph.more, entries: entries),
-                    ],
-                  ),
+                  child: MenuButton(glyph: Glyph.more, entries: entries),
                 ),
               ),
             ],
@@ -221,10 +227,9 @@ class _Face extends StatelessWidget {
                 children: [
                   Reveal(
                     shown: !hovered,
-                    child: ProjectCounts(project: project),
+                    child: RunningIn(projects: [project]),
                   ),
-                  if (reserve)
-                    const SizedBox(width: 2 * GlyphButton.extent - 5),
+                  if (reserve) const SizedBox(width: GlyphButton.extent - 5),
                 ],
               ),
             ],

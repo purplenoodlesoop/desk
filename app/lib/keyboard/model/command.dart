@@ -115,11 +115,6 @@ enum Command {
     "⌘K",
     SingleActivator(LogicalKeyboardKey.keyK, meta: true),
   ),
-  nextNeedingYou(
-    "Next waiting",
-    "⌘J",
-    SingleActivator(LogicalKeyboardKey.keyJ, meta: true),
-  ),
   sidebar(
     "Pin sidebar",
     "⌘B",

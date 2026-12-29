@@ -1,7 +1,6 @@
 import "package:caffeine/caffeine.dart";
 import "package:desk/app/appearance.dart";
 import "package:desk/app/theme.dart";
-import "package:desk/attention/store/needing_you.dart";
 import "package:desk/claude/model/transcript.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/store/jumps.dart";
@@ -84,7 +83,6 @@ final class _Machine {
       }),
     ),
     shownSidebar.overrideWith(Store.accum((_) => snapshot.sidebar)),
-    needingYou.overrideWith(Store.accum((_) => 0)),
     status.overrideWith(Store.accum((_) => StatusSnapshot())),
     transcripts.overrideWith(
       Store.accum((_) => const IMapConst<String, Transcript>({})),
