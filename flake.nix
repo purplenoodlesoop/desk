@@ -23,5 +23,9 @@
       ];
       nixos = ./nix/nixos.nix;
       home = ./nix/home.nix;
+      ci.signing = {
+        keystore = "DESK_KEYSTORE_BASE64";
+        password = "DESK_KEYSTORE_PASSWORD";
+      };
     };
 }

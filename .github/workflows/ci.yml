@@ -17,21 +17,21 @@ concurrency:
 
 jobs:
   check:
-    uses: purplenoodlesoop/core-flake/.github/workflows/check.yml@48b7029ec6c7f198647048d2dcdcb2c9772368e4
+    uses: purplenoodlesoop/core-flake/.github/workflows/check.yml@35e70386a2d9a436c6fddcfec42eadc430776fd1
     with:
       parts: '["app","app-apk","checks","stories","stories-long"]'
       minutes: 45
 
   android:
-    needs: check
+    needs: [check]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     concurrency: release-android
     permissions:
       contents: write
-    uses: purplenoodlesoop/core-flake/.github/workflows/release.yml@48b7029ec6c7f198647048d2dcdcb2c9772368e4
+    uses: purplenoodlesoop/core-flake/.github/workflows/release.yml@35e70386a2d9a436c6fddcfec42eadc430776fd1
     with:
       name: android
       systems: '["x86_64-linux"]'
     secrets:
-      SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
-      SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}
+      SIGNING_KEYSTORE: ${{ secrets.DESK_KEYSTORE_BASE64 }}
+      SIGNING_PASSWORD: ${{ secrets.DESK_KEYSTORE_PASSWORD }}

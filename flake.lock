@@ -7,11 +7,11 @@
         "protoc-gen-dart-adt": "protoc-gen-dart-adt"
       },
       "locked": {
-        "lastModified": 1798519022,
-        "narHash": "sha256-Yju96eXwRKI56BLQbASi09SAoS5ebvSskwVkec1BHCE=",
+        "lastModified": 1798534333,
+        "narHash": "sha256-KvhpvNYQGXGqIylZBSICAklPQphfcszaSnJUCZtblRc=",
         "owner": "purplenoodlesoop",
         "repo": "core-flake",
-        "rev": "48b7029ec6c7f198647048d2dcdcb2c9772368e4",
+        "rev": "35e70386a2d9a436c6fddcfec42eadc430776fd1",
         "type": "github"
       },
       "original": {
