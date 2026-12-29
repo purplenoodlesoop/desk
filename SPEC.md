@@ -867,10 +867,10 @@ On Android a tap on "A newer desk is out" installs it.
 - The palette finds text in every tab's conversation, the owner's messages and
   the replies, newest first, a few per tab. Choosing one shows the tab and
   brings the message into view.
-- Each Claude tab shows "week N%": its share of the weekly limit used this
-  week. deskd adds up the cost Claude Code reports per turn for every tab and
-  splits the limit's use so far between them by that cost, so use from outside
-  desk on the same account counts toward desk's tabs.
+- deskd knows each Claude tab's share of the weekly limit used this week: it adds
+  up the cost Claude Code reports per turn for every tab and splits the limit's
+  use so far between them by that cost, so use from outside desk on the same
+  account counts toward desk's tabs. The app does not show it.
 
 ## Machines
 
