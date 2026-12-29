@@ -1,4 +1,4 @@
-self:
+own:
 {
   config,
   lib,
@@ -33,7 +33,7 @@ in
     };
     package = lib.mkOption {
       type = lib.types.package;
-      default = self.packages.${pkgs.stdenv.hostPlatform.system}.deskd;
+      default = (own pkgs).deskd;
       defaultText = lib.literalMD "that of this flake";
       description = "The deskd package to run.";
     };

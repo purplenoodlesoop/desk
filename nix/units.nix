@@ -2,17 +2,17 @@
 # adds to a deskd holds for all that outlives it too. Only evaluated, for
 # NixOS on every machine.
 {
+  check,
   inputs,
   lib,
-  pkgs,
   ...
 }:
 let
   host =
-    (inputs.nixpkgs.lib.nixosSystem {
+    (inputs.core-flake.inputs.nixpkgs.lib.nixosSystem {
       system = "x86_64-linux";
       modules = [
-        inputs.self.nixosModules.desk
+        inputs.self.nixosModules.default
         {
           system.stateVersion = "26.11";
           services.desk = {
@@ -89,11 +89,10 @@ let
   ];
 in
 {
-  flake.output.checks.nixos-units = pkgs.runCommandLocal "desk-nixos-units" { } ''
-    ${lib.optionalString (wrong != [ ]) ''
+  nixos-units = check {
+    run = lib.optionalString (wrong != [ ]) ''
       echo ${lib.escapeShellArg "not so: ${lib.concatMapStringsSep "; " (each: each.what) wrong}"} >&2
       exit 1
-    ''}
-    touch $out
-  '';
+    '';
+  };
 }

@@ -57,9 +57,10 @@ When a newer build is installed, the app offers "Relaunch to update".
 
 ## Development
 
-- `nix run .#check` runs every check: the contract, the backend and the app.
-- `nix run .#codegen` writes the contract's generated code for editors (never
-  committed).
+- `nix flake check` runs every check: the contract, the backend and the app.
+- `nix run .#generate` writes all generated code: the contract's for the backend
+  and the app, and what the app's own generators make. `nix run .#deps` brings the
+  lock files up to date, and `nix fmt` formats.
 - `nix build -L .#check` checks the backend's types, `.#test.<Module>` runs its
   tests, and `nix run .#deskd-dev` runs it beside the one that is installed.
 - `nix run .#deskd-stories` lives the stories of `deskd/Stories` once more and

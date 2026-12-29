@@ -1,3 +1,4 @@
+# Written by `nix run .#generate` from the parts of the flake.
 name: ci
 
 on:
@@ -16,6 +17,21 @@ concurrency:
 
 jobs:
   check:
-    uses: purplenoodlesoop/core-flake/.github/workflows/check.yml@3e5c912f41d931113b1e507e54f2029582bdcd0c
+    uses: purplenoodlesoop/core-flake/.github/workflows/check.yml@master
     with:
-      parts: '["app", "rest", "stories", "stories-long"]'
+      parts: '["app","app-apk","checks","stories","stories-long"]'
+      minutes: 45
+
+  android:
+    needs: check
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    concurrency: release-android
+    permissions:
+      contents: write
+    uses: purplenoodlesoop/core-flake/.github/workflows/release.yml@master
+    with:
+      name: android
+      systems: '["x86_64-linux"]'
+    secrets:
+      SIGNING_KEYSTORE: ${{ secrets.SIGNING_KEYSTORE }}
+      SIGNING_PASSWORD: ${{ secrets.SIGNING_PASSWORD }}

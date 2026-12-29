@@ -1019,9 +1019,9 @@ links to other machines the same way.
   connected stays quiet. A finding about Claude Code on any machine is told
   too, also when it stood already, once for each phone. No push service, so a phone that has stopped desk
   hears nothing until it is opened again.
-- **Updates.** CI builds the APK whenever the app changes (`nix run
-  .#android-apk`, signed with the release key from the repository's
-  secrets) and replaces the GitHub release `android` with it. Its build
+- **Updates.** CI builds the APK in Nix, without a key, and whenever the
+  app changed signs it with the release key from the repository's secrets and
+  replaces the GitHub release `android` with it (`nix run .#android`). Its build
   number is the commit time; the app checks that release every half hour,
   offers a newer build, downloads it and hands it to Android's installer.
 - **Terminal engine.** On the Mac libghostty is compiled from Ghostty's

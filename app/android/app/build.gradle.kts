@@ -4,15 +4,6 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
-// The release key lives outside the repository, with whoever builds a
-// release (CI, from its secrets): these four variables name it. Where any is
-// missing the release is signed with the debug key, so a local build still
-// installs.
-val releaseKey =
-    listOf("DESK_KEYSTORE", "DESK_KEYSTORE_PASSWORD", "DESK_KEY_ALIAS", "DESK_KEY_PASSWORD")
-        .associateWith { System.getenv(it) }
-        .takeIf { named -> named.values.all { !it.isNullOrEmpty() } }
-
 android {
     namespace = "org.purplenoodlesoop.desk"
     // flutter_local_notifications asks its app to compile against 37,
@@ -36,25 +27,10 @@ android {
         versionName = flutter.versionName
     }
 
-    signingConfigs {
-        if (releaseKey != null) {
-            create("release") {
-                storeFile = file(releaseKey.getValue("DESK_KEYSTORE"))
-                storePassword = releaseKey.getValue("DESK_KEYSTORE_PASSWORD")
-                keyAlias = releaseKey.getValue("DESK_KEY_ALIAS")
-                keyPassword = releaseKey.getValue("DESK_KEY_PASSWORD")
-            }
-        }
-    }
-
     buildTypes {
         release {
-            signingConfig =
-                if (releaseKey != null) {
-                    signingConfigs.getByName("release")
-                } else {
-                    signingConfigs.getByName("debug")
-                }
+            // So that a build by hand installs. What is published is signed by `nix run .#android`.
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
 }

@@ -4,7 +4,7 @@
 set -euo pipefail
 folder="${1:?usage: tool/smoke/run.sh <folder>, or nix run .#app-smoke}"
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/desk"
-flutter_root="$(ls -d "$cache"/flutter/*flutter* | head -1)"
+flutter_root="$(ls -dt "${XDG_CACHE_HOME:-$HOME/.cache}"/core-flake/flutter/*flutter* | grep -v staging | head -1)"
 export FLUTTER_ROOT="$flutter_root" PUB_CACHE="$cache/pub-cache"
 export PATH="$cache/zig-bin:$flutter_root/bin:$PATH"
 cd "$(dirname "$0")/../.."

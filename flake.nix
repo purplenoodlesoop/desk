@@ -9,44 +9,19 @@
     ];
   };
 
-  inputs = {
-    nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";
-    core-flake = {
-      url = "github:purplenoodlesoop/core-flake/3e5c912f41d931113b1e507e54f2029582bdcd0c";
-      inputs.nixpkgs.follows = "nixpkgs";
-    };
-    kelp.url = "github:purplenoodlesoop/kelp/v0.3.0";
-    # Oneofs as sealed classes, enums as Dart enums. Follows nothing: its patch
-    # is tested with its own pins.
-    protoc-gen-dart-adt.url = "github:purplenoodlesoop/protoc-gen-dart-adt";
-  };
+  inputs.core-flake.url = "github:purplenoodlesoop/core-flake";
 
   outputs =
-    { core-flake, ... }@inputs:
-    with core-flake;
-    lib.evalFlake {
-      specialArgs = { inherit inputs; };
-
-      perSystem.imports = with nixosModules; [
-        tasks
-        ci
-        ./nix/proto.nix
+    inputs:
+    inputs.core-flake.lib.project {
+      inherit inputs;
+      parts = [
         ./nix/deskd.nix
         ./nix/units.nix
         ./nix/app.nix
         ./nix/macos.nix
-        ./nix/android.nix
-        ./nix/tasks.nix
       ];
-
-      topLevel.homeManagerModules = rec {
-        desk = import ./nix/home.nix inputs.self;
-        default = desk;
-      };
-
-      topLevel.nixosModules = rec {
-        desk = import ./nix/nixos.nix inputs.self;
-        default = desk;
-      };
+      nixos = ./nix/nixos.nix;
+      home = ./nix/home.nix;
     };
 }
