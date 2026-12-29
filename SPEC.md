@@ -252,7 +252,8 @@ them.
   `disabled: true`. An agent is available when its command resolves on deskd's
   PATH: the login shell's PATH, then the directories the home-manager module
   passes in `DESK_AGENT_PATH` (`services.desk.agents.packages`, the profile, and
-  `~/.local/bin`). deskd looks again every minute and when a tab opens.
+  `~/.local/bin`). deskd looks again when the owner comes back to desk and when a
+  tab opens.
 - The new-tab sheet lists the available agents under Claude and the shell. The
   tab is marked ◆ and named after the agent until the agent gives the session a
   title; the header shows the agent and its current model.
@@ -371,7 +372,8 @@ and never assumes one. The numbers come from Claude Code itself:
 - Each turn's `rate_limit_event` (stable): which window, how much of it is used,
   whether it is near or past the limit, and when it resets. deskd keeps the
   latest per window.
-- At startup and every 10 minutes, deskd asks for the structured `/usage`
+- At startup, when a turn has ended and when the owner comes back to desk, but
+  not twice in three minutes, deskd asks for the structured `/usage`
   data: through an open session, or with none open, through a short-lived
   session that is checked by the gate and sends no message. That call is not a documented one; if it fails
   or changes shape, the bars keep updating from the turn events alone.
@@ -550,7 +552,8 @@ refuses.
 5. **Authentication errors** during a session (`authentication_failed` and the
    other sign-in categories of `api_retry`) fail the tab and show Sign in. desk
    never retries with other credentials.
-6. **Ahead of expiry.** At startup and every hour, deskd reads
+6. **Ahead of expiry.** At startup, when the owner comes back to desk after ten minutes
+   or more, and before it refuses a session the sign-in, deskd reads
    `claude auth status --json` in the cleaned environment. Unless it is signed
    in, `authMethod` is `claude.ai`, `apiProvider` is `firstParty` and there is no
    `apiKeySource`, new sessions are refused. Within three days of `loginExpiresAt`, the sidebar shows a sign-in
@@ -559,7 +562,8 @@ refuses.
    usage billed beyond the subscription. When a `rate_limit_event` reports
    `isUsingOverage` or `overageInUse`, or a status of `rejected`, deskd interrupts
    the turn at once and refuses every send in every tab until the reported
-   `resetsAt`. The tab and the usage card read "Limit reached, resets <time>".
+   `resetsAt`. Nothing tells of a limit that is reset ahead of its time, so deskd
+   finds that out only when it asks for `/usage` the next time. The tab and the usage card read "Limit reached, resets <time>".
    Any status other than `allowed` or `allowed_warning`, known or not, stops
    sends the same way.
 
@@ -711,7 +715,8 @@ subscription.
 The agents deskd runs are kept current too: once a day, the first time at
 start, at a moment the same rule allows (none of the owner's work would be
 touched), deskd runs `claude update` for Claude Code and each agent's own
-update (Kiro's `kiro-cli update`; an agent's entry names it as `update`). New
+update (Kiro's `kiro-cli update`; an agent's entry names it as `update`). That moment
+is when nothing has been at work for a minute. New
 sessions start on the new version; running ones are untouched. The versions
 before and after are logged; a failed update is tried again the next day. A
 binary in the Nix store, or one deskd cannot write, is left to its host and the
@@ -720,7 +725,8 @@ log says so.
 ### Claude Code after its updates
 
 desk depends on what Claude Code says and writes, and none of that is promised. So deskd **checks each
-new version once** on each machine, also one that the host installed, a few minutes after it is there.
+new version once** on each machine, also one that the host installed: a few minutes after its own start, and
+when the owner comes back to desk.
 The check is a session of deskd's own in `check` in its home: admitted by the gate as any other, with one short
 message to the cheapest model, and allowed no tool. It is said behind the second of four messages of a small
 conversation that is written for it, so that it shows all that matters most: the sign-in, the first
@@ -744,8 +750,11 @@ seconds after its start.
 ### deskd itself
 
 deskd runs through a stable link to the installed deskd. Installing a newer
-one moves the link and restarts nothing; deskd sees it within 15 seconds and
-restarts into the newer one by itself, in about two seconds, whatever runs. The
+one moves the link and restarts nothing. Whoever installs it, home-manager or a
+switch of NixOS, then tells the deskd that runs (`deskd installed`), which looks where the
+link leads and restarts into the newer one by itself, in about two seconds, whatever runs. The
+two desk-shells look when deskd asks them something, as a newer one does at its start, and give way once
+they hold nothing. The
 processes of Claude Code, of other agents and of shells are not deskd's and go on,
 with their turns, questions and commands.
 

@@ -1,4 +1,4 @@
-// The minutes pass at once, and in each of them something else is so.
+// Each time that it is asked something, something else is so.
 
 import Holder.Newer
 import Holder.Programs (Programs)
@@ -7,10 +7,11 @@ import Holder.Tools
 import Lib.Program (Program, Variables)
 import Paths
 import Std.File (FileError)
+import Std.Chan
 import Std.Test
-import Std.Time (Clock)
+import Std.Time
 
-type Minute(Array<String> tabs, Array<String> sessions, String installed)
+type Moment(Array<String> tabs, Array<String> sessions, String installed)
 
 _links[Test, Go, Async](String folder, String to) {
   link = Program(
@@ -22,23 +23,27 @@ _links[Test, Go, Async](String folder, String to) {
   Test.assertEqual(Ok(0), try(() -> link.overPipes((running) -> running.ended())))
 }
 
-// After how many minutes it gives way.
-Int _after[Test, Go, Async](Array<Minute> minutes) {
+// After how many questions it gives way.
+Int _after[Test, Go, Async](Array<Moment> moments) {
   Result<FileError, Int> found = try(() -> {
     with folder = File.temporary()
+    asked = Chan.make(1)
+    asked.send(())
     (_, count) = runState(0, () -> {
-      now = () -> match minutes.get(State.get() - 1) {
-        Some(minute) -> minute,
+      now = () -> match moments.get(State.get() - 1) {
+        Some(moment) -> moment,
         None -> unreachable("it stays for ever")
       }
-      match Newer.awaited("${folder}/installed", Paths.leadsTo(folder).map((own) -> "${own}/a")) {
-        Clock.now() -> Time.fromUnix(0),
-        Clock.sleep(duration) -> {
-          Test.assertEqual(Time.minutes(1), duration)
+      running = Paths.leadsTo(folder).map((own) -> "${own}/a")
+      match Newer.awaited("${folder}/installed", running, asked, Time.milliseconds(1)) {
+        // It looks at the shells first, each time.
+        Shells.tabs() -> {
           State.update((count) -> count + 1)
           if now().installed != "" { _links(folder, now().installed) }
+          // What it is asked next.
+          asked.send(())
+          now().tabs
         },
-        Shells.tabs() -> now().tabs,
         Shells.shell(_, _) -> unreachable("no shell is asked for"),
         Shells.release(_) -> (),
         Programs.names() -> now().sessions,
@@ -55,11 +60,11 @@ itStaysWhileItHoldsSomethingOrIsTheNewest[Test, Go, Async]() {
   Test.assertEqual(
     5,
     _after([
-      Minute(tabs = [], sessions = [], installed = ""),
-      Minute(tabs = [], sessions = [], installed = "a"),
-      Minute(tabs = ["one"], sessions = [], installed = "b"),
-      Minute(tabs = [], sessions = ["two"], installed = "b"),
-      Minute(tabs = [], sessions = [], installed = "b")
+      Moment(tabs = [], sessions = [], installed = ""),
+      Moment(tabs = [], sessions = [], installed = "a"),
+      Moment(tabs = ["one"], sessions = [], installed = "b"),
+      Moment(tabs = [], sessions = ["two"], installed = "b"),
+      Moment(tabs = [], sessions = [], installed = "b")
     ])
   )
 }

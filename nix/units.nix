@@ -46,8 +46,10 @@ let
         names == [
           "deskd"
           "deskd-friend"
+          "deskd-friend-installed"
           "deskd-friend-sessions"
           "deskd-friend-shells"
+          "deskd-installed"
           "deskd-sessions"
           "deskd-shells"
         ];
@@ -84,7 +86,18 @@ let
       what = "deskd starts no holder itself, and a switch restarts none of them";
       holds =
         host.deskd.environment.DESK_SHELLS == "unit"
-        && lib.all (name: !host.${name}.restartIfChanged) names;
+        && lib.all (name: !host.${name}.restartIfChanged) (
+          lib.filter (name: !lib.hasSuffix "-installed" name) names
+        );
+    }
+    {
+      what = "a switch to another package tells the deskd that runs";
+      holds =
+        host.deskd-friend-installed.restartIfChanged
+        &&
+          runs host.deskd-friend-installed
+          == "-${inputs.self.packages.x86_64-linux.deskd}/bin/deskd installed"
+        && host.deskd-friend-installed.environment.DESK_HOME == host.deskd-friend.environment.DESK_HOME;
     }
   ];
 in

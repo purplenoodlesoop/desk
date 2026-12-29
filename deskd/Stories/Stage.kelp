@@ -2,7 +2,7 @@
 /// in it.
 
 import Conversation.Fields
-import Lib.Command
+import Lib.Command (Commands)
 import Lib.Program (Program, Signal, Unfinished, Variables)
 import Lib.Unix
 import Std.Chan (Chan)
@@ -159,4 +159,14 @@ installs[Go, Async](Stage stage, String package) {
     Ok(_) -> (),
     Err(why) -> unreachable(Command.errorMessage(why))
   }
+}
+
+/// Whoever installs a package tells the deskd that runs, with the one of the package. A deskd from
+/// before that does not know the question, and looks for itself.
+tells[Go, Async](Stage stage, String package) {
+  with Command.run()
+  _ = Commands.run(Command.Command(
+    ...Command.of("${package}/bin/deskd", ["installed"]),
+    variables = Only(Map.fromArray([("HOME", stage.base), ("DESK_HOME", "${stage.base}/desk")]))
+  ))
 }

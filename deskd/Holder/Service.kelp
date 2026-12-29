@@ -32,9 +32,24 @@ import Std.Time
 import Std.UInt16
 import Std.UInt64
 
-/// Fails at once when it cannot listen, as when somebody answers on the socket already.
-a serve[Calling, Shells, Programs, r](String socket, a fn[Calling, Shells, Programs, r]() action) {
-  Server.serve(UnixSocket(path = socket, callers = Unix.OwnUser), _limits, _routes, (_) -> action())
+/// Fails at once when it cannot listen, as when somebody answers on the socket already. `asked` gets
+/// something with each question.
+a serve[Calling, Shells, Programs, r](
+  String socket,
+  Chan<()> asked,
+  a fn[Calling, Shells, Programs, r]() action
+) {
+  listen = UnixSocket(path = socket, callers = Unix.OwnUser)
+  routes = _routes.map((route) -> route.guarded((_) -> {
+    _tell(asked)
+    None
+  }))
+  Server.serve(listen, _limits, routes, (_) -> action())
+}
+
+// One that nobody has looked at yet is enough.
+_tell[Async](Chan<()> asked) {
+  Chan.select([asked.onSend((), (_) -> ()), Chan.onTimeout(Time.seconds(0), () -> ())])
 }
 
 Int _largest = 64 * 1024 * 1024

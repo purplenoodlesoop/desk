@@ -9,6 +9,7 @@ import Holder.Service
 import Holder.Shells (Shells)
 import Journal (Journal)
 import Paths
+import Std.Chan (Chan)
 import Std.File (FileError)
 import Std.Process
 import Std.Task
@@ -34,9 +35,10 @@ _serve[Go, Async, Clock, Journal](String home, String socket, String nothing) {
       Ok(_) -> (),
       Err(error) -> _refuse(error.errorMessage())
     }
-    with Service.serve(socket)
+    asked = Chan.make(1)
+    with Service.serve(socket, asked)
     Journal.write("desk-shells listening on ${socket}")
-    finally(() -> Journal.write("desk-shells stopping"), () -> _untilNewer())
+    finally(() -> Journal.write("desk-shells stopping"), () -> _untilNewer(asked))
     Journal.write("desk-shells: a newer one is installed and ${nothing} is open")
   })
   match served {
@@ -51,9 +53,14 @@ _refuse[Go, Journal](String why) {
 }
 
 // Until another one is installed and nothing is held. Without a place to look at that is never.
-_untilNewer[Go, Async, Clock, Shells, Programs]() {
+_untilNewer[Go, Async, Shells, Programs](Chan<()> asked) {
   match Process.variable("DESK_INSTALLED") {
-    Some(link) -> Newer.awaited("${link}/lib/deskd", Paths.leadsTo("${Paths.package()}/lib/deskd")),
+    Some(link) -> Newer.awaited(
+      "${link}/lib/deskd",
+      Paths.leadsTo("${Paths.package()}/lib/deskd"),
+      asked,
+      Newer.quiet
+    ),
     None -> Task.forever()
   }
 }

@@ -89,8 +89,8 @@ let
 
   # Every deskd to run here, by unit: the owner's when enabled, then each
   # instance. Each has a stable path to its installed package under
-  # /etc/<etc> (a switch moves it and restarts nothing; deskd sees the new
-  # one and restarts into it while Claude works on) and its agents' PATH.
+  # /etc/<etc> (a switch moves it and restarts nothing; deskd is told, sees the
+  # new one and restarts into it while Claude works on) and its agents' PATH.
   running =
     lib.optional cfg.enable {
       unit = "deskd";
@@ -121,6 +121,8 @@ let
         DESK_INSTALLED = "/etc/${etc}/deskd";
         # The shells are held by a unit of their own; deskd starts none.
         DESK_SHELLS = "unit";
+        # Says when an address of the machine changes.
+        DESK_ADDRESS_NEWS = "${pkgs.iproute2}/bin/ip monitor address";
         DESK_AGENT_PATH_FILE = "/etc/${etc}/agent-path";
         DESK_SESSION_ENV = builtins.toJSON instance.sessionEnvironment;
         DESK_SESSION_SECRETS = builtins.toJSON instance.sessionSecrets;
@@ -185,6 +187,27 @@ let
         ExecStart = "/etc/${etc}/deskd/bin/desk-shells${arguments}";
       };
     };
+
+  # Tells deskd that another one may be installed: a switch starts this again when the package is another.
+  installedOf =
+    {
+      unit,
+      instance,
+      ...
+    }:
+    {
+      description = "Tell ${unit} which deskd is installed";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "${unit}.service" ];
+      environment.DESK_HOME = instance.home;
+      serviceConfig = {
+        Type = "oneshot";
+        RemainAfterExit = true;
+        User = instance.user;
+        # Nobody is there to be told when deskd has only just started.
+        ExecStart = "-${instance.package}/bin/deskd installed";
+      };
+    };
 in
 {
   options.services.desk = instanceOptions "/var/lib/desk" // {
@@ -238,6 +261,7 @@ in
     systemd.services = lib.listToAttrs (
       lib.concatMap (each: [
         (lib.nameValuePair each.unit (serviceOf each))
+        (lib.nameValuePair "${each.unit}-installed" (installedOf each))
         (lib.nameValuePair "${each.unit}-shells" (holderOf "shells" "" each))
         (lib.nameValuePair "${each.unit}-sessions" (
           # A switch back to a deskd that holds no sessions takes this unit out.

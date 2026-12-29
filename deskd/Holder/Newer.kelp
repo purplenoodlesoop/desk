@@ -3,12 +3,30 @@
 import Holder.Programs (Programs)
 import Holder.Shells (Shells)
 import Paths
-import Std.Time (Clock)
+import Std.Chan (Chan)
+import Std.Time (Duration)
 
-/// Looks every minute, until the path leads to another place than the running one and nothing is held.
-awaited[Go, Clock, Shells, Programs](String installed, Option<String> running) {
-  Clock.sleep(Time.minutes(1))
+/// How long nobody may have asked anything. deskd looks whether desk-shells is there before it opens
+/// something in it.
+Duration quiet = Time.seconds(5)
+
+/// Waits until the path leads to another place than the running one and nothing is held. It looks after
+/// what deskd asks, of which `asked` gets something each time: a newer deskd asks what is held when
+/// it starts, and nothing is let go without being asked for.
+awaited[Go, Async, Shells, Programs](
+  String installed,
+  Option<String> running,
+  Chan<()> asked,
+  Duration quiet
+) {
+  _ = asked.receive()
+  _untilQuiet(asked, quiet)
   isEmpty = Shells.tabs() == [] && Programs.names() == []
   found = Paths.leadsTo(installed)
-  if !isEmpty || found == None || found == running { awaited(installed, running) }
+  if !isEmpty || found == None || found == running { awaited(installed, running, asked, quiet) }
+}
+
+_untilQuiet[Async](Chan<()> asked, Duration quiet) {
+  isAsked = Chan.select([asked.onReceive((_) -> True), Chan.onTimeout(quiet, () -> False)])
+  if isAsked { _untilQuiet(asked, quiet) }
 }

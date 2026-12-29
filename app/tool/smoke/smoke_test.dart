@@ -297,15 +297,18 @@ void main() {
         smoke.state(one)!.runs.where((run) => run.background).firstOrNull;
     await smoke.until("the command", () => behind() != null && smoke.idle(one));
     scope.read(runOutputs);
-    await runOutputWanted(
-      scope,
-      ReadRunOutputRequest(tabId: one, runId: behind()?.id),
-    ).settled;
-    await smoke.until(
-      "its output",
+    final output = ReadRunOutputRequest(tabId: one, runId: behind()?.id);
+    bool printed(String text) =>
+        scope.read(runOutputs).values.any((all) => all.contains(text));
+    await runOutputOpened(scope, output).settled;
+    await smoke.until("its output", () => printed("serving"));
+    await smoke.io(
       () =>
-          scope.read(runOutputs).values.any((text) => text.contains("serving")),
+          File("${Smoke.folder}/output.txt")
+              .writeAsString("and more\n", mode: FileMode.append),
     );
+    await smoke.until("what it prints later", () => printed("and more"));
+    await runOutputClosed(scope, output).settled;
     await modelSet(scope, SetModelRequest(tabId: one, model: "opus")).settled;
     await effortSet(scope, SetEffortRequest(tabId: one, effort: "low")).settled;
     await modeSet(

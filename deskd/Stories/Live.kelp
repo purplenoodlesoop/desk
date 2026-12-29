@@ -208,6 +208,7 @@ Bool _isThere[Go](String path) {
 _installsNext[_Living](Stage stage) {
   State.update((_Now now) -> _Now(...now, packages = now.packages.slice(1, now.packages.length())))
   stage.installs(_installed())
+  stage.tells(_installed())
   _Now now = State.get()
   if !now.deskd.any((deskd) -> deskd.hasEnded(Time.minutes(4))) {
     unreachable("it did not hand over")

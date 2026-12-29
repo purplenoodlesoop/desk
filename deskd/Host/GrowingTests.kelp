@@ -1,0 +1,37 @@
+import Holder.Tools
+import Host.Growing
+import Std.Chan (Chan)
+import Std.File (FileError)
+import Std.Task
+import Std.Test
+import Std.Time
+
+whatIsWrittenIsHeard[Test, Go, Async]() {
+  Result<FileError, Option<String>> heard = try(() -> File.temporary((folder) -> {
+    file = "${folder}/out"
+    File.write(file, "one")
+    told = Chan.make(8)
+    environment = Tools.variables()
+    Task.timeout(Time.seconds(20), () -> Task.race(
+      () -> {
+        Growing.whileItGrows(environment, file, () ->
+          told.send(try(() -> File.read(file)).toOption())
+        )
+        Task.forever()
+      },
+      () -> {
+        _awaits(told, "one")
+        // What `tail` has found there is told too, so from here on it listens.
+        _awaits(told, "one")
+        File.write(file, "one, two")
+        _awaits(told, "one, two")
+        "heard"
+      }
+    ))
+  }))
+  Test.assertEqual(Ok(Some("heard")), heard)
+}
+
+_awaits[Async](Chan<Option<String>> told, String text) {
+  if told.receive() != Some(Some(text)) { _awaits(told, text) }
+}

@@ -1,7 +1,8 @@
 /// deskd, desk's backend: Claude sessions, agents and shells behind one API.
 ///
 /// `deskd fingerprint 192.0.2.41:7740` prints what the deskd there has to know to let this device in, and
-/// `deskd key 192.0.2.41:7740` the key itself, for a program that calls it.
+/// `deskd key 192.0.2.41:7740` the key itself, for a program that calls it. `deskd installed` tells the
+/// deskd that runs here to look whether another one is installed.
 
 import Std.Int
 import Lib.Hex
@@ -10,6 +11,7 @@ import Agents.Judge as Judging (Heard)
 import Acp.Agents
 import Claude.Files
 import Claude.Sessions
+import Desk.V1.Status as Status (NoteInstalledRequest, NoteInstalledResponse)
 import Engine.Desk (Desk, Given)
 import Engine.Hearing
 import Engine.Life (Living)
@@ -28,7 +30,8 @@ import Host.Pictures
 import Host.Updates
 import Journal (Journal)
 import Lib.Command (Commands)
-import Lib.Rpc (Calling, RpcError)
+import Lib.Rpc (Address, Calling, RpcError)
+import Lib.Rpc.Client (Destination, Options, Security, Target)
 import Lib.Rpc.Server (Caller, Limits, Listen, Route)
 import Lib.Sqlite (SqliteError)
 import Lib.Unix
@@ -56,9 +59,10 @@ main[Go, Async]() {
     mapError(Rpc.errorMessage, () -> match Process.arguments() {
       [] -> _run(),
       ["fingerprint", address] -> Process.print(Devices.fingerprint(_keyFor(address))),
+      ["installed"] -> _tellInstalled(),
       ["key", address] -> Process.print(Hex.encode(_keyFor(address))),
       else -> {
-        Process.printError("usage: deskd [fingerprint <host:port> | key <host:port>]")
+        Process.printError("usage: deskd [fingerprint <host:port> | key <host:port> | installed]")
         Process.exit(2)
       }
     })
@@ -204,7 +208,7 @@ _serve[_Serving, Calling](Paths paths, Environment environment) {
     () -> Journal.write("deskd stopping"),
     () -> Task.race(_untilNewer, () -> Task.scope(() -> {
       island.forEach((one) -> _open(one, routes))
-      Updates.run(environment, Life.isAtRest, () ->
+      Updates.run(environment, Life.awaitRest, () ->
         Updates.updatable(Machine.claude(), Desk.now().agents)
       )
     }))
@@ -225,7 +229,8 @@ _open[_Serving](Island island, Array<Route<[_Serving]>> routes) {
 
 // A newer deskd
 
-// Until another one is installed. The host then starts that one, which takes up all that is held.
+// Until another one is installed, which whoever installs it says (`deskd installed`). The host then starts
+// that one, which takes up all that is held.
 _untilNewer[Living, Go]() {
   running = Paths.leadsTo("${Paths.package()}/lib/deskd")
   match Process.variable("DESK_INSTALLED") {
@@ -235,12 +240,31 @@ _untilNewer[Living, Go]() {
 }
 
 _watch[Living, Go](String link, Option<String> running) {
-  Clock.sleep(Time.seconds(15))
+  installs = Desk.now().installs
   match Paths.leadsTo(link) {
     Some(installed) if Some(installed) != running -> {
       if Paths.leadsTo("${installed}/agents") == None { Life.endAgents() }
       Journal.write("deskd restarting into ${installed}")
     },
-    else -> _watch(link, running)
+    else -> {
+      Desk.until((desk) -> desk.installs != installs)
+      _watch(link, running)
+    }
+  }
+}
+
+// For the deskd that runs here. One that is older looks for itself.
+_tellInstalled[Calling]() {
+  target = Target(to = At(Socket(Paths.ours().socket)), security = Plaintext)
+  asked = Options(...Client.usual, deadline = Some(Time.seconds(5)))
+  Result<RpcError, NoteInstalledResponse> told = try(() -> target.connect((connection) ->
+    connection.call(Status.statusNoteInstalled, NoteInstalledRequest, asked)
+  ))
+  match told {
+    Ok(_) -> (),
+    Err(error) -> {
+      Process.printError("no deskd was told: ${error.message}")
+      Process.exit(1)
+    }
   }
 }

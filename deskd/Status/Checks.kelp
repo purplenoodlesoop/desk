@@ -77,6 +77,11 @@ Bool isDue(Checks checks, String version, String deskd, Instant now) {
   }
 }
 
+/// When a check that could not run is made again.
+Option<Instant> nextTry(Checks checks) {
+  checks.waiting.map((waiting) -> waiting.next)
+}
+
 /// A check begins. It is noted before anything is said, so that a deskd that is stopped in the middle does
 /// not begin again at once.
 Checks begin(Checks checks, String id, String version, Instant now) {

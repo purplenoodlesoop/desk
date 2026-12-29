@@ -5,33 +5,112 @@ import Journal (Journal)
 import Lib.Ip
 import Lib.Rpc (RpcError)
 import Lib.Rpc.Server (Limits, Listen, Route)
+import Lib.Program (Pipes, Program, Running, Variables)
+import Std.Chan (Chan)
+import Std.Process
 import Std.String
 import Std.Task
 import Std.Time (Clock)
 
-/// Serves there for ever, the machines that deskd knows alone, and each call with a known key. The address may not be there yet when
-/// deskd starts, since the network comes up after it, so it is tried until it is.
+/// Serves there for ever, the machines that deskd knows alone, and each call with a known key. The
+/// address may not be there yet when deskd starts, since the network comes up after it. Then it is
+/// tried again whenever an address of the machine changes.
 b listen[Go, Async, Clock, Journal, r](
   Island island,
   String protocol,
   Limits limits,
   Array<Route<[Clock, Journal, r]>> routes
 ) {
-  address = island.endpoint.show()
+  isServing = Chan.make(0)
+  serve = () -> _serve(island, protocol, limits, routes, isServing)
+  match serve() {
+    NoAddress(why) -> {
+      Journal.write("deskd could not listen on ${island.endpoint} yet: ${why}")
+      moved = Chan.make(1)
+      Task.race(
+        () -> _whenMoved(moved, serve),
+        () -> {
+          Task.race(() -> { _ = isServing.receive() }, () -> _watchAddresses(moved))
+          Task.forever()
+        }
+      )
+    },
+    Broke(why) -> Journal.write("deskd could not listen on ${island.endpoint}: ${why}")
+  }
+  Clock.sleep(Time.seconds(15))
+  listen(island, protocol, limits, routes)
+}
+
+type _Ended =
+  /// The machine does not have the address.
+  | NoAddress(String why)
+  /// Something else is wrong, such as a port that another program has.
+  | Broke(String why)
+
+_Ended _serve[Go, Async, Clock, Journal, r](
+  Island island,
+  String protocol,
+  Limits limits,
+  Array<Route<[Clock, Journal, r]>> routes,
+  Chan<()> isServing
+) {
   known = Limits(...limits, admits = (caller) -> Given.admits(island, caller))
-  Result<RpcError, b> served = try(() -> {
+  Result<RpcError, _Ended> served = try(() -> {
     with _ = Server.serve(Plain(island.endpoint), known, asking(island.keys, routes))
     names = String.join(island.peers.toArray().map(Ip.format), ", ")
-    Journal.write("deskd also listening on ${address} (${protocol}) for ${names}")
+    Journal.write("deskd also listening on ${island.endpoint} (${protocol}) for ${names}")
+    isServing.close()
     Task.forever()
   })
   match served {
     Ok(never) -> never,
-    Err(error) -> {
-      Journal.write("deskd could not listen on ${address} yet: ${error.message}")
-      Clock.sleep(Time.seconds(15))
-      listen(island, protocol, limits, routes)
+    Err(RpcError(message, ...)) -> if message.contains("assign requested address") {
+      NoAddress(why = message)
+    } else {
+      Broke(why = message)
     }
+    // As both Linux and macOS call it.
+  }
+}
+
+// Tries once for each change, until it has served or something else is wrong.
+_whenMoved[Async, r](Chan<()> moved, _Ended fn[Async, r]() serve) {
+  _ = moved.receive()
+  match serve() {
+    NoAddress(...) -> _whenMoved(moved, serve),
+    Broke(...) -> ()
+  }
+}
+
+// Kelp says this of a Linux machine alone, so another program does: `route -n monitor` on a Mac, and what
+// DESK_ADDRESS_NEWS names elsewhere. Each writes something whenever an address changes.
+_watchAddresses[Go, Async, Clock, Journal](Chan<()> moved) {
+  words = Process.variable("DESK_ADDRESS_NEWS").getOr("/sbin/route -n monitor").words()
+  news = Program(
+    program = words.get(0).getOr(""),
+    arguments = words.slice(1, words.length()),
+    variables = Besides(Empty.empty()),
+    folder = None
+  )
+  ended = try(() -> news.overPipes((running) -> {
+    // What changed before it listened.
+    moved.send(())
+    _pass(running, moved)
+  }))
+  match ended {
+    Ok(_) -> Journal.write("${news.program} tells no more of the machine's addresses"),
+    Err(why) -> Journal.write("${news.program}: ${Program.errorMessage(why)}")
+  }
+  Clock.sleep(Time.seconds(15))
+  _watchAddresses(moved)
+}
+
+// An address is usable a moment after it is told of, and several changes come together.
+_pass[Go, Async, Clock](Running<Pipes> running, Chan<()> moved) {
+  if running.output() != None {
+    Clock.sleep(Time.milliseconds(500))
+    moved.send(())
+    _pass(running, moved)
   }
 }
 

@@ -9,7 +9,7 @@ import Desk.V1.Status as Status
 import Engine.Asks
 import Engine.Checking
 import Engine.Claudes
-import Engine.Desk
+import Engine.Desk (Desk)
 import Engine.Life (Living)
 import Events.Bus (Bus)
 import Lib.Rpc.Server (Route)
@@ -42,6 +42,10 @@ Array<Route<[Living, r]>> routes = [
   Server.unary(Status.statusTryClaudeNews, (_, _) -> {
     Checking.exemplify()
     Status.TryClaudeNewsResponse
+  }),
+  Server.unary(Status.statusNoteInstalled, (_, _) -> {
+    Desk.alone(() -> State.update((desk) -> Desk(...desk, installs = desk.installs + 1)))
+    Status.NoteInstalledResponse
   }),
   Server.streaming(Events.eventsSubscribe, (_, request, send) -> {
     after = Int.fromUInt64(request.afterSequence).getOr(Bounded.maximum())

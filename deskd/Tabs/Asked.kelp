@@ -57,7 +57,8 @@ type Answer =
   | Prompts(Array<String>)
   /// Those that the running session knows, None when none runs.
   | Models(Option<Array<Model>>)
-  | RunOutput(String text, Bool isCut)
+  /// The end of what it printed, and the file that has all of it.
+  | RunOutput(String text, Bool isCut, String file)
 
 type News =
   | StateIs(ClaudeTabState)

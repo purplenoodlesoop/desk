@@ -10,7 +10,7 @@ import Lib.Unix
 import Paths
 import Std.Bytes
 import Std.File (FileError)
-import Std.Time (Clock, Duration, Instant)
+import Std.Time (Clock, Instant)
 
 type Updatable(String name, String path, Array<String> arguments)
 
@@ -25,33 +25,17 @@ Array<Updatable> updatable(Option<String> claude, Array<Known> agents) {
     })
 }
 
-/// At most once a day, and the first time soon after the start. After one that failed too the next is
-/// a day later.
-Bool isDue(Option<Instant> last, Instant now, Bool isReady) {
-  isReady && last.all((time) -> time.add(Time.hours(24)) <= now)
-}
-
-/// Looks every ten minutes whether it is time, for ever. `ready` says whether nothing is at work.
+/// Once a day, for ever, and the first time soon after the start. `rested` returns when nothing is at
+/// work. After one that failed too the next is a day later.
 b run[Go, Async, Commands, Journal, Clock, r](
   Environment environment,
-  Bool fn[r]() ready,
-  Array<Updatable> fn[r]() updatables
+  fn[Journal, Clock, r]() rested,
+  Array<Updatable> fn[Journal, Clock, r]() updatables
 ) {
-  Clock.sleep(Time.minutes(1))
-  _run(environment, None, ready, updatables)
-}
-
-b _run[Go, Async, Commands, Journal, Clock, r](
-  Environment environment,
-  Option<Instant> last,
-  Bool fn[r]() ready,
-  Array<Updatable> fn[r]() updatables
-) {
-  now = Clock.now()
-  isNow = isDue(last, now, ready())
-  if isNow { updatables().forEach((one) -> _update(environment, one)) }
-  Clock.sleep(Time.minutes(10))
-  _run(environment, if isNow { Some(now) } else { last }, ready, updatables)
+  rested()
+  updatables().forEach((one) -> _update(environment, one))
+  Clock.sleep(Time.hours(24))
+  run(environment, rested, updatables)
 }
 
 _update[Go, Async, Commands, Journal](Environment environment, Updatable one) {
@@ -82,14 +66,25 @@ String _firstLine(String text) {
   text.trim().split("\n").get(0).getOr("").trim()
 }
 
-theDailyUpdateRunsOnceADayWhenNothingIsAtWork[Test]() {
-  now = Time.fromUnix(1_797_202_800)
-  before = (Int hours) -> Some(now.add(Time.hours(-hours)))
-  Test.assertEqual(
-    [True, False, True, False],
-    [None, before(23), before(24), before(0)].map((last) -> isDue(last, now, True))
-  )
-  Test.assert(!isDue(None, now, False))
+theUpdateComesOnceADayAndWaitsUntilNothingIsAtWork[Test, Go, Async]() {
+  start = Time.fromUnix(1_797_202_800)
+  (outcome, _) = runState([], () -> try(() -> Command.run(() -> start.runClockFrom(() ->
+    Journal.toErrors(() -> run(
+      Empty.empty(),
+      () -> Clock.sleep(Time.hours(1)),
+      () -> {
+        now = Clock.now()
+        times = State.modify((Array<Instant> before) -> (before ++ [now], before ++ [now]))
+        if times.length() == 3 { fail(times) }
+        []
+      }
+    ))
+  ))))
+  at = (Int hours) -> start.add(Time.hours(hours))
+  match outcome {
+    Err(times) -> Test.assertEqual([at(1), at(26), at(51)], times),
+    Ok(never) -> never
+  }
 }
 
 whatSaysHowItUpdatesIsKeptCurrent[Test]() {

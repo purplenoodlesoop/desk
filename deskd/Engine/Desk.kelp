@@ -73,6 +73,10 @@ type Desk(
   /// Since when each session has had nothing to do.
   Map<TabId, Instant> idleSince,
   View view,
+  /// How often the owner has come back to desk.
+  Int looks,
+  /// How often deskd was told that another one may be installed.
+  Int installs,
   Usage usage,
   SignIn signIn,
   /// Stays when a later look does not tell it.
@@ -83,6 +87,9 @@ type Desk(
   Option<Instant> reset,
   /// The first account has been seen, and with it the limits are asked for.
   Bool areLimitsAsked,
+  /// When they were asked for last, and whether they are to be asked for once more.
+  Option<Instant> limitsAskedAt,
+  Bool areLimitsWanted,
   Checks checks,
   /// What the sessions say by which Claude Code is checked.
   Chan<(Border.Session, Heard)> trials,
@@ -94,6 +101,8 @@ type Desk(
   Int calls,
   /// Whoever has the one thing in it decides.
   Chan<()> turn,
+  /// Closed after the next decision, when another one takes its place.
+  Chan<()> decided,
   Chan<Work> works,
   /// Closed when the sign-in has been looked at, and when the agents have been looked for. A session
   /// that is to start before that waits, and is not refused for deskd's own sake.
@@ -151,12 +160,16 @@ Desk new[Async](
     ties,
     idleSince = Empty.empty(),
     view = Attention.nothing,
+    looks = 0,
+    installs = 0,
     usage = Empty.empty(),
     signIn = SignIn.unknown,
     plan = None,
     listed = None,
     reset = None,
     areLimitsAsked = False,
+    limitsAskedAt = None,
+    areLimitsWanted = False,
     checks,
     trials = Chan.make(4096),
     isStopping = False,
@@ -164,6 +177,7 @@ Desk new[Async](
     callers = Empty.empty(),
     calls = 0,
     turn,
+    decided = Chan.make(0),
     works = Chan.make(4096),
     signInKnown = Chan.make(0),
     agentsKnown = Chan.make(0),
@@ -175,9 +189,35 @@ Desk new[Async](
 a alone[State<Desk>, Async, r](a fn[State<Desk>, Async, r]() decide) {
   turn = now().turn
   Task.uncancelled(() -> {
-    with _ = using(() -> { _ = turn.receive() }, (_) -> turn.send(()))
+    with _ = using(
+      () -> { _ = turn.receive() },
+      (_) -> {
+        _tellDecided()
+        turn.send(())
+      }
+    )
     decide()
   })
+}
+
+_tellDecided[State<Desk>, Async]() {
+  next = Chan.make(0)
+  before = State.modify((Desk desk) -> (desk.decided, Desk(...desk, decided = next)))
+  before.close()
+}
+
+/// Waits until this is so. It looks now and after each decision.
+until[State<Desk>, Async](Bool fn(Desk) isSo) {
+  desk = now()
+  if !isSo(desk) {
+    _ = desk.decided.receive()
+    until(isSo)
+  }
+}
+
+/// The same for no longer than this. Gives whether it is so.
+Bool within[State<Desk>, Async](Duration patience, Bool fn(Desk) isSo) {
+  Task.timeout(patience, () -> until(isSo)) != None
 }
 
 /// All of it, as it is.
@@ -197,6 +237,20 @@ quietly[Journal, r](fn[Fail<Refusal>, Journal, r]() action) {
     Err(why) -> Journal.write("background task failed: ${Refusal.errorMessage(why)}")
   }
 }
+
+/// What is known of the limits may be old. They are asked for once more, and not more than once in this
+/// time however much happens.
+wantLimits[State<Desk>, Clock, Async]() {
+  desk = now()
+  if desk.areLimitsAsked && !desk.areLimitsWanted {
+    State.update((one) -> Desk(...one, areLimitsWanted = True))
+    next = desk.limitsAskedAt.map((last) -> last.add(_betweenLimits))
+    rest = next.map((at) -> Clock.now().elapsed(at)).getOr(Time.seconds(0))
+    do(AskLimits(rest = rest.max(Time.seconds(0))))
+  }
+}
+
+Duration _betweenLimits = Time.minutes(3)
 
 // What is stored, and the workspace
 

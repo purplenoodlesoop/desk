@@ -33,6 +33,8 @@ service Claude {
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
   rpc ReadImage(ReadImageRequest) returns (ReadImageResponse);
   rpc ReadRunOutput(ReadRunOutputRequest) returns (ReadRunOutputResponse);
+  // The same now, and again whenever the run has printed more.
+  rpc WatchRunOutput(WatchRunOutputRequest) returns (stream WatchRunOutputResponse);
   rpc StopRun(StopRunRequest) returns (StopRunResponse);
   rpc Search(SearchRequest) returns (SearchResponse);
 }
@@ -510,6 +512,15 @@ message ReadRunOutputRequest {
 message ReadRunOutputResponse {
   string text = 1;
   bool truncated = 2;
+}
+
+message WatchRunOutputRequest {
+  string tab_id = 1;
+  string run_id = 2;
+}
+
+message WatchRunOutputResponse {
+  ReadRunOutputResponse output = 1;
 }
 
 message StopRunRequest {

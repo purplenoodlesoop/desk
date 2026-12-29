@@ -60,7 +60,7 @@ ours[Go, Async](String folder) {
   with Shells.run()
   with Programs.run()
   Result<RpcError, ()> served =
-    try(() -> Service.serve("${folder}/shells.sock", () -> Task.forever()))
+    try(() -> Service.serve("${folder}/shells.sock", Chan.make(1), () -> Task.forever()))
   match served {
     Ok(_) -> (),
     Err(error) -> unreachable(error.message)
@@ -201,7 +201,7 @@ aHolderThatAnswersKeepsItsPlace[Test, Go, Async]() {
     until("the shell", () -> of("tab") != [])
     with Shells.run()
     with Programs.run()
-    Result<RpcError, ()> second = try(() -> Service.serve(socket, () -> ()))
+    Result<RpcError, ()> second = try(() -> Service.serve(socket, Chan.make(1), () -> ()))
     Test.assertEqual(Err("something else is at ${socket}"), match second {
       Ok(_) -> Ok(()),
       Err(error) -> Err(error.message)

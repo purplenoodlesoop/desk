@@ -1,5 +1,4 @@
-import "dart:async";
-
+import "package:caffeine/caffeine.dart";
 import "package:desk/app/family.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/claude/model/runs.dart";
@@ -19,24 +18,23 @@ class RunOutput extends StatefulWidget {
 }
 
 class _RunOutputState extends State<RunOutput> {
-  Timer? _poll;
+  late final Scope _scope = Caffeine.of(context);
 
   ReadRunOutputRequest get _request =>
       ReadRunOutputRequest(tabId: widget.tab, runId: widget.run.id);
 
-  void _read() => context.fire(runOutputWanted, _request);
+  void _show() => _scope.fire(
+    widget.run.live ? runOutputOpened : runOutputWanted,
+    _request,
+  );
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        _read();
-      }
-    });
-    _poll = Timer.periodic(const Duration(seconds: 1), (_) {
-      if (mounted && widget.run.live) {
-        _read();
+        _scope.read(runOutputs);
+        _show();
       }
     });
   }
@@ -45,13 +43,16 @@ class _RunOutputState extends State<RunOutput> {
   void didUpdateWidget(RunOutput oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.run.live && !widget.run.live) {
-      _read();
+      runOutputClosed(_scope, _request);
+      _show();
     }
   }
 
   @override
   void dispose() {
-    _poll?.cancel();
+    if (!_scope.isDisposed) {
+      runOutputClosed(_scope, _request);
+    }
     super.dispose();
   }
 

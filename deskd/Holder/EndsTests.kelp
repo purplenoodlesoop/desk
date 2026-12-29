@@ -88,7 +88,7 @@ aCallThatDoesNotBeginWithItsShellIsLetGo[Test, Go, Async]() {
       with Time.runClock()
       with Shells.run()
       with Programs.run()
-      with Service.serve("${folder}/s.sock")
+      with Service.serve("${folder}/s.sock", Chan.make(1))
       with connection = Target(to = At(Socket("${folder}/s.sock")), security = Plaintext).connect()
       options = Options(...Client.usual, deadline = Some(Time.seconds(10)))
       size = TerminalSize(columns = 9, rows = 9)

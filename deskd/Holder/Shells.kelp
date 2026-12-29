@@ -5,7 +5,7 @@ import Border.Tail (Tail)
 import Holder.Endless
 import Holder.Reading
 import Holder.Text (Rest)
-import Lib.Program (ProcessId, Program, Running, Screen, Signal, Size, Unfinished, Variables)
+import Lib.Program (Program, Running, Screen, Signal, Size, Unfinished, Variables)
 import Std.Bytes (Bytes)
 import Std.Chan (Chan)
 import Std.Map (Map)
@@ -154,17 +154,17 @@ _runs[Go, Async](Held held, Shell shell) {
 
 // Until the shell has ended.
 Int _attend[Go, Async, Fail<Unfinished>](Held held, Shell shell, Running<Screen> running) {
-  isRead = Chan.make(0)
-  (status, _) = runState(True, () -> Task.race(
+  (isRead, traffic) = (Chan.make(0), Chan.make(1))
+  Task.race(
     () -> Reading.endOf(running, isRead),
     () -> {
       Task.scope(() -> {
         Task.start(() -> {
-          _read(held, running, Empty.empty())
+          _read(held, running, traffic, Empty.empty())
           isRead.close()
         })
-        Task.start(() -> held.typed.forEach((typed) -> _type(running, typed)))
-        Task.start(() -> _watch(held, shell, running, None))
+        Task.start(() -> held.typed.forEach((typed) -> _type(running, traffic, typed)))
+        Task.start(() -> _watch(held, shell, running, traffic))
         Task.start(() -> {
           _ = held.release.receive()
           running.signal(HungUp)
@@ -172,43 +172,48 @@ Int _attend[Go, Async, Fail<Unfinished>](Held held, Shell shell, Running<Screen>
       })
       Task.forever()
     }
-  ))
-  status
+  )
 }
 
-// The state says whether anything went through the terminal since the last look at who is in front.
-type _Watched = [Go, Async, State<Bool>]
+// Something went through the terminal. One that nobody has looked at yet is enough.
+_isUsed[Async](Chan<()> traffic) {
+  Chan.select([traffic.onSend((), (_) -> ()), Chan.onTimeout(Time.seconds(0), () -> ())])
+}
 
-_read[_Watched](Held held, Running<Screen> running, Rest rest) {
+_read[Go, Async](Held held, Running<Screen> running, Chan<()> traffic, Rest rest) {
   match running.output() {
     Some(bytes) -> {
-      State.update((_) -> True)
+      _isUsed(traffic)
       (characters, next) = Text.whole(rest, bytes)
       if !characters.isEmpty() { held.events.send(_Says(Output(characters))) }
-      _read(held, running, next)
+      _read(held, running, traffic, next)
     },
     None -> if !rest.end().isEmpty() { held.events.send(_Says(Output(rest.end()))) }
   }
 }
 
-_type[_Watched](Running<Screen> running, _Typed typed) {
-  State.update((_) -> True)
+_type[Go, Async](Running<Screen> running, Chan<()> traffic, _Typed typed) {
+  _isUsed(traffic)
   match typed {
     _Keys(keys) -> { _ = running.write(keys) },
     _Resized(size) -> running.resize(size)
   }
 }
 
-// Looks every second. The name is asked for only when it can be another one: the process in front is
-// new, or something was typed or shown.
-_watch[_Watched](Held held, Shell shell, Running<Screen> running, Option<ProcessId> before) {
-  front = running.foreground()
-  hasMoved = State.modify((Bool moved) -> (moved, front != before))
-  if hasMoved || front != before {
-    held.events.send(_Says(Foreground(front.flatMap(Program.nameOf).getOr(shell._name()))))
+// Nothing tells that another program has come to the front, but it hardly does so without a word: what is
+// typed starts it, and the prompt follows it. So it is looked for shortly after something went through the
+// terminal, and once more a little later, for a shell that takes its time.
+_watch[Go, Async](Held held, Shell shell, Running<Screen> running, Chan<()> traffic) {
+  look = () -> {
+    name = running.foreground().flatMap(Program.nameOf).getOr(shell._name())
+    held.events.send(_Says(Foreground(name)))
   }
-  Task.sleep(Time.seconds(1))
-  _watch(held, shell, running, front)
+  look()
+  _ = traffic.receive()
+  Task.sleep(Time.milliseconds(200))
+  look()
+  Task.sleep(Time.milliseconds(800))
+  _watch(held, shell, running, traffic)
 }
 
 String _name(Shell shell) {

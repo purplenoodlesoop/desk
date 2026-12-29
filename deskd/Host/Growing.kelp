@@ -1,0 +1,51 @@
+/// Hears of a file that another program writes on. Kelp has no way to watch one, and `tail -f` has: the
+/// kernel tells it (kqueue on a Mac, inotify on Linux), and it passes on what came.
+
+import Gate.Environment (Environment)
+import Host.Programs
+import Lib.Program (Pipes, Program, Running, Variables)
+import Std.Chan (Chan)
+import Std.Task
+import Std.Time
+
+/// Runs the action now, and again whenever the file has grown, until the task ends or nothing can be
+/// told of the file any more. What comes within a moment counts as one.
+whileItGrows[Go, Async, r](Environment environment, String file, fn[Go, Async, r]() action) {
+  action()
+  Programs.find("tail", environment).forEach((program) -> {
+    // The last byte that is there says that it listens.
+    tail = Program(
+      program,
+      arguments = ["-c", "1", "-f", file],
+      variables = Only(environment),
+      folder = None
+    )
+    _ = try(() -> tail.overPipes((running) -> _follow(running, action)))
+  })
+}
+
+_follow[Go, Async, r](Running<Pipes> running, fn[Go, Async, r]() action) {
+  grown = Chan.make(1)
+  Task.race(
+    () -> {
+      _pass(running, grown)
+      grown.close()
+      Task.forever()
+    },
+    () -> grown.forEach((_) -> {
+      Task.sleep(Time.milliseconds(200))
+      action()
+    })
+  )
+}
+
+_pass[Go, Async](Running<Pipes> running, Chan<()> grown) {
+  match running.output() {
+    Some(_) -> {
+      // One that nobody has looked at yet is enough.
+      Chan.select([grown.onSend((), (_) -> ()), Chan.onTimeout(Time.seconds(0), () -> ())])
+      _pass(running, grown)
+    },
+    None -> ()
+  }
+}

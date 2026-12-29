@@ -10,7 +10,14 @@ service Status {
   rpc DismissClaudeNews(DismissClaudeNewsRequest) returns (DismissClaudeNewsResponse);
   // Shows what a finding looks like, marked as a trial. Nothing is asked of Claude Code.
   rpc TryClaudeNews(TryClaudeNewsRequest) returns (TryClaudeNewsResponse);
+  // Another deskd may be installed: the one that runs looks where the link of the
+  // installed one leads, and gives way when that is elsewhere.
+  rpc NoteInstalled(NoteInstalledRequest) returns (NoteInstalledResponse);
 }
+
+message NoteInstalledRequest {}
+
+message NoteInstalledResponse {}
 
 enum LimitStatus {
   LIMIT_STATUS_UNSPECIFIED = 0;

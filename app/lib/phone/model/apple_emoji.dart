@@ -1,4 +1,3 @@
-import "dart:async";
 import "dart:io";
 
 import "package:desk/app/emoji.dart";
@@ -15,25 +14,11 @@ final class AppleEmoji {
   static const path = "/emoji/apple.ttf";
   static const _name = "apple-emoji.ttf";
 
-  /// Loads the kept copy, or fetches it from the first of [addresses]
-  /// (`host:port` of each machine's app listener) that serves one; tries
-  /// again later while none does.
-  static Future<void> start(Directory files, Iterable<String> addresses) async {
-    final kept = File("${files.path}/$_name");
-    while (!kept.existsSync()) {
-      for (final address in addresses) {
-        if (await fetch(address, kept)) {
-          break;
-        }
-      }
-      if (!kept.existsSync()) {
-        await Future<void>.delayed(const Duration(minutes: 5));
-      }
-    }
-    final loader = FontLoader(appleEmoji)
-      ..addFont(kept.readAsBytes().then(ByteData.sublistView));
-    await loader.load();
-  }
+  static File keptIn(Directory files) => File("${files.path}/$_name");
+
+  static Future<void> load(File kept) => (FontLoader(
+    appleEmoji,
+  )..addFont(kept.readAsBytes().then(ByteData.sublistView))).load();
 
   /// Fetches the copy from the Mac at [address] into [into], carrying on a
   /// download an earlier try left half done. True once [into] is whole.

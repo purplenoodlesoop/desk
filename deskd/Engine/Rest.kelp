@@ -57,6 +57,16 @@ Duration owners = Time.hours(1)
   )
 }
 
+/// When the first of them has been idle for long enough, None when there is none.
+Option<Instant> nextRest(Array<Doing> tabs, Map<TabId, Instant> since, Duration owners) {
+  tabs
+    .filterMap((tab) ->
+      since.get(tab.id).map((at) -> at.add(if tab.isPrograms { _programs } else { owners }))
+    )
+    .sort((at) -> at)
+    .get(0)
+}
+
 /// The sessions whose turn ran when deskd stopped, the owner's as those of programs. A finished
 /// ticket's has nothing to carry on.
 Array<TabId> cut(Array<Tab> tabs) {
@@ -88,6 +98,7 @@ aProgramsIdleSessionRestsAfterAWhileAndAHiddenOneAtOnce[Test]() {
   )
   since = Map.fromArray([(_doing.id, _at(0))])
   Test.assertEqual(([], since), toRest([_doing], since, owners, _at(9)))
+  Test.assertEqual(Some(_at(10)), nextRest([_doing], since, owners))
   Test.assertEqual(([_doing.id], Empty.empty()), toRest([_doing], since, owners, _at(10)))
   hidden = Doing(..._doing, isHidden = True)
   Test.assertEqual(([_doing.id], Empty.empty()), toRest([hidden], Empty.empty(), owners, _at(0)))

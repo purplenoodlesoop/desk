@@ -305,7 +305,11 @@ reportView[Deciding](Bool isFocused, Array<TabId> shown) {
   Desk.alone(() -> {
     own = shown.filter((id) -> !Tree.isRemote(id))
     view = View(isFocused, shown = Set.fromArray(own))
-    State.update((desk) -> Desk(...desk, view))
+    State.update((desk) -> Desk(
+      ...desk,
+      view,
+      looks = if isFocused && !desk.view.isFocused { desk.looks + 1 } else { desk.looks }
+    ))
     own.forEach((id) -> {
       Desk.signal(id, (signals) -> signals.viewed(view, id))
       Claudes.step(id, ClaudeTab.Shown)

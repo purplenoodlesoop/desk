@@ -194,6 +194,8 @@ opaque type AgentTab(
   Bool isKeepDue,
   Array<Process> processes,
   Array<Run> runs,
+  /// It was asked for the machine's processes, and hears of them.
+  Bool isLooking,
   /// What waits for the owner, by the id of the item that shows it.
   Map<String, _Question> questions,
   /// What the judge reads, with how many messages the owner had sent then.
@@ -230,6 +232,7 @@ AgentTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Opti
     isKeepDue = False,
     processes = [],
     runs = [],
+    isLooking = False,
     questions = Empty.empty(),
     judged = Empty.empty(),
     replying = []
@@ -289,7 +292,18 @@ _learn[State<AgentTab>](Memory fn(Memory) change) {
 _handle[_Working](Input input) {
   before = _tab()
   _follow(input)
+  _lookWhileNeeded()
   _tellChanges(before, input == Restate)
+}
+
+// Nothing tells when a command under the agent begins or ends. It begins only while the agent works, so
+// nobody looks when the agent has nothing to do and nothing runs under it.
+_lookWhileNeeded[_Working]() {
+  tab = _tab()
+  if tab.isOpen() && !tab.isLooking && (tab.talk.isWorking || !tab.runs.isEmpty()) {
+    State.update((one) -> AgentTab(...one, isLooking = True))
+    _do(Look)
+  }
 }
 
 _follow[_Working](Input input) {
@@ -715,7 +729,7 @@ _begun[_Working](Begun begun) {
 // The model and the effort are chosen, and the agent is there.
 _opened[_Working]() {
   tab = _tab()
-  State.update((one) -> AgentTab(...one, phase = _Open, isWhole = True))
+  State.update((one) -> AgentTab(...one, phase = _Open, isWhole = True, isLooking = True))
   _keepSoon()
   _do(Look)
   model = tab.memory.reported.map((told) -> ", model ${told.model.value}").getOr("")
@@ -769,6 +783,7 @@ _wasSaid[_Working](Array<(Int, AgentSaid)> all) {
     .filter((item) -> before.item(item.id) != Some(item))
     .forEach((item) -> Talking.tell(ItemIs(item)))
   if _tab().isOpen() {
+    State.update((one) -> AgentTab(...one, isLooking = True))
     _do(Look)
     _keepSoon()
     _admitWaiting()
@@ -1214,7 +1229,8 @@ _processesAre[_Working](Array<Process> processes) {
     } else {
       State.update((one) -> AgentTab(...one, processes))
     }
-    _do(Look)
+    // `_lookWhileNeeded` goes on with it.
+    State.update((one) -> AgentTab(...one, isLooking = False))
   }
 }
 

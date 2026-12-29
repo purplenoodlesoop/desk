@@ -9,8 +9,8 @@ let
   cfg = config.services.desk;
   # A stable place for the installed deskd and its agents' PATH. launchd runs
   # deskd through it, so a new generation leaves the agent's definition as it
-  # was and launchd does not restart deskd; deskd sees the link lead to a
-  # newer deskd and restarts into it while Claude works on.
+  # was and launchd does not restart deskd; deskd is told, sees the link lead to
+  # a newer deskd and restarts into it while Claude works on.
   installed = "${config.xdg.dataHome}/desk/deskd";
   agentPathFile = "${config.xdg.dataHome}/desk/agent-path";
   agentPath = lib.concatStringsSep ":" (
@@ -124,6 +124,12 @@ in
           /bin/launchctl print "$domain/$label" >/dev/null 2>&1 && break
           run /bin/launchctl bootstrap "$domain" "$plist" 2>/dev/null || sleep 2
         done
+      '';
+
+      # The deskd that runs looks where the link leads now. When none runs, or
+      # one from before this, there is nobody to tell.
+      home.activation.deskdInstalled = lib.hm.dag.entryAfter [ "deskdLoaded" ] ''
+        run ${installed}/bin/deskd installed 2>/dev/null || true
       '';
 
       # deskd reads the owner's login-shell environment itself, so launchd's

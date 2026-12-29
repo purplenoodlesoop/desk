@@ -7,12 +7,11 @@ import "package:desk/app/tone.dart";
 import "package:desk/machine/model/machine.dart";
 import "package:desk/machine/store/machines.dart";
 import "package:desk/machine/widget/machine_set.dart";
-import "package:desk/phone/model/apple_emoji.dart";
-import "package:desk/phone/model/folders.dart";
 import "package:desk/phone/model/phone_notices.dart";
 import "package:desk/phone/phone_router.dart";
 import "package:desk/phone/phone_router.gr.dart";
 import "package:desk/phone/store/alerts.dart";
+import "package:desk/phone/store/apple_emoji.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
@@ -34,23 +33,14 @@ class _PhoneAppState extends State<PhoneApp> {
   void initState() {
     super.initState();
     unawaited(PhoneNotices.instance.start());
-    WidgetsBinding.instance.addPostFrameCallback((_) => unawaited(_emoji()));
+    WidgetsBinding.instance.addPostFrameCallback(
+      (_) => Caffeine.of(context).read(appleEmojiLoaded),
+    );
     _opened = PhoneNotices.instance.opened.listen(
       (opened) => unawaited(
         _router?.push(PhoneTabRoute(machine: opened.machine, tab: opened.tab)),
       ),
     );
-  }
-
-  /// Fetches and loads the Mac's emoji in the background; text uses the
-  /// system's until it is there.
-  Future<void> _emoji() async {
-    final addresses = Caffeine.of(context).read(machineAddresses).values;
-    try {
-      await AppleEmoji.start(await Folders.files, addresses);
-    } on Exception {
-      // No folder (tests) or no Mac: the system's emoji stay.
-    }
   }
 
   @override

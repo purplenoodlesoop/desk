@@ -41,7 +41,7 @@ perform[Doing](TabId id, Wish wish) {
     Prepare -> Order.start(() -> tell(ReadyTo(host = _host()))),
     ReadEnd(call, file) -> Order.start(() -> {
       answer = match Machine.endOf(file) {
-        Ok((text, isCut)) -> Ok(Asking.RunOutput(text, isCut)),
+        Ok((text, isCut)) -> Ok(Asking.RunOutput(text, isCut, file)),
         Err(why) -> Err(Broken(why))
       }
       Desk.alone(() -> Desk.answer(call, answer))
@@ -74,12 +74,20 @@ perform[Doing](TabId id, Wish wish) {
 // The sign-in is known soon after deskd starts, and until then a session waits for it.
 Result<String, Host> _host[Doing]() {
   _ = Desk.now().signInKnown.receive()
+  // Whoever has signed in since then need not wait until somebody looks.
+  if Desk.now().signIn.verdict != Admitted { lookAtSignIn() }
   desk = Desk.now()
   match (desk.signIn.verdict, Machine.claude()) {
     (Verdict.Refused(why), _) -> Err(why),
     (_, None) -> Err("Claude Code (claude) was not found on the login shell's PATH"),
     (Admitted, Some(program)) -> Ok(Host(program, environment = desk.given.environment))
   }
+}
+
+/// Asks Claude Code who is signed in.
+lookAtSignIn[Deciding, Machine]() {
+  signIn = Machine.signIn()
+  Desk.alone(() -> Claudes.signInIs(signIn))
 }
 
 /// The picture, with its bytes. One that is no longer kept goes without them.
@@ -99,7 +107,9 @@ _noted[Journal](TabId id, String what, Result<ClaudeError, ()> result) {
 
 /// Asks how much of the limits is used: a session that is open, or else one of its own.
 askLimits[Deciding, Outside]() {
+  now = Clock.now()
   desk = Desk.now()
+  State.update((one) -> Desk(...one, limitsAskedAt = Some(now), areLimitsWanted = False))
   open = desk.claudes.toArray().find(((_, tab)) -> tab.isOpen()).map(((id, _)) -> id)
   limits = match open {
     Some(id) -> match Claude.limits(OfTab(id)) {
