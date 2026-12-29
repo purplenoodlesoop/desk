@@ -1,4 +1,4 @@
-# Signs the newest APK of the CI and the Mac app that `macos-app` built here as updates of desk, and puts
+# Signs the newest APK of the CI and the Mac app that `macos-release` made here as updates of desk, and puts
 # them with their signed documents into the release `updates`, where every desk looks. What is already as
 # it should be is left alone, so it may be run again at any time, also after it broke off.
 #
@@ -107,13 +107,14 @@ if needed android "$build" desk-android.apk; then
 fi
 
 if [ ! -e "$mac" ]; then
-  echo "macos: there is no $mac; nix run .#macos-app makes it, and then this can be run again" >&2
+  echo "macos: there is no $mac; nix run .#macos-release makes it, and then this can be run again" >&2
   exit
 fi
 /usr/bin/ditto -x -k "$mac" "$work/unpacked"
 bundle=$work/unpacked/desk.app
 info() { /usr/bin/plutil -extract "$1" raw "$bundle/Contents/Info.plist"; }
 /usr/bin/codesign --verify --deep --strict "$bundle"
+/usr/bin/xcrun stapler validate -q "$bundle" || fail "Apple has not notarized $mac: nix run .#macos-release"
 [[ "$(info MoltKey)" =~ ^[0-9a-f]{64}$ ]] || fail "the Mac app pins no key, and would never take another update"
 build=$(info CFBundleVersion)
 if needed macos "$build" desk-macos.zip; then

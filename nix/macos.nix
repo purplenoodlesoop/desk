@@ -39,7 +39,7 @@ let
 in
 {
   macos-app = task {
-    about = "Build desk.app on a Mac, signed, and beside it the desk-macos.zip that publish-update sends to the ones installed";
+    about = "Build desk.app on a Mac, signed";
     on = "darwin";
     tools = [
       flutter.sdk
@@ -141,10 +141,22 @@ in
       else
         printf '%s\n' 'macos-app: no Developer ID here, so the app is signed as nobody'"'"'s.' >&2
       fi
-
-      rm -f "$PWD/build/macos/desk-macos.zip"
-      /usr/bin/ditto -c -k --keepParent "$built" "$PWD/build/macos/desk-macos.zip"
       printf '%s\n' "$built"
+    '';
+  };
+
+  macos-release = task {
+    about = "Build desk.app as macos-app does and let Apple notarize it: the desk-macos.zip that anyone can open, and that publish-update sends to the ones installed";
+    on = "darwin";
+    tools = [
+      inputs.molt.packages.${system}.molt
+      parts.macos-app
+    ];
+    run = ''
+      team="''${DESK_DEVELOPMENT_TEAM:?macos-release signs with your Apple developer team: set DESK_DEVELOPMENT_TEAM}"
+      macos-app
+      rm -f app/build/macos/desk-macos.zip
+      molt notarize app/build/macos/Build/Products/Release/desk.app "$team" "$PWD/app/build/macos/desk-macos.zip"
     '';
   };
 
@@ -186,7 +198,7 @@ in
   };
 
   publish-update = task {
-    about = "Sign the newest APK of the CI, and the Mac app that macos-app built, as updates of desk, and put them into the release updates; with a folder, into that instead";
+    about = "Sign the newest APK of the CI, and the Mac app that macos-release made, as updates of desk, and put them into the release updates; with a folder, into that instead";
     on = "darwin";
     tools = [
       inputs.molt.packages.${system}.molt

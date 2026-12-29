@@ -610,7 +610,8 @@ SPEC.md
 - flterm's libghostty-vt is compiled by Nix from the Ghostty revision the
   libghostty package pins (`GHOSTTY_SRC`, zig from nixpkgs), never downloaded at
   build time.
-- desk.app needs Xcode, so it is built on the Mac by `nix run .#macos-app`.
+- desk.app needs Xcode, so it is built on a Mac by `nix run .#macos-app`, and notarized by
+  `nix run .#macos-release`.
   `nix run .#macos-install` puts it into `~/Applications` the first time; after
   that it updates itself.
 

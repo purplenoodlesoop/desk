@@ -24,7 +24,7 @@ See [SPEC.md](SPEC.md) for the full design.
 ## Requirements
 
 - macOS with [Nix](https://nixos.org) (flakes enabled) and home-manager
-- Xcode, to build desk.app
+- Xcode, if you build desk.app yourself
 - [Claude Code](https://claude.com/product/claude-code), signed in with a
   claude.ai subscription (`claude auth login`)
 
@@ -45,7 +45,10 @@ deskd comes from the home-manager module this flake exports:
 It listens on `~/Library/Application Support/desk/deskd.sock` and logs to
 `~/Library/Logs/deskd.log`.
 
-desk.app is built on the Mac itself, since Xcode links it:
+The app is ready to download for
+[the Mac](https://github.com/purplenoodlesoop/desk/releases/download/updates/desk-macos.zip), where it updates itself from macOS 26 on,
+and for [Android](https://github.com/purplenoodlesoop/desk/releases/download/updates/desk-android.apk).
+Or build desk.app on the Mac yourself:
 
 ```sh
 git clone https://github.com/purplenoodlesoop/desk
@@ -56,8 +59,8 @@ nix run .#macos-install   # puts it into ~/Applications, once
 
 From then on desk updates itself with [molt](https://github.com/purplenoodlesoop/molt),
 on the Mac and on Android, from builds signed with two keys that the CI never has.
-`nix run .#publish-update` signs the newest APK of the CI and the Mac app that
-`macos-app` built, and puts them into the release `updates`, where every desk looks.
+`nix run .#macos-release` lets Apple notarize the Mac app, `nix run .#publish-update`
+signs it and the newest APK of the CI, and puts them into the release `updates`, where every desk looks.
 The keys are in `MOLT_KEYS`, by default `~/.config/molt/keys`. Running it again does no
 harm, and with a folder instead of GitHub it shows what it would put there. An app built
 from a fork goes by the address in `nix/updates.nix` and the digest `MoltKey` and
