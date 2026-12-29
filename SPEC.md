@@ -595,7 +595,8 @@ deskd/              deskd (Kelp), with its tests beside the modules
 deskd/Stories/      what is asked of a whole deskd, and what it answers and tells
 deskd/recorded/     what the first backend and the Agent SDK did in the same case
 app/                desk.app (Flutter, macOS only): the flutter skill's conventions
-nix/                one file per concern; the macos-app task builds desk.app
+nix/                one file per concern; the macos-app task builds desk.app, publish-update
+                    signs what it updates itself with
 nix/home.nix        home-manager module: deskd, the launchd agent
 flake.nix
 README.md
@@ -609,8 +610,9 @@ SPEC.md
 - flterm's libghostty-vt is compiled by Nix from the Ghostty revision the
   libghostty package pins (`GHOSTTY_SRC`, zig from nixpkgs), never downloaded at
   build time.
-- desk.app needs Xcode, so it is built on the Mac by `nix run .#macos-app`, which
-  installs it to `~/Applications`.
+- desk.app needs Xcode, so it is built on the Mac by `nix run .#macos-app`.
+  `nix run .#macos-install` puts it into `~/Applications` the first time; after
+  that it updates itself.
 
 ### Libraries
 
@@ -827,11 +829,18 @@ writes to one at rest for the first time does not find it in their list.
 A program's session rests after ten minutes, or at once when it is hidden, as *Labeled sessions* says. An
 agent of another maker does not say whether anything may call it, so the owner's tabs of these never rest.
 
-desk.app replaces itself with a newly installed one the same way: when nobody is
-at the Mac (the screen is locked, or nothing was touched for ten minutes) it
+desk.app replaces itself with a newer signed release the same way (molt): when
+nothing on the Mac was touched for ten minutes it installs the release and
 relaunches, in front if it was in front, behind the other apps if not, and in
-full screen if it was. A full-screen desk behind another app waits, since opening
+full screen if it was. It does not while a message is written and not sent on any
+machine, a name is half typed, an app listens to the microphone, or a button of
+the mouse is held; and a full-screen desk behind another app waits, since opening
 it would take the screen. Until then the sidebar offers "Relaunch to update".
+After a tap desk only waits, for at most two minutes, until nothing is dragged,
+dictated or typed. An unsent message is no hindrance then: deskd keeps it. All
+of this is asked again when the release has been downloaded.
+
+On Android a tap on "A newer desk is out" installs it.
 
 ## Search and spend
 
@@ -1022,8 +1031,11 @@ links to other machines the same way.
 - **Updates.** CI builds the APK in Nix, without a key, and whenever the
   app changed signs it with the release key from the repository's secrets and
   replaces the GitHub release `android` with it (`nix run .#android`). Its build
-  number is the commit time; the app checks that release every half hour,
-  offers a newer build, downloads it and hands it to Android's installer.
+  number is the commit time. `nix run .#publish-update`, on the Mac that has the
+  keys, signs that APK and the Mac app as updates and puts them into the release
+  `updates`, apart from `android`, where the CI removes what is not its own. The
+  app looks there every half hour, and installs nothing that both keys did not
+  sign (molt).
 - **Terminal engine.** On the Mac libghostty is compiled from Ghostty's
   source; the Android build takes libghostty's own release binary for arm64,
   which its build hook checks against the SHA-256 the package pins.

@@ -1,8 +1,8 @@
 import "package:desk/app/tone.dart";
-import "package:desk/phone/model/phone_update.dart";
-import "package:desk/phone/store/update.dart";
+import "package:desk/update/store/updating.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
+import "package:molt/molt.dart";
 
 /// A newer desk, when there is one: a tap downloads and installs it.
 class UpdateBanner extends StatelessWidget {
@@ -10,11 +10,21 @@ class UpdateBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (text, tappable) = switch (context.state(phoneUpdate)) {
-      Current() => ("", false),
+    if (updatesAt.isEmpty) {
+      return const SizedBox.shrink();
+    }
+    final (text, tappable) = switch (context.state(update)) {
       Available() => ("A newer desk is out: tap to install it", true),
-      Fetching() => ("Downloading the newer desk…", false),
-      Failed(:final reason) => ("The update failed: $reason", false),
+      Fetching(:final progress) => (
+        "Downloading the newer desk, ${(progress * 100).round()} %",
+        false,
+      ),
+      Installing() => ("Installing the newer desk…", false),
+      Failed(:final error) when context.state(tapped) => (
+        "The update failed: $error",
+        false,
+      ),
+      Current() || Failed() => ("", false),
     };
     if (text.isEmpty) {
       return const SizedBox.shrink();
@@ -26,7 +36,11 @@ class UpdateBanner extends StatelessWidget {
         borderRadius: BorderRadius.circular(10),
         child: InkWell(
           borderRadius: BorderRadius.circular(10),
-          onTap: tappable ? () => context.fire(updateWanted, null) : null,
+          onTap: tappable
+              ? () => context
+                  ..fire(updateTapped, null)
+                  ..fire(updateWanted, null)
+              : null,
           child: Padding(
             padding: const EdgeInsets.all(12),
             child: Text(text, style: TextStyle(color: Tone.bright.color)),

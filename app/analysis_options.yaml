@@ -12,6 +12,7 @@ analyzer:
   # wrote them, so nobody is held to this ruleset for them.
   exclude:
     - build/**
+    - packages/**
     - lib/gen/**
     - "**/*.freezed.dart"
     - "**/*.g.dart"

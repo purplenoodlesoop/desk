@@ -24,8 +24,6 @@ import "package:desk/link/store/link.dart";
 import "package:desk/shell/model/feed.dart";
 import "package:desk/shell/store/shells.dart";
 import "package:desk/status/store/status.dart";
-import "package:desk/update/model/build.dart";
-import "package:desk/update/store/build.dart";
 import "package:desk/workspace/store/actions.dart";
 import "package:desk/workspace/store/sessions.dart";
 import "package:desk/workspace/store/shown_sidebar.dart";
@@ -132,7 +130,6 @@ Set<StoreOverride> _overrides(List<Object> ran, [WorkspaceSnapshot? snapshot]) {
       Store.accum((_) => const IMapConst<String, IList<SessionSummary>>({})),
     ),
     refusedTabs.overrideWith(Store.accum((_) => const ISetConst<String>({}))),
-    installedBuild.overrideWith(Store.accum((_) => const Build(running: "1"))),
     shells.overrideWith(Store.accum((_) => const IMapConst<String, Feed>({}))),
     closingTab.overrideWith(Store.accum((_) => null)),
     workspaceActions.overrideWith(

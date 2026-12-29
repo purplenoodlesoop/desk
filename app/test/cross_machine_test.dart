@@ -28,8 +28,6 @@ import "package:desk/machine/widget/remote_pane.dart";
 import "package:desk/shell/model/feed.dart";
 import "package:desk/shell/store/shells.dart";
 import "package:desk/status/store/status.dart";
-import "package:desk/update/model/build.dart";
-import "package:desk/update/store/build.dart";
 import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/store/actions.dart";
 import "package:desk/workspace/store/sessions.dart";
@@ -91,7 +89,6 @@ Set<StoreOverride> get _quiet => {
     Store.accum((_) => const IMapConst<String, IList<SessionSummary>>({})),
   ),
   refusedTabs.overrideWith(Store.accum((_) => const ISetConst<String>({}))),
-  installedBuild.overrideWith(Store.accum((_) => const Build(running: "1"))),
   shells.overrideWith(Store.accum((_) => const IMapConst<String, Feed>({}))),
   windowFocused.overrideWith(Store.accum((_) => true)),
 };

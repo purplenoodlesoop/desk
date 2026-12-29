@@ -26,6 +26,8 @@ dependencies:
   grpc: ^5.2.1
   intl: ^0.20.2
   material_ui: ^1.13.0
+  molt:
+    path: packages/molt
   pasteboard: ^0.6.2
   protobuf: ^6.1.0
   url_launcher: ^6.3.3

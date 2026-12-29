@@ -2,19 +2,15 @@ import "dart:io";
 
 import "package:flutter/services.dart";
 
-/// The app's own folders on the phone, as Android names them: one kept
-/// across launches, one the system may clear.
+/// The app's own folder on the phone, as Android names it, which is kept
+/// across launches.
 final class Folders {
   const Folders._();
 
-  static const _channel = MethodChannel("desk/install");
+  static const _channel = MethodChannel("desk/phone");
 
-  static Future<Directory> get files => _named("files");
-
-  static Future<Directory> get cache => _named("cache");
-
-  static Future<Directory> _named(String which) async {
-    final path = await _channel.invokeMethod<String>(which);
+  static Future<Directory> get files async {
+    final path = await _channel.invokeMethod<String>("files");
     if (path == null) {
       throw const FileSystemException("Android named no folder");
     }

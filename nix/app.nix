@@ -8,6 +8,9 @@
   inputs,
   ...
 }:
+let
+  updates = import ./updates.nix { inherit pkgs inputs; };
+in
 {
   contract = proto { src = ../proto; };
 
@@ -15,6 +18,7 @@
     src = ../app;
     targets = [ "android" ];
     messages = parts.contract;
+    defines.DESK_UPDATES = updates.feed;
 
     # The Mac's app compiles the terminal engine from Ghostty's source (nix/macos.nix). A phone gets the
     # one that the package's authors built, whose hash the package has and its hook compares. The tests
@@ -27,6 +31,7 @@
         "if (source == 'compile') {" \
         "if (source == 'compile' && input.config.code.targetOS != OS.android) {"
     '';
+    files."packages/molt" = updates.molt;
     files.".dart_tool/hooks_runner/shared/libghostty/build/prebuilt-libghostty-v0.0.13/libghostty-aarch64-linux-android.so" =
       pkgs.fetchurl {
         url = "https://github.com/elias8/libghostty/releases/download/libghostty-v0.0.13/libghostty-aarch64-linux-android.so";
@@ -34,7 +39,7 @@
       };
   };
 
-  # The app looks here for a newer build, by the number in the file's name.
+  # The task `publish-update` signs what is here as an update.
   android = release {
     files."desk-${toString (inputs.self.lastModified or 0)}.apk" = parts.app.apk;
   };

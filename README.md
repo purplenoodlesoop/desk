@@ -50,10 +50,18 @@ desk.app is built on the Mac itself, since Xcode links it:
 ```sh
 git clone https://github.com/purplenoodlesoop/desk
 cd desk
-nix run .#macos-app   # builds and installs ~/Applications/desk.app
+nix run .#macos-app       # builds desk.app
+nix run .#macos-install   # puts it into ~/Applications, once
 ```
 
-When a newer build is installed, the app offers "Relaunch to update".
+From then on desk updates itself with [molt](https://github.com/purplenoodlesoop/molt),
+on the Mac and on Android, from builds signed with two keys that the CI never has.
+`nix run .#publish-update` signs the newest APK of the CI and the Mac app that
+`macos-app` built, and puts them into the release `updates`, where every desk looks.
+The keys are in `MOLT_KEYS`, by default `~/.config/molt/keys`. Running it again does no
+harm, and with a folder instead of GitHub it shows what it would put there. An app built
+from a fork goes by the address in `nix/updates.nix` and the digest `MoltKey` and
+`molt.key` in its `Info.plist` and `AndroidManifest.xml`.
 
 ## Development
 

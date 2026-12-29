@@ -1,4 +1,5 @@
 import Cocoa
+import CoreAudio
 import FlutterMacOS
 
 class MainFlutterWindow: NSWindow {
@@ -58,30 +59,39 @@ class MainFlutterWindow: NSWindow {
     }
     self.folders = folders
 
-    // Whether the owner is at the Mac, so an update relaunches desk unseen
+    // What the owner is doing, so that an update cuts nothing short
     // (lib/update/model/presence.dart).
     let presence = FlutterMethodChannel(
       name: "desk/presence",
       binaryMessenger: flutterViewController.engine.binaryMessenger
     )
     presence.setMethodCallHandler { [weak self] call, result in
-      guard call.method == "now", let window = self, !window.headless else {
+      guard let window = self, !window.headless else {
         result(FlutterMethodNotImplemented)
         return
       }
-      let session = CGSessionCopyCurrentDictionary() as? [String: Any]
-      let anyInput = CGEventType(rawValue: ~0)!
-      result([
-        "idle": CGEventSource.secondsSinceLastEventType(
-          .combinedSessionState, eventType: anyInput),
-        "locked": session?["CGSSessionScreenIsLocked"] as? Bool ?? false,
-        "active": NSApp.isActive,
-        "fullScreen": window.styleMask.contains(.fullScreen),
-      ])
+      let fullScreen = window.styleMask.contains(.fullScreen)
+      switch call.method {
+      case "now":
+        result([
+          "active": NSApp.isActive,
+          "fullScreen": fullScreen,
+          "dragging": NSEvent.pressedMouseButtons != 0,
+          "listening": Microphone.inUse,
+          "sinceKey": CGEventSource.secondsSinceLastEventType(
+            .combinedSessionState, eventType: .keyDown),
+        ])
+      case "keep":
+        UserDefaults.standard.set(fullScreen, forKey: MainFlutterWindow.opensFullScreen)
+        result(nil)
+      default:
+        result(FlutterMethodNotImplemented)
+      }
     }
     self.presence = presence
 
-    if !headless, CommandLine.arguments.contains("--full-screen") {
+    if !headless, UserDefaults.standard.bool(forKey: MainFlutterWindow.opensFullScreen) {
+      UserDefaults.standard.removeObject(forKey: MainFlutterWindow.opensFullScreen)
       NotificationCenter.default.addObserver(
         forName: NSApplication.didFinishLaunchingNotification, object: nil, queue: .main
       ) { [weak self] _ in
@@ -94,6 +104,9 @@ class MainFlutterWindow: NSWindow {
 
     super.awakeFromNib()
   }
+
+  /// Said by a desk that an update replaces, for the one that opens next.
+  private static let opensFullScreen = "opensFullScreen"
 
   private static let offscreen = NSRect(x: -30000, y: -30000, width: 1680, height: 972)
 
@@ -121,6 +134,32 @@ class MainFlutterWindow: NSWindow {
   override var canBecomeKey: Bool { headless ? false : super.canBecomeKey }
 
   override var canBecomeMain: Bool { headless ? false : super.canBecomeMain }
+}
+
+/// Whether any app listens to a microphone, as dictation and calls do. Asking
+/// for that needs no permission and hears nothing.
+enum Microphone {
+  static var inUse: Bool {
+    var device = AudioObjectID(kAudioObjectUnknown)
+    var size = UInt32(MemoryLayout<AudioObjectID>.size)
+    var input = address(kAudioHardwarePropertyDefaultInputDevice)
+    guard
+      AudioObjectGetPropertyData(
+        AudioObjectID(kAudioObjectSystemObject), &input, 0, nil, &size, &device) == noErr,
+      device != kAudioObjectUnknown
+    else { return false }
+    var running: UInt32 = 0
+    size = UInt32(MemoryLayout<UInt32>.size)
+    var somewhere = address(kAudioDevicePropertyDeviceIsRunningSomewhere)
+    return AudioObjectGetPropertyData(device, &somewhere, 0, nil, &size, &running) == noErr
+      && running != 0
+  }
+
+  private static func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+    AudioObjectPropertyAddress(
+      mSelector: selector, mScope: kAudioObjectPropertyScopeGlobal,
+      mElement: kAudioObjectPropertyElementMain)
+  }
 }
 
 /// While a Flutter text field has focus, the engine makes a hidden zero-size

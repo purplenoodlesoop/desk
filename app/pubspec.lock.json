@@ -794,6 +794,15 @@
       "source": "hosted",
       "version": "2.1.0"
     },
+    "molt": {
+      "dependency": "direct main",
+      "description": {
+        "path": "packages/molt",
+        "relative": true
+      },
+      "source": "path",
+      "version": "0.1.0"
+    },
     "package_config": {
       "dependency": "transitive",
       "description": {

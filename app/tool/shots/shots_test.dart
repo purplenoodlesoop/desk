@@ -27,17 +27,13 @@ import "package:desk/machine/store/machines.dart";
 import "package:desk/machine/store/remote.dart";
 import "package:desk/palette/store/palette.dart";
 import "package:desk/palette/widget/palette.dart";
-import "package:desk/phone/model/phone_update.dart";
 import "package:desk/phone/phone_router.dart";
 import "package:desk/phone/store/folds.dart";
-import "package:desk/phone/store/update.dart";
 import "package:desk/phone/widget/phone_app.dart";
 import "package:desk/shell/model/feed.dart";
 import "package:desk/shell/store/shells.dart";
 import "package:desk/status/store/claude_news.dart";
 import "package:desk/status/store/status.dart";
-import "package:desk/update/model/build.dart";
-import "package:desk/update/store/build.dart";
 import "package:desk/workspace/store/sessions.dart";
 import "package:desk/workspace/store/shown_sidebar.dart";
 import "package:desk/workspace/store/workspace.dart";
@@ -228,7 +224,6 @@ void main() {
     fault.overrideWith(Store.accum((_) => null)),
     // Nothing here is told by the system.
     claudeNews.overrideWith(Store.accum((_) => const ISetConst({}))),
-    installedBuild.overrideWith(Store.accum((_) => const Build(running: "1"))),
     viewReport.overrideWith(Store.accum((_) => ReportViewRequest())),
     shells.overrideWith(Store.accum((_) => terminals())),
     newTabFor.overrideWith(Store.accum((_) => sheet ? "desk" : null)),
@@ -592,9 +587,6 @@ void main() {
             Store.accum((_) => [Remote(name: "forge", scope: forge)].lock),
           ),
           foldShelf.overrideWith(Store.accum((_) => const _NoShelf())),
-          phoneUpdate.overrideWith(
-            Store.accum((_) => const PhoneUpdate.current()),
-          ),
         },
         size: const Size(420, 900),
         app: Builder(

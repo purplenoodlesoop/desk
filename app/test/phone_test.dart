@@ -27,18 +27,14 @@ import "package:desk/machine/store/screen.dart";
 import "package:desk/phone/model/alert.dart";
 import "package:desk/phone/model/apple_emoji.dart";
 import "package:desk/phone/model/machine_list.dart";
-import "package:desk/phone/model/phone_update.dart";
 import "package:desk/phone/phone_router.dart";
 import "package:desk/phone/store/alerts.dart";
 import "package:desk/phone/store/folds.dart";
-import "package:desk/phone/store/update.dart";
 import "package:desk/phone/widget/machine_section.dart";
 import "package:desk/phone/widget/phone_app.dart";
 import "package:desk/shell/model/feed.dart";
 import "package:desk/shell/store/shells.dart";
 import "package:desk/status/store/status.dart";
-import "package:desk/update/model/build.dart";
-import "package:desk/update/store/build.dart";
 import "package:desk/workspace/store/actions.dart";
 import "package:desk/workspace/store/sessions.dart";
 import "package:desk/workspace/store/tab_actions.dart";
@@ -79,7 +75,6 @@ Set<StoreOverride> get _quiet => {
     Store.accum((_) => const IMapConst<String, IList<SessionSummary>>({})),
   ),
   refusedTabs.overrideWith(Store.accum((_) => const ISetConst<String>({}))),
-  installedBuild.overrideWith(Store.accum((_) => const Build(running: "1"))),
   shells.overrideWith(Store.accum((_) => const IMapConst<String, Feed>({}))),
   windowFocused.overrideWith(Store.accum((_) => true)),
 };
@@ -162,7 +157,6 @@ Future<void> _phone(
           (_) => IList<Machine>([Remote(name: "forge", scope: forge)]),
         ),
       ),
-      phoneUpdate.overrideWith(Store.accum((_) => const PhoneUpdate.current())),
       foldShelf.overrideWith(Store.accum((_) => shelf ?? _MemoryShelf())),
     },
   );
@@ -207,18 +201,6 @@ void main() {
     expect(machinesFromJson(saved), defaultMachines);
     expect(machinesFromJson("[1, 2]"), isNull);
     expect(machinesFromJson("not json"), isNull);
-  });
-
-  test("the newest release is the APK with the largest build", () {
-    const release = '''
-{"assets": [
-  {"name": "desk-100.apk", "browser_download_url": "https://x/desk-100.apk"},
-  {"name": "notes.txt", "browser_download_url": "https://x/notes.txt"},
-  {"name": "desk-205.apk", "browser_download_url": "https://x/desk-205.apk"}
-]}''';
-    expect(releaseOf(release), (build: 205, url: "https://x/desk-205.apk"));
-    expect(releaseOf("{}"), isNull);
-    expect(releaseOf("oops"), isNull);
   });
 
   test("a machine's alerts start from its first snapshot: what already "

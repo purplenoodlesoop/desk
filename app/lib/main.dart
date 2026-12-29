@@ -10,8 +10,10 @@ import "package:desk/link/store/desk.dart";
 import "package:desk/link/store/device_key.dart";
 import "package:desk/phone/phone_scope.dart";
 import "package:desk/phone/widget/phone_app.dart";
+import "package:desk/update/store/updating.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
+import "package:molt/molt.dart";
 
 void main() {
   DeskBinding();
@@ -25,15 +27,25 @@ void main() {
   }
   runApp(
     Caffeine(
-      scopeFactory: (_) => Scope(
-        overrides: phone
-            ? phoneOverrides
-            : {
-                deviceKey.overrideWith(
-                  deviceKeyIn(() async => Directory(Desk.home)),
-                ),
-              },
-      ),
+      scopeFactory: (_) {
+        final scope = Scope(
+          overrides: {
+            if (phone)
+              ...phoneOverrides
+            else
+              deviceKey.overrideWith(
+                deviceKeyIn(() async => Directory(Desk.home)),
+              ),
+            if (updatesAt.isNotEmpty) ...updates,
+          },
+        );
+        if (updatesAt.isNotEmpty) {
+          scope
+            ..read(tapped)
+            ..read(update);
+        }
+        return scope;
+      },
       child: phone ? const PhoneApp() : const DevSnapshot(child: DeskApp()),
     ),
   );

@@ -9,7 +9,7 @@ final class ImageSource {
 
   /// The phone's photo picker, through desk's own channel.
   static void usePhonePicker() => pick = () async =>
-      (await const MethodChannel("desk/install")
+      (await const MethodChannel("desk/phone")
               .invokeListMethod<String>("pickImages"))
           ?.toList() ??
       const [];

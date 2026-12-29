@@ -3,9 +3,13 @@
   flutter,
   parts,
   pkgs,
+  inputs,
+  system,
   ...
 }:
 let
+  updates = import ./updates.nix { inherit pkgs inputs; };
+
   # The one tool this task expects to find on the machine rather than in the
   # store: Xcode, which Apple licenses to a person and a machine rather than to
   # a store path, and without which no macOS bundle is linked or signed at all.
@@ -35,7 +39,7 @@ let
 in
 {
   macos-app = task {
-    about = "Build desk.app on a Mac and install it to ~/Applications";
+    about = "Build desk.app on a Mac, signed, and beside it the desk-macos.zip that publish-update sends to the ones installed";
     on = "darwin";
     tools = [
       flutter.sdk
@@ -108,7 +112,8 @@ in
       fi
 
       # The build number is the commit's time, so a newer build is larger.
-      flutter build macos --release --build-number="$(git log -1 --format=%ct)"
+      flutter build macos --release --build-number="$(git log -1 --format=%ct)" \
+        --dart-define=DESK_UPDATES=${updates.feed}
 
       products="$PWD/build/macos/Build/Products/Release"
       shopt -s nullglob
@@ -130,17 +135,37 @@ in
         # What is inside comes first, since the app's signature covers it.
         while IFS= read -r inner; do
           sign "$inner"
-        done < <(find "$built/Contents/Frameworks" -depth \( -name '*.dylib' -o -name '*.framework' \))
+        done < <(find "$built/Contents/Frameworks" "$built/Contents/XPCServices" -depth \( -name '*.dylib' -o -name '*.framework' -o -name '*.xpc' \))
         sign --entitlements macos/Runner/Release.entitlements "$built"
         /usr/bin/codesign --verify --deep --strict "$built"
       else
         printf '%s\n' 'macos-app: no Developer ID here, so the app is signed as nobody'"'"'s.' >&2
       fi
 
-      # Installed in place of the old one, which is moved aside first, so a
-      # copy that fails halfway never leaves a broken bundle where the old one
-      # was.
-      target="$HOME/Applications/$(basename "$built")"
+      rm -f "$PWD/build/macos/desk-macos.zip"
+      /usr/bin/ditto -c -k --keepParent "$built" "$PWD/build/macos/desk-macos.zip"
+      printf '%s\n' "$built"
+    '';
+  };
+
+  macos-install = task {
+    about = "Put the desk.app that macos-app built into ~/Applications, for the first time; from then on it updates itself";
+    on = "darwin";
+    run = ''
+      built="$PWD/app/build/macos/Build/Products/Release/desk.app"
+      target="$HOME/Applications/desk.app"
+      if [ ! -d "$built" ]; then
+        printf '%s\n' "macos-install: there is no $built yet: nix run .#macos-app makes it" >&2
+        exit 1
+      fi
+      # A desk that updates itself goes by what lies here: changed under it, it would take itself for the
+      # new one and never offer to relaunch.
+      if /usr/bin/pgrep -f "^$target/Contents/MacOS/desk" >/dev/null &&
+        /usr/bin/plutil -extract MoltKey raw "$target/Contents/Info.plist" >/dev/null 2>&1; then
+        printf '%s\n' "macos-install: desk is running, and takes what publish-update signs by itself; to put this one there by hand, quit it first" >&2
+        exit 1
+      fi
+      # The old one is moved aside first, so a copy that fails halfway never leaves a broken bundle.
       aside="$target.previous"
       mkdir -p "$HOME/Applications"
       rm -rf "$aside"
@@ -152,11 +177,28 @@ in
         if [ -e "$aside" ]; then
           mv "$aside" "$target"
         fi
-        printf '%s\n' "macos-app: could not copy $built to $target; the previous bundle is back in place." >&2
+        printf '%s\n' "macos-install: could not copy $built to $target; the previous bundle is back in place." >&2
         exit 1
       fi
       rm -rf "$aside"
       printf '%s\n' "$target"
+    '';
+  };
+
+  publish-update = task {
+    about = "Sign the newest APK of the CI, and the Mac app that macos-app built, as updates of desk, and put them into the release updates; with a folder, into that instead";
+    on = "darwin";
+    tools = [
+      inputs.molt.packages.${system}.molt
+      pkgs.aapt
+      pkgs.bash
+      pkgs.coreutils
+      pkgs.gh
+      pkgs.gnugrep
+      pkgs.gnused
+    ];
+    run = ''
+      exec bash ${./publish-update.sh} "$@"
     '';
   };
 }
