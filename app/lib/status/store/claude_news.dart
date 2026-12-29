@@ -18,7 +18,8 @@ final claudeNewsDismissed = Event<String>();
 /// Calls up a trial finding, to see once what a real one looks like.
 final claudeNewsTried = Event<void>();
 
-final newsBell = Store<NewsBell>.accum((_) => const NewsBell());
+/// Null where something else tells the owner: the window on a phone.
+final newsBell = Store<NewsBell?>.accum((_) => const NewsBell());
 
 final toldNews = Store<ToldNews>.accum((_) => ToldNews.instance);
 
@@ -35,10 +36,14 @@ final claudeNews = Store<ISet<String>>.accum((ctx) {
     if (ids != before) {
       yield (_) => ids;
     }
-    before.removeAll(ids).forEach(newsBell(ctx).hush);
+    final bell = newsBell(ctx);
+    if (bell == null) {
+      return;
+    }
+    before.removeAll(ids).forEach(bell.hush);
     for (final one in news) {
       if (!before.contains(one.id) && await toldNews(ctx).claim(one.id)) {
-        newsBell(ctx).ring(one.id, title: one.title(machine), body: one.body);
+        bell.ring(one.id, title: one.title(machine), body: one.body);
       }
     }
   }

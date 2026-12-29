@@ -11,9 +11,14 @@ import "package:desk/link/store/device_key.dart";
 import "package:desk/phone/phone_scope.dart";
 import "package:desk/phone/widget/phone_app.dart";
 import "package:desk/update/store/updating.dart";
+import "package:desk/watch/watch.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 import "package:molt/molt.dart";
+
+/// Runs in the service that watches the machines on a phone (Watch.kt).
+@pragma("vm:entry-point")
+Future<void> watch() => const Watch().begin();
 
 void main() {
   DeskBinding();

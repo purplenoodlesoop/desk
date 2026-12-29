@@ -19,6 +19,7 @@ import "package:desk/claude/widget/tab_watch.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:desk/keyboard/model/hint.dart";
 import "package:desk/keyboard/model/key_hints.dart";
+import "package:desk/link/store/calls.dart";
 import "package:desktop_drop/desktop_drop.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter/services.dart";
@@ -246,12 +247,21 @@ class _Field extends StatelessWidget {
             ComposerButton(
               hint: const Hint.key("Attach images", ""),
               glyph: Glyph.media,
-              onTap: () => unawaited(() async {
-                final paths = await pick();
-                if (paths.isNotEmpty && context.mounted) {
-                  await context.fire(dropped, (tab, paths.toIList())).settled;
-                }
-              }()),
+              onTap: () {
+                final scope = Caffeine.of(context);
+                unawaited(() async {
+                  // The picker is another app's window: desk is behind it.
+                  scope.fire(carried, 1);
+                  try {
+                    final paths = await pick();
+                    if (paths.isNotEmpty) {
+                      await scope.fire(dropped, (tab, paths.toIList())).settled;
+                    }
+                  } finally {
+                    scope.fire(carried, -1);
+                  }
+                }());
+              },
             ),
           ComposerButton(
             hint: Hint.key(during ? "Queue" : "Send", "↩"),

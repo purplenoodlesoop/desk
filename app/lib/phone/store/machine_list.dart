@@ -10,8 +10,6 @@ import "package:flutter/services.dart";
 /// The owner saved a new list of machines.
 final machinesSaved = Event<IMap<String, String>>();
 
-final _shelfRead = Event<void>(debugLabel: "shelfRead");
-
 /// Where the phone keeps its list of machines.
 abstract interface class MachineShelf {
   Future<IMap<String, String>?> read();
@@ -43,21 +41,27 @@ final class FileShelf implements MachineShelf {
 
 final machineShelf = Store<MachineShelf>.accum((_) => const FileShelf());
 
-/// The phone's machines: the saved list once read, the defaults until then
-/// and when none was saved.
+/// Read the saved list again: the window has another one, perhaps.
+final machineListAsked = Event<void>();
+
+/// The list the owner saved is on the shelf.
+final machinesKept = Event<void>();
+
+/// The phone's machines: none until the saved list is read, and the defaults
+/// when none was saved.
 Store<IMap<String, String>> phoneMachines() =>
     Store<IMap<String, String>>.accum((ctx) {
       final shelf = machineShelf(ctx);
       ctx
-        ..on(_shelfRead).parallel((_) async* {
-          if (await shelf.read() case final saved?) {
-            yield (_) => saved;
-          }
+        ..on(machineListAsked).restart((_) async* {
+          final saved = await shelf.read();
+          yield (_) => saved ?? defaultMachines;
         })
-        ..on(machinesSaved).parallel((machines) async* {
+        ..on(machinesSaved).queue((machines) async* {
           yield (_) => machines;
           await shelf.write(machines);
+          machinesKept(ctx);
         });
-      _shelfRead(ctx);
-      return defaultMachines;
+      machineListAsked(ctx);
+      return const IMapConst({});
     }, debugLabel: "phoneMachines");

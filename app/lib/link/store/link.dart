@@ -22,10 +22,19 @@ final linked = Event<void>();
 final checked = Event<void>();
 
 /// How often a link that is up is checked: often while desk is in front,
-/// seldom behind, where a phone pays for each.
-final heartbeat = Store<Duration>.accum((ctx) {
+/// seldom behind, where a phone pays for each. Null is not at all.
+final heartbeat = Store<Duration?>.accum((ctx) {
   Duration every({required bool focused}) =>
       Duration(seconds: focused ? 15 : 60);
+  ctx.on(windowFocused).set((focused) => every(focused: focused));
+  return every(focused: windowFocused(ctx));
+});
+
+/// For a window whose machines something else watches while it is behind.
+/// Back in front it checks its links at once.
+final heartbeatInFront = Store<Duration?>.accum((ctx) {
+  Duration? every({required bool focused}) =>
+      focused ? const Duration(seconds: 15) : null;
   ctx.on(windowFocused).set((focused) => every(focused: focused));
   return every(focused: windowFocused(ctx));
 });
@@ -49,7 +58,9 @@ final link = Store<Link>.accum((ctx) {
     rest();
     // This Mac's own deskd is a local socket, which never dies unheard.
     if (remoteMachine(ctx) != null) {
-      beat = Timer(heartbeat(ctx), () => checked(ctx));
+      if (heartbeat(ctx) case final every?) {
+        beat = Timer(every, () => checked(ctx));
+      }
     }
   }
 

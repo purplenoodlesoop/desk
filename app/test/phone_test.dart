@@ -187,10 +187,11 @@ void main() {
       _tab("2", attention: Attention.ATTENTION_NEEDS_YOU),
       _tab("3", attention: Attention.ATTENTION_NEEDS_YOU, hidden: true),
     ]);
-    expect(newlyNeeding("forge", before, after).map((alert) => alert.tab), [
-      "1",
-    ]);
-    expect(newlyNeeding("forge", after, after), isEmpty);
+    expect(
+      newlyNeeding("forge", before.waiting, after).map((alert) => alert.tab),
+      ["1"],
+    );
+    expect(newlyNeeding("forge", after.waiting, after), isEmpty);
   });
 
   test("the machine list reads back what was saved, and nothing that is "
@@ -213,7 +214,12 @@ void main() {
             return WorkspaceSnapshot();
           }),
         ),
-        alertShown.overrideWith(Store.accum((_) => shown.add)),
+        alertShown.overrideWith(
+          Store.accum(
+            (_) =>
+                (alert) async => shown.add(alert),
+          ),
+        ),
       },
     );
     addTearDown(forge.dispose);

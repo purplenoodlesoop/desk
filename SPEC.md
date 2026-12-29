@@ -1043,22 +1043,35 @@ links to other machines the same way.
 - **The keyboard comes up for the input box alone.** A tap on the conversation
   leaves it down. Claude Code's suggested next prompt is taken with the ✓ beside
   the input box, there being no Tab key.
-- **Notifications** while the app runs: a quiet persistent notification keeps
-  it connected (a foreground service), and a tab that starts needing the
-  owner notifies once; a tap opens it. What already waited when the phone
-  connected stays quiet. A finding about Claude Code on any machine is told
-  too, also when it stood already, once for each phone. No push service, so a phone that has stopped desk
-  hears nothing until it is opened again.
+- **Notifications.** A foreground service watches the machines, whether the window
+  is open, behind or closed. It runs Dart of its own (`watch` in `main.dart`),
+  which holds a connection to each machine's deskd and nothing else of it, and it
+  alone notifies; the window never does. A tab that starts needing the owner
+  notifies once, and a tap opens it. What already waited when the owner opened
+  desk stays quiet. A finding about Claude Code on any machine is told too, also
+  when it stood already, once for each phone. The service starts when desk is
+  opened, and starts again by itself after an update and after a restart of the
+  phone. Which tabs were told of is kept in a file, so that one that began to wait
+  meanwhile is told then; the alerts that the owner had not looked at, which Android
+  takes away with an update, stand there again without a sound. Stop in the
+  service's quiet notification turns it off until desk is opened again; ended in
+  Android's list of running apps it is back when the phone has restarted. No push
+  service, so a phone that has stopped desk hears nothing until then.
 - **Updates.** CI builds the APK in Nix, without a key, and whenever the
   app changed signs it with the release key from the repository's secrets and
   replaces the GitHub release `android` with it (`nix run .#android`). Its build
   number is the commit time. `nix run .#publish-update`, on the Mac that has the
   keys, signs that APK and the Mac app as updates, puts them into the release
   `updates`, apart from `android`, where the CI removes what is not its own, and
-  tells the push service. While the app is in front it listens there, and it
-  installs nothing that both keys did not sign (molt). A desk from before the push
-  service looks into the release every half hour, so the signed documents go on
-  being put there.
+  tells the push service. The window and the service listen there, and they
+  install nothing that both keys did not sign (molt). From Android 12 on nobody is
+  asked: the release is downloaded at once and goes in when desk is not in front and
+  nothing in its window would be cut off, which is a message that is not sent, a
+  name half typed, the photo picker, and whatever is on its way to a machine. The
+  window says so to the service, since either may be the one that installs. Android
+  asks once whether desk may install apps, and before 12 each time.
+  A desk from before the push service looks into the release every half hour, so the
+  signed documents go on being put there.
 - **Terminal engine.** On the Mac libghostty is compiled from Ghostty's
   source; the Android build takes libghostty's own release binary for arm64,
   which its build hook checks against the SHA-256 the package pins.

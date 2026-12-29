@@ -18,6 +18,9 @@ class NewsBell {
     }
   }
 
+  /// The numbers of its notifications begin here.
+  static const numbers = 0x40000000;
+
   /// It was dismissed, or is over.
   void hush(String id) {
     if (Platform.isAndroid || !Platform.environment.headless) {
@@ -38,6 +41,6 @@ class NewsBell {
   /// The same for the same news after a new start, and none that the tabs'
   /// notifications count up to.
   static int _number(String id) =>
-      0x40000000 |
+      numbers |
       id.codeUnits.fold(7, (sum, unit) => (sum * 31 + unit) & 0x3fffffff);
 }

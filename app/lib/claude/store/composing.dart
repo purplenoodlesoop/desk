@@ -37,6 +37,7 @@ final composing = Store<bool>.accum((ctx) {
     if (composer == null) {
       return;
     }
+    carried(ctx, 1);
     try {
       final saved = await desk(ctx).claude.saveDraft(
         pb.SaveDraftRequest(
@@ -55,6 +56,8 @@ final composing = Store<bool>.accum((ctx) {
       }
     } on Object catch (error) {
       faulted(ctx, Fault(what: "attach the image", failure: Failure.of(error)));
+    } finally {
+      carried(ctx, -1);
     }
   }
 

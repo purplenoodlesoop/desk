@@ -3,7 +3,9 @@ import "dart:io";
 import "dart:typed_data";
 
 import "package:caffeine/caffeine.dart";
+import "package:desk/phone/model/standing_notices.dart";
 import "package:desk/update/model/presence.dart";
+import "package:desk/update/store/underway.dart";
 import "package:desk/update/store/unsent.dart";
 import "package:molt/molt.dart";
 
@@ -78,17 +80,29 @@ class CourteousInstaller extends Installer {
 /// How long desk waits for the one who tapped to end what their hands do.
 const _patience = Duration(minutes: 2);
 
-Set<StoreOverride> get updates => {
-  updateFeed.overrideWith(
-    Store.accum(
-      (_) => Feed(
-        push: Uri.parse("$updateLine/${Platform.operatingSystem}"),
-        files: Uri.parse(updateFiles),
-      ),
+/// On a phone, where Android takes them away as it replaces desk.
+StoreOverride get keepingNotices =>
+    updateInstaller.overrideWith(Store.accum((_) => const KeepingInstaller()));
+
+/// Where desk hears of its releases and has their files from.
+StoreOverride get updateSource => updateFeed.overrideWith(
+  Store.accum(
+    (_) => Feed(
+      push: Uri.parse("$updateLine/${Platform.operatingSystem}"),
+      files: Uri.parse(updateFiles),
     ),
   ),
-  if (Platform.isMacOS) ...onAMac,
+);
+
+Set<StoreOverride> get updates => {
+  updateSource,
+  if (Platform.isMacOS) ...onAMac else ...onAPhone,
   update,
+};
+
+Set<StoreOverride> get onAPhone => {
+  updateFree.overrideWith(nothingUnderway),
+  keepingNotices,
 };
 
 Set<StoreOverride> get onAMac => {

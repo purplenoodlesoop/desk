@@ -10,7 +10,7 @@ import io.flutter.plugin.common.MethodChannel
 import java.io.File
 
 /// desk's one activity, and the channel through which the app learns its
-/// folder and opens the photo picker.
+/// folder, opens the photo picker and has the machines watched.
 class MainActivity : FlutterActivity() {
     private var picking: MethodChannel.Result? = null
 
@@ -21,9 +21,25 @@ class MainActivity : FlutterActivity() {
                 when (call.method) {
                     "files" -> result.success(filesDir.path)
                     "pickImages" -> pickImages(result)
+                    "watch" -> try {
+                        Watch.opened(this)
+                        result.success(null)
+                    } catch (refused: IllegalStateException) {
+                        result.error("refused", refused.message, null)
+                    }
+                    "hold" -> {
+                        Held.now = call.arguments == true
+                        result.success(null)
+                    }
                     else -> result.notImplemented()
                 }
             }
+    }
+
+    /// What went on in this window ends with it.
+    override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
+        Held.now = false
+        super.cleanUpFlutterEngine(flutterEngine)
     }
 
     /// Opens Android's photo picker; the chosen images are copied into the

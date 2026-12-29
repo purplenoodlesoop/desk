@@ -68,3 +68,21 @@ final lagging = Store<IList<Call>>.accum((ctx) {
     });
   return const IListConst([]);
 });
+
+/// Something besides a call began to go to the machine, 1, or is there, -1.
+final carried = Event<int>();
+
+/// How much is on its way to the machine now.
+final underway = Store<int>.accum((ctx) {
+  ctx
+    ..on(call).parallel((_) async* {
+      yield (now) => now + 1;
+    })
+    ..on(_ended).parallel((_) async* {
+      yield (now) => now - 1;
+    })
+    ..on(carried).parallel((change) async* {
+      yield (now) => now + change;
+    });
+  return 0;
+});

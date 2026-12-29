@@ -4,14 +4,14 @@ import "package:desk/app/emoji.dart";
 import "package:desk/app/family.dart";
 import "package:desk/app/theme.dart";
 import "package:desk/app/tone.dart";
-import "package:desk/machine/model/machine.dart";
 import "package:desk/machine/store/machines.dart";
 import "package:desk/machine/widget/machine_set.dart";
 import "package:desk/phone/model/phone_notices.dart";
 import "package:desk/phone/phone_router.dart";
 import "package:desk/phone/phone_router.gr.dart";
-import "package:desk/phone/store/alerts.dart";
+
 import "package:desk/phone/store/apple_emoji.dart";
+import "package:desk/watch/store/watching.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
@@ -32,9 +32,11 @@ class _PhoneAppState extends State<PhoneApp> {
   @override
   void initState() {
     super.initState();
-    unawaited(PhoneNotices.instance.start());
+    unawaited(PhoneNotices.instance.attend());
     WidgetsBinding.instance.addPostFrameCallback(
-      (_) => Caffeine.of(context).read(appleEmojiLoaded),
+      (_) => Caffeine.of(context)
+        ..read(appleEmojiLoaded)
+        ..read(watching),
     );
     _opened = PhoneNotices.instance.opened.listen(
       (opened) => unawaited(
@@ -75,8 +77,7 @@ class _PhoneAppState extends State<PhoneApp> {
   }
 }
 
-/// The phone's machines where every widget below finds them, each watched
-/// for tabs that start needing the owner.
+/// The phone's machines where every widget below finds them.
 class PhoneMachines extends StatelessWidget {
   const PhoneMachines({required this.child, super.key});
 
@@ -85,11 +86,6 @@ class PhoneMachines extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final all = context.state(machines);
-    for (final machine in all) {
-      if (machine case Remote(:final scope)) {
-        scope.read(needingAlerts);
-      }
-    }
     return MachineSet(
       app: Caffeine.of(context),
       machines: all,

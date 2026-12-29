@@ -7,6 +7,7 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
     <application
         android:label="desk"
         android:name="${applicationName}"
@@ -34,12 +35,19 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
         </activity>
-        <!-- Keeps desk's connections to the machines open while it runs. -->
+        <!-- Watches the machines while nobody looks at desk. -->
         <service
-            android:name="com.dexterous.flutterlocalnotifications.ForegroundService"
+            android:name=".Watch"
             android:exported="false"
             android:stopWithTask="false"
             android:foregroundServiceType="remoteMessaging"/>
+        <!-- Starts it again after an update and after a restart of the phone. -->
+        <receiver android:name=".Returned" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.BOOT_COMPLETED"/>
+            </intent-filter>
+        </receiver>
         <!-- The digest of the keys that sign desk's updates. -->
         <meta-data
             android:name="molt.key"

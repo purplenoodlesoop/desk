@@ -29,6 +29,7 @@ extension Waking on Scope {
   void wake({required bool here}) => <Store<Object?>>[
     fault,
     lagging,
+    underway,
     workspace,
     status,
     claudeNews,
