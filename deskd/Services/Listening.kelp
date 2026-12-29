@@ -39,6 +39,6 @@ b listen[Go, Async, Clock, Journal, r](
 Array<Route<r>> asking(Keys keys, Array<Route<r>> routes) {
   match keys {
     Unasked -> routes,
-    Known(devices) -> routes.map((route) -> route.guarded((call, _) -> devices.admit(call)))
+    Known(devices) -> routes.map((route) -> route.guarded((call) -> devices.refusal(call)))
   }
 }
