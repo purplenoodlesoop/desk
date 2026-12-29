@@ -1,11 +1,14 @@
 # Signs the newest APK of the CI and the Mac app that `macos-release` made here as updates of desk, and puts
-# them with their signed documents into the release `updates`, where every desk looks. What is already as
-# it should be is left alone, so it may be run again at any time, also after it broke off.
+# them with their signed documents into the release `updates`. Then the push service gets the documents, and
+# tells every open desk at once. What is already as it should be is left alone, so it may be run again at any
+# time, also after it broke off.
 #
 #   publish-update            on GitHub: from the release `android` to the release `updates`
-#   publish-update <folder>   to see what would be there: from the APK in the folder to `updates` in it
+#   publish-update <folder>   to see what would be there: from the APK in the folder to `updates` in it;
+#                             nobody is told
 #
-# MOLT_KEYS names the folder with the keys, which stays on this Mac.
+# MOLT_KEYS names the folder with the keys, which stays on this Mac. PUSH is the push service, and FILES the
+# address that desk downloads from.
 set -euo pipefail
 
 app=org.purplenoodlesoop.desk
@@ -68,23 +71,34 @@ out() {
   fi
 }
 
-# needed SYSTEM BUILD FILE
+# tell SYSTEM DOCUMENT: once desk can download what it names. The service takes the same document twice.
+tell() {
+  [ -z "$folder" ] || return 0
+  cmp -s <(curl -fsSL "$FILES/update-$1.txt") "$2" ||
+    fail "$1: $FILES does not have this update-$1.txt yet, so no desk is told: run this again"
+  molt publish "$2" "$PUSH"
+}
+
+# needed SYSTEM BUILD FILE: tells of what is there already, in case that this broke off before it did.
 needed() {
   local before
   before=$(out "$1")
   if [ "$before" = "$2" ] && has "$3"; then
+    tell "$1" "$work/update-$1.txt"
     printf '%s: build %s is there already\n' "$1" "$2"
     return 1
   fi
   [ "$before" -le "$2" ] || fail "$1: build $before is there, and this one is only $2"
 }
 
-# publish SYSTEM BUILD VERSION FILE: the file comes before the document that names it.
+# publish SYSTEM BUILD VERSION FILE: the file comes before the document that names it. The document stays
+# beside it, because a desk from before the push service looks for it there.
 publish() {
   local document
   document=$(molt sign "$keys" "$app" "$1" "$2" "$3" "$4")
   put "$4"
   put "$document"
+  tell "$1" "$document"
   printf '%s: build %s (%s) is out\n' "$1" "$2" "$3"
 }
 

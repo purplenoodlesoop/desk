@@ -9,7 +9,7 @@ class RelaunchNotice extends StatelessWidget {
   const RelaunchNotice({super.key});
 
   @override
-  Widget build(BuildContext context) => updatesAt.isEmpty
+  Widget build(BuildContext context) => !updatesItself
       ? const SizedBox.shrink()
       : switch (context.state(update)) {
           Available() => Press(

@@ -60,11 +60,14 @@ nix run .#macos-install   # puts it into ~/Applications, once
 From then on desk updates itself with [molt](https://github.com/purplenoodlesoop/molt),
 on the Mac and on Android, from builds signed with two keys that the CI never has.
 `nix run .#macos-release` lets Apple notarize the Mac app, `nix run .#publish-update`
-signs it and the newest APK of the CI, and puts them into the release `updates`, where every desk looks.
+signs it and the newest APK of the CI, puts them into the release `updates` and tells the push
+service, to which every open desk listens, so that each hears of them at once.
 The keys are in `MOLT_KEYS`, by default `~/.config/molt/keys`. Running it again does no
-harm, and with a folder instead of GitHub it shows what it would put there. An app built
-from a fork goes by the address in `nix/updates.nix` and the digest `MoltKey` and
-`molt.key` in its `Info.plist` and `AndroidManifest.xml`.
+harm, and with a folder instead of GitHub it shows what it would put there and tells nobody.
+An app built from a fork goes by the
+[push service](https://github.com/purplenoodlesoop/molt#running-the-push-service) and the address of
+the files in `nix/updates.nix`, and by the digest `MoltKey` and `molt.key` in its `Info.plist` and
+`AndroidManifest.xml`.
 
 ## Development
 

@@ -89,6 +89,12 @@ class MainFlutterWindow: NSWindow {
       }
     }
     self.presence = presence
+    if !headless {
+      FlutterEventChannel(
+        name: "desk/presence/changes",
+        binaryMessenger: flutterViewController.engine.binaryMessenger
+      ).setStreamHandler(PresenceChanges())
+    }
 
     if !headless, UserDefaults.standard.bool(forKey: MainFlutterWindow.opensFullScreen) {
       UserDefaults.standard.removeObject(forKey: MainFlutterWindow.opensFullScreen)
@@ -136,10 +142,61 @@ class MainFlutterWindow: NSWindow {
   override var canBecomeMain: Bool { headless ? false : super.canBecomeMain }
 }
 
+/// Says when a button of the mouse was let go, in any app, and when a
+/// microphone is turned on or off. Neither needs a permission.
+final class PresenceChanges: NSObject, FlutterStreamHandler {
+  private var sink: FlutterEventSink?
+  private var monitors: [Any] = []
+  private var microphone: Microphone.Watch?
+
+  func onListen(withArguments arguments: Any?, eventSink events: @escaping FlutterEventSink)
+    -> FlutterError?
+  {
+    sink = events
+    // After the event, so that the button counts as let go.
+    let changed = { [weak self] in DispatchQueue.main.async { self?.sink?(nil) } }
+    let letGo: NSEvent.EventTypeMask = [.leftMouseUp, .rightMouseUp, .otherMouseUp]
+    let elsewhere = NSEvent.addGlobalMonitorForEvents(matching: letGo) { _ in changed() }
+    let here = NSEvent.addLocalMonitorForEvents(matching: letGo) { event in
+      changed()
+      return event
+    }
+    monitors = [elsewhere, here].compactMap { $0 }
+    microphone = Microphone.Watch(changed)
+    return nil
+  }
+
+  func onCancel(withArguments arguments: Any?) -> FlutterError? {
+    monitors.forEach(NSEvent.removeMonitor)
+    monitors = []
+    microphone = nil
+    sink = nil
+    return nil
+  }
+}
+
 /// Whether any app listens to a microphone, as dictation and calls do. Asking
 /// for that needs no permission and hears nothing.
 enum Microphone {
-  static var inUse: Bool {
+  /// Tells of each change for as long as it is kept.
+  final class Watch {
+    private let device: AudioObjectID?
+    private let block: AudioObjectPropertyListenerBlock
+
+    init(_ changed: @escaping () -> Void) {
+      device = Microphone.device
+      block = { _, _ in changed() }
+      var somewhere = Microphone.address(kAudioDevicePropertyDeviceIsRunningSomewhere)
+      if let device { AudioObjectAddPropertyListenerBlock(device, &somewhere, .main, block) }
+    }
+
+    deinit {
+      var somewhere = Microphone.address(kAudioDevicePropertyDeviceIsRunningSomewhere)
+      if let device { AudioObjectRemovePropertyListenerBlock(device, &somewhere, .main, block) }
+    }
+  }
+
+  private static var device: AudioObjectID? {
     var device = AudioObjectID(kAudioObjectUnknown)
     var size = UInt32(MemoryLayout<AudioObjectID>.size)
     var input = address(kAudioHardwarePropertyDefaultInputDevice)
@@ -147,9 +204,14 @@ enum Microphone {
       AudioObjectGetPropertyData(
         AudioObjectID(kAudioObjectSystemObject), &input, 0, nil, &size, &device) == noErr,
       device != kAudioObjectUnknown
-    else { return false }
+    else { return nil }
+    return device
+  }
+
+  static var inUse: Bool {
+    guard let device else { return false }
     var running: UInt32 = 0
-    size = UInt32(MemoryLayout<UInt32>.size)
+    var size = UInt32(MemoryLayout<UInt32>.size)
     var somewhere = address(kAudioDevicePropertyDeviceIsRunningSomewhere)
     return AudioObjectGetPropertyData(device, &somewhere, 0, nil, &size, &running) == noErr
       && running != 0

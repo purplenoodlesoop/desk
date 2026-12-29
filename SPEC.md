@@ -830,7 +830,9 @@ writes to one at rest for the first time does not find it in their list.
 A program's session rests after ten minutes, or at once when it is hidden, as *Labeled sessions* says. An
 agent of another maker does not say whether anything may call it, so the owner's tabs of these never rest.
 
-desk.app replaces itself with a newer signed release the same way (molt): when
+desk.app replaces itself with a newer signed release the same way (molt). It holds
+one connection to a push service, which tells it of a release at once and learns no more than
+which address listens. When
 nothing on the Mac was touched for ten minutes it installs the release and
 relaunches, in front if it was in front, behind the other apps if not, and in
 full screen if it was. It does not while a message is written and not sent on any
@@ -1033,10 +1035,12 @@ links to other machines the same way.
   app changed signs it with the release key from the repository's secrets and
   replaces the GitHub release `android` with it (`nix run .#android`). Its build
   number is the commit time. `nix run .#publish-update`, on the Mac that has the
-  keys, signs that APK and the Mac app as updates and puts them into the release
-  `updates`, apart from `android`, where the CI removes what is not its own. The
-  app looks there every half hour, and installs nothing that both keys did not
-  sign (molt).
+  keys, signs that APK and the Mac app as updates, puts them into the release
+  `updates`, apart from `android`, where the CI removes what is not its own, and
+  tells the push service. While the app is in front it listens there, and it
+  installs nothing that both keys did not sign (molt). A desk from before the push
+  service looks into the release every half hour, so the signed documents go on
+  being put there.
 - **Terminal engine.** On the Mac libghostty is compiled from Ghostty's
   source; the Android build takes libghostty's own release binary for arm64,
   which its build hook checks against the SHA-256 the package pins.

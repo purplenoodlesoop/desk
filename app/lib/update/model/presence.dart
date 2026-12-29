@@ -24,6 +24,7 @@ abstract class Presence with _$Presence {
   const Presence._();
 
   static const _channel = MethodChannel("desk/presence");
+  static const _changes = EventChannel("desk/presence/changes");
 
   static const _typedWithin = Duration(seconds: 3);
 
@@ -57,10 +58,19 @@ abstract class Presence with _$Presence {
     }
   }
 
+  /// Says when a button of the mouse was let go or a microphone turned on or
+  /// off, in any app, for as long as somebody listens. Of keys nothing says
+  /// so without a permission: [typingFor] tells how long to wait.
+  static Stream<void> changes() =>
+      _changes.receiveBroadcastStream().handleError((Object _) {});
+
   /// The desk that opens next opens as this one stands.
   static Future<void> keep() => _channel.invokeMethod<void>("keep");
 
-  bool get handsFree => !dragging && !listening && sinceKey >= _typedWithin;
+  bool get handsFree => !dragging && !listening && typingFor <= Duration.zero;
+
+  /// How long the last key still counts as typing.
+  Duration get typingFor => _typedWithin - sinceKey;
 
   /// Whether another desk may open unseen: a full-screen desk behind another
   /// app would take the screen from it.

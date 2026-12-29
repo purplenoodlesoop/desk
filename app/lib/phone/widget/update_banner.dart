@@ -10,7 +10,7 @@ class UpdateBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (updatesAt.isEmpty) {
+    if (!updatesItself) {
       return const SizedBox.shrink();
     }
     final (text, tappable) = switch (context.state(update)) {

@@ -18,7 +18,10 @@ in
     src = ../app;
     targets = [ "android" ];
     messages = parts.contract;
-    defines.DESK_UPDATES = updates.feed;
+    defines = {
+      DESK_UPDATES = updates.files;
+      DESK_UPDATE_LINE = updates.line;
+    };
 
     # The Mac's app compiles the terminal engine from Ghostty's source (nix/macos.nix). A phone gets the
     # one that the package's authors built, whose hash the package has and its hook compares. The tests

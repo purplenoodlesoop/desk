@@ -36,10 +36,10 @@ void main() {
               deviceKey.overrideWith(
                 deviceKeyIn(() async => Directory(Desk.home)),
               ),
-            if (updatesAt.isNotEmpty) ...updates,
+            if (updatesItself) ...updates,
           },
         );
-        if (updatesAt.isNotEmpty) {
+        if (updatesItself) {
           scope
             ..read(tapped)
             ..read(update);

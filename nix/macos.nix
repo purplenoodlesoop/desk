@@ -113,7 +113,8 @@ in
 
       # The build number is the commit's time, so a newer build is larger.
       flutter build macos --release --build-number="$(git log -1 --format=%ct)" \
-        --dart-define=DESK_UPDATES=${updates.feed}
+        --dart-define=DESK_UPDATES=${updates.files} \
+        --dart-define=DESK_UPDATE_LINE=${updates.line}
 
       products="$PWD/build/macos/Build/Products/Release"
       shopt -s nullglob
@@ -198,18 +199,21 @@ in
   };
 
   publish-update = task {
-    about = "Sign the newest APK of the CI, and the Mac app that macos-release made, as updates of desk, and put them into the release updates; with a folder, into that instead";
+    about = "Sign the newest APK of the CI, and the Mac app that macos-release made, as updates of desk, put them into the release updates and tell every open desk; with a folder, into that instead, and nobody is told";
     on = "darwin";
     tools = [
       inputs.molt.packages.${system}.molt
       pkgs.aapt
       pkgs.bash
       pkgs.coreutils
+      pkgs.curl
+      pkgs.diffutils
       pkgs.gh
       pkgs.gnugrep
       pkgs.gnused
     ];
     run = ''
+      export PUSH=${updates.push} FILES=${updates.files}
       exec bash ${./publish-update.sh} "$@"
     '';
   };

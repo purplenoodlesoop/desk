@@ -1,3 +1,4 @@
+import "dart:async";
 import "dart:io";
 import "dart:typed_data";
 
@@ -6,10 +7,15 @@ import "package:desk/update/model/presence.dart";
 import "package:desk/update/store/unsent.dart";
 import "package:molt/molt.dart";
 
-// The build tasks pass DESK_UPDATES as a --dart-define. Without it desk does
-// not update itself, as when it runs from the working tree.
+// The build passes both as a --dart-define: where the files of updates are, and
+// which service tells of them. Without them desk does not update itself, as
+// when it runs from the working tree.
 // ignore: do_not_use_environment
-const updatesAt = String.fromEnvironment("DESK_UPDATES");
+const updateFiles = String.fromEnvironment("DESK_UPDATES");
+// The same.
+// ignore: do_not_use_environment
+const updateLine = String.fromEnvironment("DESK_UPDATE_LINE");
+const updatesItself = updateFiles != "" && updateLine != "";
 
 /// The owner tapped, and does not have to be away for it.
 final updateTapped = Event<void>();
@@ -27,16 +33,40 @@ final tapped = Store<bool>.accum((ctx) {
 
 final presence = Store<Future<Presence?> Function()>.accum((_) => Presence.now);
 
+/// Says when the presence may be another.
+final presenceChanges = Store<Stream<void> Function()>.accum(
+  (_) => Presence.changes,
+);
+
+/// Whether nothing is being written that a new desk would not have.
+final nothingWritten = Store<bool>.derive(
+  (ctx) => !unsentMessage(ctx) && !halfTyped(ctx),
+);
+
 /// Asks once more when the release is here: by then somebody may have come
 /// back to the Mac, or begun to drag, dictate or write.
 class CourteousInstaller extends Installer {
-  const CourteousInstaller(this._free);
+  const CourteousInstaller({
+    required this.isTapped,
+    required this.isUnwatched,
+    required this.handsComeFree,
+  });
 
-  final Future<bool> Function() _free;
+  final bool Function() isTapped;
+
+  /// Whether desk may be replaced where nobody asked for it, as far as can be
+  /// said besides how long nobody has touched the Mac.
+  final Future<bool> Function() isUnwatched;
+  final Future<bool> Function() handsComeFree;
+
+  @override
+  Future<bool> unattended() async =>
+      await isUnwatched() && await super.unattended();
 
   @override
   Future<bool> install(Uint8List document, File file) async =>
-      await _free() && await super.install(document, file);
+      await (isTapped() ? handsComeFree() : unattended()) &&
+      await super.install(document, file);
 
   @override
   Future<void> restart() async {
@@ -45,13 +75,16 @@ class CourteousInstaller extends Installer {
   }
 }
 
+/// How long desk waits for the one who tapped to end what their hands do.
 const _patience = Duration(minutes: 2);
 
 Set<StoreOverride> get updates => {
   updateFeed.overrideWith(
     Store.accum(
-      (_) =>
-          Feed(Uri.parse("$updatesAt/update-${Platform.operatingSystem}.txt")),
+      (_) => Feed(
+        push: Uri.parse("$updateLine/${Platform.operatingSystem}"),
+        files: Uri.parse(updateFiles),
+      ),
     ),
   ),
   if (Platform.isMacOS) ...onAMac,
@@ -59,35 +92,53 @@ Set<StoreOverride> get updates => {
 };
 
 Set<StoreOverride> get onAMac => {
-  updateUnattended.overrideWith(
-    Store.accum(
-      (ctx) => () async {
-        final now = await presence(ctx)();
-        return now != null &&
-            now.handsFree &&
-            now.unseen &&
-            !ctx.unsentMessage &&
-            !ctx.halfTyped &&
-            await updateInstaller(ctx).unattended();
-      },
-    ),
-  ),
+  updateFree.overrideWith(nothingWritten),
   updateInstaller.overrideWith(
-    Store.accum(
-      (ctx) => CourteousInstaller(() async {
-        if (!ctx.read(tapped)) {
-          return updateUnattended(ctx)();
-        }
-        final until = DateTime.now().add(_patience);
-        while (ctx.halfTyped ||
-            !((await presence(ctx)())?.handsFree ?? false)) {
-          if (DateTime.now().isAfter(until)) {
-            return false;
+    Store.accum((ctx) {
+      final written = StreamController<void>.broadcast();
+      ctx
+        ..on(halfTyped).run((_) => written.add(null))
+        ..on(ctx.dispose).run((_) => unawaited(written.close()));
+      return CourteousInstaller(
+        isTapped: () => ctx.read(tapped),
+        isUnwatched: () async {
+          final now = await presence(ctx)();
+          return now != null &&
+              now.handsFree &&
+              now.unseen &&
+              ctx.read(nothingWritten);
+        },
+        handsComeFree: () async {
+          final free = Completer<bool>();
+          Timer? typing;
+          Future<void> look() async {
+            final now = await presence(ctx)();
+            if (free.isCompleted) {
+              return;
+            }
+            typing?.cancel();
+            if (now != null && now.handsFree && !ctx.read(halfTyped)) {
+              free.complete(true);
+            } else if (now != null && now.typingFor > Duration.zero) {
+              typing = Timer(now.typingFor, look);
+            }
           }
-          await Future<void>.delayed(const Duration(seconds: 1));
-        }
-        return true;
-      }),
-    ),
+
+          final heard = [
+            for (final news in [written.stream, presenceChanges(ctx)()])
+              news.listen((_) => look()),
+          ];
+          unawaited(look());
+          try {
+            return await free.future.timeout(_patience, onTimeout: () => false);
+          } finally {
+            typing?.cancel();
+            for (final one in heard) {
+              unawaited(one.cancel());
+            }
+          }
+        },
+      );
+    }),
   ),
 };

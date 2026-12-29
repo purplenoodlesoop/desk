@@ -1,3 +1,4 @@
+import "dart:async";
 import "dart:io";
 
 import "package:caffeine/caffeine.dart";
@@ -58,10 +59,17 @@ class _Mac {
                 () async => now,
           ),
         ),
+        presenceChanges.overrideWith(
+          Store.accum(
+            (_) =>
+                () => changes.stream,
+          ),
+        ),
         ...onAMac,
       },
     )..read(tapped);
     addTearDown(() {
+      unawaited(changes.close());
       messenger.setMockMethodCallHandler(channel, null);
       scope.dispose();
       elsewhere.dispose();
@@ -70,12 +78,13 @@ class _Mac {
   }
 
   final field = TextEditingController();
+  final changes = StreamController<void>.broadcast();
   late final Scope scope;
   Presence? now;
   double idle;
   int installs;
 
-  Future<bool> get unattended => scope.read(updateUnattended)();
+  Future<bool> get unattended => scope.read(updateInstaller).unattended();
 
   Future<bool> install() =>
       scope.read(updateInstaller).install(Uint8List(0), File("release"));
@@ -119,9 +128,28 @@ void main() {
     final installed = mac.install();
     await tester.pump(const Duration(seconds: 5));
     expect(mac.installs, 0);
+    mac
+      ..now = _away.copyWith(sinceKey: const Duration(seconds: 1))
+      ..changes.add(null);
+    await tester.pump(const Duration(seconds: 1));
+    expect(mac.installs, 0);
     mac.now = _away;
     await tester.pump(const Duration(seconds: 1));
     expect(await installed, isTrue);
+  });
+
+  testWidgets("desk is free again as soon as the message is sent", (
+    tester,
+  ) async {
+    final mac = _Mac();
+    bool free() => mac.scope.read(updateFree);
+    expect(free(), isTrue);
+    mac.field.text = "and";
+    await tester.pump();
+    expect(free(), isFalse);
+    mac.field.clear();
+    await tester.pump();
+    expect(free(), isTrue);
   });
 
   testWidgets("a name half typed holds desk back", (tester) async {
@@ -144,6 +172,7 @@ void main() {
       ),
     );
     await tester.pump();
+    expect(mac.scope.read(updateFree), isFalse);
     expect(await mac.unattended, isFalse);
     focus.unfocus();
     await tester.pump();

@@ -1,6 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <!-- Every machine is reached over island, deskd's gRPC on its own port. -->
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
     <!-- A tab that starts needing the owner, and the quiet notification that
          keeps desk connected while the screen is off. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
