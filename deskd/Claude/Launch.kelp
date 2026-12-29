@@ -6,7 +6,6 @@ import Conversation.Fields
 import Lib.Program (Program, Variables)
 import Std.Json (Json)
 import Std.Map (Map)
-import Std.String
 
 Program program(Session session, Opening opening) {
   Program(

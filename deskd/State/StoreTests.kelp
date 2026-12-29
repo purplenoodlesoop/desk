@@ -9,11 +9,9 @@ import Recorded
 import Layout.Workspace (Workspace)
 import State.Store (Placed, Store, Stored)
 import Status.Spend (Owner, Spend)
-import Std.Array
 import Std.File (FileError)
 import Std.Map (Map)
 import Std.Set (Set)
-import Std.String
 import Std.Test (Arbitrary)
 import Std.Time
 

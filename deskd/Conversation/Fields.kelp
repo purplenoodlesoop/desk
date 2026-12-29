@@ -1,7 +1,5 @@
 /// What a tool was given or gave back, whose shape is not known in advance.
 
-import Std.Array
-import Std.Float
 import Std.Json (FromJson, Json, JsonError)
 import Std.Map
 import Std.String

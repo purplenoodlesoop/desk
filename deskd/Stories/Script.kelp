@@ -21,9 +21,7 @@
 /// | `forget` | the same with a number that nobody has any more |
 /// | `back` | to before the last message with this text |
 
-import Std.Array
 import Std.Json (Json)
-import Std.String
 import Stories.Turns
 
 type Step(

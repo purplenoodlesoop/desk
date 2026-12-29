@@ -5,7 +5,6 @@ import Border.Conversations (Conversations, Kept, Listed, Unreadable)
 import Border.Message (Block, Message, ToolUseId)
 import Claude.Files
 import Lib.Command (Commands, NoOutput, Output)
-import Lib.Unix
 import Std.Bytes (Bytes)
 import Std.File (FileError)
 import Std.Random (Random)

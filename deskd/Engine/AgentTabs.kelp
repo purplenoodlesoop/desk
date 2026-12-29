@@ -9,9 +9,6 @@ import Engine.Telling
 import Journal (Journal)
 import Layout.Workspace (Project, Tab)
 import State.Store (Store)
-import Std.Array
-import Std.Map
-import Std.Set
 import Std.String
 import Tabs.AgentTab (AgentTab, Around, Input, Setup, Wish)
 import Tabs.Memory (Memory)

@@ -11,12 +11,10 @@ import Lib.Http (Header)
 import Lib.Key (Key)
 import Lib.Rpc (RpcError)
 import Lib.Rpc.Server (Call)
-import Std.Array
 import Std.Bytes (Bytes)
 import Std.File (FileError)
 import Std.Json (JsonError)
 import Std.Map (Map)
-import Std.String
 
 /// The names of the devices by the fingerprints of their keys.
 type Devices(Map<String, String> names)

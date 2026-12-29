@@ -4,7 +4,6 @@ import Gate.Environment (Environment)
 import Host.Devices (Devices)
 import Lib.Ip (Endpoint, Ip)
 import Lib.Rpc.Server (Caller)
-import Std.Array
 import Std.Json (JsonError)
 import Std.Map (Map)
 import Std.Set (Set)

@@ -3,9 +3,7 @@
 
 import Conversation.Counts
 import Desk.V1.Events as Wire (Event, Kind)
-import Std.Bytes
 import Std.SortedMap (SortedMap)
-import Std.String
 import Std.Time (Instant)
 
 type Limits(Int events, Int bytes)

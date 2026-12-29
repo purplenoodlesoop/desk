@@ -8,7 +8,6 @@ import Holder.Lines as Holding (End)
 import Holder.Programs as Held (News)
 import Holder.Talk as Talking (Asked, Talk)
 import Holder.Ways (Ways)
-import Std.Array
 import Std.Bytes (Bytes)
 import Std.Chan (Chan)
 import Std.Json (Json, JsonError)

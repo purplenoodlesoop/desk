@@ -8,13 +8,11 @@ import Lib.Protobuf
 import Lib.Rpc (Address, RpcError)
 import Lib.Rpc.Client (Destination, Options, Security, Target)
 import Lib.Url
-import Std.Array
 import Std.Chan (Chan)
 import Std.File (FileError)
 import Std.Int
 import Std.Json (Json)
 import Std.Map (Map)
-import Std.Process
 import Std.String
 import Std.Task
 import Std.Time (Clock, Duration, Instant)

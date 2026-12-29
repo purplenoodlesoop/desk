@@ -5,8 +5,6 @@ import Border.Claude (BackgroundTask, TaskChange, TaskEnd, TaskId, TaskProgress,
 import Border.Message (ToolUseId)
 import Conversation.Outcome (AgentUse, Launched)
 import Desk.V1.Claude as Wire (RunKind, RunStatus)
-import Std.Array
-import Std.String
 import Std.Time (Instant)
 
 /// Claude Code names a subagent by the use of the Agent tool, by its own id, or by both. Until it has

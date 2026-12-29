@@ -2,7 +2,6 @@
 
 import Conversation.Fields
 import Desk.V1.Claude as Wire (TaskItem, TaskStatus)
-import Std.Array
 import Std.Json (FromJson, Json, JsonError)
 
 type Task(String id, TaskItem item)

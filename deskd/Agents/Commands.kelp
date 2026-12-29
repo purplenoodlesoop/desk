@@ -4,9 +4,7 @@
 import Border.Claude (TaskId)
 import Conversation.Runs (Run)
 import Desk.V1.Claude as Wire (RunKind, RunStatus)
-import Std.Array
 import Std.Int
-import Std.String
 import Std.Time (Duration, Instant)
 
 type Process(Int id, Int parent, Duration age, String command)

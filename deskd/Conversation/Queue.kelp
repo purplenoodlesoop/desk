@@ -1,7 +1,6 @@
 /// What waits to be said in a tab: the messages for the next turns, and what is not sent yet.
 
 import Refusal (Refusal)
-import Std.Array
 import Std.Set
 
 /// A picture that deskd keeps, by the SHA-256 of its bytes.

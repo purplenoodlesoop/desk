@@ -8,7 +8,6 @@ import Engine.ForClaude
 import Engine.Order (Doing, Order, Outside)
 import Host.Machine (Machine)
 import Journal (Journal)
-import Std.Chan
 import Std.Task
 import Std.Time (Clock)
 

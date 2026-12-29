@@ -8,10 +8,8 @@ import Journal (Journal)
 import Lib.Command (Commands)
 import Lib.Unix
 import Paths
-import Std.Array
 import Std.Bytes
 import Std.File (FileError)
-import Std.String
 import Std.Time (Clock, Duration, Instant)
 
 type Updatable(String name, String path, Array<String> arguments)

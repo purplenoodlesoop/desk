@@ -5,10 +5,8 @@ import Gate.Environment (Environment)
 import Host.Programs (Ran, Run)
 import Lib.Command (Command, Commands, NoOutput, Output, Unfinished)
 import Lib.Unix (UserId)
-import Std.Array
 import Std.Bytes (Bytes)
 import Std.File (FileError)
-import Std.Int
 import Std.Map (Map)
 import Std.Process
 import Std.String

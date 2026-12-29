@@ -5,7 +5,6 @@ import Border.Claude (TaskId)
 import Border.Message (Block, Prompt, Reply, ToolUseId)
 import Conversation.Fields
 import Tabs.Standing (Standing)
-import Std.Array
 import Std.Json (Json)
 import Std.Set (Set)
 

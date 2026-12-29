@@ -3,9 +3,7 @@
 
 import Border.Agents (AgentSession, Choice, ChoiceValue)
 import Conversation.Fields
-import Std.Array
 import Std.Json (Json)
-import Std.String
 
 type Model(String value, String name, Array<String> efforts)
 

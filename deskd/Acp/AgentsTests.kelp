@@ -8,7 +8,6 @@ import Holder.Reach
 import Holder.Tools
 import Journal (Journal)
 import Lib.Rpc (RpcError)
-import Std.Array
 import Std.File (FileError)
 import Std.Json (Json)
 import Std.Map (Map)

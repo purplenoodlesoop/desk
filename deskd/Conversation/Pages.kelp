@@ -1,8 +1,6 @@
 /// A conversation in pages of whole turns, the last ones first.
 
 import Desk.V1.Claude as Wire (Content, Item, ToolCall)
-import Std.Array
-import Std.String
 
 type Page(
   Array<Item> items,

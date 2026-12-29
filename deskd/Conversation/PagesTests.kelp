@@ -4,7 +4,6 @@ import Conversation.Search
 import Conversation.Samples
 import Desk.V1.Claude as Wire (Content, Item, ToolCall)
 import Std.Array
-import Std.String
 import Std.Test (Generator)
 import Std.Time
 

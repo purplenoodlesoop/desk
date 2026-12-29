@@ -1,6 +1,5 @@
 import Agents.Registry (Known, Spec)
 import Agents.Reported (Model)
-import Std.Array
 import Std.Map
 
 Spec _kiro = Registry.defaults.find((spec) -> spec.id == "kiro").getOr(_plain("kiro"))

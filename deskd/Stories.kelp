@@ -4,7 +4,6 @@
 ///
 /// It is also the stand-ins, which deskd starts.
 
-import Std.Array
 import Std.Chan (Chan)
 import Std.File (FileError)
 import Std.Process

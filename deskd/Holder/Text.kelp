@@ -1,7 +1,6 @@
 /// What a shell writes, as whole characters: one that arrives in two parts waits for its end, and what
 /// is no UTF-8 becomes `�`.
 
-import Std.Array
 import Std.Bytes (Bytes)
 import Std.String
 

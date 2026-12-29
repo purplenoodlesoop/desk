@@ -1,7 +1,6 @@
 /// The Claude tabs, and what they have in common: the sign-in, the limits of the plan, what each has
 /// used of the week, and the models.
 
-import Agents.Registry
 import Border.Claude (Limit, Model, RateLimit)
 import Border.Tab (TabId)
 import Conversation.Queue
@@ -21,8 +20,6 @@ import Status.Models
 import Status.Spend
 import Status.Usage
 import Stamp
-import Std.Array
-import Std.Map (Map)
 import Std.Time (Clock, Duration, Instant)
 import Tabs.Asked (News)
 import Tabs.ClaudeTab (Around, ClaudeTab, Input, Setup, Wish)

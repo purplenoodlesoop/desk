@@ -7,8 +7,6 @@ import Conversation.Samples
 import Desk.V1.Claude as Wire (Content, TurnState)
 import Layout.Workspace (Session)
 import Refusal (Refusal)
-import Std.Array
-import Std.String
 import Std.Time
 import Tabs.AgentTools
 import Tabs.AgentTab (Input, Setup)

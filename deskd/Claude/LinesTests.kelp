@@ -6,7 +6,6 @@ import Claude.Lines (Incoming, RequestId)
 import Std.Bytes (Bytes)
 import Std.Json (Json)
 import Std.Map
-import Std.String
 import Std.Test
 import Std.Time (Instant)
 

@@ -2,7 +2,6 @@ import Border.Claude (BackgroundTask, TaskChange, TaskId, TaskProgress, TaskStar
 import Border.Message (ToolUseId)
 import Conversation.Runs (Run)
 import Desk.V1.Claude as Wire (RunKind, RunStatus)
-import Std.Array
 import Std.Time (Instant)
 
 Instant _now = Time.fromUnix(0)

@@ -1,6 +1,5 @@
 /// The variables that sessions run with, without any that could take Claude Code off the subscription.
 
-import Std.Array
 import Std.Map (Map)
 import Std.Set
 import Std.String

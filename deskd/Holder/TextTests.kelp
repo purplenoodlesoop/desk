@@ -1,5 +1,4 @@
 import Holder.Text (Rest)
-import Std.Array
 import Std.Bytes (Bytes)
 import Std.Test
 

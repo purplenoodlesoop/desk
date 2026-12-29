@@ -16,7 +16,6 @@ import Holder.Talk (Asked, Talk)
 import Holder.Ways as Ways (Name, Ways)
 import Journal (Journal)
 import Limit
-import Std.Bytes (Bytes)
 import Std.Chan (Chan)
 import Std.Json (Json)
 import Std.Map (Map)

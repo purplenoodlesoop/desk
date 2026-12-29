@@ -3,7 +3,6 @@
 import Border.Message (Block, Origin, Prompt, Reply, ToolUseId, Voice)
 import Conversation.Fields
 import Lib.Base64
-import Std.Array
 import Std.Json (Json)
 import Std.String
 

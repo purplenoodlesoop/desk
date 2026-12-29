@@ -10,7 +10,6 @@ import Agents.Judge as Judging (Heard)
 import Acp.Agents
 import Claude.Files
 import Claude.Sessions
-import Engine.Asks
 import Engine.Desk (Desk, Given)
 import Engine.Hearing
 import Engine.Life (Living)
@@ -26,7 +25,6 @@ import Host.Given (Island)
 import Host.Login
 import Host.Machine (Machine, Settings)
 import Host.Pictures
-import Host.Programs
 import Host.Updates
 import Journal (Journal)
 import Lib.Command (Commands)
@@ -41,14 +39,11 @@ import Services.Others
 import Services.TabsService
 import Services.Workspaces
 import State.Store (Store)
-import Std.Array
 import Std.Bytes (Bytes)
 import Std.File (FileError)
 import Std.Map (Map)
 import Std.Process
 import Std.Random (Random)
-import Std.Set
-import Std.String
 import Std.Task
 import Std.Time (Clock, Duration)
 

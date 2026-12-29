@@ -4,7 +4,6 @@
 import Std.Test
 import Border.Tab (TabId)
 import Layout.Workspace (Kind, Session, Tab)
-import Std.Array
 import Std.Map (Map)
 import Std.Time (Duration, Instant)
 

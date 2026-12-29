@@ -4,10 +4,8 @@
 import Border.Tab (TabId)
 import Layout.Tree (BranchId, Edge, Tree)
 import Refusal (Refusal)
-import Std.Array
 import Std.Map (Map)
 import Std.Set (Set)
-import Std.String
 
 type ProjectId(String)
 

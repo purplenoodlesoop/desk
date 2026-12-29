@@ -3,8 +3,6 @@
 import Gate.Environment (Environment)
 import Lib.Command (Command, Commands, NoOutput, Output, Unfinished, Variables)
 import Lib.Unix
-import Std.Array
-import Std.Bytes
 import Std.Map
 import Std.Process
 import Std.String

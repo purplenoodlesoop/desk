@@ -5,7 +5,6 @@ import Border.Claude (ConversationId, Model)
 import Border.Conversations (Conversations, Listed)
 import Border.Tab (TabId)
 import Border.Terminals (Size, Terminals)
-import Conversation.Queue
 import Conversation.Search
 import Desk.V1.Claude as WireClaude (SearchHit)
 import Engine.AgentTabs
@@ -23,13 +22,10 @@ import Layout.Workspace (Kind, Placement, Project, ProjectId, Session, Tab, Work
 import Refusal (Refusal)
 import State.Store (Store, Stored)
 import Status.Spend
-import Std.Array
 import Std.Bytes (Bytes)
-import Std.Chan
 import Std.Json
 import Std.Map (Map)
 import Std.Set
-import Std.String
 import Std.Task
 import Tabs.AgentTab
 import Tabs.Asked as Asking (Answer, Request)

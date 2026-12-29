@@ -23,7 +23,6 @@ import Ids
 import Layout.Workspace as Layout
 import Refusal (Refusal)
 import State.Store (Placed)
-import Std.Array
 import Std.Json (Json)
 import Std.Map (Map)
 import Std.Random (Random)

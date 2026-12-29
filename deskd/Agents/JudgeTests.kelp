@@ -3,7 +3,6 @@ import Agents.Judge (Action, Heard, Judges, Verdict)
 import Agents.Registry (JudgeModel, Known, Spec)
 import Border.Agents (Agent, AgentError, AgentId, AgentSession, AgentSessionId, Agents, Choice, ChoiceValue, Part, StopReason)
 import Conversation.Samples
-import Std.Array
 import Std.Map
 import Std.Random (Random)
 import Std.String

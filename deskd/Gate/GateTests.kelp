@@ -7,9 +7,7 @@ import Gate.Environment
 import Gate.Limit (Stop)
 import Gate.SignIn
 import Gate.Verdict (Verdict)
-import Std.Array
 import Std.Map (Map)
-import Std.String
 import Std.Test (Generator)
 import Std.Time (Instant)
 

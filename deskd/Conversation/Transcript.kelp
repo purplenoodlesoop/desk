@@ -13,7 +13,6 @@ import Conversation.Voice as Speaking (Notice, Speaker)
 import Desk.V1.Claude as Wire (Content, Item, ToolCall)
 import Lib.Hash
 import Lib.Hex
-import Std.Array
 import Std.Bytes (Bytes)
 import Std.Json (Json)
 import Std.Map (Map)

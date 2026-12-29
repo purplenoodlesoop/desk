@@ -1,7 +1,6 @@
 /// The use of a tool in a line, and what it changed in a file.
 
 import Conversation.Fields
-import Std.Array
 import Std.Json (Json, JsonError)
 import Std.String
 

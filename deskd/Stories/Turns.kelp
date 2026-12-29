@@ -1,10 +1,8 @@
 /// What a stand-in plays: a line with what it is told, and indented below it the steps of its turn,
 /// each of them JSON.
 
-import Std.Array
 import Std.Json (Json, JsonError)
 import Std.Map (Map)
-import Std.String
 
 type Turns = Map<String, Array<Json>>
 

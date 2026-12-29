@@ -6,10 +6,8 @@ import Lib.Protobuf (Described, Message, ProtobufError)
 import Lib.Rpc (Calling, RpcError, Unary)
 import Lib.Rpc.Server (Route)
 import Refusal (Refusal)
-import Std.Array
 import Std.Bytes (Bytes)
 import Std.File
-import Std.String
 
 /// Answers the method, or refuses with a code of its own. What went wrong in deskd is in the log too.
 Route<[Living, r]> answers[Message<q>, Described<q>, Message<a>, Described<a>](

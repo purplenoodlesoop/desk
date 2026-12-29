@@ -4,7 +4,6 @@
 import Border.Tab (TabId)
 import Std.Map (Map)
 import Std.Set (Set)
-import Std.String
 import Std.Time (Instant)
 
 type Spend(

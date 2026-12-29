@@ -7,7 +7,6 @@ import Border.Message (ToolUseId)
 import Conversation.Liveness (Liveness)
 import Conversation.Runs (Run)
 import Desk.V1.Claude as Wire
-import Std.Array
 
 type Standing(
   /// What runs behind, as the app has it.

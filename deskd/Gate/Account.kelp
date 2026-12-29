@@ -2,7 +2,6 @@
 
 import Border.Claude (Account)
 import Gate.Verdict (Verdict)
-import Std.Array
 
 /// The account that Claude Code tells before anything is said to it.
 Verdict judge(Option<Account> account) {

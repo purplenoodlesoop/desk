@@ -3,8 +3,6 @@
 
 import Border.Claude (TaskId)
 import Conversation.Fields
-import Std.Array
-import Std.Char
 import Std.Int
 import Std.Json (Json)
 import Std.String

@@ -3,7 +3,6 @@ import Border.Message (Block, Message, Prompt, Reply, ToolUseId, Voice)
 import Conversation.Queue (PictureKey)
 import Conversation.Samples
 import Conversation.Transcript (Transcript)
-import Std.Array
 import Std.Bytes
 import Std.Time (Instant)
 

@@ -6,7 +6,6 @@ import Agents.Reported (Reported)
 import Border.Agents (AgentError, AgentId, AgentSession, AgentSessionId, Agents, Launch, Part, StopReason)
 import Ids
 import Limit
-import Std.Array
 import Std.Chan (Chan)
 import Std.Map (Map)
 import Std.Random (Random)

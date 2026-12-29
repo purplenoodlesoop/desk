@@ -9,7 +9,6 @@ import Conversation.Runs (Run)
 import Conversation.Tasks (Task)
 import Conversation.Transcript
 import Desk.V1.Claude as Wire (ClaudeTabState, McpStatus, RunStatus, TurnState)
-import Std.Array
 
 type Snapshot(
   TabId tab,

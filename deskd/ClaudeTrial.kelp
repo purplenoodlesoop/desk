@@ -21,7 +21,6 @@ import Std.Map (Map)
 import Std.Process
 import Std.Random (Random)
 import Std.String
-import Std.Task
 import Std.Time (Clock)
 
 main[Go, Async]() {

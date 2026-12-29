@@ -5,7 +5,6 @@ import Border.Claude (Question, QuestionId)
 import Conversation.Describe
 import Conversation.Fields
 import Desk.V1.Claude as Wire (Content)
-import Std.Array
 import Std.Json (Json, JsonError)
 import Std.Map (Map)
 

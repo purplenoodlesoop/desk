@@ -2,7 +2,6 @@
 
 import Border.Claude (TaskEnd)
 import Border.Message (Origin, ToolUseId)
-import Std.Array
 import Std.Char
 import Std.Int
 import Std.String

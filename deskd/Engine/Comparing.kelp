@@ -15,7 +15,6 @@ import Gate.Verdict (Verdict)
 import Ids
 import Limit
 import Status.Checks (Outcome)
-import Std.Array
 import Std.Chan (Chan)
 import Std.Random (Random)
 import Std.String

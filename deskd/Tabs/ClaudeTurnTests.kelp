@@ -6,7 +6,6 @@ import Conversation.Samples
 import Conversation.Queue (Draft)
 import Desk.V1.Claude as Wire (Phase, RunKind, RunStatus, TurnState)
 import Layout.Workspace (Session)
-import Std.Array
 import Std.Test
 import Std.Time
 import Tabs.Asked (News, Request)

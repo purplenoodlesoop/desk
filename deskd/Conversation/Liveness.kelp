@@ -2,7 +2,6 @@
 
 import Border.Claude (WrittenBlock)
 import Desk.V1.Claude as Wire (Phase, Retry)
-import Std.Array
 import Std.String
 import Std.Time (Instant)
 

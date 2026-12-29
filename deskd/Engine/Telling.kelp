@@ -4,12 +4,10 @@ import Border.Tab (TabId)
 import Desk.V1.Claude as WireClaude (ClaudeTabState, TurnState)
 import Desk.V1.Events as Events (Kind)
 import Desk.V1.Workspace as WireWorkspace (Activity)
-import Engine.Attention
 import Engine.Desk (Desk)
 import Events.Bus (Bus)
 import Journal (Journal)
 import State.Store (Store, Stored)
-import Std.Map
 import Std.Time (Clock)
 import Tabs.Asked (News)
 

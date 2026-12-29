@@ -1,13 +1,10 @@
 /// The address on which other machines reach deskd.
 
-import Host.Devices
 import Host.Given (Island, Keys)
 import Journal (Journal)
 import Lib.Ip
 import Lib.Rpc (RpcError)
 import Lib.Rpc.Server (Limits, Listen, Route)
-import Std.Array
-import Std.Set
 import Std.String
 import Std.Task
 import Std.Time (Clock)

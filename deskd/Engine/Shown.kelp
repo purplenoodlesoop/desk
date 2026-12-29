@@ -14,10 +14,8 @@ import Layout.Tree (Axis, BranchId, Tree)
 import Layout.Workspace (Folding, Kind, Project, ProjectId, Tab, Workspace)
 import Status.Checks (Checks)
 import Status.Usage (Level, Usage)
-import Std.Array
 import Std.Map (Map)
 import Std.Set (Set)
-import Std.String
 import Std.Time (Instant)
 
 /// What the app shows of the tabs beside the workspace.

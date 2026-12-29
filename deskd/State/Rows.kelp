@@ -3,11 +3,9 @@
 
 import Border.Tab (TabId)
 import Conversation.Queue (Attachment, Draft, MessageId, PictureKey, Queue, Queued)
-import Layout.Tree (Axis, BranchId, Split, Tree)
 import Layout.Workspace (Folding, Kind, Project, ProjectId, Session, Sidebar, Tab, Window, Workspace)
 import Lib.Sqlite (Deletion, Document, Schema, Sqlite, SqliteError, Table)
 import Status.Spend (Owner, Spend, Spends)
-import Std.Array
 import Std.Bytes (Bytes)
 import Std.Map (Map)
 

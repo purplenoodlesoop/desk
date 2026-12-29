@@ -4,7 +4,6 @@ import Border.Agents (ToolContent, ToolNews, ToolStatus)
 import Conversation.Describe
 import Conversation.Fields
 import Desk.V1.Claude as Wire (ToolCall)
-import Std.Array
 import Std.Json (Json)
 import Std.String
 

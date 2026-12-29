@@ -13,9 +13,6 @@ import Engine.Order (Doing, Order)
 import Host.Machine (Machine)
 import Host.Pictures (Pictures)
 import Journal (Journal)
-import Std.Array
-import Std.Chan
-import Std.Map
 import Std.Time (Clock)
 import Tabs.AgentTab (Input, Outcome, Wish)
 import Tabs.Asked as Asking

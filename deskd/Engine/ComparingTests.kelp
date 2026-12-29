@@ -5,7 +5,6 @@ import Border.Conversations (Conversations, Kept, Listed)
 import Border.Message (Prompt, Reply)
 import Engine.Comparing (Place)
 import Status.Checks (Outcome)
-import Std.Array
 import Std.Chan (Chan)
 import Std.Json (Json)
 import Std.Random

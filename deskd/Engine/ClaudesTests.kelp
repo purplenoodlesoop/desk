@@ -8,16 +8,13 @@ import Engine.Desk (Deciding, Desk, Given, Work)
 import Engine.Rest
 import Events.Bus (Bus)
 import Events.Ring
-import Gate.SignIn
 import Journal (Journal)
 import Layout.Workspace (Project, ProjectId, Tab, Workspace)
 import State.Store (Store, Stored)
 import Status.Spend
-import Std.Array
 import Std.Chan
 import Std.Map
 import Std.Random
-import Std.String
 import Std.Time (Clock, Duration, Instant)
 import Tabs.ClaudeTab (Defaults, Host)
 import Tabs.ClaudeTabWorld as Worlds

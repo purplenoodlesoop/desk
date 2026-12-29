@@ -12,11 +12,9 @@
 
 import Lib.Command (CommandError)
 import Conversation.Fields
-import Std.Array
 import Std.Bytes (Bytes)
 import Std.Chan (Chan)
 import Std.File (FileError)
-import Std.Int
 import Std.Json (Json)
 import Std.Process
 import Std.String

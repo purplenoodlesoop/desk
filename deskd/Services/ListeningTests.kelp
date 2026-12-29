@@ -14,7 +14,6 @@ import Std.Bytes (Bytes)
 import Std.Chan
 import Std.Map
 import Std.Set
-import Std.String
 import Std.Task
 import Std.Time (Clock, Duration)
 

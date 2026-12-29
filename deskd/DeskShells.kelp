@@ -8,7 +8,6 @@ import Holder.Programs (Programs)
 import Holder.Service
 import Holder.Shells (Shells)
 import Journal (Journal)
-import Lib.Unix
 import Paths
 import Std.File (FileError)
 import Std.Process

@@ -1,8 +1,6 @@
 /// Does what Claude tabs want done outside, and asks Claude Code what no tab asks.
 
 import Border.Claude (Claude, ClaudeError, ConversationId, Model, Opened, Opening, Picture, Saying, Session)
-import Border.Conversations (Conversations, Kept, Unreadable)
-import Border.Message
 import Border.Tab (TabId)
 import Conversation.Queue (Attachment)
 import Engine.Claudes
@@ -15,10 +13,7 @@ import Host.Pictures (Pictures)
 import Ids
 import Journal (Journal)
 import Refusal (Refusal)
-import Std.Array
 import Std.Bytes
-import Std.Chan
-import Std.Map
 import Std.Time (Clock)
 import Tabs.Asked as Asking
 import Tabs.ClaudeTab (Host, Input, Outcome, Wish)

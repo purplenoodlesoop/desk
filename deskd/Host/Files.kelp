@@ -3,11 +3,9 @@
 import Ids
 import Refusal (Refusal)
 import Stamp
-import Std.Array
 import Std.Bytes (Bytes)
 import Std.File (FileError)
 import Std.Random (Random)
-import Std.String
 import Std.Time (Clock)
 
 /// The parts of a file, as they come. The first has its name.

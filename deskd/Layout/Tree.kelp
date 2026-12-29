@@ -2,7 +2,6 @@
 /// machine or named as another machine's (see `remoteProject`).
 
 import Border.Tab (TabId)
-import Std.Array
 import Std.Set (Set)
 import Std.String
 

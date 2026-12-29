@@ -6,8 +6,6 @@ import Layout.Tree (Axis, BranchId, Tree)
 import Layout.Workspace (Kind, Project, ProjectId, Workspace)
 import Recorded
 import Refusal
-import Std.Array
-import Std.Float
 import Std.String
 
 type _Step(Op op, String refusal, Array<String> after)

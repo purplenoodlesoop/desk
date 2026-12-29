@@ -16,9 +16,7 @@ import Lib.Rpc.Server (Route)
 import Paths (Paths)
 import Refusal (Refusal)
 import Services.Refusals
-import Std.Array
 import Std.Bytes (Bytes)
-import Std.Map
 import Tabs.Asked (Answer, Decision, Paging, Request, Small)
 import Tabs.Snapshot
 

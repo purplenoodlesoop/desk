@@ -5,7 +5,6 @@ import Border.Claude (Claude)
 import Border.Agents (Agents)
 import Border.Tab (TabId)
 import Border.Terminals (Terminals)
-import Conversation.Queue (PictureKey)
 import Engine.AgentTabs
 import Engine.Asks
 import Engine.Attention (Signals)
@@ -22,10 +21,7 @@ import Host.Pictures (Pictures)
 import Journal (Journal)
 import Layout.Workspace (Tab, Workspace)
 import Lib.Sqlite
-import Refusal (Refusal)
 import State.Store (Store)
-import Std.Array
-import Std.Chan
 import Std.Map (Map)
 import Std.Set (Set)
 import Std.Task (Crash)

@@ -10,7 +10,6 @@ import Std.Chan (Chan)
 import Std.File (FileError)
 import Std.Int
 import Std.String
-import Std.Task
 import Std.Time (Clock)
 
 type Emoji(

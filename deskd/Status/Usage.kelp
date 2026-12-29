@@ -2,11 +2,8 @@
 
 import Border.Claude (Limit, LimitKind, RateLimit)
 import Gate.Limit (Stop)
-import Status.Spend
 import Stamp
-import Std.Array
 import Std.Map (Map)
-import Std.String
 import Std.Time (Instant)
 
 type Level = Free | Near | Reached

@@ -11,7 +11,6 @@ import Desk.V1.Claude as Wire (ClaudeTabState, Item)
 import Gate.Limit (Stop)
 import Layout.Workspace (Session)
 import Refusal (Refusal)
-import Std.Array
 import Std.Map (Map)
 import Std.Random (Random)
 import Std.Time (Clock, Duration, Instant)

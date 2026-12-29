@@ -5,7 +5,6 @@ import Conversation.Fields
 import Lib.Command
 import Lib.Program (Program, Signal, Unfinished, Variables)
 import Lib.Unix
-import Std.Array
 import Std.Chan (Chan)
 import Std.File (FileError)
 import Std.Json (Json)

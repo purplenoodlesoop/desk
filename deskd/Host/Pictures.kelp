@@ -2,11 +2,9 @@
 
 import Conversation.Queue (PictureKey)
 import Conversation.Transcript
-import Std.Array
 import Std.Bytes (Bytes)
 import Std.File (FileError)
 import Std.Set (Set)
-import Std.String
 
 effect Pictures {
   Result<FileError, PictureKey> keep(Bytes bytes),

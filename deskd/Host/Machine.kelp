@@ -24,7 +24,6 @@ import Std.File (FileError)
 import Std.Json (Json, JsonError)
 import Std.Process
 import Std.String
-import Std.Task
 import Std.Time (Clock)
 
 effect Machine {

@@ -10,7 +10,6 @@ import Host.Machine (Machine)
 import Ids
 import Journal (Journal)
 import Status.Checks (Checks, Outcome)
-import Std.Array
 import Std.String
 import Std.Time (Clock)
 

@@ -7,12 +7,10 @@ import Std.Float
 import Border.Claude as Border (BackgroundTask, ConversationId, Heard, Mark, Opened, Question, QuestionId, Said, TaskEnd, TaskId, TaskStart, TurnEnd, Written, WrittenBlock)
 import Border.Conversations (Kept)
 import Border.Message (Block, Message, Origin, Prompt, Reply, ToolUseId, Voice)
-import Conversation.Queue
 import Conversation.Samples
 import Desk.V1.Claude as Wire (Item)
 import Layout.Workspace (Session)
 import Std.Array
-import Std.Int
 import Std.Map (Map)
 import Std.Set (Set)
 import Std.Test
