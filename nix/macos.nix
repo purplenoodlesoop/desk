@@ -145,6 +145,23 @@ let
     fi
     built="''${apps[0]}"
 
+    # Signed as its owner's, so that macOS knows each new build as the same
+    # app: with Flutter's own, which names nobody, what the owner has allowed
+    # it is asked for again after every update. A machine without a Developer
+    # ID keeps that one.
+    identity="''${DESK_SIGN_IDENTITY:-$(/usr/bin/security find-identity -v -p codesigning | ${pkgs.gnused}/bin/sed -n 's/.*) \([0-9A-F]\{40\}\) "Developer ID Application:.*/\1/p' | ${pkgs.coreutils}/bin/head -n 1)}"
+    if [ -n "$identity" ]; then
+      sign() { /usr/bin/codesign --force --options runtime --timestamp --sign "$identity" "$@"; }
+      # What is inside comes first, since the app's signature covers it.
+      while IFS= read -r inner; do
+        sign "$inner"
+      done < <(${pkgs.findutils}/bin/find "$built/Contents/Frameworks" -depth \( -name '*.dylib' -o -name '*.framework' \))
+      sign --entitlements macos/Runner/Release.entitlements "$built"
+      /usr/bin/codesign --verify --deep --strict "$built"
+    else
+      printf '%s\n' 'macos-app: no Developer ID here, so the app is signed as nobody'"'"'s.' >&2
+    fi
+
     # Installed in place of the old one, which is moved aside first, so a
     # copy that fails halfway never leaves a broken bundle where the old one
     # was.
