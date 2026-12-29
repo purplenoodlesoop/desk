@@ -44,6 +44,20 @@ let
       default = [ ];
       description = "The island addresses deskd serves on `listen`; every other peer is refused.";
     };
+    devices = lib.mkOption {
+      type = lib.types.nullOr (lib.types.attrsOf (lib.types.strMatching "[0-9a-f]{64}"));
+      default = null;
+      example = {
+        phone = "c0ff…";
+      };
+      description = ''
+        The devices let in, by name, each with the fingerprint of its key for
+        this deskd: `deskd fingerprint <host:port>` prints it on that device,
+        and the phone copies it from its Machines screen. A fingerprint is no
+        secret. Without a list whoever is at one of the `peers` is let in,
+        any program and account there; that is for the change-over alone.
+      '';
+    };
     claude = {
       configDir = lib.mkOption {
         type = lib.types.nullOr lib.types.str;
@@ -114,6 +128,9 @@ let
       // lib.optionalAttrs (instance.listen != null) {
         DESK_LISTEN = instance.listen;
         DESK_PEERS = lib.concatStringsSep "," instance.peers;
+      }
+      // lib.optionalAttrs (instance.devices != null) {
+        DESK_DEVICES = builtins.toJSON instance.devices;
       }
       // lib.optionalAttrs (instance.claude.configDir != null) {
         DESK_CLAUDE_CONFIG_DIR = instance.claude.configDir;

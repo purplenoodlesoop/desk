@@ -1,13 +1,18 @@
 import Desk.V1.Status as Wire (GetStatusRequest, GetStatusResponse)
-import Host.Given (Island)
+import Host.Devices (Devices)
+import Host.Given (Island, Keys)
 import Journal (Journal)
+import Lib.Hex
+import Lib.Http
 import Lib.Ip (Endpoint)
 import Lib.Rpc (Address, RpcError)
-import Lib.Rpc.Client (Destination, Security, Target)
+import Lib.Rpc.Client (Destination, Options, Security, Target)
 import Lib.Rpc.Server (Listen, Route)
 import Services.Listening
 import Std.Array
+import Std.Bytes (Bytes)
 import Std.Chan
+import Std.Map
 import Std.Set
 import Std.String
 import Std.Task
@@ -39,17 +44,21 @@ _until[State<_Seen>, Async](Bool fn(_Seen) isSo) {
 }
 
 Bool _isAnswered[Go, Async](Endpoint endpoint) {
+  _isAnsweredWith(endpoint, Client.usual)
+}
+
+Bool _isAnsweredWith[Go, Async](Endpoint endpoint, Options options) {
   target =
     Target(to = At(Host(host = Ip.format(endpoint.ip), port = endpoint.port)), security = Plaintext)
   Result<RpcError, GetStatusResponse> answer = try(() -> {
     with connection = target.connect()
-    connection.call(Wire.statusGetStatus, GetStatusRequest, Client.usual)
+    connection.call(Wire.statusGetStatus, GetStatusRequest, options)
   })
   answer.toOption().any((one) -> one.sequence == 7)
 }
 
 Island _island(Endpoint endpoint, String peer) {
-  Island(endpoint, peers = Set.fromArray([peer].filterMap(Ip.parse)))
+  Island(endpoint, peers = Set.fromArray([peer].filterMap(Ip.parse)), keys = Unasked)
 }
 
 // The address is another's at first, as one that has not come up yet is nobody's.
@@ -97,4 +106,18 @@ Endpoint _endpointOf(Address address) {
     Host(host, port) -> _endpoint("${host}:${port}"),
     Socket(path) -> unreachable(path)
   }
+}
+
+aCallWithoutAKnownKeyIsNotAnswered[Test, Go, Async]() {
+  key = Bytes.fromArray(Array.repeat(7, 32))
+  other = Bytes.fromArray(Array.repeat(8, 32))
+  keys = Known(Devices(names = Map.fromArray([(Devices.fingerprint(key), "phone")])))
+  answered = try(() ->
+    Server.serve(_free, Server.usual, Listening.asking(keys, _routes), (address) -> {
+      endpoint = _endpointOf(address)
+      keyed = (Bytes one) -> Http.with(Client.usual, Devices.own.deskKey, Hex.encode(one))
+      [Client.usual, keyed(other), keyed(key)].map((options) -> _isAnsweredWith(endpoint, options))
+    })
+  )
+  Test.assertEqual(Ok([False, False, True]), answered)
 }

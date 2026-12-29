@@ -8,9 +8,12 @@ import "package:grpc/service_api.dart";
 /// and gRPC's own keepalive only asks it to finish once they end; dropping
 /// the whole channel ends them now, and the next call dials a new one.
 final class Line implements ClientChannel {
-  Line(this._dial) : _channel = _dial();
+  Line(this._dial, {this._key}) : _channel = _dial();
 
   final ClientChannel Function() _dial;
+
+  /// The key of this device, for a deskd on another machine.
+  final Future<String?>? _key;
   ClientChannel _channel;
 
   void redial() {
@@ -24,7 +27,19 @@ final class Line implements ClientChannel {
     ClientMethod<Q, R> method,
     Stream<Q> requests,
     CallOptions options,
-  ) => _channel.createCall(method, requests, options);
+  ) => _channel.createCall(
+    method,
+    requests,
+    _key == null
+        ? options
+        : options.mergedWith(CallOptions(providers: [_present])),
+  );
+
+  Future<void> _present(Map<String, String> metadata, String uri) async {
+    if (await _key case final key?) {
+      metadata["desk-key"] = key;
+    }
+  }
 
   @override
   Stream<ConnectionState> get onConnectionStateChanged =>

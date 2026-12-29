@@ -42,7 +42,8 @@ The README records these so they are not asked again.
 4. **Own machines only.** Sessions and shells run on the machines that have a
    deskd: this Mac, forge and the work Mac (see *Machines*). desk reaches a
    machine other than its own only over the island network, and a deskd
-   accepts only island peers in its roster. Nothing is ever reachable publicly.
+   accepts only island peers in its roster, and of them only devices whose key
+   it knows. Nothing is ever reachable publicly.
 5. **No Anthropic billing through agent tabs either.** Agent tabs are started
    without any Anthropic credential or endpoint in their environment, and an
    agent that reports an Anthropic-billed model is refused. An agent's own
@@ -855,9 +856,25 @@ it would take the screen. Until then the sidebar offers "Relaunch to update".
   palette and search span every machine; each machine's usage card shows its
   own account. The sidebar's top has its buttons and no heading.
 - **Transport.** gRPC over HTTP/2 on the machine's island address only. deskd
-  serves a connection only from an island peer in its roster; island's
-  WireGuard identity is the authentication, so no other key is involved.
+  serves a connection only from an island peer in its roster, and answers a
+  call only with the key of a device that it knows. island says which machine
+  calls and nobody on the way reads or changes it; it does not say which program
+  or account there, and a machine may run many.
   Nothing listens on any other interface.
+- **A key for each device.** A device makes one secret of 32 random bytes
+  (`device.key` in desk's own folder, for its account alone; on the phone in the
+  app's storage) and never shows it. Its key for a deskd is the HMAC-SHA256 of
+  `desk device key 1`, a line break and that deskd's `host:port`, so a deskd that
+  is broken into has learnt nothing that another one takes. It comes as
+  hexadecimal digits in the header `desk-key` of every call, and a call without a
+  known one is refused as `Unauthenticated`. deskd keeps only fingerprints, the
+  SHA-256 of a key, by the names of the devices (`services.desk.devices`, in
+  DESK_DEVICES): they are no secret. On the device `deskd fingerprint
+  <host:port>` prints it, the phone copies it from its Machines screen, and
+  `deskd key <host:port>` prints the key for a program without desk's code. A
+  device that is let in can do all that desk can, since a shell can. Taking its
+  line away shuts it out. The local sockets need no key: the system lets only
+  the own account in. While a machine has no list, deskd goes by addresses alone.
 - **A machine that cannot be reached** shows "offline since <time>" with its
   tabs as they last were, read only, and desk reconnects by itself; its
   sessions keep running there meanwhile.
@@ -891,7 +908,7 @@ it would take the screen. Until then the sidebar offers "Relaunch to update".
 - **Who may connect.** forge and this Mac open connections to the work Mac,
   never the reverse: island already forwards a limited device's replies and
   drops anything it starts. Each deskd also keeps its own list of the island
-  addresses it serves (`DESK_PEERS`) and refuses any other.
+  addresses it serves (`DESK_PEERS`) and refuses any other, besides the keys.
 - **Several deskd on one machine.** One machine can run a deskd per person or
   program (NixOS `services.desk.instances.<name>`, beside the machine's own
   `services.desk`): each is the unit `deskd-<name>`, runs as its own account,

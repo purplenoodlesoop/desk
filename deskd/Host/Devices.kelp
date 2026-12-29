@@ -1,0 +1,118 @@
+/// The devices that deskd lets in over island, each by a key that it alone has.
+///
+/// A device has one secret of 32 bytes. For each deskd it makes a key of it, with that deskd's
+/// address, and sends the key with every call. So a deskd that is broken into has learnt nothing that
+/// another one takes. deskd knows of a key only its fingerprint, its SHA-256, which may stand in a
+/// machine's configuration for everybody to read.
+
+import Lib.Hash
+import Lib.Hex
+import Lib.Http (Header)
+import Lib.Key (Key)
+import Lib.Rpc (RpcError)
+import Lib.Rpc.Server (Call)
+import Std.Array
+import Std.Bytes (Bytes)
+import Std.File (FileError)
+import Std.Json (JsonError)
+import Std.Map (Map)
+import Std.String
+
+/// The names of the devices by the fingerprints of their keys.
+type Devices(Map<String, String> names)
+
+/// The header that a key comes in, in hexadecimal digits.
+type Own(Header<String> deskKey)
+
+Own own = Http.headers()
+
+/// From DESK_DEVICES, a JSON object of names and fingerprints. None when it is not one, or a name in it
+/// has none.
+Option<Devices> parse(String json) {
+  Result<JsonError, Map<String, String>> read = try(() -> Json.decode(json))
+  read.toOption().flatMap((prints) -> {
+    known = prints.toArray().filterMap(((name, print)) ->
+      _digits(print).map((bytes) -> (Hex.encode(bytes), name))
+    )
+    if known.length() == prints.length() { Some(Devices(names = Map.fromArray(known))) } else { None }
+  })
+}
+
+/// Which device a key is of.
+Option<String> named(Devices devices, String key) {
+  _digits(key).flatMap((bytes) -> devices.names.get(fingerprint(bytes)))
+}
+
+/// Lets a call pass that a known device makes.
+admit[Fail<RpcError>](Devices devices, Call call) {
+  if Http.valueOf(call, own.deskKey).flatMap((key) -> devices.named(key)) == None {
+    fail(RpcError(status = Unauthenticated, message = "deskd does not know this device"))
+  }
+}
+
+/// What a device sends to the deskd at an address, `192.0.2.41:7740` as in the list of machines.
+Bytes keyFor(Key secret, String address) {
+  secret.authenticate(Bytes.fromString("desk device key 1\n${address}"))
+}
+
+String fingerprint(Bytes key) {
+  Hex.encode(Hash.sha256(key))
+}
+
+/// The secret in a file, made when there is none. Only this account can read it.
+Key ownSecret[Go, Fail<FileError>](String file) {
+  Result<FileError, String> text = try(() -> File.read(file))
+  match text {
+    Err(FileNotFound(_)) -> {
+      made = Key.random()
+      File.writePrivate(file, Bytes.fromString("${Hex.encode(made.toBytes().expose())}\n"))
+      made
+    },
+    Err(error) -> fail(error),
+    Ok(digits) -> _digits(digits.trim())
+      .flatMap((bytes) -> Key.fromBytes(secret(bytes)))
+      .orFail(FileFailed(path = file, message = "it holds no secret of 32 bytes"))
+  }
+}
+
+// 32 bytes in hexadecimal digits.
+Option<Bytes> _digits(String text) {
+  Hex.decode(text).flatMap((bytes) -> if bytes.length() == 32 { Some(bytes) } else { None })
+}
+
+_key = "0101010101010101010101010101010101010101010101010101010101010101"
+
+aDeviceIsKnownByTheFingerprintOfItsKey[Test]() {
+  print = _digits(_key).fold("", (_, bytes) -> fingerprint(bytes))
+  known = (String json) -> parse(json).flatMap((devices) -> devices.named(_key))
+  Test.assertEqual(Some("phone"), known("{\"phone\": \"${print}\"}"))
+  Test.assertEqual(None, known("{\"phone\": \"${_key}\"}"))
+  Test.assertEqual(None, known("{}"))
+}
+
+aListThatIsWrongInOnePlaceLetsNobodyIn[Test]() {
+  print = _digits(_key).fold("", (_, bytes) -> fingerprint(bytes))
+  ["", "[]", "{\"a\": \"${print}\", \"b\": \"12\"}", "{\"a\": 1}"].forEach((json) ->
+    Test.assertEqual(None, parse(json).map((devices) -> devices.names.length()))
+  )
+}
+
+/// The app and programs in other languages make the same ones.
+aKeyIsForOneAddress[Test]() {
+  theSecret = _digits(_key).flatMap((bytes) -> Key.fromBytes(secret(bytes)))
+  at = (String address) -> theSecret.map((one) -> Hex.encode(one.keyFor(address)))
+  Test.assertEqual(Some("8e108d9d9e91792199d0de8899ea730cbf3ab7b9d7ed56c750512dbe02cc0b21"), at("192.0.2.41:7740"))
+  Test.assert(at("192.0.2.41:7740") != at("192.0.2.2:7740"))
+}
+
+theSecretIsMadeOnceAndForThisAccountAlone[Test, Go]() {
+  done = try(() -> {
+    with folder = File.temporary()
+    file = "${folder}/device.key"
+    first = ownSecret(file).keyFor("a:1")
+    Test.assertEqual(first, ownSecret(file).keyFor("a:1"))
+    File.write(file, "nothing")
+    Test.assert(try(() -> ownSecret(file)).toOption() == None)
+  })
+  Test.assertEqual(Ok(()), done)
+}

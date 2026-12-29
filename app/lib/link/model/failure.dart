@@ -20,12 +20,16 @@ sealed class Failure with _$Failure implements Exception {
     _ => Failure.other(error.toString()),
   };
 
+  /// deskd was not told the fingerprint of this device's key.
+  static const stranger = "This device is not let in yet.";
+
   String get plain => switch (this) {
     Ended() => "deskd closed the connection.",
     Grpc(:final error) => switch (error.code) {
       StatusCode.unavailable => "deskd is not running.",
       StatusCode.deadlineExceeded => "deskd did not answer in time.",
       StatusCode.unimplemented => "deskd is older than this app.",
+      StatusCode.unauthenticated => stranger,
       _ when dropped => "deskd closed the connection.",
       _ => error.message ?? "deskd refused the request.",
     },

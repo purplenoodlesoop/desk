@@ -7,7 +7,9 @@ import "package:desk/gen/desk/v1/shell.pbgrpc.dart";
 import "package:desk/gen/desk/v1/status.pbgrpc.dart";
 import "package:desk/gen/desk/v1/tabs.pbgrpc.dart";
 import "package:desk/gen/desk/v1/workspace.pbgrpc.dart";
+import "package:desk/link/model/device_key.dart";
 import "package:desk/link/model/line.dart";
+import "package:desk/link/store/device_key.dart";
 import "package:grpc/grpc.dart";
 
 final class Desk {
@@ -29,8 +31,12 @@ final class Desk {
     ),
   );
 
-  factory Desk.remote(String host, int port) =>
-      Desk(Line(() => ClientChannel(host, port: port, options: _overNetwork)));
+  factory Desk.remote(String host, int port, {Future<DeviceKey?>? key}) => Desk(
+    Line(
+      () => ClientChannel(host, port: port, options: _overNetwork),
+      key: key?.then((own) => own?.keyFor("$host:$port")),
+    ),
+  );
 
   static const _options = ChannelOptions(
     credentials: ChannelCredentials.insecure(),
@@ -45,7 +51,7 @@ final class Desk {
   );
 
   static Store<Desk> at(String host, int port) => Store<Desk>.accum((ctx) {
-    final client = Desk.remote(host, port);
+    final client = Desk.remote(host, port, key: deviceKey(ctx));
     ctx.on(ctx.dispose).parallel((_) async* {
       await client.channel.terminate();
     });

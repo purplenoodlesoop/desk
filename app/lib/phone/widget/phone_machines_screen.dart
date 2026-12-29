@@ -3,10 +3,12 @@ import "dart:async";
 import "package:auto_route/auto_route.dart";
 import "package:desk/app/glyph.dart";
 import "package:desk/app/tone.dart";
+import "package:desk/link/store/device_key.dart";
 import "package:desk/machine/model/address.dart";
 import "package:desk/machine/store/machines.dart";
 import "package:desk/phone/store/machine_list.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
+import "package:flutter/services.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
@@ -107,6 +109,7 @@ class _PhoneMachinesScreenState extends State<PhoneMachinesScreen> {
                           ),
                         ),
                       ),
+                      _FingerprintButton(address: row.address),
                       GlyphButton(
                         glyph: Glyph.close,
                         onTap: () => setState(() => _rows.remove(row)),
@@ -126,5 +129,31 @@ class _PhoneMachinesScreenState extends State<PhoneMachinesScreen> {
         ),
       ],
     ),
+  );
+}
+
+/// Copies what the deskd at an address has to be told to let this phone in.
+class _FingerprintButton extends StatelessWidget {
+  const _FingerprintButton({required this.address});
+
+  final TextEditingController address;
+
+  Future<void> _copy(BuildContext context) async {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final key = await context.state(deviceKey, listen: false);
+    final at = address.text.trim();
+    if (key == null || at.address == null) {
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: key.fingerprintFor(at)));
+    messenger?.showSnackBar(
+      const SnackBar(content: Text("This phone's fingerprint is copied")),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) => TextButton(
+    onPressed: () => unawaited(_copy(context)),
+    child: const Text("Key"),
   );
 }

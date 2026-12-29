@@ -1,6 +1,7 @@
 /// What the host gives deskd in its variables.
 
 import Gate.Environment (Environment)
+import Host.Devices (Devices)
 import Lib.Ip (Endpoint, Ip)
 import Lib.Rpc.Server (Caller)
 import Std.Array
@@ -10,16 +11,30 @@ import Std.Set (Set)
 import Std.String
 import Tabs.ClaudeTab (Defaults)
 
-/// Where other machines reach deskd, and which may.
-type Island(Endpoint endpoint, Set<Ip> peers)
+/// Where other machines reach deskd, and which may: from the addresses of `peers`, with the key of a
+/// device that it knows.
+type Island(Endpoint endpoint, Set<Ip> peers, Keys keys)
 
-/// From DESK_LISTEN, `192.0.2.2:7740`, and DESK_PEERS, with commas between them.
-Option<Island> island(Option<String> listen, Option<String> peers) {
+/// Unasked is for the change-over alone: whoever is at a known address is let in.
+type Keys = Unasked | Known(Devices)
+
+/// From DESK_LISTEN, `192.0.2.2:7740`, DESK_PEERS, with commas between them, and DESK_DEVICES. When
+/// that is there and cannot be read, no device is known.
+Option<Island> island(Option<String> listen, Option<String> peers, Option<String> devices) {
   endpoint = listen.flatMap(Ip.parseEndpoint)
   known = peers.getOr("").split(",").map(String.trim).filterMap(Ip.parse)
   endpoint.flatMap((one) ->
-    if known.isEmpty() { None } else { Some(Island(endpoint = one, peers = Set.fromArray(known))) }
+    if known.isEmpty() { None } else {
+      Some(Island(endpoint = one, peers = Set.fromArray(known), keys = _keys(devices)))
+    }
   )
+}
+
+Keys _keys(Option<String> devices) {
+  match devices {
+    None -> Unasked,
+    Some(json) -> Known(Devices.parse(json).getOr(Devices(names = Empty.empty())))
+  }
 }
 
 /// Whether deskd takes a connection to the island's address: only one of a machine that it knows.
@@ -85,10 +100,10 @@ theHostsVariablesReachSessionsAndNoKeyDoes[Test]() {
 
 deskdListensForOthersOnlyWhenItKnowsWhom[Test]() {
   listen = Some("192.0.2.41:7740")
-  Test.assert(island(listen, Some("192.0.2.2, 192.0.2.22")).any((one) -> one.peers.length() == 2))
-  Test.assertEqual(None, island(listen, None))
-  Test.assertEqual(None, island(listen, Some(" ,")))
-  Test.assertEqual(None, island(Some("nowhere"), Some("192.0.2.2")))
+  Test.assert(island(listen, Some("192.0.2.2, 192.0.2.22"), None).any((one) -> one.peers.length() == 2))
+  Test.assertEqual(None, island(listen, None, None))
+  Test.assertEqual(None, island(listen, Some(" ,"), None))
+  Test.assertEqual(None, island(Some("nowhere"), Some("192.0.2.2"), None))
 }
 
 aHostMayNameAnotherModelOrNone[Test]() {
@@ -100,7 +115,7 @@ aHostMayNameAnotherModelOrNone[Test]() {
 }
 
 onlyTheMachinesThatAreNamedAreServed[Test]() {
-  known = island(Some("192.0.2.41:7740"), Some("192.0.2.2"))
+  known = island(Some("192.0.2.41:7740"), Some("192.0.2.2"), None)
   isTaken = (String from) ->
     known.any((one) -> Ip.parseEndpoint(from).any((endpoint) -> admits(one, Remote(endpoint))))
   Test.assertEqual(
@@ -108,4 +123,11 @@ onlyTheMachinesThatAreNamedAreServed[Test]() {
     ["192.0.2.2:50000", "192.0.2.3:50000", "127.0.0.1:50000"].map(isTaken)
   )
   Test.assert(!known.any((one) -> admits(one, Local)))
+}
+
+aListOfDevicesThatCannotBeReadKnowsNone[Test]() {
+  keys = (Option<String> devices) ->
+    island(Some("192.0.2.41:7740"), Some("192.0.2.2"), devices).map((one) -> one.keys)
+  Test.assertEqual(Some(Unasked), keys(None))
+  Test.assertEqual(Some(Known(Devices(names = Empty.empty()))), keys(Some("{")))
 }

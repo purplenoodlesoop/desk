@@ -6,6 +6,8 @@ import "package:desk/app/desk_binding.dart";
 import "package:desk/app/dev_snapshot.dart";
 import "package:desk/claude/model/image_source.dart";
 import "package:desk/keyboard/model/key_hints.dart";
+import "package:desk/link/store/desk.dart";
+import "package:desk/link/store/device_key.dart";
 import "package:desk/phone/phone_scope.dart";
 import "package:desk/phone/widget/phone_app.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
@@ -23,7 +25,15 @@ void main() {
   }
   runApp(
     Caffeine(
-      scopeFactory: (_) => Scope(overrides: phone ? phoneOverrides : const {}),
+      scopeFactory: (_) => Scope(
+        overrides: phone
+            ? phoneOverrides
+            : {
+                deviceKey.overrideWith(
+                  deviceKeyIn(() async => Directory(Desk.home)),
+                ),
+              },
+      ),
       child: phone ? const PhoneApp() : const DevSnapshot(child: DeskApp()),
     ),
   );

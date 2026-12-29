@@ -1,6 +1,7 @@
 /// The address on which other machines reach deskd.
 
-import Host.Given (Island)
+import Host.Devices
+import Host.Given (Island, Keys)
 import Journal (Journal)
 import Lib.Ip
 import Lib.Rpc (RpcError)
@@ -11,7 +12,7 @@ import Std.String
 import Std.Task
 import Std.Time (Clock)
 
-/// Serves there for ever, the machines that deskd knows alone. The address may not be there yet when
+/// Serves there for ever, the machines that deskd knows alone, and each call with a known key. The address may not be there yet when
 /// deskd starts, since the network comes up after it, so it is tried until it is.
 b listen[Go, Async, Clock, Journal, r](
   Island island,
@@ -22,7 +23,7 @@ b listen[Go, Async, Clock, Journal, r](
   address = island.endpoint.show()
   known = Limits(...limits, admits = (caller) -> Given.admits(island, caller))
   Result<RpcError, b> served = try(() -> {
-    with _ = Server.serve(Plain(island.endpoint), known, routes)
+    with _ = Server.serve(Plain(island.endpoint), known, asking(island.keys, routes))
     names = String.join(island.peers.toArray().map(Ip.format), ", ")
     Journal.write("deskd also listening on ${address} (${protocol}) for ${names}")
     Task.forever()
@@ -34,5 +35,13 @@ b listen[Go, Async, Clock, Journal, r](
       Clock.sleep(Time.seconds(15))
       listen(island, protocol, limits, routes)
     }
+  }
+}
+
+/// The routes as devices on the network get them: each call has to have a known key.
+Array<Route<r>> asking(Keys keys, Array<Route<r>> routes) {
+  match keys {
+    Unasked -> routes,
+    Known(devices) -> routes.map((route) -> route.guarded((call, _) -> devices.admit(call)))
   }
 }

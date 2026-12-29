@@ -1,6 +1,10 @@
 /// deskd, desk's backend: Claude sessions, agents and shells behind one API.
+///
+/// `deskd fingerprint 192.0.2.41:7740` prints what the deskd there has to know to let this device in, and
+/// `deskd key 192.0.2.41:7740` the key itself, for a program that calls it.
 
 import Std.Int
+import Lib.Hex
 import Lib.Ip
 import Agents.Judge as Judging (Heard)
 import Acp.Agents
@@ -16,6 +20,7 @@ import Events.Ring
 import Gate.Environment (Environment)
 import Holder.Reach
 import Holder.Terminals
+import Host.Devices
 import Host.Emoji
 import Host.Given (Island)
 import Host.Login
@@ -37,6 +42,7 @@ import Services.TabsService
 import Services.Workspaces
 import State.Store (Store)
 import Std.Array
+import Std.Bytes (Bytes)
 import Std.File (FileError)
 import Std.Map (Map)
 import Std.Process
@@ -52,7 +58,15 @@ main[Go, Async]() {
   with Journal.toErrors()
   with Command.run()
   done = try(() -> mapError(File.errorMessage, () ->
-    mapError(Sqlite.errorMessage, () -> mapError(Rpc.errorMessage, _run))
+    mapError(Sqlite.errorMessage, () -> mapError(Rpc.errorMessage, () -> match Process.arguments() {
+      [] -> _run(),
+      ["fingerprint", address] -> Process.print(Devices.fingerprint(_keyFor(address))),
+      ["key", address] -> Process.print(Hex.encode(_keyFor(address))),
+      else -> {
+        Process.printError("usage: deskd [fingerprint <host:port> | key <host:port>]")
+        Process.exit(2)
+      }
+    }))
   ))
   match done {
     Ok(_) -> (),
@@ -115,6 +129,12 @@ _run[Calling, Clock, Random, Journal, Commands, Fail<FileError>, Fail<SqliteErro
     with Life.run()
     _serve(paths, environment)
   }))
+}
+
+Bytes _keyFor[Go, Fail<FileError>](String address) {
+  paths = Paths.ours()
+  File.createPrivateFolder(paths.home)
+  Devices.ownSecret(paths.device).keyFor(address)
 }
 
 Option<Duration> _seconds[Go](String variable) {
@@ -180,7 +200,11 @@ _serve[_Serving, Calling](Paths paths, Environment environment) {
   with _ = Server.serve(local(paths.socket), _limits, routes)
   with _ = Server.serve(local(paths.programsSocket), _limits, routes)
   Journal.write("deskd 0.1.0 listening on ${paths.socket}")
-  island = Given.island(Process.variable("DESK_LISTEN"), Process.variable("DESK_PEERS"))
+  island = Given.island(
+    Process.variable("DESK_LISTEN"),
+    Process.variable("DESK_PEERS"),
+    Process.variable("DESK_DEVICES")
+  )
   finally(
     () -> Journal.write("deskd stopping"),
     () -> Task.race(_untilNewer, () -> Task.scope(() -> {

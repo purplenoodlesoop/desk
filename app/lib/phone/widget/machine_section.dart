@@ -6,6 +6,7 @@ import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/app/when.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
+import "package:desk/link/model/failure.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/link.dart";
 import "package:desk/phone/phone_router.gr.dart";
@@ -73,6 +74,7 @@ class MachineSection extends StatelessWidget {
                     switch (state) {
                       Up() => "",
                       Connecting() => "connecting…",
+                      Down(reason: Failure.stranger) => Failure.stranger,
                       Down(:final since) =>
                         "offline since ${since.weekdayTime}",
                     },

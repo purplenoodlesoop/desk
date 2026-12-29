@@ -4,7 +4,9 @@ import "package:caffeine/caffeine.dart";
 import "package:desk/app/appearance.dart";
 import "package:desk/attention/store/report.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
+import "package:desk/link/model/device_key.dart";
 import "package:desk/link/store/desk.dart";
+import "package:desk/link/store/device_key.dart";
 import "package:desk/link/store/link.dart";
 import "package:desk/machine/model/address.dart";
 import "package:desk/machine/model/machine.dart";
@@ -44,6 +46,7 @@ final machines = Store<IList<Machine>>.accum((ctx) {
             cycle: () => appearanceCycled(ctx).settled,
             here: local ? ctx.fire : _nowhere,
             reportsView: local,
+            key: deviceKey(ctx),
           ),
         ),
   ];
@@ -68,6 +71,7 @@ extension on Address {
     required Future<void> Function() cycle,
     required Firing Function<T>(Event<T> event, T value) here,
     required bool reportsView,
+    required Future<DeviceKey?> key,
   }) {
     final scope = Scope(
       overrides: {
@@ -75,6 +79,7 @@ extension on Address {
         // says which tab is read there instead (phoneSeen).
         if (!reportsView)
           viewReport.overrideWith(Store.accum((_) => ReportViewRequest())),
+        deviceKey.overrideWith(Store.accum((_) => key)),
         desk.overrideWith(Desk.at(host, port)),
         remoteMachine.overrideWith(Store.accum((_) => name)),
         screen.overrideWith(
