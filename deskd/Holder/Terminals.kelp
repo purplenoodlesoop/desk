@@ -2,7 +2,15 @@
 
 import Border.Tab (TabId)
 import Border.Terminals (Shell, TerminalSaid, Terminals)
-import Desk.V1.Holder as Wire (AttachRequest, HeldShell, ListHeldRequest, OpenShell, ReleaseRequest, TerminalSize, What)
+import Desk.V1.Holder as Wire (
+  AttachRequest,
+  HeldShell,
+  ListHeldRequest,
+  OpenShell,
+  ReleaseRequest,
+  TerminalSize,
+  What
+)
 import Holder.Reach (Reach, Starter)
 import Journal (Journal)
 import Lib.Rpc (RpcError)

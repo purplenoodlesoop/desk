@@ -1,6 +1,22 @@
 /// What desk-shells answers deskd, over a Unix socket that only its own account opens.
 
-import Desk.V1.Holder as Wire (Ask, AttachProgramResponse, AttachResponse, HeldProgram, HeldShell, ListHeldResponse, ListProgramsResponse, OpenShell, ProgramEnd, ProgramLine, ReleaseProgramResponse, ReleaseResponse, StartProgram, TerminalSize, What)
+import Desk.V1.Holder as Wire (
+  Ask,
+  AttachProgramResponse,
+  AttachResponse,
+  HeldProgram,
+  HeldShell,
+  ListHeldResponse,
+  ListProgramsResponse,
+  OpenShell,
+  ProgramEnd,
+  ProgramLine,
+  ReleaseProgramResponse,
+  ReleaseResponse,
+  StartProgram,
+  TerminalSize,
+  What
+)
 import Holder.Lines (End, Said)
 import Holder.Programs (Programs)
 import Holder.Shells (Shell, Shells)

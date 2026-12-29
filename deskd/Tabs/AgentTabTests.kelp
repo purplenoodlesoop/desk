@@ -1,6 +1,16 @@
 import Agents.Commands (Process)
 import Agents.Registry (Known, Spec)
-import Border.Agents (AgentError, Chunk, PlanEntry, PlanStatus, StopReason, ToolContent, ToolNews, ToolStatus, Update)
+import Border.Agents (
+  AgentError,
+  Chunk,
+  PlanEntry,
+  PlanStatus,
+  StopReason,
+  ToolContent,
+  ToolNews,
+  ToolStatus,
+  Update
+)
 import Border.Claude (Effort)
 import Conversation.Queue (MessageId)
 import Conversation.Samples

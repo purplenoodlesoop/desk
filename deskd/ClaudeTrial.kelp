@@ -4,7 +4,17 @@
 ///
 /// It says one thing to the cheapest model, in the mode that asks, and denies what is asked.
 
-import Border.Claude as Border (Claude, ClaudeError, ConversationId, Heard, Opened, Opening, QuestionId, Said, Session)
+import Border.Claude as Border (
+  Claude,
+  ClaudeError,
+  ConversationId,
+  Heard,
+  Opened,
+  Opening,
+  QuestionId,
+  Said,
+  Session
+)
 import Border.Message (Prompt, Reply)
 import Border.Tab (TabId)
 import Claude.Sessions

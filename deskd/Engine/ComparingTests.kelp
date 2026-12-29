@@ -1,6 +1,19 @@
 // A stand-in plays the Claude Code of tomorrow, which does one thing otherwise.
 
-import Border.Claude as Border (Beginning, Claude, ConversationId, Heard, Limit, Mark, Opened, RateLimit, Said, Saying, Session, TurnEnd)
+import Border.Claude as Border (
+  Beginning,
+  Claude,
+  ConversationId,
+  Heard,
+  Limit,
+  Mark,
+  Opened,
+  RateLimit,
+  Said,
+  Saying,
+  Session,
+  TurnEnd
+)
 import Border.Conversations (Conversations, Kept, Listed)
 import Border.Message (Prompt, Reply)
 import Engine.Comparing (Place)

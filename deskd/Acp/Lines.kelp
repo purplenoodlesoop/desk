@@ -1,7 +1,23 @@
 /// The lines of the Agent Client Protocol, version 1: JSON-RPC 2.0, one message each, in both
 /// directions. What an agent says that is not known is told by its name and is no failure.
 
-import Border.Agents (AgentSaid, AgentSessionId, Choice, ChoiceValue, Chunk, Part, PermissionAnswer, PermissionId, PermissionOption, PermissionQuestion, PlanEntry, StopReason, ToolContent, ToolNews, Update)
+import Border.Agents (
+  AgentSaid,
+  AgentSessionId,
+  Choice,
+  ChoiceValue,
+  Chunk,
+  Part,
+  PermissionAnswer,
+  PermissionId,
+  PermissionOption,
+  PermissionQuestion,
+  PlanEntry,
+  StopReason,
+  ToolContent,
+  ToolNews,
+  Update
+)
 import Conversation.Fields
 import Lib.Base64
 import Std.Bytes (Bytes)

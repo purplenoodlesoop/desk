@@ -1,6 +1,19 @@
 // The lines have the form of real ones, and invented content.
 
-import Border.Claude as Border (Answer, Beginning, ConversationId, McpServer, Question, QuestionId, RateLimit, Said, Saying, TaskId, TaskUse, TurnEnd)
+import Border.Claude as Border (
+  Answer,
+  Beginning,
+  ConversationId,
+  McpServer,
+  Question,
+  QuestionId,
+  RateLimit,
+  Said,
+  Saying,
+  TaskId,
+  TaskUse,
+  TurnEnd
+)
 import Border.Message (Block, Origin, Prompt, Reply, ToolUseId, Voice)
 import Claude.Lines (Incoming, RequestId)
 import Std.Bytes (Bytes)

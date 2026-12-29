@@ -8,7 +8,23 @@ import Agents.Judge (Action, Verdict)
 import Agents.Registry (Known)
 import Agents.Reported (Reasoning, Reported)
 import Agents.Starting (Before, Begun, Plan)
-import Border.Agents (AgentError, AgentId, AgentSaid, AgentSessionId, Choice, Chunk, Launch, Part, PermissionAnswer, PermissionId, PermissionQuestion, PlanStatus, StopReason, ToolNews, Update)
+import Border.Agents (
+  AgentError,
+  AgentId,
+  AgentSaid,
+  AgentSessionId,
+  Choice,
+  Chunk,
+  Launch,
+  Part,
+  PermissionAnswer,
+  PermissionId,
+  PermissionQuestion,
+  PlanStatus,
+  StopReason,
+  ToolNews,
+  Update
+)
 import Border.Claude (WrittenBlock)
 import Border.Message
 import Border.Tab (TabId)

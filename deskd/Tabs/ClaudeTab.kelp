@@ -1,7 +1,31 @@
 /// One Claude tab: what it knows of its session, and what follows from each thing that it is told.
 /// It touches nothing itself. What it wants done it says, and hears of the outcome as an input.
 
-import Border.Claude (Claude, Account, Answer, Beginning, ClaudeError, ConversationId, Effort, Heard, Mark, Mode, Opened, Opening, Question, QuestionId, Said, Session, TaskId, Turn, TurnEnd, TurnResult, Work, Written, WrittenBlock)
+import Border.Claude (
+  Claude,
+  Account,
+  Answer,
+  Beginning,
+  ClaudeError,
+  ConversationId,
+  Effort,
+  Heard,
+  Mark,
+  Mode,
+  Opened,
+  Opening,
+  Question,
+  QuestionId,
+  Said,
+  Session,
+  TaskId,
+  Turn,
+  TurnEnd,
+  TurnResult,
+  Work,
+  Written,
+  WrittenBlock
+)
 import Border.Conversations (Conversations, Kept, Listed, Unreadable)
 import Border.Message (Block, Prompt, Reply, ToolUseId)
 import Border.Tab (TabId)

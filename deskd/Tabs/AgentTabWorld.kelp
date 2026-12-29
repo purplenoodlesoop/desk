@@ -4,7 +4,27 @@ import Agents.Commands (Process)
 import Agents.Judge (Action, Verdict)
 import Agents.Registry (JudgeModel, Known, Spec)
 import Agents.Starting (Before, Begun, Plan)
-import Border.Agents (Agent, AgentError, AgentId, AgentSaid, AgentSession, AgentSessionId, Choice, ChoiceValue, Chunk, OptionKind, PermissionAnswer, PermissionId, PermissionOption, PermissionQuestion, StopReason, ToolContent, ToolNews, ToolStatus, Update)
+import Border.Agents (
+  Agent,
+  AgentError,
+  AgentId,
+  AgentSaid,
+  AgentSession,
+  AgentSessionId,
+  Choice,
+  ChoiceValue,
+  Chunk,
+  OptionKind,
+  PermissionAnswer,
+  PermissionId,
+  PermissionOption,
+  PermissionQuestion,
+  StopReason,
+  ToolContent,
+  ToolNews,
+  ToolStatus,
+  Update
+)
 import Border.Tab (TabId)
 import Conversation.Queue
 import Conversation.Samples

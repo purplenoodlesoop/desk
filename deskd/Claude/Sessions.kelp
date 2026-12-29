@@ -3,7 +3,24 @@
 /// The session of a tab is held by a desk-shells. A deskd that finds one asks again what it asked at
 /// the start: the answer names the questions that are open, and with it everything of before is heard.
 
-import Border.Claude as Border (Account, Claude, ClaudeError, ContextUse, Effort, Heard, Limit, LimitKind, Mark, Model, Opened, Opening, Question, QuestionId, Said, Session)
+import Border.Claude as Border (
+  Account,
+  Claude,
+  ClaudeError,
+  ContextUse,
+  Effort,
+  Heard,
+  Limit,
+  LimitKind,
+  Mark,
+  Model,
+  Opened,
+  Opening,
+  Question,
+  QuestionId,
+  Said,
+  Session
+)
 import Border.Message (Block, ToolUseId)
 import Border.Tab (TabId)
 import Claude.Launch

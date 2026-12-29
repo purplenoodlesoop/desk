@@ -3,7 +3,16 @@
 
 import Agents.Registry (JudgeModel, Known, Spec)
 import Agents.Reported (Reported)
-import Border.Agents (AgentError, AgentId, AgentSession, AgentSessionId, Agents, Launch, Part, StopReason)
+import Border.Agents (
+  AgentError,
+  AgentId,
+  AgentSession,
+  AgentSessionId,
+  Agents,
+  Launch,
+  Part,
+  StopReason
+)
 import Ids
 import Limit
 import Std.Chan (Chan)

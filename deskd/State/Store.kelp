@@ -10,7 +10,23 @@ import Layout.Tree (Axis, BranchId, Split, Tree)
 import Layout.Workspace (Kind, Project, ProjectId, Session, Sidebar, Tab, Window, Workspace)
 import Lib.Protobuf (ProtobufError)
 import Lib.Sqlite (Column, Document, OneTable, Sqlite, SqliteError, Table)
-import State.Rows (AttachmentRow, AxisName, DraftRow, EndRow, ItemRow, KindName, MarkRow, MemoryRow, NodeKind, NodeRow, ProjectRow, QueuedRow, SpendRow, TabRow, WindowRow)
+import State.Rows (
+  AttachmentRow,
+  AxisName,
+  DraftRow,
+  EndRow,
+  ItemRow,
+  KindName,
+  MarkRow,
+  MemoryRow,
+  NodeKind,
+  NodeRow,
+  ProjectRow,
+  QueuedRow,
+  SpendRow,
+  TabRow,
+  WindowRow
+)
 import Status.Spend (Owner, Spend, Spends)
 import Stamp
 import Std.Map (Map)

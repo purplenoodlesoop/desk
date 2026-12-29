@@ -4,7 +4,22 @@
 // Code's file by then, and however far back it begins, the tab is as if deskd had been there all along.
 
 import Std.Float
-import Border.Claude as Border (BackgroundTask, ConversationId, Heard, Mark, Opened, Question, QuestionId, Said, TaskEnd, TaskId, TaskStart, TurnEnd, Written, WrittenBlock)
+import Border.Claude as Border (
+  BackgroundTask,
+  ConversationId,
+  Heard,
+  Mark,
+  Opened,
+  Question,
+  QuestionId,
+  Said,
+  TaskEnd,
+  TaskId,
+  TaskStart,
+  TurnEnd,
+  Written,
+  WrittenBlock
+)
 import Border.Conversations (Kept)
 import Border.Message (Block, Message, Origin, Prompt, Reply, ToolUseId, Voice)
 import Conversation.Samples

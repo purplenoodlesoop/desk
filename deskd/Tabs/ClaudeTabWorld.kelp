@@ -1,7 +1,26 @@
 /// Claude Code and its files in memory, for tests of a Claude tab. It does what the tab wants, and
 /// keeps what that was.
 
-import Border.Claude (Claude, Account, Answer, Beginning, ClaudeError, ContextUse, ConversationId, Heard, Mark, Opened, Opening, Question, QuestionId, RateLimit, Said, Turn, TurnEnd, TurnResult)
+import Border.Claude (
+  Claude,
+  Account,
+  Answer,
+  Beginning,
+  ClaudeError,
+  ContextUse,
+  ConversationId,
+  Heard,
+  Mark,
+  Opened,
+  Opening,
+  Question,
+  QuestionId,
+  RateLimit,
+  Said,
+  Turn,
+  TurnEnd,
+  TurnResult
+)
 import Border.Conversations (Conversations, Kept, Listed)
 import Border.Message (Block, Message, ToolUseId)
 import Border.Tab (TabId)

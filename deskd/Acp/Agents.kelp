@@ -5,7 +5,20 @@
 /// nobody was done with, and takes from the numbers of requests what an answer among them is for.
 
 import Acp.Lines (Failure, Incoming)
-import Border.Agents (Agent, AgentError, AgentId, AgentSaid, AgentSession, AgentSessionId, Agents, Launch, Part, PermissionAnswer, PermissionId, StopReason)
+import Border.Agents (
+  Agent,
+  AgentError,
+  AgentId,
+  AgentSaid,
+  AgentSession,
+  AgentSessionId,
+  Agents,
+  Launch,
+  Part,
+  PermissionAnswer,
+  PermissionId,
+  StopReason
+)
 import Conversation.Fields
 import Holder.Lines as Holding (End, Said)
 import Holder.Programs (News)

@@ -1,6 +1,22 @@
 // What a Claude tab shows of its turns.
 
-import Border.Claude (BackgroundTask, ConversationId, Mark, Retry, Said, TaskEnd, TaskId, TaskProgress, TaskStart, TaskUse, TurnEnd, TurnResult, Work, Written, WrittenBlock)
+import Border.Claude (
+  BackgroundTask,
+  ConversationId,
+  Mark,
+  Retry,
+  Said,
+  TaskEnd,
+  TaskId,
+  TaskProgress,
+  TaskStart,
+  TaskUse,
+  TurnEnd,
+  TurnResult,
+  Work,
+  Written,
+  WrittenBlock
+)
 import Border.Message (Block, Message, Prompt, ToolUseId)
 import Conversation.Samples
 import Conversation.Queue (Draft)

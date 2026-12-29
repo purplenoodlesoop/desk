@@ -5,7 +5,17 @@
 ///
 /// The session is admitted as any other, and is allowed nothing.
 
-import Border.Claude as Border (Beginning, Claude, ClaudeError, ConversationId, Heard, Opened, Opening, Session, TurnEnd)
+import Border.Claude as Border (
+  Beginning,
+  Claude,
+  ClaudeError,
+  ConversationId,
+  Heard,
+  Opened,
+  Opening,
+  Session,
+  TurnEnd
+)
 import Border.Conversations (Conversations, Kept, Listed, Unreadable, Words)
 import Border.Message (Block, Prompt, Reply)
 import Gate.Account

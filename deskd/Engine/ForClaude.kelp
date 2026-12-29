@@ -1,6 +1,16 @@
 /// Does what Claude tabs want done outside, and asks Claude Code what no tab asks.
 
-import Border.Claude (Claude, ClaudeError, ConversationId, Model, Opened, Opening, Picture, Saying, Session)
+import Border.Claude (
+  Claude,
+  ClaudeError,
+  ConversationId,
+  Model,
+  Opened,
+  Opening,
+  Picture,
+  Saying,
+  Session
+)
 import Border.Tab (TabId)
 import Conversation.Queue (Attachment)
 import Engine.Claudes

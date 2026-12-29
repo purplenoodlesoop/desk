@@ -4,7 +4,32 @@
 /// It says more than deskd knows of, and more with each version. What is not known is `Unknown`, and a
 /// line that is no JSON is `Garbled`: neither is a failure.
 
-import Border.Claude (Answer, BackgroundTask, Beginning, ConversationId, Level, McpServer, Question, QuestionId, RateLimit, Retry, Said, Saying, TaskChange, TaskEnd, TaskId, TaskProgress, TaskStart, TaskUse, Turn, TurnEnd, TurnResult, Work, Written, WrittenBlock)
+import Border.Claude (
+  Answer,
+  BackgroundTask,
+  Beginning,
+  ConversationId,
+  Level,
+  McpServer,
+  Question,
+  QuestionId,
+  RateLimit,
+  Retry,
+  Said,
+  Saying,
+  TaskChange,
+  TaskEnd,
+  TaskId,
+  TaskProgress,
+  TaskStart,
+  TaskUse,
+  Turn,
+  TurnEnd,
+  TurnResult,
+  Work,
+  Written,
+  WrittenBlock
+)
 import Border.Message (ToolUseId)
 import Claude.Launch
 import Claude.Messages

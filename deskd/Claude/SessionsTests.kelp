@@ -1,6 +1,20 @@
 // A stand-in speaks for Claude Code: it answers what it is asked, and says what the test wants.
 
-import Border.Claude as Border (Answer, Claude, ClaudeError, ConversationId, Heard, Mark, Opened, Opening, Picture, QuestionId, Said, Saying, Session)
+import Border.Claude as Border (
+  Answer,
+  Claude,
+  ClaudeError,
+  ConversationId,
+  Heard,
+  Mark,
+  Opened,
+  Opening,
+  Picture,
+  QuestionId,
+  Said,
+  Saying,
+  Session
+)
 import Border.Tab (TabId)
 import Claude.Sessions
 import Conversation.Fields
