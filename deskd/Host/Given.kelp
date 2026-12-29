@@ -24,7 +24,9 @@ Option<Island> island(Option<String> listen, Option<String> peers, Option<String
   endpoint = listen.flatMap(Ip.parseEndpoint)
   known = peers.getOr("").split(",").map(String.trim).filterMap(Ip.parse)
   endpoint.flatMap((one) ->
-    if known.isEmpty() { None } else {
+    if known.isEmpty() {
+      None
+    } else {
       Some(Island(endpoint = one, peers = Set.fromArray(known), keys = _keys(devices)))
     }
   )
@@ -100,7 +102,9 @@ theHostsVariablesReachSessionsAndNoKeyDoes[Test]() {
 
 deskdListensForOthersOnlyWhenItKnowsWhom[Test]() {
   listen = Some("192.0.2.41:7740")
-  Test.assert(island(listen, Some("192.0.2.2, 192.0.2.22"), None).any((one) -> one.peers.length() == 2))
+  Test.assert(
+    island(listen, Some("192.0.2.2, 192.0.2.22"), None).any((one) -> one.peers.length() == 2)
+  )
   Test.assertEqual(None, island(listen, None, None))
   Test.assertEqual(None, island(listen, Some(" ,"), None))
   Test.assertEqual(None, island(Some("nowhere"), Some("192.0.2.2"), None))

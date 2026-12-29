@@ -57,8 +57,8 @@ main[Go, Async]() {
   with Random.run()
   with Journal.toErrors()
   with Command.run()
-  done = try(() -> mapError(File.errorMessage, () ->
-    mapError(Sqlite.errorMessage, () -> mapError(Rpc.errorMessage, () -> match Process.arguments() {
+  done = try(() -> mapError(File.errorMessage, () -> mapError(Sqlite.errorMessage, () ->
+    mapError(Rpc.errorMessage, () -> match Process.arguments() {
       [] -> _run(),
       ["fingerprint", address] -> Process.print(Devices.fingerprint(_keyFor(address))),
       ["key", address] -> Process.print(Hex.encode(_keyFor(address))),
@@ -66,8 +66,8 @@ main[Go, Async]() {
         Process.printError("usage: deskd [fingerprint <host:port> | key <host:port>]")
         Process.exit(2)
       }
-    }))
-  ))
+    })
+  )))
   match done {
     Ok(_) -> (),
     Err(why) -> {
@@ -134,7 +134,7 @@ _run[Calling, Clock, Random, Journal, Commands, Fail<FileError>, Fail<SqliteErro
 Bytes _keyFor[Go, Fail<FileError>](String address) {
   paths = Paths.ours()
   File.createPrivateFolder(paths.home)
-  Devices.ownSecret(paths.device).keyFor(address)
+  Devices.keyFor(Devices.ownSecret(paths.device), address)
 }
 
 Option<Duration> _seconds[Go](String variable) {

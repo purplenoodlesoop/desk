@@ -30,12 +30,18 @@ Own own = Http.headers()
 /// has none.
 Option<Devices> parse(String json) {
   Result<JsonError, Map<String, String>> read = try(() -> Json.decode(json))
-  read.toOption().flatMap((prints) -> {
-    known = prints.toArray().filterMap(((name, print)) ->
-      _digits(print).map((bytes) -> (Hex.encode(bytes), name))
-    )
-    if known.length() == prints.length() { Some(Devices(names = Map.fromArray(known))) } else { None }
-  })
+  read
+    .toOption()
+    .flatMap((prints) -> {
+      known = prints
+        .toArray()
+        .filterMap(((name, print)) -> _digits(print).map((bytes) -> (Hex.encode(bytes), name)))
+      if known.length() == prints.length() {
+        Some(Devices(names = Map.fromArray(known)))
+      } else {
+        None
+      }
+    })
 }
 
 /// Which device a key is of.
@@ -46,7 +52,7 @@ Option<String> named(Devices devices, String key) {
 /// Lets a call pass that a known device makes.
 admit[Fail<RpcError>](Devices devices, Call call) {
   if Http.valueOf(call, own.deskKey).flatMap((key) -> devices.named(key)) == None {
-    fail(RpcError(status = Unauthenticated, message = "deskd does not know this device"))
+    fail(RpcError(status = Rpc.Unauthenticated, message = "deskd does not know this device"))
   }
 }
 
@@ -63,7 +69,7 @@ String fingerprint(Bytes key) {
 Key ownSecret[Go, Fail<FileError>](String file) {
   Result<FileError, String> text = try(() -> File.read(file))
   match text {
-    Err(FileNotFound(_)) -> {
+    Err(FileNotFound(...)) -> {
       made = Key.random()
       File.writePrivate(file, Bytes.fromString("${Hex.encode(made.toBytes().expose())}\n"))
       made
@@ -80,7 +86,7 @@ Option<Bytes> _digits(String text) {
   Hex.decode(text).flatMap((bytes) -> if bytes.length() == 32 { Some(bytes) } else { None })
 }
 
-_key = "0101010101010101010101010101010101010101010101010101010101010101"
+String _key = "0101010101010101010101010101010101010101010101010101010101010101"
 
 aDeviceIsKnownByTheFingerprintOfItsKey[Test]() {
   print = _digits(_key).fold("", (_, bytes) -> fingerprint(bytes))
@@ -100,8 +106,11 @@ aListThatIsWrongInOnePlaceLetsNobodyIn[Test]() {
 /// The app and programs in other languages make the same ones.
 aKeyIsForOneAddress[Test]() {
   theSecret = _digits(_key).flatMap((bytes) -> Key.fromBytes(secret(bytes)))
-  at = (String address) -> theSecret.map((one) -> Hex.encode(one.keyFor(address)))
-  Test.assertEqual(Some("8e108d9d9e91792199d0de8899ea730cbf3ab7b9d7ed56c750512dbe02cc0b21"), at("192.0.2.41:7740"))
+  at = (String address) -> theSecret.map((one) -> Hex.encode(keyFor(one, address)))
+  Test.assertEqual(
+    Some("8e108d9d9e91792199d0de8899ea730cbf3ab7b9d7ed56c750512dbe02cc0b21"),
+    at("192.0.2.41:7740")
+  )
   Test.assert(at("192.0.2.41:7740") != at("192.0.2.2:7740"))
 }
 
@@ -109,8 +118,8 @@ theSecretIsMadeOnceAndForThisAccountAlone[Test, Go]() {
   done = try(() -> {
     with folder = File.temporary()
     file = "${folder}/device.key"
-    first = ownSecret(file).keyFor("a:1")
-    Test.assertEqual(first, ownSecret(file).keyFor("a:1"))
+    first = keyFor(ownSecret(file), "a:1")
+    Test.assertEqual(first, keyFor(ownSecret(file), "a:1"))
     File.write(file, "nothing")
     Test.assert(try(() -> ownSecret(file)).toOption() == None)
   })
