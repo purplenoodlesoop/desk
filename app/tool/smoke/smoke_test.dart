@@ -436,6 +436,26 @@ void main() {
       () => smoke.space.tab(three)?.agentId == "turn",
     );
 
+    // A fork has all that was said, and both go on.
+    final said = smoke.items(three).map((item) => item.id);
+    final before = smoke.project.tabs.map((tab) => tab.id).toISet();
+    await tabForked(scope, (three, "")).settled;
+    Tab? fork() =>
+        smoke.project.tabs.where((tab) => !before.contains(tab.id)).firstOrNull;
+    await smoke.until(
+      "the fork",
+      () => smoke.items(fork()?.id ?? "").length == said.length + 1,
+    );
+    expect(fork()?.forkedFrom, three);
+    expect(
+      smoke.items(fork()?.id ?? "").map((item) => item.id).take(said.length),
+      said,
+    );
+    expect(
+      smoke.items(fork()?.id ?? "").last.content,
+      isA<ItemContentForkOrigin>(),
+    );
+
     // deskd starts again in the middle of a turn.
     await tabFocused(scope, one).settled;
     await smoke.send(one, "take longer");
