@@ -541,7 +541,8 @@ Snapshot _snapshot(ClaudeTab tab, Float weekShare) {
     runs = tab.now.runs,
     weekShare,
     provider = None,
-    signIn = None
+    signIn = None,
+    next = None
   )
 }
 

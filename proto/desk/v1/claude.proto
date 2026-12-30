@@ -15,6 +15,11 @@ service Claude {
   rpc SetModel(SetModelRequest) returns (SetModelResponse);
   rpc SetEffort(SetEffortRequest) returns (SetEffortResponse);
   rpc ListModels(ListModelsRequest) returns (ListModelsResponse);
+  // Another agent goes on with the conversation of the tab, from the next
+  // message on, which is told before it what it has not heard. While a turn or
+  // what it started runs, the tab waits for its end first and names the agent as
+  // next_agent; the agent that the tab has now takes that back.
+  rpc SetAgent(SetAgentRequest) returns (SetAgentResponse);
   rpc ReconnectMcp(ReconnectMcpRequest) returns (ReconnectMcpResponse);
   rpc ToggleMcp(ToggleMcpRequest) returns (ToggleMcpResponse);
   rpc SaveDraft(SaveDraftRequest) returns (SaveDraftResponse);
@@ -25,8 +30,8 @@ service Claude {
   rpc History(HistoryRequest) returns (HistoryResponse);
   // One item whole, such as a tool call a brief history trimmed.
   rpc ReadItem(ReadItemRequest) returns (ReadItemResponse);
-  // Takes a Claude tab back to just before one of the owner's messages, as if
-  // it and all after it had never been sent. The conversation as it was stays
+  // Takes a tab back to just before one of the owner's messages, as if it and
+  // all after it had never been sent. A conversation of Claude's stays as it was
   // among the project's earlier sessions; files stay as they are.
   rpc Rewind(RewindRequest) returns (RewindResponse);
   rpc Prompts(PromptsRequest) returns (PromptsResponse);
@@ -214,6 +219,9 @@ message ClaudeTabState {
   // week, from 0 to 1, as deskd attributes it from the cost Claude Code
   // reports per turn; 0 while nothing is known.
   double week_share = 20;
+  // The agent that goes on when what runs now is over, by its id ("claude" for
+  // Claude Code). Until then the queue waits for it. Empty when none does.
+  string next_agent = 21;
 }
 
 message AgentUsage {
@@ -277,6 +285,23 @@ message ClaudeNotice {
   string text = 2;
 }
 
+// From here on another agent has the conversation, by its id ("claude" for
+// Claude Code) and its name, in place of the one named last.
+message AgentChange {
+  string agent_id = 1;
+  string agent_name = 2;
+  string former_name = 3;
+}
+
+// Up to here the conversation is that of another tab, which may be closed by
+// now, with the name that it had. This one works in the folder, as that one
+// does: files are not copied.
+message ForkOrigin {
+  string tab_id = 1;
+  string tab_name = 2;
+  string folder = 3;
+}
+
 message Item {
   string id = 1;
   string parent_tool_use_id = 2;
@@ -295,6 +320,8 @@ message Item {
     ClaudeNotice claude_notice = 22;
     // A finished turn: how long Claude worked on it, in milliseconds.
     uint64 worked_ms = 23;
+    AgentChange agent_change = 24;
+    ForkOrigin fork_origin = 25;
   }
   uint32 user_image_count = 20;
   repeated string user_image_keys = 21;
@@ -381,6 +408,20 @@ message SetEffortRequest {
 }
 
 message SetEffortResponse {}
+
+message SetAgentRequest {
+  string tab_id = 1;
+  // The id of one of the workspace's agents, or "claude" for Claude Code.
+  string agent_id = 2;
+  // What still runs behind the turns may end with it.
+  bool ending_confirmed = 3;
+}
+
+message SetAgentResponse {
+  // What would end: commands and the like that the agent left running. When there
+  // is any, nothing was done, and it is to be asked again, confirmed.
+  repeated string would_end = 1;
+}
 
 message ListModelsRequest {
   string tab_id = 1;

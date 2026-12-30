@@ -506,7 +506,8 @@ Wire.ClaudeTabState state[Around](AgentTab tab) {
     signIn = match tab.phase {
       _Failed(needsSignIn = True, ...) -> agent.map(Registry.signIn),
       else -> None
-    }
+    },
+    next = None
   ))
 }
 

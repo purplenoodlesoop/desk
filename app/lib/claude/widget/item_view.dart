@@ -72,6 +72,12 @@ class ItemView extends StatelessWidget {
     ItemContentWorkedMs(:final workedMs) => NoteLine(
       text: worked(Duration(milliseconds: workedMs.toInt())),
     ),
+    ItemContentAgentChange(:final agentChange) => NoteLine(
+      text: "${agentChange.agentName} goes on from here",
+    ),
+    ItemContentForkOrigin(:final forkOrigin) => NoteLine(
+      text: "Forked from ${forkOrigin.tabName}",
+    ),
     ItemContentNotSet() => const SizedBox.shrink(),
   };
 }

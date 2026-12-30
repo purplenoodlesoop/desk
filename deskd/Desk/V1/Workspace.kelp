@@ -53,8 +53,9 @@ type Tab(
   /// What the program that opened the tab labelled it with; desk reads
   /// source, ticket, role, link and hidden (see the spec's Labeled sessions).
   Map<String, String> labels,
-  /// For an agent tab: deskd keeps its conversation, so reading it (Claude's
-  /// History) starts no agent.
+  /// deskd keeps its conversation: all of an agent tab's, so that reading it
+  /// (Claude's History) starts no agent, and in a Claude tab what came before
+  /// Claude went on with it.
   Bool kept
 )
 

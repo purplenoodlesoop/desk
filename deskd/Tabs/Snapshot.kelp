@@ -32,7 +32,9 @@ type Snapshot(
   Float weekShare,
   /// Of an agent of another maker: whose model it runs, and how to sign in when it needs that.
   Option<String> provider,
-  Option<String> signIn
+  Option<String> signIn,
+  /// The agent that goes on after what runs now.
+  Option<String> next
 )
 
 ClaudeTabState state(Snapshot snapshot) {
@@ -64,7 +66,8 @@ ClaudeTabState state(Snapshot snapshot) {
     provider = text(snapshot.provider),
     signIn = text(snapshot.signIn),
     suggestion = snapshot.suggestion,
-    weekShare = snapshot.weekShare
+    weekShare = snapshot.weekShare,
+    nextAgent = text(snapshot.next)
   )
 }
 

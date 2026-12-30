@@ -77,7 +77,9 @@ String inShort(Item item) {
       Interrupted(interrupted) -> "interrupted: ${interrupted}",
       ContentClaudeNotice(claudeNotice = said) ->
         "news: ${said.summary}${if said.text == "" { "" } else { " (more)" }}",
-      WorkedMs(workedMs = ms) -> "worked ${Int.fromUInt64(ms).getOr(0)} ms"
+      WorkedMs(workedMs = ms) -> "worked ${Int.fromUInt64(ms).getOr(0)} ms",
+      ContentAgentChange(agentChange) -> "from here on: ${agentChange.agentName}",
+      ContentForkOrigin(forkOrigin) -> "forked from ${forkOrigin.tabName}"
     }
   }
 }

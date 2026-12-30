@@ -58,7 +58,9 @@ extension ItemText on Item {
     ItemContentInterrupted(:final interrupted) => interrupted,
     ItemContentClaudeNotice(:final claudeNotice) =>
       "${claudeNotice.summary} ${claudeNotice.text}",
-    ItemContentWorkedMs() => "",
+    ItemContentWorkedMs() ||
+    ItemContentAgentChange() ||
+    ItemContentForkOrigin() => "",
     ItemContentNotSet() => "",
   };
 }
