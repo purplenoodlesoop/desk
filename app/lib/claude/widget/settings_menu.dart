@@ -1,35 +1,48 @@
 import "dart:async";
 
+import "package:desk/app/menu_button.dart";
 import "package:desk/app/menu_entry.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/claude/model/labels.dart";
 import "package:desk/claude/store/actions.dart";
+import "package:desk/claude/store/endings.dart";
+import "package:desk/claude/widget/agent_column.dart";
 import "package:desk/claude/widget/header.dart";
+import "package:desk/claude/widget/menu_column.dart";
 import "package:desk/claude/widget/model_id_sheet.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
+import "package:desk/gen/desk/v1/workspace.pb.dart";
+import "package:desk/keyboard/model/aim.dart";
+import "package:desk/keyboard/model/command.dart";
+import "package:desk/keyboard/widget/command_entry.dart";
+import "package:desk/workspace/model/agents.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
-import "package:material_ui/material_ui.dart";
+import "package:material_ui/material_ui.dart" hide Tab;
 
-/// The tab's model, effort and mode, side by side in one popup: the model
-/// on the left, the efforts that model offers next to it, the mode on the
-/// right. Choosing one keeps the popup open, so all three can be set in one
-/// go; it closes on a click outside or Escape.
+/// Who has the tab's conversation, with which model, effort and mode, side by
+/// side in one popup, or below each other where it is too narrow. Choosing one
+/// keeps the popup open, so all can be set in one go; it closes on a click
+/// outside or Escape. The conversation is forked from here too.
 class SettingsMenu extends StatelessWidget {
   const SettingsMenu({
     required this.tab,
     required this.state,
     required this.models,
     required this.compact,
+    this.agents = const IListConst([]),
     this.modes = Mode.values,
     this.onSignIn,
     super.key,
   });
 
-  final String tab;
+  final Tab tab;
   final ClaudeTabState state;
   final IList<Model> models;
   final bool compact;
+
+  /// Who could go on with the conversation: a choice from two on.
+  final IList<Agent> agents;
 
   /// The modes this tab can be put on: none for a program's agent.
   final List<Mode> modes;
@@ -44,23 +57,22 @@ class SettingsMenu extends StatelessWidget {
     final efforts = current?.efforts ?? const <String>[];
     return MenuAnchor(
       menuChildren: [
-        Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          spacing: 4,
+        MenuColumns(
           children: [
-            _Column(
+            if (agents.length > 1)
+              AgentColumn(tab: tab, state: state, agents: agents),
+            MenuColumn(
               title: "Model",
               children: [
                 for (final model in models)
-                  _Choice(
+                  MenuChoice(
                     label: model.displayName.isEmpty
                         ? model.value
                         : model.displayName,
                     chosen: model == current,
                     onPressed: () => context.fire(
                       modelSet,
-                      SetModelRequest(tabId: tab, model: model.value),
+                      SetModelRequest(tabId: tab.id, model: model.value),
                     ),
                   ),
                 MenuEntry(
@@ -70,7 +82,7 @@ class SettingsMenu extends StatelessWidget {
                       await context
                           .fire(
                             modelSet,
-                            SetModelRequest(tabId: tab, model: id),
+                            SetModelRequest(tabId: tab.id, model: id),
                           )
                           .settled;
                     }
@@ -91,114 +103,62 @@ class SettingsMenu extends StatelessWidget {
               ],
             ),
             if (efforts.isNotEmpty)
-              _Column(
+              MenuColumn(
                 title: "Effort",
                 children: [
                   for (final effort in efforts)
-                    _Choice(
+                    MenuChoice(
                       label: effort,
                       chosen: effort == state.effort,
                       onPressed: () => context.fire(
                         effortSet,
-                        SetEffortRequest(tabId: tab, effort: effort),
+                        SetEffortRequest(tabId: tab.id, effort: effort),
                       ),
                     ),
                 ],
               ),
             if (state.permissionMode.isNotEmpty && modes.isNotEmpty)
-              _Column(
+              MenuColumn(
                 title: "Mode",
                 children: [
                   for (final mode in modes)
-                    _Choice(
+                    MenuChoice(
                       label: mode.label,
                       chosen: mode.value == state.permissionMode,
                       onPressed: () => context.fire(
                         modeSet,
-                        SetPermissionModeRequest(tabId: tab, mode: mode.value),
+                        SetPermissionModeRequest(
+                          tabId: tab.id,
+                          mode: mode.value,
+                        ),
                       ),
                     ),
                 ],
               ),
           ],
         ),
+        const MenuRule(),
+        CommandEntry(command: Command.fork, aim: Aim.tab(tab.id)),
       ],
       builder: (context, menu, _) => HeaderButton(
-        label: compact ? state.modelLabel(models) : state.settingsLabel(models),
+        label: state.model.isEmpty
+            ? tab.agent.name
+            : compact
+            ? state.modelLabel(models)
+            : state.settingsLabel(models),
         onTap: () {
           if (menu.isOpen) {
             menu.close();
           } else {
             // What a tab offers changes under a running app: a newer deskd, an
             // agent's update, another model.
-            context.fire(modelsWanted, tab);
+            context
+              ..fire(modelsWanted, tab.id)
+              ..fire(endingDropped, tab.id);
             menu.open();
           }
         },
       ),
     );
   }
-}
-
-class _Column extends StatelessWidget {
-  const _Column({required this.title, required this.children});
-
-  final String title;
-  final List<Widget> children;
-
-  @override
-  Widget build(BuildContext context) => IntrinsicWidth(
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(9, 4, 9, 4),
-          child: Text(
-            title,
-            style: TextStyle(fontSize: 11, color: Tone.faint.color),
-          ),
-        ),
-        ...children,
-      ],
-    ),
-  );
-}
-
-class _Choice extends StatelessWidget {
-  const _Choice({
-    required this.label,
-    required this.chosen,
-    required this.onPressed,
-  });
-
-  final String label;
-  final bool chosen;
-  final VoidCallback onPressed;
-
-  @override
-  Widget build(BuildContext context) => MenuEntry(
-    onPressed: onPressed,
-    closeOnActivate: false,
-    child: Row(
-      mainAxisSize: MainAxisSize.min,
-      spacing: 7,
-      children: [
-        Container(
-          width: 5,
-          height: 5,
-          decoration: BoxDecoration(
-            shape: BoxShape.circle,
-            color: chosen ? Tone.accent.color : Colors.transparent,
-          ),
-        ),
-        Text(
-          label,
-          style: TextStyle(
-            color: chosen ? Tone.text.color : Tone.soft.color,
-            fontWeight: chosen ? FontWeight.w600 : FontWeight.w400,
-          ),
-        ),
-      ],
-    ),
-  );
 }

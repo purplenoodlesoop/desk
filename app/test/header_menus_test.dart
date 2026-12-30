@@ -11,7 +11,7 @@ import "package:flutter/gestures.dart";
 import "package:flutter/services.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:flutter_test/flutter_test.dart";
-import "package:material_ui/material_ui.dart";
+import "package:material_ui/material_ui.dart" hide Tab;
 
 final _models = IList([
   Model(value: "opus", displayName: "Opus 5.5", efforts: ["low", "high"]),
@@ -79,7 +79,7 @@ void main() {
       await _pump(
         tester,
         SettingsMenu(
-          tab: "t",
+          tab: Tab(id: "t"),
           state: ClaudeTabState(
             model: "claude-opus-5-5",
             effort: "high",
@@ -123,7 +123,7 @@ void main() {
         tester,
         SettingsMenu(
           key: ValueKey(mode),
-          tab: "t",
+          tab: Tab(id: "t"),
           state: ClaudeTabState(
             model: "opus",
             effort: "high",
@@ -154,7 +154,7 @@ void main() {
       await _pump(
         tester,
         SettingsMenu(
-          tab: "t",
+          tab: Tab(id: "t"),
           state: ClaudeTabState(model: "claude-opus-5-5", effort: "high"),
           models: _models,
           compact: false,
@@ -177,7 +177,7 @@ void main() {
       await _pump(
         tester,
         SettingsMenu(
-          tab: "t",
+          tab: Tab(id: "t"),
           state: ClaudeTabState(model: "claude-opus-5-5", effort: "high"),
           models: _models,
           compact: false,

@@ -191,14 +191,14 @@ void main() {
             ),
           },
         ),
-        child: const MaterialApp(
+        child: MaterialApp(
           home: Material(
             child: Column(
               children: [
-                Expanded(
+                const Expanded(
                   child: Selectable(tab: "open", child: Text("What was said")),
                 ),
-                ComposerBox(tab: "open"),
+                ComposerBox(entry: Tab(id: "open")),
               ],
             ),
           ),

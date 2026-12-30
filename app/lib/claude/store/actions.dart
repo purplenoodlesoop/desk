@@ -2,11 +2,14 @@ import "dart:async";
 
 import "package:caffeine/caffeine.dart";
 import "package:desk/claude/model/transcript.dart";
+import "package:desk/claude/store/endings.dart";
 import "package:desk/claude/store/transcripts.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:desk/link/model/call.dart";
 import "package:desk/link/store/calls.dart";
 import "package:desk/link/store/desk.dart";
+import "package:desk/workspace/model/agents.dart";
+import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 
@@ -26,6 +29,7 @@ final answered = Event<AnswerRequest>();
 final modeSet = Event<SetPermissionModeRequest>();
 final modelSet = Event<SetModelRequest>();
 final effortSet = Event<SetEffortRequest>();
+final agentSet = Event<SetAgentRequest>();
 final mcpReconnected = Event<ReconnectMcpRequest>();
 final mcpToggled = Event<ToggleMcpRequest>();
 final draftTyped = Event<SaveDraftRequest>();
@@ -110,6 +114,13 @@ final claudeActions = Store<bool>.accum((ctx) {
       (request) =>
           send("switch the effort", (d) => d.claude.setEffort(request)),
     )
+    ..on(agentSet).run(
+      (request) => send("switch the agent", (d) async {
+        final answer = await d.claude.setAgent(request);
+        endingTold(ctx, (request, answer.wouldEnd.toIList()));
+        return answer;
+      }),
+    )
     ..on(mcpReconnected).run(
       (request) => send(
         "reconnect the MCP server",
@@ -135,11 +146,15 @@ final claudeActions = Store<bool>.accum((ctx) {
 
 /// Each opened tab's models, asked for once its conversation is loaded and it
 /// is on screen: asking an agent starts it, which only opening its tab may do.
+/// Another agent in the tab has models of its own.
 final models = Store<IMap<String, IList<Model>>>.accum((ctx) {
+  final asked = <String, String>{};
+  String agentOf(String tab) => workspace(ctx).tab(tab)?.agent.id ?? "";
+
   Stream<Edit<IMap<String, IList<Model>>>> want() async* {
     final loaded = transcripts(ctx);
     final wanted = {...shownTabs(ctx), ?reading(ctx)}
-        .where((tab) => loaded[tab] is Loaded && !ctx.current.containsKey(tab))
+        .where((tab) => loaded[tab] is Loaded && asked[tab] != agentOf(tab))
         .toIList();
     if (wanted.isEmpty) {
       return;
@@ -147,6 +162,7 @@ final models = Store<IMap<String, IList<Model>>>.accum((ctx) {
     yield (now) =>
         wanted.fold(now, (known, tab) => known.add(tab, const IListConst([])));
     for (final tab in wanted) {
+      asked[tab] = agentOf(tab);
       modelsWanted(ctx, tab);
     }
   }
@@ -154,6 +170,7 @@ final models = Store<IMap<String, IList<Model>>>.accum((ctx) {
   ctx
     ..on(transcripts).parallel((_) => want())
     ..on(shownTabs).parallel((_) => want())
+    ..on(workspace).parallel((_) => want())
     ..on(reading).parallel((_) => want())
     ..on(modelsWanted).parallel((tab) async* {
       try {

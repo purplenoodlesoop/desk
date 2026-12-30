@@ -65,10 +65,7 @@ class ClaudeCard extends StatelessWidget {
             ),
             if (tab.kind == TabKind.TAB_KIND_CLAUDE)
               _Limits(project: project, tab: tab.id),
-            ComposerBox(
-              tab: tab.id,
-              steers: tab.kind == TabKind.TAB_KIND_CLAUDE,
-            ),
+            ComposerBox(entry: tab),
           ],
         ),
       ),

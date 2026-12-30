@@ -11,6 +11,7 @@ import "package:desk/gen/desk/v1/layout.pbenum.dart";
 import "package:desk/gen/desk/v1/tabs.pb.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/keyboard/model/command.dart";
+import "package:desk/workspace/model/agents.dart";
 import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:desk/workspace/widget/marks.dart";
@@ -40,6 +41,7 @@ class ClaudeHeader extends SteadyWatch {
     final tab = entry;
     final refused = state != null && state.failure.isNotEmpty;
     final known = context.state(models)[tab.id] ?? const IListConst([]);
+    final agents = context.state(workspace).agentsFor(tab);
     final percent = state?.contextPercent;
     return SizedBox(
       height: 36,
@@ -75,11 +77,13 @@ class ClaudeHeader extends SteadyWatch {
                   (state?.signIn.isNotEmpty ?? false) &&
                   constraints.maxWidth >= tightBelow)
                 _AgentSignIn(project: project, tab: tab),
-              if (state != null && state.model.isNotEmpty)
+              if (state != null &&
+                  (state.model.isNotEmpty || agents.length > 1))
                 SettingsMenu(
-                  tab: tab.id,
+                  tab: tab,
                   state: state,
                   models: known,
+                  agents: agents,
                   compact: constraints.maxWidth < compactBelow,
                   modes: tab.kind != TabKind.TAB_KIND_AGENT
                       ? Mode.values
