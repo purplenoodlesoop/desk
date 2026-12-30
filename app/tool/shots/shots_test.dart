@@ -1,3 +1,4 @@
+import "dart:async";
 import "dart:convert";
 import "dart:io";
 import "dart:ui" as ui;
@@ -10,12 +11,14 @@ import "package:desk/attention/store/notifier.dart";
 import "package:desk/attention/store/report.dart";
 import "package:desk/claude/model/transcript.dart";
 import "package:desk/claude/store/actions.dart";
+import "package:desk/claude/store/endings.dart";
 import "package:desk/claude/store/refused.dart";
 import "package:desk/claude/store/transcripts.dart";
 import "package:desk/claude/widget/asked.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:desk/gen/desk/v1/status.pb.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
+import "package:desk/keyboard/model/key_hints.dart";
 import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/calls.dart";
@@ -27,6 +30,7 @@ import "package:desk/machine/store/remote.dart";
 import "package:desk/palette/store/palette.dart";
 import "package:desk/palette/widget/palette.dart";
 import "package:desk/phone/phone_router.dart";
+import "package:desk/phone/phone_router.gr.dart";
 import "package:desk/phone/store/folds.dart";
 import "package:desk/phone/widget/phone_app.dart";
 import "package:desk/shell/model/feed.dart";
@@ -39,6 +43,7 @@ import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:fixnum/fixnum.dart";
 import "package:flterm/flterm.dart";
+import "package:flutter/foundation.dart";
 import "package:flutter/gestures.dart";
 import "package:flutter/rendering.dart";
 import "package:flutter/services.dart";
@@ -47,6 +52,7 @@ import "package:flutter_test/flutter_test.dart";
 import "package:material_ui/material_ui.dart" hide Tab;
 import "package:protobuf/well_known_types/google/protobuf/timestamp.pb.dart";
 
+import "falcon.dart";
 import "scene.dart";
 
 final class Shots {
@@ -153,6 +159,7 @@ void main() {
     WorkspaceSnapshot? snapshot,
     IList<Machine>? others,
     StatusSnapshot? told,
+    IMap<String, IList<Model>>? offered,
   }) => {
     machineAddresses.overrideWith(
       Store.accum((_) => const IMapConst<String, String>({})),
@@ -185,7 +192,7 @@ void main() {
     shownSidebar.overrideWith(Store.accum((_) => scene.workspace.sidebar)),
     status.overrideWith(Store.accum((_) => told ?? scene.status)),
     transcripts.overrideWith(Store.accum((_) => shown ?? scene.transcripts)),
-    models.overrideWith(Store.accum((_) => scene.models)),
+    models.overrideWith(Store.accum((_) => offered ?? scene.models)),
     sessions.overrideWith(
       Store.accum(
         (_) => IMap({
@@ -562,6 +569,117 @@ void main() {
     expect(UsageWindow().utilization, 0);
   });
 
+  testWidgets("fork and switch", (tester) async {
+    const falcon = Falcon();
+    final shots = Shots(tester);
+    await shots.fonts();
+    addTearDown(tester.platformDispatcher.clearPlatformBrightnessTestValue);
+    for (final (look, light) in [
+      (Brightness.dark, ""),
+      (Brightness.light, "-light"),
+    ]) {
+      tester.platformDispatcher.platformBrightnessTestValue = look;
+      Tone.brightness = look;
+      Set<StoreOverride> of(
+        WorkspaceSnapshot snapshot,
+        IMap<String, Transcript> said, {
+        String ending = "",
+      }) => {
+        ...base(
+          snapshot: snapshot,
+          shown: said,
+          offered: falcon.models(snapshot),
+        ),
+        deskWorkspace.overrideWith(Store.accum((_) => snapshot)),
+        if (ending.isNotEmpty)
+          endings.overrideWith(
+            Store.accum(
+              (_) => IMap({
+                "falcon/queue": ("codex", [ending].lock),
+              }),
+            ),
+          ),
+      };
+      debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
+      await shots.take("switched$light", of(falcon.workspace, falcon.said));
+      await shots.take(
+        "popup$light",
+        of(falcon.workspace, falcon.said),
+        act: () => shots.opened("GPT-6.3 Astra"),
+      );
+      await shots.take(
+        "popup-running$light",
+        of(falcon.before, falcon.running(next: "codex")),
+        act: () => shots.opened("Opus 5.6"),
+      );
+      await shots.take(
+        "popup-ending$light",
+        of(falcon.before, falcon.running(), ending: "npm run dev"),
+        act: () => shots.opened("Opus 5.6"),
+      );
+      await shots.take(
+        "tab-menu$light",
+        of(falcon.workspace, falcon.said),
+        act: () async {
+          await tester.tap(
+            find.text("Release notes"),
+            buttons: kSecondaryButton,
+          );
+          await tester.pump(const Duration(milliseconds: 50));
+          await tester.pump(const Duration(milliseconds: 300));
+        },
+      );
+      debugDefaultTargetPlatformOverride = null;
+      final phone = falcon.workspace..clearWindow();
+      for (final (name, tab, act) in [
+        ("phone-switched", "falcon/queue", null),
+        ("phone-popup", "falcon/queue", () => shots.opened("GPT-6.3 Astra")),
+        ("phone-fork", "falcon/fork", null),
+        ("phone-home", "", null),
+      ]) {
+        KeyHints.hide();
+        final forge = Scope(
+          overrides: {
+            ...of(phone, falcon.said),
+            remoteMachine.overrideWith(Store.accum((_) => "forge")),
+          },
+        );
+        final router = PhoneRouter();
+        await shots.take(
+          "$name$light",
+          {
+            machines.overrideWith(
+              Store.accum((_) => [Remote(name: "forge", scope: forge)].lock),
+            ),
+            foldShelf.overrideWith(Store.accum((_) => const _NoShelf())),
+          },
+          size: const Size(400, 860),
+          app: Builder(
+            builder: (context) => MaterialApp.router(
+              debugShowCheckedModeBanner: false,
+              theme: look.desk,
+              routerConfig: router.config(),
+              builder: (context, child) => PhoneMachines(
+                child: PhoneFrame(child: child ?? const SizedBox.shrink()),
+              ),
+            ),
+          ),
+          act: () async {
+            if (tab.isNotEmpty) {
+              unawaited(router.push(PhoneTabRoute(machine: "forge", tab: tab)));
+              await tester.pump(const Duration(milliseconds: 50));
+              await tester.pump(const Duration(milliseconds: 600));
+              await tester.pump(const Duration(milliseconds: 50));
+            }
+            await act?.call();
+          },
+        );
+        KeyHints.show();
+        forge.dispose();
+      }
+    }
+  });
+
   testWidgets("phone", (tester) async {
     final shots = Shots(tester);
     await shots.fonts();
@@ -604,6 +722,16 @@ void main() {
       forge.dispose();
     }
   });
+}
+
+/// A conversation that Codex goes on with, and a fork of it, as the machine and
+/// the phone show them.
+extension on Shots {
+  Future<void> opened(String chip) async {
+    await tester.tap(find.text(chip).first);
+    await tester.pump(const Duration(milliseconds: 50));
+    await tester.pump(const Duration(milliseconds: 300));
+  }
 }
 
 final class _NoShelf implements FoldShelf {
