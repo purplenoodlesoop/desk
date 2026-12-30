@@ -22,6 +22,22 @@ Bool isKey(PictureKey key) {
     text.toArray().all((one) -> one >= '0' && one <= '9' || one >= 'a' && one <= 'f')
 }
 
+/// Of which type the picture is, by how it begins. None when neither Claude nor an agent takes it.
+Option<String> mediaType(Bytes bytes) {
+  begins = (Array<UInt8> start) -> bytes.slice(0, start.length()) == Bytes.fromArray(start)
+  if begins([0x89, 0x50, 0x4E, 0x47]) {
+    Some("image/png")
+  } else if begins([0xFF, 0xD8, 0xFF]) {
+    Some("image/jpeg")
+  } else if begins([0x47, 0x49, 0x46, 0x38]) {
+    Some("image/gif")
+  } else if bytes.slice(8, 12) == Bytes.fromString("WEBP") {
+    Some("image/webp")
+  } else {
+    None
+  }
+}
+
 /// Keeps them in the folder.
 a run[Go, Fail<FileError>, r](String folder, a fn[Pictures, Fail<FileError>, r]() action) {
   File.createPrivateFolder(folder)

@@ -151,16 +151,27 @@ aReplyIsHeardWhileItIsWritten[Test]() {
 
 aTurnEndsInOneOfThreeWays[Test]() {
   end = (String fields) -> _said("{\"type\":\"result\",\"duration_ms\":1500,${fields}}")
-  ended =
-    TurnEnd(result = Border.Done, took = Time.milliseconds(1500), cost = Some(0.5), queued = 2)
-  Test.assertEqual(
-    TurnEnded(ended),
-    end("\"subtype\":\"success\",\"is_error\":false,\"total_cost_usd\":0.5,\"queued_turn_count\":2")
+  ended = TurnEnd(
+    result = Border.Done,
+    took = Time.milliseconds(1500),
+    cost = Some(0.5),
+    queued = 2,
+    of = Some("m")
   )
   Test.assertEqual(
-    TurnEnded(
-      TurnEnd(...ended, result = Border.Failed(text = "Too long"), cost = None, queued = 0)
-    ),
+    TurnEnded(ended),
+    end(
+      "\"subtype\":\"success\",\"is_error\":false,\"total_cost_usd\":0.5,\"queued_turn_count\":2,\"user_message_uuid\":\"m\""
+    )
+  )
+  Test.assertEqual(
+    TurnEnded(TurnEnd(
+      ...ended,
+      result = Border.Failed(text = "Too long"),
+      cost = None,
+      queued = 0,
+      of = None
+    )),
     end("\"subtype\":\"success\",\"is_error\":true,\"result\":\"Too long\"")
   )
   Test.assertEqual(
@@ -168,7 +179,8 @@ aTurnEndsInOneOfThreeWays[Test]() {
       ...ended,
       result = Border.CutOff(how = "error_max_turns", errors = ["a"]),
       cost = None,
-      queued = 0
+      queued = 0,
+      of = None
     )),
     end("\"subtype\":\"error_max_turns\",\"errors\":[\"a\",\"\"],\"queued_turn_count\":2")
   )

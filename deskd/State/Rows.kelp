@@ -137,11 +137,9 @@ Table<TabId, EndRow> ends = Sqlite.table("conversation_ends", (row) -> row.tabId
   Followed
 )
 
-Table<TabId, SharedRow> shared = Sqlite.table("shared_conversations", (row) -> row.tabId).references(
-  (row) -> row.tabId,
-  tabs,
-  Followed
-)
+Table<TabId, SharedRow> shared = Sqlite.table("shared_conversations", (row) ->
+  row.tabId
+).references((row) -> row.tabId, tabs, Followed)
 
 Table<TabId, DraftRow> drafts =
   Sqlite.table("drafts", (row) -> row.tabId).references((row) -> row.tabId, tabs, Followed)

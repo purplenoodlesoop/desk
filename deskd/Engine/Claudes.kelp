@@ -15,7 +15,7 @@ import Gate.SignIn (SignIn)
 import Gate.Verdict (Verdict)
 import Journal (Journal)
 import Layout.Workspace (Project, Tab)
-import State.Store (Stored)
+import State.Store (Store, Stored)
 import Status.Models
 import Status.Spend
 import Status.Usage
@@ -23,9 +23,15 @@ import Stamp
 import Std.Time (Clock, Duration, Instant)
 import Tabs.Asked (News)
 import Tabs.ClaudeTab (Around, ClaudeTab, Input, Setup, Wish)
+import Tabs.Talk (Taken)
 
 /// The tab gets a session, which starts when it is needed. `isHeld` when it runs already.
 add[Deciding](Tab tab, Project project, Bool isHeld) {
+  put(tab, project, isHeld, Taken(...Talk.nothing, shared = tab.shared))
+}
+
+/// The same for a tab that another agent has had.
+put[Deciding](Tab tab, Project project, Bool isHeld, Taken taken) {
   match tab.kind {
     Workspace.Claude(session) -> {
       desk = Desk.now()
@@ -35,7 +41,8 @@ add[Deciding](Tab tab, Project project, Bool isHeld) {
         instructions = tab.instructions,
         isPrograms = tab.label("source") != "",
         defaults = desk.given.defaults,
-        ties = desk.ties.get(tab.id)
+        ties = desk.ties.get(tab.id),
+        taken
       )
       queue = desk.stored.queues.get(tab.id).getOr([])
       draft = desk.stored.drafts.get(tab.id).getOr(Queue.noDraft)
@@ -61,9 +68,10 @@ step[Deciding](TabId id, Input input) {
 }
 
 /// Tells a tab what it has to know beside its own.
-a around[State<Desk>, Clock, r](TabId id, a fn[Around, Clock, r]() action) {
+a around[State<Desk>, Store, Journal, Clock, r](TabId id, a fn[Around, Clock, r]() action) {
   match action() {
     Around.stopped() -> Desk.now().usage.stopped(Clock.now()),
+    Around.before() -> Desk.kept(id),
     Around.weekShare() -> {
       desk = Desk.now()
       (week, used) = desk.usage.week()

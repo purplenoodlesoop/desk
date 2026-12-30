@@ -91,9 +91,13 @@ Array<Said> _turn = [
   Border.Writing(parent = None, written = Border.TextCame(index = 0, text = "pong")),
   Border.Replied(_reply),
   Border.Pausing(timers = Some(0), tasks = Some([])),
-  Border.TurnEnded(
-    TurnEnd(result = Border.Done, took = Time.seconds(1), cost = Some(0.001), queued = 0)
-  )
+  Border.TurnEnded(TurnEnd(
+    result = Border.Done,
+    took = Time.seconds(1),
+    cost = Some(0.001),
+    queued = 0,
+    of = None
+  ))
 ]
 
 Instant _start = Time.fromUnix(1_797_206_400)
@@ -145,6 +149,7 @@ a _playing[State<_Now>, Async, r](Tomorrow tomorrow, a fn[Claude, Conversations,
         }
       }
     },
+    Claude.tell(_, _, _) -> Ok(()),
     Claude.say(session, saying) -> {
       _says(tomorrow, session, saying)
       Ok(())

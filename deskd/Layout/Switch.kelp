@@ -95,12 +95,15 @@ Tab endingAt(Tab tab, Int count, Bool isBehind, Option<Native> native) {
   isTold = native != None || count == 0
   Tab(
     ...tab,
-    kind = agentOf(tab).fold(tab.kind, (_, agent) -> kindOf(agent, Session(
-      ...session,
-      id = native.map((one) -> one.session),
-      until = native.map((one) -> one.at),
-      isRunning = False
-    ))),
+    kind = agentOf(tab).fold(tab.kind, (_, agent) -> kindOf(
+      agent,
+      Session(
+        ...session,
+        id = native.map((one) -> one.session),
+        until = native.map((one) -> one.at),
+        isRunning = False
+      )
+    )),
     shared = Some(Shared(
       ...shared,
       isTold = if native == None { count > 0 } else { shared.isTold },

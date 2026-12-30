@@ -1,0 +1,51 @@
+/// The records of conversations that agents are handed, and where they stand.
+
+import Border.Claude as Border (Picture)
+import Border.Tab (TabId)
+import Conversation.Handover (Handover, Manner, Part, Told)
+import Conversation.Queue (PictureKey)
+import Engine.Desk (Deciding, Desk)
+import Host.Machine (Machine)
+import Host.Pictures (Pictures)
+import Ids
+import Journal (Journal)
+import Tabs.Asked
+
+/// The records of the tab, which its agents may read.
+String folder[Deciding](TabId id) {
+  TabId(name) = id
+  "${Desk.now().given.home}/records/${name}"
+}
+
+// About a third of what the smallest windows of today hold.
+Int _most = 200_000
+
+/// What the agent is to be told, with the picture where one was shown. All of it stands in a file by then.
+Array<Border.Told> write[Deciding, Machine, Pictures](TabId id, Told told, Bool takesPictures) {
+  mark = Ids.uuid().replace("-", "").slice(0, 12)
+  name = "${mark}.md"
+  manner = Manner(file = "${folder(id)}/${name}", mark, most = _most, takesPictures)
+  match Handover.of(told, manner) {
+    None -> [],
+    Some(Handover(parts, file)) -> {
+      match Machine.keepRecord(folder(id), name, file) {
+        Ok(_) -> (),
+        Err(why) -> Journal.write("tab ${Asked.tabName(id)}: the record was not kept: ${why}")
+      }
+      parts.map((part) -> match part {
+        Words(text) -> Border.Words(text),
+        Shows(key) -> _picture(key)
+      })
+    }
+  }
+}
+
+Border.Told _picture[Pictures](PictureKey key) {
+  known = Pictures.read(key).flatMap((bytes) ->
+    Pictures.mediaType(bytes).map((mediaType) -> Picture(mediaType, bytes))
+  )
+  match known {
+    Some(picture) -> Border.Shown(picture),
+    None -> Border.Words("[A picture stood here that is not kept any more]\n\n")
+  }
+}

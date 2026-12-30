@@ -83,9 +83,9 @@ a run[Go, Async, Fail<SqliteError>, r](String path, a fn[Store, Fail<SqliteError
     ),
     Store.replace(tab, items) -> try(() -> Sqlite.transaction(() -> {
       _ = Rows.items.where((row) -> row.tabId.is(tab)).delete()
-      items.indexed().forEach(((position, item)) ->
-        Rows.items.put(_itemRow(tab, Placed(position, item)))
-      )
+      items
+        .indexed()
+        .forEach(((position, item)) -> Rows.items.put(_itemRow(tab, Placed(position, item))))
     })),
     Store.keepOnly(tabs) -> try(() -> {
       gone = Rows.items
@@ -274,9 +274,11 @@ _Tables _tables(Stored stored) {
       (row) -> row.tabId
     ),
     shared = _by(
-      workspace.tabs().filterMap((tab) ->
-        tab.shared.map((shared) -> SharedRow(tabId = tab.id, shared = Document(shared)))
-      ),
+      workspace
+        .tabs()
+        .filterMap((tab) ->
+          tab.shared.map((shared) -> SharedRow(tabId = tab.id, shared = Document(shared)))
+        ),
       (row) -> row.tabId
     ),
     nodes =
@@ -419,9 +421,10 @@ Workspace _workspace(_Tables tables) {
       id = row.id,
       folder = row.folder,
       name = row.name,
-      tabs = tabs.get(row.id).getOr([]).map((tab) ->
-        _tab(tab, tables.ends.get(tab.id), tables.shared.get(tab.id))
-      ),
+      tabs = tabs
+        .get(row.id)
+        .getOr([])
+        .map((tab) -> _tab(tab, tables.ends.get(tab.id), tables.shared.get(tab.id))),
       focused = row.focusedTab,
       folding = row.folding
     ))

@@ -33,7 +33,8 @@ _Talk _after(_Talk talk, _Step step) {
   match step {
     _Goes(agent = number) if _agent(number) == agent -> talk,
     _Goes(agent = number) -> {
-      left = Left(count = talk.count, known = talk.count, last = Some("${talk.count}"), name = agent)
+      left =
+        Left(count = talk.count, known = talk.count, last = Some("${talk.count}"), name = agent)
       _Talk(...talk, tab = Switch.to(talk.tab, _agent(number), None, left))
     },
     _Speaks -> {
@@ -70,14 +71,17 @@ eachHearsAllOfItOnceInItsOrder[Test]() {
 }
 
 whoComesBackHasTheSessionItHad[Test]() {
-  left = (Int count, String last, String name) -> Left(count, known = count, last = Some(last), name)
+  left = (Int count, String last, String name) ->
+    Left(count, known = count, last = Some(last), name)
   own = Session(...Workspace.fresh, id = Some("s"), model = Some("opus"))
   tab = Tab(...Samples.tab("a"), kind = Claude(own))
   there = Switch.to(tab, "codex", Some("auto"), left(4, "last", "Claude"))
-  Test.assertEqual(Some(Agent(
-    agent = "codex",
-    session = Session(...Workspace.fresh, permissionMode = Some("auto"))
-  )), Some(there.kind))
+  Test.assertEqual(
+    Some(
+      Agent(agent = "codex", session = Session(...Workspace.fresh, permissionMode = Some("auto")))
+    ),
+    Some(there.kind)
+  )
   // Nothing was said meanwhile, so there is nothing to tell.
   back = Switch.to(there, "claude", None, left(4, "other", "Codex"))
   Test.assertEqual(Claude(own), back.kind)

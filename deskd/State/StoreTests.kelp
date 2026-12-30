@@ -180,9 +180,11 @@ Workspace _shared(Workspace workspace, Int shift) {
   )
   projects = workspace.projects.map((project) -> Project(
     ...project,
-    tabs = project.tabs.indexed().map(((index, tab)) ->
-      if (index + shift) % 3 == 0 { Tab(...tab, shared = Some(shared(index))) } else { tab }
-    )
+    tabs = project.tabs
+      .indexed()
+      .map(((index, tab)) ->
+        if (index + shift) % 3 == 0 { Tab(...tab, shared = Some(shared(index))) } else { tab }
+      )
   ))
   Workspace(...workspace, projects)
 }

@@ -35,7 +35,7 @@ Memory _memory = Memory(
   )),
   key = "key",
   mark = 12,
-  turn = Some(Turn(request = Some(3), isSent = True, since = _at)),
+  turn = Some(Turn(request = Some(3), isSent = True, since = _at, tells = None)),
   prompts = 4,
   answered = [14, 15],
   areInstructionsDue = True,

@@ -5,7 +5,7 @@
 import Agents.Commands (Process)
 import Agents.Consent (Consent)
 import Agents.Judge (Action, Verdict)
-import Agents.Plans (Told)
+import Agents.Plans
 import Agents.Registry (Known, Steering)
 import Agents.Reported (Reasoning, Reported)
 import Agents.Starting (Before, Begun, Plan)
@@ -30,6 +30,7 @@ import Border.Claude (WrittenBlock)
 import Border.Message
 import Border.Tab (TabId)
 import Conversation.Fields
+import Conversation.Handover (Told)
 import Conversation.Liveness (Liveness)
 import Conversation.Queue (Attachment, Draft, MessageId, Queue, Queued)
 import Conversation.Runs (Run)
@@ -37,6 +38,7 @@ import Conversation.Tasks (Task)
 import Conversation.Transcript (Transcript)
 import Desk.V1.Claude as Wire (Content, Item, TurnState)
 import Ids
+import Layout.Shared (Due)
 import Layout.Workspace as Layout
 import Refusal (Refusal)
 import State.Store (Placed)
@@ -51,7 +53,7 @@ import Tabs.Asked (CallId, Decision, News, Paging, Request)
 import Tabs.Judged
 import Tabs.Memory (Context, Memory, Running, Turn)
 import Tabs.Snapshot (Snapshot)
-import Tabs.Talk (Talk, Talking)
+import Tabs.Talk (Taken, Talk, Talking)
 import Tabs.Wanted (Wanted)
 
 /// What it wants done.
@@ -76,8 +78,11 @@ type Wish =
     AgentSessionId session,
     Bool takesBack,
     Option<String> instructions,
+    /// What the agent has not heard of the conversation.
+    Option<Told> told,
     String text,
-    Array<Attachment> images
+    Array<Attachment> images,
+    Bool takesPictures
   )
   /// The turn that runs is handed these messages, which stay queued until it has read them. With
   /// `isAnew` they take the place of all that it was handed before.
@@ -104,6 +109,8 @@ type Input =
   | Restate
   /// deskd stopped during its turn.
   | GoOn
+  /// Another agent had the tab, and left a message in the queue.
+  | GoNext
   /// Its process ends. The conversation stays, and the next message starts it again.
   | Rest
   /// All variables of an agent.
@@ -136,7 +143,8 @@ type Setup(
   /// The id of the agent.
   String agent,
   /// deskd keeps its conversation.
-  Bool isKept
+  Bool isKept,
+  Taken taken
 )
 
 type _Phase =
@@ -203,6 +211,8 @@ opaque type AgentTab(
   Array<Run> runs,
   /// It was asked for the machine's processes, and hears of them.
   Bool isLooking,
+  /// The runs are those of a turn that is over, and may have ended with it.
+  Bool areRunsOld,
   /// What waits for the owner, by the id of the item that shows it.
   Map<String, _Question> questions,
   /// What the judge reads, with how many messages the owner had sent then.
@@ -213,11 +223,18 @@ opaque type AgentTab(
 
 /// As the database has it. It has a memory when its agent was held while deskd was away.
 AgentTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Option<Memory> memory) {
+  Memory none = Empty.empty()
   AgentTab(
     setup,
-    talk = Talk.new(setup.id, session, queue, draft, memory.any((one) -> one.isHeld)),
+    talk = Talk.new(
+      setup.id,
+      session,
+      queue,
+      draft,
+      Taken(...setup.taken, isHeld = setup.taken.isHeld || memory.any((one) -> one.isHeld))
+    ),
     phase = if memory == None { _Closed } else { _Returning },
-    memory = memory.getOr(Empty.empty()),
+    memory = memory.getOr(Memory(...none, number = setup.taken.number)),
     line = 0,
     waiting = [],
     steered = [],
@@ -240,6 +257,7 @@ AgentTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Opti
     processes = [],
     runs = [],
     isLooking = False,
+    areRunsOld = False,
     questions = Empty.empty(),
     judged = Empty.empty(),
     replying = []
@@ -320,6 +338,7 @@ _follow[_Working](Input input) {
     Restate -> (),
     Return -> _return(),
     GoOn -> _enter(_GoesOn),
+    GoNext -> _enter(_SendsNext),
     Rest -> _rest(),
     ReadyTo(environment) -> if _tab().phase == _Starting(isBegun = False) { _begin(environment) },
     KeepIsDue -> _keep(),
@@ -463,6 +482,52 @@ Bool isIdle(AgentTab tab) {
   tab._turn() == TurnStateIdle && tab.talk.queue.isEmpty() && tab.runs.isEmpty()
 }
 
+/// Whether another agent can go on now: nothing runs that the turn waits for.
+Bool mayLeave(AgentTab tab) {
+  isStarting = match tab.phase {
+    _Starting(...) | _Returning -> True,
+    else -> False
+  }
+  hasFailed = match tab.phase {
+    _Failed(...) -> True,
+    else -> False
+  }
+  !isStarting &&
+    (tab.isWhole || tab.talk.session.id == None || hasFailed) &&
+    !tab.talk.isWorking &&
+    !tab.areRunsOld &&
+    tab.questions.isEmpty() &&
+    tab.judged.isEmpty() &&
+    tab.replying == [] &&
+    tab.choosing == [] &&
+    tab.waiting == []
+}
+
+Bool _isToLeave(AgentTab tab) {
+  tab.talk.isLeaving() && tab.mayLeave()
+}
+
+/// What runs under the agent beside its turn and ends with it. What this turn has begun it may end too.
+Array<String> left(AgentTab tab) {
+  since = tab.talk.liveness.map((live) -> live.turnStartedAt)
+  tab.runs.filter((run) -> since.all((start) -> run.startedAt < start)).map((run) -> run.command)
+}
+
+/// All that was said in it, as far as it is read.
+Talk talk(AgentTab tab) {
+  tab.talk
+}
+
+/// The list of what the agent has to do, as it told it last.
+Array<Task> tasks(AgentTab tab) {
+  tab.memory.tasks
+}
+
+/// How many agents it has had.
+Int number(AgentTab tab) {
+  tab.memory.number
+}
+
 /// The conversation as far as it is known without starting the agent.
 (Array<Item>, AgentTab) read[Around, Clock, Random](AgentTab tab) {
   ((_, after), _) = runState([], () -> runState(tab, () -> _talking(_recall)))
@@ -507,7 +572,7 @@ Wire.ClaudeTabState state[Around](AgentTab tab) {
       _Failed(needsSignIn = True, ...) -> agent.map(Registry.signIn),
       else -> None
     },
-    next = None
+    next = tab.talk.shared.flatMap((shared) -> shared.next)
   ))
 }
 
@@ -534,12 +599,16 @@ _tellChanges[_Working](AgentTab before, Bool isDue) {
   Talk.changes(before.talk, tab.talk).forEach(Talking.tell)
   waiting = tab.questions.keys()
   if waiting != before.questions.keys() { Talking.tell(Waits(waiting != [])) }
+  if tab._isToLeave() && !before._isToLeave() { Talking.tell(MayLeave) }
   state = tab.state()
   if isDue || state != before.state() { Talking.tell(StateIs(state)) }
 }
 
 _setWorking[_Working](Bool isWorking) {
-  if Talk.works(isWorking) && !isWorking { _learn((memory) -> Memory(...memory, turn = None)) }
+  if Talk.works(isWorking) && !isWorking {
+    _learn((memory) -> Memory(...memory, turn = None))
+    State.update((tab) -> AgentTab(...tab, areRunsOld = !tab.runs.isEmpty()))
+  }
 }
 
 // How an agent starts and ends
@@ -703,6 +772,10 @@ _begun[_Working](Begun begun) {
     },
     WasNone | IsLoaded -> ()
   }
+  // What it had heard went with its session.
+  if begun.before != IsLoaded && begun.before != WasNone && tab.talk.shared != None {
+    Talk.dueIs(Some(Due(heard = 0, former = None, isBehind = False)))
+  }
   (model, effort) = tab.wanted.atStart(agent)
   running = Running(
     agent = begun.agent,
@@ -772,16 +845,16 @@ Bool _awaitsSignIn[_Working]() {
   !_tab().memory.isOnPlan && Around.agent().any((agent) -> agent.spec.isOnPlan)
 }
 
-_ofPlan[_Working](Told told) {
+_ofPlan[_Working](Plans.Told told) {
   Talking.tell(OfPlan(agent = _tab().setup.agent, told))
   match told {
-    OnPlan(...) -> {
+    Plans.OnPlan(...) -> {
       _learn((memory) -> Memory(...memory, isOnPlan = True))
       if _tab().isOpen() { _admitWaiting() }
     },
-    NotSignedIn -> _fail(_signInReason(), True),
-    Billed(how) -> _fail(_billed(how), True),
-    Used(_) -> ()
+    Plans.NotSignedIn -> _fail(_signInReason(), True),
+    Plans.Billed(how) -> _fail(_billed(how), True),
+    Plans.Used(_) -> ()
   }
 }
 
@@ -845,6 +918,7 @@ _wasSaid[_Working](Array<(Int, AgentSaid)> all) {
 _missed[_Working](Bool hasSpoken) {
   _tab().memory.turn.forEach((turn) ->
     if turn.isSent || hasSpoken {
+      _hasHeard()
       _learn((memory) -> Memory(...memory, turn = Some(Turn(...turn, isSent = True))))
     } else {
       _line(Notice(notice = "deskd stopped before this message was sent. Send it again."))
@@ -853,7 +927,13 @@ _missed[_Working](Bool hasSpoken) {
   )
 }
 
+// The turn that has gone to the agent told it all, if it told it anything.
+_hasHeard[_Working]() {
+  if _tab().memory.turn.any((turn) -> turn.tells == Some(True)) { Talk.dueIs(None) }
+}
+
 _isSent[_Working](Int request) {
+  if _tab().memory.turn.any((turn) -> turn.request == Some(request)) { _hasHeard() }
   _learn((memory) -> Memory(
     ...memory,
     turn = memory.turn.map((turn) ->
@@ -876,7 +956,9 @@ _fail[_Working](String why, Bool needsSignIn) {
 _isGone[_Working](String why) {
   if Talking.now().isWorking { _line(Interrupted(interrupted = why)) }
   _setWorking(False)
-  State.update((tab) -> AgentTab(...tab, runs = [], processes = [], steered = []))
+  State.update((tab) ->
+    AgentTab(...tab, runs = [], areRunsOld = False, processes = [], steered = [])
+  )
   _cancelAll()
 }
 
@@ -1045,6 +1127,11 @@ _asked[_Working](CallId call, Request request) {
         _enter(_Reads(call, paging))
       }
     },
+    LeaveTo(agent) -> {
+      Talk.leavesTo(agent)
+      Talk.done(call)
+      if agent == None && _tab().isOpen() { _enter(_SendsNext) }
+    },
     ListPrompts -> {
       _recall()
       Talk.answer(call, Ok(Asked.Prompts(Talking.now().transcript.prompts())))
@@ -1199,9 +1286,28 @@ _sendNext[_Working]() {
   }
 }
 
+// What the agent has not heard of the conversation, which goes before the message. A command of the
+// agent's own stands alone, and the message after it takes it along.
+Option<Told> _told[_Working](String text) {
+  talk = Talking.now()
+  command = text.stripPrefix("/").map((rest) -> rest.split(" ").get(0).getOr(""))
+  isCommand = command.any((name) -> _tab().memory.commands.contains(name))
+  talk
+    .due()
+    .flatMap((due) -> {
+      agentName = _name()
+      due.former.forEach((formerName) -> _line(ContentAgentChange(
+        agentChange = Wire.AgentChange(agentId = _tab().setup.agent, agentName, formerName)
+      )))
+      Talk.dueIs(Some(Due(...due, former = None)))
+      if isCommand { None } else { Some(Handover.since(talk.transcript.all(), due, agentName)) }
+    })
+}
+
 _push[_Working](String text, Array<Attachment> images, Bool takesBack) {
   _breakText()
   State.update((tab) -> AgentTab(...tab, steered = []))
+  told = _told(text)
   id = Ids.uuid()
   keys = images.map((image) -> image.key)
   _put((transcript, now) -> transcript.said(id, text, keys, now)).forEach((item) ->
@@ -1215,7 +1321,7 @@ _push[_Working](String text, Array<Attachment> images, Bool takesBack) {
   _learn((memory) -> Memory(
     ...memory,
     areInstructionsDue = False,
-    turn = Some(Turn(request = Some(request), isSent = False, since)),
+    turn = Some(Turn(request = Some(request), isSent = False, since, tells = Some(told != None))),
     prompts = request + 1
   ))
   tab.memory.running.forEach((running) -> _do(Prompt(
@@ -1223,8 +1329,10 @@ _push[_Working](String text, Array<Attachment> images, Bool takesBack) {
     session = running.session,
     takesBack,
     instructions = if isDue { tab.setup.instructions } else { None },
+    told,
     text,
-    images = if running.takesImages { images } else { [] }
+    images = if running.takesImages { images } else { [] },
+    takesPictures = running.takesImages
   )))
 }
 
@@ -1316,7 +1424,7 @@ _processesAre[_Working](Array<Process> processes) {
       State.update((one) -> AgentTab(...one, processes))
     }
     // `_lookWhileNeeded` goes on with it.
-    State.update((one) -> AgentTab(...one, isLooking = False))
+    State.update((one) -> AgentTab(...one, isLooking = False, areRunsOld = False))
   }
 }
 

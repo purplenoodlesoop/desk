@@ -12,6 +12,7 @@ import Engine.Attention (View)
 import Engine.Claudes
 import Engine.Desk (Caller, Deciding, Desk)
 import Engine.ForClaude
+import Engine.Handing
 import Engine.Order (Outside)
 import Engine.Shells
 import Events.Bus (Bus)
@@ -106,11 +107,17 @@ String _lastOf(String path) {
 }
 
 removeProject[Asking](ProjectId id) {
-  Desk.alone(() -> {
+  tabs = Desk.alone(() -> {
     tabs = _project(id).tabs.map((tab) -> tab.id)
     tabs.forEach(_end)
     _without(tabs, (workspace) -> workspace.removeProject(id))
+    tabs
   })
+  tabs.forEach(_dropRecords)
+}
+
+_dropRecords[Asking](TabId id) {
+  Machine.dropRecords(Handing.folder(id))
 }
 
 // Tabs
@@ -153,7 +160,7 @@ TabId openTab[Asking](ProjectId id, What what, Placement placement, Options opti
     NewShell(command) -> (command.getOr(_lastOf(Desk.now().given.shell)), Shell(command)),
     NewAgent(id = agent) -> {
       findAgents()
-      known = _agentHere(agent)
+      known = agentHere(agent)
       usual = match options.mode {
         None -> known.spec.mode,
         else mode -> mode
@@ -200,7 +207,8 @@ a _read[Fail<Refusal>](Result<Conversations.Unreadable, a> result) {
   }
 }
 
-Known _agentHere[State<Desk>, Fail<Refusal>](String id) {
+/// The agent, which has to be on this machine.
+Known agentHere[State<Desk>, Fail<Refusal>](String id) {
   agent = AgentTabs.known(id).orFail(NotFound("agent"))
   if agent.path == None {
     fail(NotNow("${agent.spec.name} (${agent.spec.command}) was not found on deskd's PATH"))
@@ -240,7 +248,7 @@ setLabels[Deciding, Fail<Refusal>](TabId id, Map<String, String> labels) {
 
 /// Whether the owner has to confirm it first, since a turn runs. Then nothing is closed.
 Bool closeTab[Asking](TabId id, Bool isConfirmed) {
-  Desk.alone(() -> {
+  needsWord = Desk.alone(() -> {
     _ = Desk.tab(id)
     desk = Desk.now()
     isWorking =
@@ -254,21 +262,29 @@ Bool closeTab[Asking](TabId id, Bool isConfirmed) {
       False
     }
   })
+  if !needsWord { _dropRecords(id) }
+  needsWord
 }
 
 // Ends all that runs in the tab.
 _end[Deciding, Terminals](TabId id) {
+  endSession(id)
+  if Desk.now().shells.contains(id) { Terminals.close(id) }
+  State.update((desk) ->
+    Desk(...desk, shells = desk.shells.remove(id), signals = desk.signals.remove(id))
+  )
+}
+
+/// Ends the session of the tab, which has none then.
+endSession[Deciding](TabId id) {
   Claudes.step(id, ClaudeTab.Rest)
   AgentTabs.step(id, AgentTab.Rest)
-  if Desk.now().shells.contains(id) { Terminals.close(id) }
   Desk.refuseAll(id)
   State.update((desk) -> Desk(
     ...desk,
     claudes = desk.claudes.remove(id),
     shown = desk.shown.remove(id),
     agentTabs = desk.agentTabs.remove(id),
-    shells = desk.shells.remove(id),
-    signals = desk.signals.remove(id),
     activities = desk.activities.remove(id),
     ties = desk.ties.remove(id)
   ))

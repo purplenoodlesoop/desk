@@ -190,6 +190,16 @@ message Run {
   bool has_output = 18;
 }
 
+// What was last chosen for the agent in this tab, or else what it usually runs
+// on, and the models that it offers. What is empty is not known yet, and the
+// state is told again when it is.
+message NextSettings {
+  string model = 1;
+  string effort = 2;
+  string permission_mode = 3;
+  repeated Model models = 4;
+}
+
 message ClaudeTabState {
   string tab_id = 1;
   string session_id = 2;
@@ -222,6 +232,10 @@ message ClaudeTabState {
   // The agent that goes on when what runs now is over, by its id ("claude" for
   // Claude Code). Until then the queue waits for it. Empty when none does.
   string next_agent = 21;
+  // What next_agent will run on, set together with it. While it is set,
+  // SetModel, SetEffort and SetPermissionMode are for that agent and not for the
+  // one at work, and a model that it does not have is refused.
+  NextSettings next_settings = 22;
 }
 
 message AgentUsage {

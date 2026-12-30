@@ -103,7 +103,8 @@ Opened _open[_Trying](String claude, String folder, Option<ConversationId> resum
       mode = Some(Border.Default),
       model = Some("haiku"),
       effort = Some(Border.Low),
-      instructions = None
+      instructions = None,
+      reads = None
     )
   ).orRaise()
   match Account.judge(opened.account) {

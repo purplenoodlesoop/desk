@@ -26,6 +26,7 @@ import Border.Agents (
   Update
 )
 import Border.Tab (TabId)
+import Conversation.Handover
 import Conversation.Queue (MessageId)
 import Conversation.Samples
 import Desk.V1.Claude as Wire (ClaudeTabState, Content, Item)
@@ -39,6 +40,7 @@ import Std.Time (Clock)
 import Tabs.AgentTab (AgentTab, Around, Input, Outcome, Setup, Wish)
 import Tabs.Asked (CallId, News, Request)
 import Tabs.Memory (Memory)
+import Tabs.Talk
 
 /// What the agent does with a prompt, one after another.
 type Deed =
@@ -72,6 +74,8 @@ type World(
   Array<Array<String>> starts,
   /// The parts of each prompt.
   Array<Array<String>> prompts,
+  /// What it was told of the conversation with each of them.
+  Array<Option<Handover.Told>> records,
   String model,
   String effort,
   /// The agent's own mode, when it has any.
@@ -134,8 +138,14 @@ Spec spec = Spec(
 JudgeModel judge =
   JudgeModel(name = "Haiku", model = "small", effort = "low", args = [], notes = [".notes"])
 
-Setup setup =
-  Setup(id = TabId("tab"), folder = "/work", instructions = None, agent = "fake", isKept = False)
+Setup setup = Setup(
+  id = TabId("tab"),
+  folder = "/work",
+  instructions = None,
+  agent = "fake",
+  isKept = False,
+  taken = Talk.nothing
+)
 
 World world(Spec spec, Models models, Session session, Array<Deed> fn(World, String) script) {
   World(
@@ -148,6 +158,7 @@ World world(Spec spec, Models models, Session session, Array<Deed> fn(World, Str
     losesSessions = False,
     starts = [],
     prompts = [],
+    records = [],
     model = "auto",
     effort = "medium",
     mode = "",
@@ -241,11 +252,12 @@ Input _of(World world, Outcome outcome) {
     Forget(...) | Join(...) -> (world, []),
     Prepare -> (world, [ReadyTo(environment = Empty.empty())]),
     Begin(plan, ...) -> world._begins(plan),
-    AgentTab.Prompt(request, instructions, text, takesBack, ...) -> {
+    AgentTab.Prompt(request, instructions, told = record, text, takesBack, ...) -> {
       parts = instructions.fold([], (_, one) -> [one]) ++ [text]
       told = World(
         ...world,
         prompts = world.prompts ++ [parts],
+        records = world.records ++ [record],
         steers = if takesBack { [] } else { world.steers },
         request,
         fed = world.fed + 1

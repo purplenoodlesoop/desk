@@ -32,6 +32,8 @@ Array<String> arguments(Session session, Opening opening) {
     _given("--resume-session-at", opening.until),
     ["--setting-sources=user,project,local"],
     _given("--permission-mode", opening.mode.map(Textual.toText)),
+    // Two slashes begin a path from the root.
+    _given("--allowedTools", opening.reads.map((folder) -> "Read(/${folder}/**)")),
     // It only lets the owner choose that mode later.
     ["--allow-dangerously-skip-permissions", "--include-partial-messages", "--await-initialize"],
     keeping,

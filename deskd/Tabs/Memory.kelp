@@ -64,7 +64,10 @@ type Turn(
   Option<Int> request,
   /// The message has gone to the agent.
   Bool isSent,
-  Instant since
+  Instant since,
+  /// Before the message it is told what it has not heard of the conversation. None from a deskd that
+  /// told nothing.
+  Option<Bool> tells
 )
 
 type Context(Int used, Int most)
@@ -139,7 +142,7 @@ Option<Memory> found(
 }
 
 Turn _unknown(Instant now) {
-  Turn(request = None, isSent = True, since = now)
+  Turn(request = None, isSent = True, since = now, tells = None)
 }
 
 Memory _read(String kept, Instant now) {

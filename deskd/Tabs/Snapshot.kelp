@@ -67,7 +67,8 @@ ClaudeTabState state(Snapshot snapshot) {
     signIn = text(snapshot.signIn),
     suggestion = snapshot.suggestion,
     weekShare = snapshot.weekShare,
-    nextAgent = text(snapshot.next)
+    nextAgent = text(snapshot.next),
+    nextSettings = None
   )
 }
 
