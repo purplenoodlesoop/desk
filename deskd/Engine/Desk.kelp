@@ -67,6 +67,8 @@ type Desk(
   Array<String> typed,
   /// The agents' tabs whose conversations deskd keeps.
   Set<TabId> kept,
+  /// The tabs that have gone back and have something laid aside.
+  Set<TabId> asides,
   Map<TabId, Signals> signals,
   Map<TabId, Activity> activities,
   /// What may call the sessions of Claude tabs, as it is kept for the next deskd.
@@ -150,6 +152,7 @@ Desk new[Async](
   Given given,
   Stored stored,
   Set<TabId> kept,
+  Set<TabId> asides,
   Array<String> typed,
   Map<TabId, Remembered> ties,
   Checks checks
@@ -167,6 +170,7 @@ Desk new[Async](
     agents = [],
     typed,
     kept,
+    asides,
     signals = Empty.empty(),
     activities = Empty.empty(),
     ties,
@@ -408,18 +412,32 @@ goBack[State<Desk>, Store, Bus, Fail<Refusal>](
   Array<Item> items,
   Workspace fn[Fail<Refusal>](Workspace) change
 ) {
-  _withConversation(id, change, (stored) -> Store.goBack(stored, id, items))
+  hasAside = _withConversation(id, change, (stored) -> Store.goBack(stored, id, items))
+  _hasAside(id, hasAside)
 }
 
-_withConversation[State<Desk>, Store, Bus, Fail<Refusal>](
+_hasAside[State<Desk>](TabId id, Bool isSo) {
+  State.update((desk) ->
+    Desk(...desk, asides = if isSo { desk.asides.insert(id) } else { desk.asides.remove(id) })
+  )
+}
+
+/// Something new has been said in the tab, and what it went back behind goes.
+dropAside[State<Desk>, Store, Fail<Refusal>](TabId id) {
+  orBroken(Store.dropAside(id))
+  _hasAside(id, False)
+}
+
+a _withConversation[State<Desk>, Store, Bus, Fail<Refusal>](
   TabId id,
   Workspace fn[Fail<Refusal>](Workspace) change,
-  Result<Sqlite.SqliteError, ()> fn[Store](Stored) write
+  Result<Sqlite.SqliteError, a> fn[Store](Stored) write
 ) {
   stored = Stored(...now().stored, workspace = change(workspace()))
-  orBroken(write(stored))
+  result = orBroken(write(stored))
   State.update((desk) -> Desk(...desk, stored, kept = desk.kept.insert(id)))
   tellWorkspace()
+  result
 }
 
 /// Keeps what other agents have had in the conversation. With None it has begun anew, without them.
@@ -429,7 +447,14 @@ keepShared[State<Desk>, Store, Bus, Journal](TabId id, Option<Shared> shared) {
   if now().isStopping {
     ()
   } else if shared == None && hadOthers {
-    quietly(() -> goBack(id, [], (workspace) -> workspace.changeTab(id, change)))
+    quietly(() -> {
+      _withConversation(
+        id,
+        (workspace) -> workspace.changeTab(id, change),
+        (stored) -> Store.forget(stored, id)
+      )
+      _hasAside(id, False)
+    })
   } else {
     changeTab(id, change)
   }

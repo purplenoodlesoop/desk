@@ -223,7 +223,7 @@ whatATabWentBackBehindIsLaidAsideUntilItIsDropped[Test, Go, Async]() {
   with _opened("${folder}/desk.sqlite")
   a = TabId("a")
   all = ["1", "2", "3"].map((id) -> _said(id, "said ${id}", [id]))
-  back = (Int count) -> _done(Store.goBack(Store.load(), a, all.slice(0, count)))
+  back = (Int count) -> { _ = _done(Store.goBack(Store.load(), a, all.slice(0, count))) }
   stands = () -> (_done(Store.conversation(a)), _done(Store.aside(a)))
   _done(Store.goOn(Store.load(), a, all))
   back(2)
@@ -236,10 +236,13 @@ whatATabWentBackBehindIsLaidAsideUntilItIsDropped[Test, Go, Async]() {
   back(0)
   _done(Store.dropAside(a))
   Test.assertEqual(([], []), stands())
-  _done(Store.goOn(Store.load(), a, all))
-  back(0)
-  _done(Store.keepOnly(Empty.empty()))
-  Test.assertEqual(([], []), stands())
+  [() -> Store.forget(Store.load(), a), () -> Store.keepOnly(Empty.empty())].forEach((goes) -> {
+    _done(Store.goOn(Store.load(), a, all))
+    back(1)
+    Test.assertEqual(Set.fromArray([a]), _done(Store.asides()))
+    _done(goes())
+    Test.assertEqual(([], []), stands())
+  })
 }
 
 Item _said(String id, String text, Array<String> pictures) {
@@ -323,7 +326,7 @@ nothingThatIsKeptIsEverLost[Test, Go, Async]() {
             with(own ++ new)
           },
           _GoesBack(left) -> {
-            _done(Store.goBack(Store.load(), tab, own.slice(0, left)))
+            _ = _done(Store.goBack(Store.load(), tab, own.slice(0, left)))
             with(own.slice(0, left))
           },
           _Forks(left) -> {

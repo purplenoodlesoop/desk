@@ -28,7 +28,9 @@ type Talk(
   /// The owner has ended a turn, and what is queued waits for their next message.
   Bool isHeld,
   /// The part of other agents in the conversation.
-  Option<Shared> shared
+  Option<Shared> shared,
+  /// The tab has gone back, and nothing new has come to the agent since.
+  Bool hasAside
 )
 
 /// What the tab has from the agent that had it before.
@@ -36,10 +38,11 @@ type Taken(
   Option<Shared> shared,
   /// How many sessions the tab has had since deskd began.
   Int number,
-  Bool isHeld
+  Bool isHeld,
+  Bool hasAside
 )
 
-Taken nothing = Taken(shared = None, number = 0, isHeld = False)
+Taken nothing = Taken(shared = None, number = 0, isHeld = False, hasAside = False)
 
 Talk new(TabId id, Layout.Session session, Queue queue, Draft draft, Taken taken) {
   Talk(
@@ -51,7 +54,8 @@ Talk new(TabId id, Layout.Session session, Queue queue, Draft draft, Taken taken
     isWorking = False,
     liveness = None,
     isHeld = taken.isHeld,
-    shared = taken.shared
+    shared = taken.shared,
+    hasAside = taken.hasAside
   )
 }
 
@@ -150,6 +154,14 @@ dueIs[Talking](Option<Due> due) {
 /// All up to this message of its session stands in desk's own part of the conversation.
 goesFrom[Talking](String message) {
   _share((shared) -> Shared(...shared, from = Some(message)))
+}
+
+/// Something new has come to the agent.
+isHeard[Talking]() {
+  if Talking.now().hasAside {
+    Talking.change((talk) -> Talk(...talk, hasAside = False))
+    Talking.tell(AsideIsOver)
+  }
 }
 
 // What waits to be sent

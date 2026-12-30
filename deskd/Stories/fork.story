@@ -179,17 +179,20 @@ Claude/Send until=e:idle {"tabId":"$e","text":"what do you know","priority":"PRI
 # Going back is the same in one tab.
 back {"tabId":"$c","text":"four"}
   $c historyReset {"tabId":"$c"}
+  $c.canBringBack = true
   $c.model is gone
   $c.provider is gone
 Claude/Send until=c:idle {"tabId":"$c","text":"what do you know","priority":"PRIORITY_NEXT"}
   $c item id 32 = {"id":"id 32","at":"<time>","userText":"what do you know"}
   $c item id 34 line 1 = {"id":"id 34 line 1","at":"<time>","assistantText":"I heard: one, two, what do you know, three, what do you know"}
+  $c.canBringBack is gone
   $c.model = "abliteration/abliterated-model"
   $c.provider = "abliteration"
   $c.sessionId = "id 33"
   workspace.projects[$project].tabs[$c].sessionId = "id 33"
 back {"tabId":"$c","text":"one"}
   $c historyReset {"tabId":"$c"}
+  $c.canBringBack = true
   $c.model is gone
   $c.provider is gone
   $c.sessionId is gone
@@ -197,6 +200,7 @@ back {"tabId":"$c","text":"one"}
 Claude/Send until=c:idle {"tabId":"$c","text":"what do you know","priority":"PRIORITY_NEXT"}
   $c item id 35 = {"id":"id 35","at":"<time>","userText":"what do you know"}
   $c item id 37 line 1 = {"id":"id 37 line 1","at":"<time>","assistantText":"I heard: what do you know"}
+  $c.canBringBack is gone
   $c.model = "abliteration/abliterated-model"
   $c.provider = "abliteration"
   $c.sessionId = "id 36"
@@ -205,12 +209,14 @@ Claude/Send until=c:idle {"tabId":"$c","text":"what do you know","priority":"PRI
 # What a tab went back behind is there until something new has been said.
 back {"tabId":"$c","text":"what do you know"}
   $c historyReset {"tabId":"$c"}
+  $c.canBringBack = true
   $c.model is gone
   $c.provider is gone
   $c.sessionId is gone
   workspace.projects[$project].tabs[$c].sessionId is gone
 Claude/Rewind {"tabId":"$c"}
   $c historyReset {"tabId":"$c"}
+  $c.canBringBack is gone
 Claude/Send until=c:idle {"tabId":"$c","text":"what do you know","priority":"PRIORITY_NEXT"}
   $c item id 38 = {"id":"id 38","at":"<time>","userText":"what do you know"}
   $c item id 40 line 1 = {"id":"id 40 line 1","at":"<time>","assistantText":"I heard: what do you know, what do you know"}

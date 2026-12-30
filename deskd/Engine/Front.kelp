@@ -31,6 +31,9 @@ type Front(
   Talk talk,
   /// Another agent could go on now.
   Bool mayLeave,
+  Bool mayGoBack,
+  /// What the tab went back behind can be brought back now, as its state says.
+  Bool canBringBack,
   /// Why the conversation could not be read.
   Option<String> unread,
   Array<Task> tasks,
@@ -51,6 +54,8 @@ Option<Front> of[State<Desk>](TabId id) {
     (Some(tab), _) -> Some(Front(
       talk = tab.talk(),
       mayLeave = tab.mayLeave(),
+      mayGoBack = tab.mayGoBack(),
+      canBringBack = tab.canBringBack(),
       unread = tab.unread(),
       tasks = tab.talk().transcript.tasks,
       left = tab.left(),
@@ -61,6 +66,8 @@ Option<Front> of[State<Desk>](TabId id) {
     (None, Some(tab)) -> Some(Front(
       talk = tab.talk(),
       mayLeave = tab.mayLeave(),
+      mayGoBack = tab.mayGoBack(),
+      canBringBack = tab.canBringBack(),
       unread = tab.unread(),
       tasks = tab.tasks(),
       left = tab.left(),
@@ -98,7 +105,9 @@ Taken taken[State<Desk>](Front front, Tab tab) {
   Taken(
     shared = tab.shared,
     number = front.number.max(Desk.now().sessions.get(tab.id).getOr(0)),
-    isHeld = front.talk.isHeld
+    isHeld = front.talk.isHeld,
+    // `put` knows.
+    hasAside = False
   )
 }
 

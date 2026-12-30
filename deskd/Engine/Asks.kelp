@@ -315,7 +315,9 @@ _without[Deciding, Fail<Refusal>](
   ))
   Desk.tellWorkspace()
   Desk.orBroken(Store.keepOnly(left))
-  State.update((desk) -> Desk(...desk, kept = desk.kept.intersection(left)))
+  State.update((desk) ->
+    Desk(...desk, kept = desk.kept.intersection(left), asides = desk.asides.intersection(left))
+  )
 }
 
 /// The owner has this in front of them. A tab of another machine is for that one to know.

@@ -34,6 +34,8 @@ type Snapshot(
   /// Of an agent of another maker: whose model it runs, and how to sign in when it needs that.
   Option<String> provider,
   Option<String> signIn,
+  /// What the tab went back behind can be brought back.
+  Bool canBringBack,
   /// The agent that goes on after what runs now, and what it would run on.
   Option<Next> next,
   Offer offer
@@ -74,6 +76,7 @@ ClaudeTabState state(Snapshot snapshot) {
     signIn = text(snapshot.signIn),
     suggestion = snapshot.suggestion,
     weekShare = snapshot.weekShare,
+    canBringBack = snapshot.canBringBack,
     nextAgent = snapshot.next.fold("", (_, next) -> next.agent),
     nextSettings = snapshot.next.map((next) -> {
       offer = snapshot.offer

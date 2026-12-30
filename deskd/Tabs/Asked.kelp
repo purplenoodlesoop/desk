@@ -86,8 +86,8 @@ type News =
   /// Whether something waits for the owner.
   | Waits(Bool)
   | TurnFinished
-  /// What was said last has come to the agent.
-  | IsHeard
+  /// Something new has come to the agent, and what the tab went back behind goes.
+  | AsideIsOver
   /// The agent calls the conversation so. Without a title that somebody gave it, these are words from it.
   | NameIs(String name, Bool isGiven)
   /// What may call the session while it does nothing.
