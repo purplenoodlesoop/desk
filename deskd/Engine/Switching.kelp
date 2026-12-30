@@ -22,6 +22,7 @@ import Tabs.Asked (Request)
 /// has left running: then nothing is done unless that is confirmed.
 Array<String> setAgent[Deciding, Outside, Fail<Refusal>](TabId id, String agent, Bool isConfirmed) {
   Asks.demandSession(id)
+  Front.demandRead(id)
   if agent != Switch.claude {
     _ = Asks.agentHere(agent)
   } else if Machine.claude() == None {
@@ -30,14 +31,21 @@ Array<String> setAgent[Deciding, Outside, Fail<Refusal>](TabId id, String agent,
   isOwn = Switch.agentOf(Desk.tab(id)) == Some(agent)
   ends = if isOwn || isConfirmed { [] } else { Front.of(id).fold([], (_, one) -> one.left) }
   if ends == [] {
-    Desk.alone(() -> {
-      isChosen =
-        Front.of(id).flatMap((one) -> one.talk.successor()).any((next) -> next.agent == agent)
+    isNew = Desk.alone(() -> {
+      isChosen = Front.successor(id).any((next) -> next.agent == agent)
       if !isChosen {
         Asks.order(id, LeaveTo(next = if isOwn { None } else { Some(_chosen(id, agent)) }))
       }
+      !isChosen
     })
-    settle(id)
+    match try(() -> settle(id)) {
+      Ok(_) -> (),
+      Err(why) -> {
+        // It was refused, and so nobody waits for it.
+        if isNew { Desk.alone(() -> Asks.order(id, LeaveTo(next = None))) }
+        fail(why)
+      }
+    }
   }
   ends
 }
@@ -60,16 +68,19 @@ Option<Next> _next[State<Desk>](TabId id) {
 }
 
 /// Another agent goes on now, if one is to and may.
-settle[Deciding, Outside](TabId id) {
+settle[Deciding, Outside, Fail<Refusal>](TabId id) {
   isUnread = Front.of(id).any((session) ->
     session.talk.isLeaving() && !session.talk.isWorking && !session.mayLeave
   )
   // Its conversation may never have been read.
-  if isUnread { _ = try(() -> Asks.ask(id, Read(None))) }
+  if isUnread {
+    _ = try(() -> Asks.ask(id, Read(None)))
+    Front.demandRead(id)
+  }
   if _next(id) != None {
     file = Front.file(id)
     // The owner may have thought again meanwhile.
-    Desk.alone(() -> _next(id).forEach((next) -> Desk.quietly(() -> _switch(id, next, file))))
+    Desk.alone(() -> _next(id).forEach((next) -> _switch(id, next, file)))
   }
   // The owner may choose a model for it while it waits.
   Front.successor(id).forEach((next) ->
@@ -97,7 +108,9 @@ _switch[Deciding, Fail<Refusal>](TabId id, Next chosen, File file) {
     session.left.map((what) -> _line("Ended by desk at the switch, no longer running: ${what}"))
   whole = said ++ ended
   left = Left(count = whole.length(), known = said.length(), last = session.last, name)
-  Front.goOn(id, session, whole, (tab) -> Switch.to(tab, chosen, left))
+  Front.goOn(id, session, () -> Desk.goOn(id, whole, (workspace) ->
+    workspace.changeTab(id, (tab) -> Switch.to(tab, chosen, left))
+  ))
 }
 
 // The agent's list, when something on it is still to be done.

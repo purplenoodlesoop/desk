@@ -365,11 +365,11 @@ The conversation belongs to the tab, and an agent is who goes on with it.
 
 - **Switching.** The popup with model, effort and mode names the agent first. Another one has the tab as soon as
   nothing runs in it: a running turn and its subagents are never cut, and until they are done the queue waits and the tab says
-  who goes on (`next_agent`). What is chosen meanwhile is for that one (`next_settings`). Commands and timers that the
+  who goes on (`next_agent`). A queued message with pictures is not sent to an agent that takes none: it stays in the queue, and a line says so. What is chosen meanwhile is for that one (`next_settings`). Commands and timers that the
   agent leaves running end with the switch, which is asked once more before; what the running turn itself left running ends too, and a
   line names it. The mode goes over, never to more than before: ask, auto, and everything only where a program opened the tab so.
 - **Each agent keeps its own session** and has it again when it comes back. deskd knows how much of the conversation each has
-  heard, and tells it the rest once, before the next message.
+  heard, and tells it the rest once, before the next message. When an agent refuses that message before it has said anything, it is told again with the next.
 - **What it is told is a record in words**, not a summary, so no model writes it and it works also when a plan is used up. It has
   what the owner and the agents said, each tool with its input and its result, plans, questions and their answers, and the
   owner's last ten pictures. It has no thinking, nothing that subagents said among themselves, and no "allow for this session".
@@ -662,7 +662,10 @@ that changes, the README must say so; desk cannot detect it.
   what stands before a switch or a fork, is kept item by item (`conversation`). The part that others have in it is in
   `shared_conversations`: how far each has heard, with which session, and the tab that it was forked from. Where agents' sessions can be
   forked is in `fork_points`. An older deskd leaves these tables alone; it shows what Claude was told as a message of the owner's.
-- What is kept of a conversation is never put over: a new item comes behind all that are there.
+- What is kept of a conversation is never put over: a new item comes behind all that are there, also at a switch. Only going back
+  takes items out. They are laid aside (`cut_conversation`) until the next message has come to the agent, and up to then an
+  empty message in `Claude/Rewind` brings all of them back. `/clear` in a tab that other agents had a part in does the same.
+- A conversation of which a part cannot be read is not switched, forked or gone back in; the refusal says why.
 - Shell output buffers are memory only.
 - Logs: deskd writes plain lines to `~/Library/Logs/deskd.log` (launchd routes its output there); never a secret.
 

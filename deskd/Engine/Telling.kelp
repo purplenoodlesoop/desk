@@ -41,6 +41,7 @@ tell[State<Desk>, Store, Bus, Journal, Clock, Async](TabId id, News news) {
       Desk.signal(id, (signals) -> signals.finished(view, id, now))
       Desk.wantLimits()
     },
+    IsHeard -> Desk.quietly(() -> Desk.orBroken(Store.dropAside(id))),
     TiesAre(ties) -> {
       State.update((desk) -> Desk(...desk, ties = desk.ties.insert(id, ties)))
       Desk.do(Desk.KeepTies)

@@ -31,8 +31,10 @@ service Claude {
   // One item whole, such as a tool call a brief history trimmed.
   rpc ReadItem(ReadItemRequest) returns (ReadItemResponse);
   // Takes a tab back to just before one of the owner's messages, as if it and
-  // all after it had never been sent. A conversation of Claude's stays as it was
-  // among the project's earlier sessions; files stay as they are.
+  // all after it had never been sent. A conversation that Claude has alone stays
+  // as it was among the project's earlier sessions. Of any other, deskd keeps
+  // what comes after until the next message has been sent: up to then an empty
+  // item_id brings all of it back. Files stay as they are.
   rpc Rewind(RewindRequest) returns (RewindResponse);
   rpc Prompts(PromptsRequest) returns (PromptsResponse);
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);

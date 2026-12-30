@@ -108,6 +108,12 @@ Transcript restore(Transcript transcript, Array<Item> items) {
   )
 }
 
+/// The same behind these, which were said before it.
+Transcript behind(Transcript transcript, Array<Item> items) {
+  Transcript none = Empty.empty()
+  Transcript(...transcript, items = none.restore(items).restore(transcript.all()).items)
+}
+
 // One change after another.
 Change _each(Transcript transcript, Array<a> parts, Change fn(Transcript, a) change) {
   parts.fold(([], transcript), ((items, before), part) -> {

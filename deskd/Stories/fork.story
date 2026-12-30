@@ -13,11 +13,12 @@ Tabs/Open a=tabId {"projectId":"$project","newClaude":{},"placement":{"alone":{}
   workspace.projects[$project].tabs = [{"id":"$a","projectId":"$project","name":"Claude","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE"}]
   workspace.window.focusedTab = "$a"
   workspace.window.root = {"leaf":"$a"}
-Tabs/Open other=tabId {"projectId":"$project","newShell":{"command":"cat"},"placement":{"alone":{}}}
+Tabs/Open other=tabId {"projectId":"$project","newClaude":{},"placement":{"alone":{}}}
   = {"tabId":"$other"}
+  $other = {"tabId":"$other","turn":"TURN_STATE_IDLE","model":"claude-opus-5-6","effort":"high","permissionMode":"auto","draft":{}}
   workspace.projects[$project].focusedTab = "$other"
   workspace.projects[$project].tabs = ["$a","$other"]
-  workspace.projects[$project].tabs[$other] = {"id":"$other","projectId":"$project","name":"cat","kind":"TAB_KIND_SHELL","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE"}
+  workspace.projects[$project].tabs[$other] = {"id":"$other","projectId":"$project","name":"Claude","kind":"TAB_KIND_CLAUDE","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE"}
   workspace.window.focusedTab = "$other"
   workspace.window.root.leaf = "$other"
 Claude/Send until=a:idle {"tabId":"$a","text":"one","priority":"PRIORITY_NEXT"}
@@ -201,6 +202,92 @@ Claude/Send until=c:idle {"tabId":"$c","text":"what do you know","priority":"PRI
   $c.sessionId = "id 36"
   workspace.projects[$project].tabs[$c].sessionId = "id 36"
 
+# What a tab went back behind is there until something new has been said.
+back {"tabId":"$c","text":"what do you know"}
+  $c historyReset {"tabId":"$c"}
+  $c.model is gone
+  $c.provider is gone
+  $c.sessionId is gone
+  workspace.projects[$project].tabs[$c].sessionId is gone
+Claude/Rewind {"tabId":"$c"}
+  $c historyReset {"tabId":"$c"}
+Claude/Send until=c:idle {"tabId":"$c","text":"what do you know","priority":"PRIORITY_NEXT"}
+  $c item id 38 = {"id":"id 38","at":"<time>","userText":"what do you know"}
+  $c item id 40 line 1 = {"id":"id 40 line 1","at":"<time>","assistantText":"I heard: what do you know, what do you know"}
+  $c.model = "abliteration/abliterated-model"
+  $c.provider = "abliteration"
+  $c.sessionId = "id 39"
+  workspace.projects[$project].tabs[$c].sessionId = "id 39"
+Claude/Rewind {"tabId":"$c"}
+  ! not_found: Nothing was gone back behind
+
+# An agent that comes back is told what it missed, and so is a fork from before the message that told it.
+Claude/SetAgent {"tabId":"$c","agentId":"claude"}
+  $c historyReset {"tabId":"$c"}
+  $c.effort = "high"
+  $c.model = "claude-opus-5-6"
+  $c.provider is gone
+  $c.sessionId is gone
+  workspace.projects[$project].tabs[$c].agentId is gone
+  workspace.projects[$project].tabs[$c].agentName is gone
+  workspace.projects[$project].tabs[$c].kind = "TAB_KIND_CLAUDE"
+  workspace.projects[$project].tabs[$c].sessionId is gone
+Claude/Send until=c:idle {"tabId":"$c","text":"hello","priority":"PRIORITY_NEXT"}
+  $c item id 41 = {"id":"id 41","at":"<time>","agentChange":{"agentId":"claude","agentName":"Claude","formerName":"Agent mate"}}
+  $c item id 42 = {"id":"id 42","at":"<time>","userText":"hello"}
+  $c item m1#0 = {"id":"m1#0","at":"<time>","assistantText":""}
+  $c item m1#0 goes on: "Good morning"
+  $c item worked:id 42 = {"id":"worked:id 42","at":"<time>","workedMs":"<a while>"}
+  $c.context = {"usedTokens":"1234","maxTokens":"200000"}
+  $c.mcpServers = [{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}]
+  $c.sessionId = "id 43"
+  $c.slashCommands = ["compact","cost"]
+  workspace.projects[$project].tabs[$c].sessionId = "id 43"
+Claude/SetAgent {"tabId":"$c","agentId":"mate"}
+  $c historyReset {"tabId":"$c"}
+  $c.context is gone
+  $c.effort is gone
+  $c.mcpServers is gone
+  $c.model is gone
+  $c.sessionId = "id 39"
+  $c.slashCommands is gone
+  workspace.projects[$project].tabs[$c].agentId = "mate"
+  workspace.projects[$project].tabs[$c].agentName = "Agent mate"
+  workspace.projects[$project].tabs[$c].kind = "TAB_KIND_AGENT"
+  workspace.projects[$project].tabs[$c].sessionId = "id 39"
+Claude/Send until=c:idle {"tabId":"$c","text":"back again","priority":"PRIORITY_NEXT"}
+  $c item id 44 = {"id":"id 44","at":"<time>","agentChange":{"agentId":"mate","agentName":"Agent mate","formerName":"Claude"}}
+  $c item id 45 = {"id":"id 45","at":"<time>","userText":"back again"}
+  $c item id 46 line 1 = {"id":"id 46 line 1","at":"<time>","assistantText":"All right."}
+  $c.model = "abliteration/abliterated-model"
+  $c.provider = "abliteration"
+fork f=tabId {"tabId":"$c","text":"back again"}
+  = {"tabId":"$f"}
+  $f historyReset {"tabId":"$f"}
+  $f = {"tabId":"$f","turn":"TURN_STATE_IDLE","permissionMode":"auto","draft":{"text":"back again"}}
+  workspace.projects[$project].focusedTab = "$f"
+  workspace.projects[$project].tabs = ["$a","$c","$f","$e","$d","$b","$other"]
+  workspace.projects[$project].tabs[$f] = {"id":"$f","projectId":"$project","name":"one","kind":"TAB_KIND_AGENT","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE","agentId":"mate","agentName":"Agent mate","kept":true,"forkedFrom":"$c"}
+  workspace.window.focusedTab = "$f"
+  workspace.window.root.branch.first.branch.first.branch = {"id":"id 48","axis":"AXIS_ROW","ratio":0.5,"first":{"leaf":"$c"},"second":{"leaf":"$f"}}
+  workspace.window.root.branch.first.branch.first.leaf is gone
+Claude/Send until=f:idle {"tabId":"$f","text":"what do you know","priority":"PRIORITY_NEXT"}
+  $f item id 49 = {"id":"id 49","at":"<time>","userText":"what do you know"}
+  $f item id 51 line 1 = {"id":"id 51 line 1","at":"<time>","assistantText":"I heard: what do you know, what do you know, hello, what do you know"}
+  $f notify {"tabId":"$f","title":"one","body":"Agent mate finished in work"}
+  $f.model = "abliteration/abliterated-model"
+  $f.provider = "abliteration"
+  $f.sessionId = "id 50"
+  workspace.projects[$project].tabs[$f].attention = "ATTENTION_UNSEEN"
+  workspace.projects[$project].tabs[$f].attentionSince = "<time>"
+  workspace.projects[$project].tabs[$f].sessionId = "id 50"
+Tabs/Close {"tabId":"$f"}
+  workspace.projects[$project].focusedTab = "$c"
+  workspace.projects[$project].tabs = ["$a","$c","$e","$d","$b","$other"]
+  workspace.window.focusedTab = "$c"
+  workspace.window.root.branch.first.branch.first.branch is gone
+  workspace.window.root.branch.first.branch.first.leaf = "$c"
+
 # A fork is known by its origin when that is gone, also to the next deskd.
 Tabs/Close {"tabId":"$a"}
   workspace.projects[$project].tabs = ["$c","$e","$d","$b","$other"]
@@ -216,18 +303,18 @@ start
   $d item id 7 = {"id":"id 7","at":"<time>","userText":"two"}
   $d item m0#1 = {"id":"m0#1","at":"<time>","assistantText":"Yes."}
   $d item worked:id 7 = {"id":"worked:id 7","at":"<time>","workedMs":"<a while>"}
-  $d item id 39 = {"id":"id 39","at":"<time>","forkOrigin":{"tabId":"$a","tabName":"one"}}
+  $d item id 53 = {"id":"id 53","at":"<time>","forkOrigin":{"tabId":"$a","tabName":"one"}}
   $d item id 14 = {"id":"id 14","at":"<time>","userText":"what do you know"}
   $d item m43#0 = {"id":"m43#0","at":"<time>","assistantText":"I heard: one, two, what do you know"}
   $d item worked:id 14 = {"id":"worked:id 14","at":"<time>","workedMs":"<a while>"}
   $d item id 17 = {"id":"id 17","at":"<time>","agentChange":{"agentId":"mate","agentName":"Agent mate","formerName":"Claude"}}
   $d item id 18 = {"id":"id 18","at":"<time>","userText":"three"}
   $d item id 20 line 1 = {"id":"id 20 line 1","at":"<time>","assistantText":"All right."}
-  $d item id 40 = {"id":"id 40","at":"<time>","forkOrigin":{"tabId":"$c","tabName":"one"}}
+  $d item id 54 = {"id":"id 54","at":"<time>","forkOrigin":{"tabId":"$c","tabName":"one"}}
   $e item id 5 = {"id":"id 5","at":"<time>","userText":"one"}
   $e item m0#0 = {"id":"m0#0","at":"<time>","assistantText":"Yes."}
   $e item worked:id 5 = {"id":"worked:id 5","at":"<time>","workedMs":"<a while>"}
-  $e item id 38 = {"id":"id 38","at":"<time>","forkOrigin":{"tabId":"$c","tabName":"one"}}
+  $e item id 52 = {"id":"id 52","at":"<time>","forkOrigin":{"tabId":"$c","tabName":"one"}}
   $b.slashCommands is gone
 Claude/History {"tabId":"$b"}
   = {"items":["id 5 as told","m0#0 as told","worked:id 5 as told","id 9 as told","id 10 as told","m43#0 as told","worked:id 10 as told"],"state":"as told"}

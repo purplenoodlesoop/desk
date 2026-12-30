@@ -168,11 +168,16 @@ Option<MessageId> takes[Talking, Random](String text, Array<Attachment> images) 
   }
 }
 
+/// The message that may go out now, which stays in the queue.
+Option<Queued> first(Talk talk) {
+  if talk.isHeld || talk.isWorking || talk.isLeaving() { None } else { talk.queue.get(0) }
+}
+
 /// The message that goes out next, when nothing holds it up.
 Option<Queued> next[Talking]() {
   talk = Talking.now()
-  match talk.queue {
-    [head, ...rest] if !talk.isHeld && !talk.isWorking && !talk.isLeaving() -> {
+  match (talk.first(), talk.queue) {
+    (Some(head), [_, ...rest]) -> {
       _queueIs(rest)
       Some(Queued(...head, images = Queue.sendable(head.images)))
     },

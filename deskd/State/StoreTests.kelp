@@ -212,13 +212,34 @@ anAgentsConversationIsKeptItemByItemUntilItsTabGoes[Test, Go, Async]() {
   )
   Test.assertEqual(Set.fromArray([a, b]), _done(Store.conversations()))
   Test.assertEqual(Set.fromArray([PictureKey("shot")]), _done(Store.pictures()))
-  // It may become another one, that is shorter.
-  _done(Store.replace(a, [_said("3", "anew", [])]))
-  Test.assertEqual([_said("3", "anew", [])], _done(Store.conversation(a)))
   _done(Store.keepOnly(Set.fromArray([b])))
   Test.assertEqual(Set.fromArray([b]), _done(Store.conversations()))
   _done(Store.keepOnly(Empty.empty()))
   Test.assertEqual(Empty.empty(), _done(Store.conversations()))
+}
+
+whatATabWentBackBehindIsLaidAsideUntilItIsDropped[Test, Go, Async]() {
+  with folder = _inFolder()
+  with _opened("${folder}/desk.sqlite")
+  a = TabId("a")
+  all = ["1", "2", "3"].map((id) -> _said(id, "said ${id}", [id]))
+  back = (Int count) -> _done(Store.goBack(Store.load(), a, all.slice(0, count)))
+  stands = () -> (_done(Store.conversation(a)), _done(Store.aside(a)))
+  _done(Store.goOn(Store.load(), a, all))
+  back(2)
+  back(1)
+  Test.assertEqual((all.slice(0, 1), all.slice(1, 3)), stands())
+  // Its pictures are needed still.
+  Test.assertEqual(3, _done(Store.pictures()).length())
+  back(3)
+  Test.assertEqual((all, []), stands())
+  back(0)
+  _done(Store.dropAside(a))
+  Test.assertEqual(([], []), stands())
+  _done(Store.goOn(Store.load(), a, all))
+  back(0)
+  _done(Store.keepOnly(Empty.empty()))
+  Test.assertEqual(([], []), stands())
 }
 
 Item _said(String id, String text, Array<String> pictures) {
@@ -302,11 +323,11 @@ nothingThatIsKeptIsEverLost[Test, Go, Async]() {
             with(own ++ new)
           },
           _GoesBack(left) -> {
-            _done(Store.replace(tab, own.slice(0, left)))
+            _done(Store.goBack(Store.load(), tab, own.slice(0, left)))
             with(own.slice(0, left))
           },
           _Forks(left) -> {
-            _done(Store.replace(TabId("${at + 1}"), own.slice(0, left)))
+            _done(Store.goOn(Store.load(), TabId("${at + 1}"), own.slice(0, left)))
             tabs ++ [own.slice(0, left)]
           },
           _Changes(which) -> match own.get(which) {

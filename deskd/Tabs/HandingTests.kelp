@@ -7,6 +7,7 @@ import Border.Claude (ConversationId, Said, TurnEnd, TurnResult)
 import Border.Conversations (Kept)
 import Border.Message (Block, Message)
 import Conversation.Handover (Told)
+import Conversation.Queue (Attachment, MessageId, PictureKey, Queued)
 import Conversation.Samples
 import Desk.V1.Claude as Wire (Content, Item, TurnState)
 import Layout.Shared (Due, Next, Shared)
@@ -99,6 +100,21 @@ ofClaudesFileOnlyWhatFollowsIsShown[Test]() {
   Test.assertEqual(["owner: one", "owner: record", "owner: two"], shown(Some("lost"), None))
 }
 
+whileAPartCannotBeReadTheOtherIsShownAndNobodyGoesOn[Test]() {
+  row =
+    Kept(uuid = "two", at = None, message = FromUser(Samples.prompt([Text("two")], Message.owner)))
+  world = _claude(Shared.none, Session(...Workspace.fresh, id = Some("s")))
+  file = Map.fromArray([(ConversationId("s"), [row])])
+  broken = Claudes.World(...world, saved = file, isUnreadable = True).asks(Read(None))
+  Test.assertEqual(["owner: Hello", "Claude: Hi"], broken.inShort())
+  Test.assert(!broken.tab.mayLeave())
+  Test.assertEqual([], broken.sends("go on").texts())
+  // It is read as soon as that can be done.
+  well = Claudes.World(...broken, isUnreadable = False).asks(Read(None))
+  Test.assertEqual(["owner: Hello", "Claude: Hi", "owner: two"], well.inShort())
+  Test.assert(well.tab.mayLeave())
+}
+
 aTabThatIsToBeLeftSaysNothingMoreAndEndsItsTurn[Test]() {
   leaving = (Option<String> agent) -> LeaveTo(next = agent.map(_next))
   world = Claudes.fresh().working().asks(leaving(Some("codex"))).sends("for Codex")
@@ -153,6 +169,49 @@ anAgentIsToldTheConversationWithTheMessageAndOnce[Test]() {
   )
   Test.assertEqual(None, _due(world.news))
   Test.assertEqual(Some(None), world.sends("more").records.last())
+}
+
+whatAnAgentRefusedWithTheMessageIsToldAgain[Test]() {
+  start = Others.world(Others.spec, Plain("some/model"), Workspace.fresh, (_, text) ->
+    if text == "one" {
+      [Others.Fails(Agents.AgentRefused(code = 1, message = "not now", data = None))]
+    } else {
+      [Tells(Others.says("done"))]
+    }
+  )
+  taken = start.with(Workspace.fresh, (setup) -> AgentTab.Setup(...setup, taken = _taken(_new)))
+  world = ["one", "two", "three"].fold(Others.World(...taken, kept = _said), (before, text) ->
+    before.sends(text)
+  )
+  Test.assertEqual([True, True, False], world.records.map((told) -> told != None))
+}
+
+aMessageWithAPictureWaitsWhereNoneIsTaken[Test]() {
+  queued = (String id, Array<Attachment> images) -> Queued(id = MessageId(id), text = id, images)
+  picture = Attachment(mediaType = "image/png", key = PictureKey("a"))
+  start = _agent(_new, Workspace.fresh)
+  tab = AgentTab.new(
+    AgentTab.Setup(...Others.setup, taken = _taken(_new)),
+    Workspace.fresh,
+    [queued("look", [picture]), queued("then", [])],
+    Queue.noDraft,
+    None
+  )
+  goes = (Bool takesImages) ->
+    Others.World(...start, tab, takesImages).through([AgentTab.GoNext, AgentTab.GoNext])
+  waits = goes(False)
+  notices = waits
+    .items()
+    .filter((item) -> match item.content {
+      Some(Notice(...)) -> True,
+      else -> False
+    })
+  Test.assertEqual(([], 1), (waits.prompts, notices.length()))
+  Test.assertEqual(["look", "then"], waits.state().queue.map((message) -> message.text))
+  // The owner decides.
+  dropped = waits.asks(AtOnce(request = Asked.DropQueued(MessageId("look"))))
+  Test.assertEqual([["then"]], dropped.prompts)
+  Test.assertEqual([["look"], ["then"]], goes(True).prompts)
 }
 
 aCommandOfTheAgentsStandsAlone[Test]() {

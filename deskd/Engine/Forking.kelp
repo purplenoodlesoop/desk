@@ -24,6 +24,7 @@ import Tabs.Talk (Taken)
 /// `message` up to the last turn that is over.
 TabId fork[Asking](TabId id, String message, Placement placement) {
   _ = Asks.ask(id, Read(None))
+  Front.demandRead(id)
   file = Front.file(id)
   draft = _draftOf(id, message)
   Desk.alone(() -> {
@@ -48,10 +49,9 @@ TabId fork[Asking](TabId id, String message, Placement placement) {
       Switch.endingAt(_with(copy, mode), place.count, place.isBehind, place.native),
       id
     )
-    Desk.keepAll(new, said.slice(0, place.count) ++ [_origin(source)])
     project = Desk.workspace().projectOf(id).orFail(NotFound("tab"))
     branch = BranchId(Ids.uuid())
-    Desk.change((workspace) ->
+    Desk.goOn(new, said.slice(0, place.count) ++ [_origin(source)], (workspace) ->
       workspace.openTab(project.id, tab, placement, branch).putBehind(new, id)
     )
     Desk.save((stored) -> Stored(...stored, drafts = stored.drafts.insert(new, draft)))
@@ -107,10 +107,12 @@ Draft _draftOf[Deciding, Outside](TabId id, String message) {
   }
 }
 
-/// Takes the tab back to before the message.
+/// Takes the tab back to before the message. What it leaves is laid aside, and can be gone to in the same way
+/// until something new has been said; an empty `message` brings all of it back.
 goBack[Asking](TabId id, String message) {
   Asks.demandSession(id)
   _ = Asks.ask(id, Read(None))
+  Front.demandRead(id)
   file = Front.file(id)
   isClaudes = Desk.now().claudes
     .get(id)
@@ -127,11 +129,13 @@ goBack[Asking](TabId id, String message) {
         name = Front.nameOf(Switch.agentOf(Desk.tab(id)).getOr(""))
         fail(NotNow("${name} is working: stop it first, then go back"))
       }
-      said = front.said(file)
+      aside = Desk.orBroken(Store.aside(id))
+      if message == "" && aside == [] { fail(Missing("Nothing was gone back behind")) }
+      said = front.said(file) ++ aside
       place = _placeOf(id, front, file, said, message)
-      Front.goOn(id, front, said.slice(0, place.count), (tab) ->
-        Switch.endingAt(tab, place.count, True, place.native)
-      )
+      Front.goOn(id, front, () -> Desk.goBack(id, said.slice(0, place.count), (workspace) ->
+        workspace.changeTab(id, (tab) -> Switch.endingAt(tab, place.count, True, place.native))
+      ))
     })
   }
 }

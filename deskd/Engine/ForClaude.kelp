@@ -135,6 +135,8 @@ askLimits[Deciding, Outside]() {
 /// The models that Claude Code lists, by what it told last, or else by a session of its own. Whoever
 /// asks meanwhile waits for the same one.
 Array<Model> askModels[Deciding, Outside]() {
+  // Before that no session is admitted.
+  _ = Desk.now().signInKnown.receive()
   listing = Desk.now().listing
   with _ = using(() -> { _ = listing.receive() }, (_) -> listing.send(()))
   match Desk.now().listed {

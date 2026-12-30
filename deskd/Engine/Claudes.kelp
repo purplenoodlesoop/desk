@@ -69,7 +69,7 @@ step[Deciding](TabId id, Input input) {
 }
 
 /// Tells a tab what it has to know beside its own.
-a around[State<Desk>, Store, Journal, Clock, r](TabId id, a fn[Around, Clock, r]() action) {
+a around[State<Desk>, Store, Clock, r](TabId id, a fn[Around, Clock, r]() action) {
   match action() {
     Around.stopped() -> Desk.now().usage.stopped(Clock.now()),
     Around.before() -> Desk.kept(id),

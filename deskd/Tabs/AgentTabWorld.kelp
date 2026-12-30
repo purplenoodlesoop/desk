@@ -71,6 +71,7 @@ type World(
   Option<AgentError> refusal,
   Bool canLoad,
   Bool canFork,
+  Bool takesImages,
   Bool losesSessions,
   /// The arguments of each start.
   Array<Array<String>> starts,
@@ -162,6 +163,7 @@ World world(Spec spec, Models models, Session session, Array<Deed> fn(World, Str
     refusal = None,
     canLoad = True,
     canFork = True,
+    takesImages = True,
     losesSessions = False,
     starts = [],
     previous = [],
@@ -236,7 +238,7 @@ a _around[Test, r](World world, a fn[Around, Clock, Random, r]() action) {
   Random.runSeeded(seed, () -> Time.fromUnix(0).runClockFrom(() -> match action() {
     Around.agent() -> Some(world.agent),
     Around.home() -> "/home/me",
-    Around.kept() -> world.kept,
+    Around.kept() -> Ok(world.kept),
     Around.offer(_) -> Snapshot.noOffer
   }))
 }
@@ -335,8 +337,12 @@ AgentSessionId _session = AgentSessionId("fake-session")
 (World, Array<Input>) _begins(World world, Plan plan) {
   begun = (AgentId agent, Before before) -> Begun(
     agent,
-    facts =
-      Agent(process = 7, canLoad = world.canLoad, canFork = world.canFork, takesImages = True),
+    facts = Agent(
+      process = 7,
+      canLoad = world.canLoad,
+      canFork = world.canFork,
+      takesImages = world.takesImages
+    ),
     session = AgentSession(id = _session, choices = world._choices(), whole = world._whole(plan)),
     before
   )

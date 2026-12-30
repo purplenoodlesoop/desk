@@ -65,7 +65,7 @@ Array<Item> read[Deciding](TabId id, AgentTab tab) {
   items
 }
 
-a _around[State<Desk>, Store, Journal, r](TabId id, a fn[Around, r]() action) {
+a _around[State<Desk>, Store, r](TabId id, a fn[Around, r]() action) {
   match action() {
     Around.agent() -> _agentOf(id),
     Around.home() -> Desk.now().given.owner,
