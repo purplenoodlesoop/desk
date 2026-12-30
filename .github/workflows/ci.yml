@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   check:
-    uses: purplenoodlesoop/core-flake/.github/workflows/check.yml@e23bcac54d40816b6a86b11fda541e82ad47ca58
+    uses: purplenoodlesoop/core-flake/.github/workflows/check.yml@17e693cf979f50b588030be326e45a41c2f43ab8
     with:
       parts: '["app","app-apk","checks","stories","stories-long"]'
       minutes: 45
@@ -28,7 +28,7 @@ jobs:
     concurrency: release-android
     permissions:
       contents: write
-    uses: purplenoodlesoop/core-flake/.github/workflows/release.yml@e23bcac54d40816b6a86b11fda541e82ad47ca58
+    uses: purplenoodlesoop/core-flake/.github/workflows/release.yml@17e693cf979f50b588030be326e45a41c2f43ab8
     with:
       name: android
       systems: '["x86_64-linux"]'
