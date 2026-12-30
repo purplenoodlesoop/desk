@@ -234,7 +234,7 @@ Option<Verdict> _once[_Judging, Fail<AgentError>, r](_Court<r> court, Action act
   }
 }
 
-Verdict _asked[_Judging, Fail<AgentError>, r](
+Verdict _asked[_Judging, Fail<AgentError>](
   _Court<r> court,
   Action action,
   AgentId agent,
@@ -259,7 +259,7 @@ _forget[_Judging, r](_Court<r> court, AgentId agent, AgentSessionId session) {
   }
 }
 
-AgentId _running[_Judging, Fail<AgentError>, r](_Court<r> court) {
+AgentId _running[_Judging, Fail<AgentError>](_Court<r> court) {
   Known(spec, path) = court.agent
   with _ = using(() -> { _ = court.turn.receive() }, (_) -> court.turn.send(()))
   _Bench bench = State.get()

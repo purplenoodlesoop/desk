@@ -5,7 +5,7 @@ import Lib.Rpc (Address, BidiStreaming, Calling, RpcError, Status, Unary)
 import Journal (Journal)
 import Lib.Program (Program, Variables)
 import Lib.Protobuf (Message)
-import Lib.Rpc.Client (Connection, Destination, Options, Security, Target)
+import Lib.Rpc.Client (CallStreams, Calls, Connection, Destination, Options, Security, Target)
 import Paths
 import Std.Chan (Chan)
 import Std.Process
@@ -22,6 +22,9 @@ opaque type Reach(
 effect Starter {
   start()
 }
+
+/// What it takes to reach one, which may have to start first.
+type Reaching = [Calls, CallStreams, Async, Clock, Starter]
 
 /// Starts the one of this package, with these arguments and in a session of its own, so that it stays
 /// when deskd stops. Where it is a unit of its own (NixOS) its host does that.
@@ -51,7 +54,7 @@ a to[Calling, r](String socket, a fn[Calling, r](Reach) action) {
 Options _options = Options(...Client.usual, deadline = None, message = 64 * 1024 * 1024)
 
 /// Whether it is there. It has a second to say so.
-Bool isThere[Go, Async](Reach reach) {
+Bool isThere[Calls, Async](Reach reach) {
   asked = Options(..._options, deadline = Some(Time.seconds(1)))
   Result<RpcError, Wire.ListHeldResponse> answer =
     try(() -> reach.connection.call(Wire.holderListHeld, ListHeldRequest, asked))
@@ -60,7 +63,7 @@ Bool isThere[Go, Async](Reach reach) {
 
 /// The way to it, once it is there. When it is not, one is started, and has ten seconds. Of several
 /// that ask at once one looks and the others wait, so that one is started and not several.
-Connection found[Calling, Clock, Starter](Reach reach) {
+Connection found[Reaching, Fail<RpcError>](Reach reach) {
   with _ = using(() -> reach.turn.receive(), (_) -> reach.turn.send(()))
   if !reach.isThere() {
     Starter.start()
@@ -71,7 +74,7 @@ Connection found[Calling, Clock, Starter](Reach reach) {
   reach.connection
 }
 
-_appears[Go, Async](Reach reach) {
+_appears[Calls, Async](Reach reach) {
   if !reach.isThere() {
     Task.sleep(Time.milliseconds(50))
     reach._appears()
@@ -80,7 +83,7 @@ _appears[Go, Async](Reach reach) {
 
 /// Calls the method with the messages that one function sends, and runs the other on each answer. The
 /// call ends by the end of what is sent, and not with its task, so that what was sent last arrives.
-exchange[Calling, Clock, Starter, Message<q>, Message<a>, r](
+exchange[Reaching, Fail<RpcError>, Message<q>, Message<a>, r](
   Reach reach,
   BidiStreaming<q, a> method,
   fn[Calling, Clock, Starter, r](fn[Calling](q)) sending,
@@ -107,12 +110,12 @@ exchange[Calling, Clock, Starter, Message<q>, Message<a>, r](
 }
 
 /// The answer of one that is there. It starts none.
-Option<a> asked[Go, Async, Message<q>, Message<a>](Reach reach, Unary<q, a> method, q request) {
+Option<a> asked[Calls, Async, Message<q>, Message<a>](Reach reach, Unary<q, a> method, q request) {
   if reach.isThere() { reach._ask(method, request).toOption() } else { None }
 }
 
 /// Has it end what is named so, which the journal hears of when it fails.
-end[Go, Async, Journal, Message<q>, Message<a>](
+end[Calls, Async, Journal, Message<q>, Message<a>](
   Reach reach,
   String name,
   Unary<q, a> method,
@@ -124,7 +127,7 @@ end[Go, Async, Journal, Message<q>, Message<a>](
   }
 }
 
-Result<RpcError, a> _ask[Go, Async, Message<q>, Message<a>](
+Result<RpcError, a> _ask[Calls, Async, Message<q>, Message<a>](
   Reach reach,
   Unary<q, a> method,
   q request

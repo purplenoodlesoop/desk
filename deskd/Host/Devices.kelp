@@ -15,6 +15,7 @@ import Std.Bytes (Bytes)
 import Std.File (FileError)
 import Std.Json (JsonError)
 import Std.Map (Map)
+import Std.Random (Random)
 
 /// The names of the devices by the fingerprints of their keys.
 type Devices(Map<String, String> names)
@@ -68,7 +69,7 @@ String fingerprint(Bytes key) {
 }
 
 /// The secret in a file, made when there is none. Only this account can read it.
-Key ownSecret[Go, Fail<FileError>](String file) {
+Key ownSecret[Go, Random, Fail<FileError>](String file) {
   Result<FileError, String> text = try(() -> File.read(file))
   match text {
     Err(FileNotFound(...)) -> {
@@ -119,6 +120,7 @@ aKeyIsForOneAddress[Test]() {
 theSecretIsMadeOnceAndForThisAccountAlone[Test, Go]() {
   done = try(() -> {
     with folder = File.temporary()
+    with Random.runSeeded(1)
     file = "${folder}/device.key"
     first = keyFor(ownSecret(file), "a:1")
     Test.assertEqual(first, keyFor(ownSecret(file), "a:1"))

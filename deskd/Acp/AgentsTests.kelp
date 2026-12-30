@@ -26,6 +26,7 @@ import Holder.Reach
 import Holder.Tools
 import Journal (Journal)
 import Lib.Rpc (RpcError)
+import Lib.Rpc.Client
 import Std.File (FileError)
 import Std.Json (Json)
 import Std.Map (Map)
@@ -34,20 +35,21 @@ import Std.String
 import Std.Task
 import Std.Time (Clock, Duration)
 
-type Trying = [Border.Agents, Go, Async, Clock, State<Array<AgentSaid>>]
+type Trying = [Border.Agents, Async, Clock, State<Array<AgentSaid>>]
 
 AgentId _agent = AgentId("a")
 
 AgentSessionId _session = AgentSessionId("fake-session")
 
-_with[Test, Go, Async](fn[Trying, Test]() action) {
+_with[Test, Go, Async](fn[Trying, Go, Test]() action) {
   Time.runClock(() -> _hearing(action))
 }
 
 // Without a desk-shells: these are deskd's own.
-_running[Go, Async, Clock, State<Array<AgentSaid>>, r](fn[Trying, r]() action) {
+_running[Go, Async, Clock, State<Array<AgentSaid>>, r](fn[Trying, Go, r]() action) {
   Result<RpcError, ()> ran = try(() -> {
     with Journal.toErrors()
+    with Client.run()
     with Reach.starting([])
     with reach = Reach.to("/no/such.sock")
     Agents.run(reach, (_, _, said) -> State.update((all) -> all ++ [said]), action)
@@ -58,7 +60,7 @@ _running[Go, Async, Clock, State<Array<AgentSaid>>, r](fn[Trying, r]() action) {
   }
 }
 
-_hearing[Test, Go, Async, Clock](fn[Trying, Test]() action) {
+_hearing[Test, Go, Async, Clock](fn[Trying, Go, Test]() action) {
   _ = runState([], () -> _running(action))
 }
 
@@ -73,14 +75,14 @@ Launch _launch[Go](Array<String> arguments) {
   )
 }
 
-a _sure[Go](Result<AgentError, a> result) {
+a _sure(Result<AgentError, a> result) {
   match result {
     Ok(value) -> value,
     Err(error) -> unreachable("${error}")
   }
 }
 
-(Agent, AgentSession) _begun[Trying](Array<String> arguments) {
+(Agent, AgentSession) _begun[Trying, Go](Array<String> arguments) {
   agent = _sure(Border.Agents.start(_agent, _launch(arguments)))
   (agent, _sure(Border.Agents.open(_agent, "/")))
 }
@@ -329,7 +331,7 @@ anAgentThatCannotStartSaysWhy[Test, Go, Async]() {
 _played[Test, Go, Async](
   String script,
   fn[Go, Async](String, Duration) now,
-  fn[Trying, Test]((String, Launch)) action
+  fn[Trying, Go, Test]((String, Launch)) action
 ) {
   Result<FileError, ()> tried = try(() -> {
     with folder = File.temporary()
@@ -403,7 +405,7 @@ anAgentHasAMinuteToStartAndAMinuteToOpen[Test, Go, Async]() {
   )
 }
 
-_never[Go, Async](String _, Duration _) {
+_never[Async](String _, Duration _) {
   Task.forever()
 }
 

@@ -146,7 +146,7 @@ Bool hasEnded[Async](Life life, Duration patience) {
   Chan.select([life.ended.onReceive((Option<()> _) -> True), Chan.onTimeout(patience, () -> False)])
 }
 
-ends[Go, Async](Life life) {
+ends[Async](Life life) {
   life.stop.close()
   if !life.hasEnded(Time.minutes(4)) { unreachable("it does not end") }
 }

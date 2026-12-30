@@ -3,13 +3,12 @@
 import Desk.V1.Holder as Wire (Ask, AttachProgramRequest, ProgramLine, StartProgram)
 import Holder.Lines (End, Said)
 import Holder.Programs (News, Programs)
-import Holder.Reach (Reach, Starter)
+import Holder.Reach (Reach, Reaching)
 import Lib.Program (Program, Variables)
 import Lib.Rpc (RpcError)
 import Std.Chan (Chan)
 import Std.Int
 import Std.Task
-import Std.Time (Clock)
 import Std.UInt64
 import Std.Bytes (Bytes)
 
@@ -28,7 +27,7 @@ Talk _talk[Async]() {
 }
 
 /// With a program of this process, which ends with it.
-Talk near[Go, Async, Programs](String name, Program program, Array<String> expendable) {
+Talk near[Async, Programs](String name, Program program, Array<String> expendable) {
   talk = _talk()
   (held, isFound) = Programs.program(name, program, expendable)
   listener = Chan.make(64)
@@ -48,12 +47,7 @@ Talk near[Go, Async, Programs](String name, Program program, Array<String> expen
 }
 
 /// With a program that a desk-shells holds, which is started when it is not there.
-Talk far[Go, Async, Clock, Starter](
-  Reach reach,
-  String name,
-  Program program,
-  Array<String> expendable
-) {
+Talk far[Reaching](Reach reach, String name, Program program, Array<String> expendable) {
   talk = _talk()
   Task.start(() -> {
     Result<RpcError, ()> ended = try(() -> reach.exchange(

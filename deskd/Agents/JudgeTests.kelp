@@ -35,7 +35,7 @@ type _Office(
 
 _Office _office = _Office(sessions = 0, starts = 0, deleted = 0, model = "auto", late = 0)
 
-(a, _Office) _judged[Async, Clock](
+(a, _Office) _judged[Async, Clock, Test](
   _Office office,
   a fn[Judges, Agents, State<_Office>, State<Heard>, Async, Clock, Random]() action
 ) {

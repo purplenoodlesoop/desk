@@ -43,7 +43,7 @@ whoeverEndsATurnIsNamedBeforeItsEnd[Test]() {
     "interrupted: Interrupted by the owner.",
     "notice: The turn ended with error during execution."
   ]
-  ending = (Bool isSlow) -> World(...Worlds.working(), isSlow).asks(Interrupt).hears([cut])
+  ending = (Bool isSlow) -> World(...Worlds.fresh().working(), isSlow).asks(Interrupt).hears([cut])
   answered = Of(number = 1, outcome = TurnIsEnding(call = Some(Asked.CallId(1)), result = Ok(())))
   // The end may be heard before the answer, and nothing is said twice, nor in the place of another.
   [ending(False), ending(True), ending(True).through([answered])].forEach((world) ->
@@ -136,7 +136,7 @@ nothingIsSentPastTheLimit[Test]() {
     ([NotNow("Limit reached, resets 2026-12-19T22:00:00.000Z")], []),
     (halted.refusals, halted.openings)
   )
-  queued = Worlds.working().sends("later")
+  queued = Worlds.fresh().working().sends("later")
   stopped = World(...queued, stop = Some(Stop(until = None))).hears([Worlds.ended(Claude.Done)])
   Test.assertEqual(["go"], stopped.texts())
   open = World(...stopped, stop = None).through([Reopened])
@@ -152,12 +152,12 @@ aLimitIsToldAndHaltsTheTurn[Test]() {
     used = None,
     isOverage = False
   )
-  world = Worlds.working().hears([RateLimited(limit)]).through([Halt])
+  world = Worlds.fresh().working().hears([RateLimited(limit)]).through([Halt])
   Test.assertEqual(([limit], Some(Stopped)), (world.limits, world.told.last()))
 }
 
 aSignInErrorFailsTheTab[Test]() {
-  error = (Said said) -> Worlds.working().hears([said]).state().failure
+  error = (Said said) -> Worlds.fresh().working().hears([said]).state().failure
   why = "Claude Code could not sign in (authentication_failed). Sign in again."
   retry = Retry(
     attempt = 1,
@@ -205,7 +205,7 @@ queuedMessagesAreSentInTheirOrder[Test]() {
   })
 }
 
-(World, Array<String>, Array<String>) _commanded(
+(World, Array<String>, Array<String>) _commanded[Test](
   World world,
   Array<String> shown,
   _Command command
@@ -258,7 +258,7 @@ queuedMessagesAreSentInTheirOrder[Test]() {
 }
 
 aMessageMayGoIntoTheTurn[Test]() {
-  now = Worlds.working().asks(Send(text = "stop that", images = [], isIntoTurn = True))
+  now = Worlds.fresh().working().asks(Send(text = "stop that", images = [], isIntoTurn = True))
   Test.assertEqual(
     [WasTold(text = "go", turn = Next), WasTold(text = "stop that", turn = Now)],
     now.told
@@ -267,7 +267,8 @@ aMessageMayGoIntoTheTurn[Test]() {
 }
 
 afterAnInterruptTheQueueWaitsForTheOwner[Test]() {
-  stopped = Worlds.working().sends("later").asks(Interrupt).hears([Worlds.ended(Claude.Done)])
+  stopped =
+    Worlds.fresh().working().sends("later").asks(Interrupt).hears([Worlds.ended(Claude.Done)])
   Test.assertEqual(["go"], stopped.texts())
   Test.assert(stopped.inShort().contains("interrupted: Interrupted by the owner."))
   // The next message goes behind what waits, and the first of them is sent.
@@ -277,7 +278,7 @@ afterAnInterruptTheQueueWaitsForTheOwner[Test]() {
 }
 
 theGuessOfTheNextPromptGoesWithTheNextMessage[Test]() {
-  guessed = Worlds.working().hears([Worlds.ended(Claude.Done), Suggested("run the tests")])
+  guessed = Worlds.fresh().working().hears([Worlds.ended(Claude.Done), Suggested("run the tests")])
   Test.assertEqual("run the tests", guessed.state().suggestion)
   Test.assertEqual("", guessed.sends("something else").state().suggestion)
 }
@@ -336,7 +337,8 @@ aClosedTabStartsNothingToTellItsModels[Test]() {
 }
 
 aChoiceIsKeptAndShown[Test]() {
-  chosen = Worlds.working().asks(SetModel("sonnet")).asks(SetEffort("low")).asks(SetMode("plan"))
+  chosen =
+    Worlds.fresh().working().asks(SetModel("sonnet")).asks(SetEffort("low")).asks(SetMode("plan"))
   state = chosen.state()
   Test.assertEqual(("sonnet", "low", "plan"), (state.model, state.effort, state.permissionMode))
   wrong = chosen.asks(SetEffort("huge")).asks(SetMode("yolo"))
@@ -358,7 +360,7 @@ Question _question(String tool) {
   )
 }
 
-World _questioned(Bool isPrograms, String mode, String tool) {
+World _questioned[Test](Bool isPrograms, String mode, String tool) {
   session = Session(...Workspace.fresh, permissionMode = Some(mode))
   Worlds.world(Setup(...Worlds.setup, isPrograms), session, [], False)
     .sends("clean up")
@@ -404,7 +406,7 @@ theOwnersAnswerReachesClaude[Test]() {
     (told(Allow(input = chosen)), Some("question answered"), TurnStateWorking),
     answered("AskUserQuestion", Chosen(answers = Map.fromArray([("Which?", "This")])))
   )
-  gone = Worlds.working().asks(Settle(request = "q", decision = Allowed))
+  gone = Worlds.fresh().working().asks(Settle(request = "q", decision = Allowed))
   Test.assertEqual([Missing("That request is no longer waiting")], gone.refusals)
 }
 
@@ -603,7 +605,7 @@ whatClaudeCodeComplainsOfIsLoggedAlsoWhenItsSessionIsRefused[Test]() {
 }
 
 aSessionAtRestIsStartedAgainByTheNextMessage[Test]() {
-  rested = Worlds.working().hears([Worlds.ended(Claude.Done)]).through([Rest])
+  rested = Worlds.fresh().working().hears([Worlds.ended(Claude.Done)]).through([Rest])
   Test.assertEqual((1, False), (rested.closed, rested.tab.isOpen()))
   Test.assertEqual(
     [None, Some(ConversationId("s"))],
@@ -612,7 +614,7 @@ aSessionAtRestIsStartedAgainByTheNextMessage[Test]() {
 }
 
 // What is told of a tab when its session is put to rest, but for the log.
-Array<News> _toldAtRest(World world) {
+Array<News> _toldAtRest[Test](World world) {
   news = world.through([Rest]).news
   news
     .slice(world.news.length(), news.length())
@@ -624,7 +626,7 @@ Array<News> _toldAtRest(World world) {
 
 aTabThatIsPutToRestInItsTurnIsIdleAndHasNotFinished[Test]() {
   asks = _questioned(False, "default", "Bash")
-  [Worlds.working(), asks].forEach((world) -> {
+  [Worlds.fresh().working(), asks].forEach((world) -> {
     told = _toldAtRest(world)
     turns = told.filterMap((news) -> match news {
       StateIs(state) -> Some(state.turn),
@@ -636,7 +638,7 @@ aTabThatIsPutToRestInItsTurnIsIdleAndHasNotFinished[Test]() {
 }
 
 aTabThatIsPutToRestWhileItDoesNothingTellsNothing[Test]() {
-  Test.assertEqual([], _toldAtRest(Worlds.working().hears([Worlds.ended(Claude.Done)])))
+  Test.assertEqual([], _toldAtRest(Worlds.fresh().working().hears([Worlds.ended(Claude.Done)])))
 }
 
 aRefusedTurnIsNotLeftRunning[Test]() {
@@ -649,13 +651,13 @@ aRefusedTurnIsNotLeftRunning[Test]() {
 }
 
 whatWasLostIsToldAndTheTurnGoesOn[Test]() {
-  lost = Worlds.working().hears([Lost(lines = 3)])
+  lost = Worlds.fresh().working().hears([Lost(lines = 3)])
   Test.assertEqual(
     Some("notice: 3 lines of what Claude Code said were lost."),
     lost.inShort().last()
   )
   Test.assertEqual((TurnStateWorking, 0), (lost.state().turn, lost.closed))
-  garbled = Worlds.working().hears([Garbled(why = "no JSON")])
+  garbled = Worlds.fresh().working().hears([Garbled(why = "no JSON")])
   Test.assertEqual(
     Some("notice: A line of Claude Code's could not be read: no JSON"),
     garbled.inShort().last()
@@ -669,12 +671,13 @@ aTurnInDoubtIsSettledByTheSessionItself[Test]() {
     Unknown(kind = "system session_state_changed", whole = Samples.json("{\"state\": \"idle\"}"))
   finished = (World world) -> world.news.count((news) -> news == TurnFinished)
   // Nothing is in doubt, and what ends the turn is its end.
-  Test.assertEqual(TurnStateWorking, Worlds.working().hears([idle]).state().turn)
-  lost = Worlds.working().sends("next").hears([Lost(lines = 1)])
+  Test.assertEqual(TurnStateWorking, Worlds.fresh().working().hears([idle]).state().turn)
+  lost = Worlds.fresh().working().sends("next").hears([Lost(lines = 1)])
   settled = lost.hears([idle])
   Test.assertEqual((1, ["go", "next"]), (finished(settled), settled.texts()))
   // Another turn begins, so the one before has ended.
-  again = Worlds.working().hears([Lost(lines = 1), Worlds.began(Some("none"), "claude-opus-5-6")])
+  again =
+    Worlds.fresh().working().hears([Lost(lines = 1), Worlds.began(Some("none"), "claude-opus-5-6")])
   Test.assertEqual((1, TurnStateWorking), (finished(again), again.state().turn))
 }
 

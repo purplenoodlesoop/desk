@@ -34,10 +34,10 @@ import Std.UInt64
 
 /// Fails at once when it cannot listen, as when somebody answers on the socket already. `asked` gets
 /// something with each question.
-a serve[Calling, Shells, Programs, r](
+a serve[Go, Calling, Shells, Programs, r](
   String socket,
   Chan<()> asked,
-  a fn[Calling, Shells, Programs, r]() action
+  a fn[Go, Calling, Shells, Programs, r]() action
 ) {
   listen = UnixSocket(path = socket, callers = Unix.OwnUser)
   routes = _routes.map((route) -> route.guarded((_) -> {
@@ -91,7 +91,7 @@ _following[Calling, r](Chan<n> listener, fn[Calling, r]() asking, fn[Calling](n)
 }
 
 // The state is the shell that the caller has opened. One that begins with anything else is let go.
-_askShell[Go, Async, Shells, State<Option<Shells.Held>>](
+_askShell[Async, Shells, State<Option<Shells.Held>>](
   Chan<Shells.News> listener,
   Option<What> what
 ) {
@@ -139,7 +139,7 @@ Wire.AttachResponseWhat _shellNews(Shells.News news) {
   }
 }
 
-_askProgram[Go, Async, Programs, State<Option<Programs.Held>>](
+_askProgram[Async, Programs, State<Option<Programs.Held>>](
   Chan<Programs.News> listener,
   Option<Ask> ask
 ) {

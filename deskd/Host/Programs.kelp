@@ -31,7 +31,7 @@ Run usual = Run(
   limit = 1024 * 1024
 )
 
-Ran run[Go, Async, Commands](Run run) {
+Ran run[Async, Commands](Run run) {
   command = Command(
     ...Command.of(run.program, run.arguments),
     variables = Only(run.environment),

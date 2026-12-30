@@ -50,6 +50,7 @@ Bool _isAnsweredWith[Go, Async](Endpoint endpoint, Options options) {
   target =
     Target(to = At(Host(host = Ip.format(endpoint.ip), port = endpoint.port)), security = Plaintext)
   Result<RpcError, GetStatusResponse> answer = try(() -> {
+    with Client.run()
     with connection = target.connect()
     connection.call(Wire.statusGetStatus, GetStatusRequest, options)
   })

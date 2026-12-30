@@ -22,7 +22,7 @@ import Tabs.Asked (Answer, Decision, Paging, Request, Small)
 import Tabs.Snapshot
 
 /// Files and pasted texts go into folders of these.
-Array<Route<[Living, r]>> routes(Paths paths) {
+Array<Route<[Living, Go, r]>> routes(Paths paths) {
   _said ++ _chosen ++ _read ++ _kept(paths)
 }
 
@@ -150,7 +150,7 @@ Array<Route<[Living, r]>> _chosen = [
 
 // What was said
 
-Array<Route<[Living, r]>> _read = [
+Array<Route<[Living, Go, r]>> _read = [
   Refusals.answers(Wire.claudeHistory, (request) -> {
     paging = if request.paged {
       before = if request.before == "" { None } else { Some(request.before) }
@@ -222,7 +222,7 @@ Wire.SessionSummary _summary(Listed listed) {
 
 // Files
 
-Array<Route<[Living, r]>> _kept(Paths paths) {
+Array<Route<[Living, Go, r]>> _kept(Paths paths) {
   [
     Refusals.answers(Wire.claudeReadImage, (request) -> {
       data = Pictures.read(PictureKey(request.key)).orFail(_gone)

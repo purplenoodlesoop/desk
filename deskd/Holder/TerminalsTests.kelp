@@ -11,6 +11,7 @@ import Holder.Terminals
 import Holder.Tools
 import Journal (Journal)
 import Lib.Rpc (RpcError)
+import Lib.Rpc.Client
 import Std.Bytes (Bytes)
 import Std.Chan (Chan)
 import Std.File (FileError)
@@ -70,6 +71,7 @@ ours[Go, Async](String folder) {
 a deskd[World, r](String socket, a fn[Border.Terminals, World, r]() action) {
   State.update((seen) -> Seen(...seen, said = Empty.empty()))
   Result<RpcError, a> result = try(() -> {
+    with Client.run()
     with reach = Reach.to(socket)
     Terminals.run(
       reach,
@@ -157,6 +159,26 @@ aShellOutlivesTheDeskdThatOpenedIt[Test, Go, Async]() {
   })
   Test.assertEqual([], before)
   Test.assertEqual(1, State.get().started)
+}
+
+// It is cut in the moment after something was typed.
+whatWasTypedLastArrivesWhenDeskdIsStopped[Test, Go, Async]() {
+  with socket = withHolder(ours)
+  typed = Chan.make(0)
+  Task.race(
+    () -> deskd(socket, () -> {
+      Border.Terminals.attach(TabId("tab"), shell())
+      until("the shell", () -> of("tab") != [])
+      press("tab", "echo last-$((40+2))\n")
+      typed.close()
+      Task.forever()
+    }),
+    () -> { _ = typed.receive() }
+  )
+  deskd(socket, () -> {
+    Border.Terminals.attach(TabId("tab"), shell())
+    until("what was typed last", () -> shown("tab").contains("last-42"))
+  })
 }
 
 aClosedTabEndsItsShellAndAnEndedOneKeepsItsStatus[Test, Go, Async]() {
