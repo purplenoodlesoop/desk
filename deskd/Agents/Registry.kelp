@@ -56,8 +56,9 @@ type Spec(
   /// It runs on the owner's plan with its maker alone, never on a key that is billed for each use. It
   /// tells how it is signed in, and how much of the plan is used.
   Bool isOnPlan,
-  /// Variables that it does not get.
+  /// Variables that it does not get, and those that it gets besides.
   Array<String> without,
+  Map<String, String> besides,
   /// What it is given to bring itself up to date, once a day.
   Option<Array<String>> update
 )
@@ -85,6 +86,7 @@ Spec _plain(String id, String name, String command, Array<String> args, String s
     mode = None,
     isOnPlan = False,
     without = [],
+    besides = Empty.empty(),
     update = None
   )
 }
@@ -106,7 +108,10 @@ Array<Spec> defaults = [
       "CODEX_CONFIG",
       "MODEL_PROVIDER",
       "DEFAULT_AUTH_REQUEST"
-    ]
+    ],
+    // It reads its own AGENTS.md first.
+    besides =
+      Map.fromArray([("CODEX_CONFIG", "{\"project_doc_fallback_filenames\":[\"CLAUDE.md\"]}")])
   ),
   _plain("opencode", "OpenCode", "opencode", ["acp"], "opencode auth login"),
   _plain("omp", "oh-my-pi", "omp", ["acp"], "omp login"),
@@ -252,6 +257,7 @@ Spec _with(Spec spec, _Entry entry) {
     mode = spec.mode,
     isOnPlan = spec.isOnPlan,
     without = spec.without,
+    besides = spec.besides,
     update = _or(entry.update, spec.update)
   )
 }
@@ -272,7 +278,7 @@ Bool isTrusting(Option<String> mode) {
 
 /// All variables of the agent, of these that agents get.
 Map<String, String> variables(Spec spec, Map<String, String> all) {
-  all.filter((name, _) -> !spec.without.contains(name))
+  all.filter((name, _) -> !spec.without.contains(name)) ++ spec.besides
 }
 
 /// The agent's own mode for a tab with this one.

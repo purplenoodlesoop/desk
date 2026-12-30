@@ -89,3 +89,14 @@ onlyWhatAnthropicItselfBillsIsAnthropics[Test]() {
   Test.assert(!isAnthropics("kiro/claude-opus", "Kiro / Claude Opus"))
   Test.assert(isAnthropics("x", "Anthropic / Claude Haiku"))
 }
+
+codexGetsNoKeyOfTheOwnersAndReadsTheProjectsInstructions[Test]() {
+  codex = Registry.defaults.find((spec) -> spec.id == "codex")
+  all = [("OPENAI_API_KEY", "k"), ("CODEX_CONFIG", "{\"model_provider\":\"x\"}"), ("A", "b")]
+  got = codex.fold(Empty.empty(), (_, spec) -> Registry.variables(spec, Map.fromArray(all)))
+  Test.assertEqual(["A", "CODEX_CONFIG"], got.keys().sort((name) -> name))
+  Test.assertEqual((True, False), (
+    got.get("CODEX_CONFIG").any((config) -> config.contains("CLAUDE.md")),
+    got.get("CODEX_CONFIG").any((config) -> config.contains("model_provider"))
+  ))
+}

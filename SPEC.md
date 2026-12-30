@@ -208,7 +208,7 @@ mouse, the trackpad or the keyboard is in use, nor does anything that is animate
   next message goes on from there in a conversation of its own, which Claude Code makes
   (`--fork-session --resume-session-at`) with the title of the other; that one stays whole among
   the project's earlier sessions. Until that message the tab keeps the session ID that it had. Files stay as they are. Not while Claude works,
-  not to before a compaction, and not in an agent tab.
+  and not to before a compaction. An agent tab goes back too, as a fork in its own place (*One conversation, several agents*).
 - The tab card's header shows the session's name, model, effort, permission mode,
   context meter and state (idle, working, waiting for you, failed). Model, effort
   and permission mode can be switched from the header; models come from
@@ -358,6 +358,39 @@ them.
   so with a **Sign in** button that opens a shell tab running the agent's own
   sign-in command in the project. Keys stay with the agent; desk never sees or
   stores them.
+
+#### One conversation, several agents
+
+The conversation belongs to the tab, and an agent is who goes on with it.
+
+- **Switching.** The popup with model, effort and mode names the agent first. Another one has the tab as soon as
+  nothing runs in it: a running turn and its subagents are never cut, and until they are done the queue waits and the tab says
+  who goes on (`next_agent`). What is chosen meanwhile is for that one (`next_settings`). Commands and timers that the
+  agent leaves running end with the switch, which is asked once more before; what the running turn itself left running ends too, and a
+  line names it. The mode goes over, never to more than before: ask, auto, and everything only where a program opened the tab so.
+- **Each agent keeps its own session** and has it again when it comes back. deskd knows how much of the conversation each has
+  heard, and tells it the rest once, before the next message.
+- **What it is told is a record in words**, not a summary, so no model writes it and it works also when a plan is used up. It has
+  what the owner and the agents said, each tool with its input and its result, plans, questions and their answers, and the
+  owner's last ten pictures. It has no thinking, nothing that subagents said among themselves, and no "allow for this session".
+  Claude gets it as a message that asks nothing (`shouldQuery: false`), and any other agent as the first part of the next
+  prompt, behind a command of its own if that comes first. Nobody is shown it: a line says who goes on from there.
+- **Marks that nothing can forge.** Every part stands between marks with a word that is made for this record, and the record says that only what stands
+  between the owner's marks is the owner's. So a page that a tool has read cannot pose as the owner.
+- **Its size.** A record has at most 200,000 characters. Results of tools are cut first and then what was said, the oldest first; what
+  does not fit even so is left out from the beginning. All of it stands in a file in `records/<tab>` in deskd's folder, whose lines the record names, and
+  which goes with the tab. Claude may read that folder unasked, and only read it.
+- **Forks.** Under each of the owner's messages, and for the whole conversation, a tab can be forked: a new tab, right after the
+  other, has the conversation up to there, a line that says where it came from, and that message in its input box. From the end during a turn it has
+  everything up to the last turn that is over. The other goes on as it is. Claude Code forks its session at the first message, an agent with
+  `session/fork` does where it has told a place for it (`cursor_update`), and any other is told all of it.
+- **Files are not forked.** Both tabs work in the same folder. desk says so, and the agent of a fork from an earlier place is
+  told that the files may have changed since. There are no worktrees.
+- **Names.** A conversation keeps its first name until it is given a title. An agent that was only told of the beginning names
+  nothing, since it would call the conversation after the record. A fork has the name of its source.
+- **Project instructions** are read by each agent as it does: Claude Code reads `CLAUDE.md`, and `AGENTS.md` where there is no other; Codex reads
+  `AGENTS.md`, and deskd has it read `CLAUDE.md` where there is no other.
+- **A program that opened the tab** (loop) finds it under the same ID after a switch. A fork has none of its labels.
 
 #### The subscription rule in agent tabs
 
@@ -520,11 +553,11 @@ The one source of truth for both languages. Services:
 
 - `Workspace`: list, add, rename, reorder and remove projects; split, close,
   resize, zoom and focus the window's project cards.
-- `Tabs`: open (a new Claude session, an existing one, a shell, or an agent), reorder,
+- `Tabs`: open (a new Claude session, an existing one, a shell, or an agent), fork, reorder,
   rename and close tabs; split tabs together, unsplit, resize and zoom.
 - `Claude`: send a message (now or queued, with images), edit, reorder or drop a
   queued message, interrupt, answer a permission request, question or plan, set
-  the permission mode, model and effort, list supported models, read the context
+  the permission mode, model and effort, have another agent go on, list supported models, read the context
   usage, list, reconnect or turn off MCP servers, save the draft, read the history
   and earlier prompts, read an image a message carried, list attachable sessions.
   An image is sent whole once, when it is pasted or dropped: deskd keeps it on
@@ -625,7 +658,11 @@ that changes, the README must say so; desk cannot detect it.
   id, ACP session ID, model, effort and permission mode; or shell command), each project's splits of tabs with their ratios, each Claude tab's
   draft and its queued messages. Each change the app asks for is
   one transaction.
-- Conversations live only in Claude Code's own transcripts, read from its files.
+- A conversation that Claude has alone lives only in Claude Code's own transcripts, read from its files. That of another agent, and
+  what stands before a switch or a fork, is kept item by item (`conversation`). The part that others have in it is in
+  `shared_conversations`: how far each has heard, with which session, and the tab that it was forked from. Where agents' sessions can be
+  forked is in `fork_points`. An older deskd leaves these tables alone; it shows what Claude was told as a message of the owner's.
+- What is kept of a conversation is never put over: a new item comes behind all that are there.
 - Shell output buffers are memory only.
 - Logs: deskd writes plain lines to `~/Library/Logs/deskd.log` (launchd routes its output there); never a secret.
 
@@ -740,7 +777,6 @@ subscription.
 ## Not in 0.1.0
 
 - Multiple windows, a settings screen.
-- Forking a tab into two.
 - A view of the files a turn changed (edits show inline as diffs), a git worktree
   per tab, quoting a selection into the input box.
 - File tree, editor, git UI, worktrees.
@@ -766,7 +802,8 @@ desk depends on what Claude Code says and writes, and none of that is promised. 
 new version once** on each machine, also one that the host installed: a few minutes after its own start, and
 when the owner comes back to desk.
 The check is a session of deskd's own in `check` in its home: admitted by the gate as any other, with one short
-message to the cheapest model, and allowed no tool. It is said behind the second of four messages of a small
+message to the cheapest model, and allowed no tool. The message asks for a word that the session was told just before, as an
+agent is told what others have done. It is said behind the second of four messages of a small
 conversation that is written for it, so that it shows all that matters most: the sign-in, the first
 answer, a turn with its pieces, its end and its cost, the hook that tells of timers and tasks, going back to an earlier
 message, the conversation's file with its title, and taking it up again by ID.
