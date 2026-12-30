@@ -2,9 +2,15 @@
 /// have had a part in it, or it was forked from another tab. All that was said before the agent of now
 /// went on stands in desk's own part of it, whose items are counted from the first.
 
+import Border.Tab (TabId)
 import Std.Map (Map)
 
 type Shared(
+  /// The tab that the conversation was forked from, which may be gone.
+  Option<TabId> origin,
+  /// The agent of now was told of the beginning, and had no part in it. Its session takes its name from
+  /// that.
+  Bool isTold,
   /// The last message of Claude Code's own file that stands in desk's part too. Only what follows it
   /// there is to be shown.
   Option<String> from,
@@ -32,8 +38,16 @@ type Past(
   Option<String> from,
   Int heard,
   Bool isBehind,
+  Bool isTold,
   Option<String> model,
   Option<String> effort
 )
 
-Shared none = Shared(from = None, due = None, next = None, others = Empty.empty())
+Shared none = Shared(
+  origin = None,
+  isTold = False,
+  from = None,
+  due = None,
+  next = None,
+  others = Empty.empty()
+)

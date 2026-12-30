@@ -121,7 +121,10 @@ Wire.Tab _tab(Tab tab, String projectId, Tabs tabs) {
     agentId,
     agentName = if agentId == "" { "" } else { agentName(tabs.agents, agentId) },
     labels = tab.labels,
-    kept = tabs.kept.contains(tab.id)
+    kept = tabs.kept.contains(tab.id),
+    forkedFrom = tab.shared
+      .flatMap((shared) -> shared.origin)
+      .fold("", (_, TabId(origin)) -> origin)
   )
 }
 

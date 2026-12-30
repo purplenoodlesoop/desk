@@ -72,6 +72,10 @@ message Tab {
   // (Claude's History) starts no agent, and in a Claude tab what came before
   // Claude went on with it.
   bool kept = 12;
+  // The tab that this one was forked from, which may be closed by now. Empty for
+  // a tab that is no fork. A fork has the name of the other at first, and comes
+  // right after it in the project's tabs.
+  string forked_from = 13;
 }
 
 // A folder and its tabs. focused_tab is the tab last focused in it, where a

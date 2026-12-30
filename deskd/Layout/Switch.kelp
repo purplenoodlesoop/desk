@@ -44,6 +44,7 @@ Tab to(Tab tab, String agent, Option<String> mode, Left left) {
     from = if shared.due == None { left.last } else { shared.from },
     heard,
     isBehind,
+    isTold = shared.isTold,
     model = before.model,
     effort = before.effort
   )
@@ -65,6 +66,8 @@ Tab to(Tab tab, String agent, Option<String> mode, Left left) {
     ...tab,
     kind = kindOf(agent, session),
     shared = Some(Shared(
+      ...shared,
+      isTold = next.fold(left.count > 0, (_, one) -> one.isTold),
       from = next.flatMap((one) -> one.from),
       due = if known == left.count && !isLate {
         None
@@ -87,6 +90,7 @@ type Native(String session, String at)
 /// The conversation ends for the tab at an item, with `count` before it. `native` is None when its agent
 /// has to be told of it from the beginning, in a session of its own.
 Tab endingAt(Tab tab, Int count, Bool isBehind, Option<Native> native) {
+  shared = tab.shared.getOr(Shared.none)
   session = tab.session().getOr(Workspace.fresh)
   isTold = native != None || count == 0
   Tab(
@@ -98,6 +102,8 @@ Tab endingAt(Tab tab, Int count, Bool isBehind, Option<Native> native) {
       isRunning = False
     ))),
     shared = Some(Shared(
+      ...shared,
+      isTold = if native == None { count > 0 } else { shared.isTold },
       from = native.map((one) -> one.at),
       due = if isTold && !isBehind {
         None
@@ -106,9 +112,7 @@ Tab endingAt(Tab tab, Int count, Bool isBehind, Option<Native> native) {
       },
       next = None,
       // What they have heard beyond this is not of this conversation.
-      others = tab.shared.fold(Empty.empty(), (_, shared) ->
-        shared.others.filter((_, one) -> one.heard <= count)
-      )
+      others = shared.others.filter((_, one) -> one.heard <= count)
     ))
   )
 }

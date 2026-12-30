@@ -162,10 +162,13 @@ Workspace _shared(Workspace workspace, Int shift) {
     from = None,
     heard = index,
     isBehind = index % 2 == 0,
+    isTold = True,
     model = Some("m"),
     effort = None
   )
   shared = (Int index) -> Shared(
+    origin = if index % 2 == 0 { Some(TabId("gone")) } else { None },
+    isTold = index % 2 == 0,
     from = Some("f"),
     due = if index % 2 == 0 {
       None
