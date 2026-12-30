@@ -58,7 +58,7 @@ import Tabs.Asked (CallId, Decision, News, Paging, Request)
 import Tabs.HeardAgain
 import Tabs.LettingGo (LettingGo, Place)
 import Tabs.Questions
-import Tabs.Snapshot (Snapshot)
+import Tabs.Snapshot (Offer, Snapshot)
 import Tabs.Talk (Taken, Talk, Talking)
 import Tabs.Standing (Standing)
 import Tabs.Ties (Remembered, Ties)
@@ -292,7 +292,9 @@ effect Around {
   /// The part of the week's limit that the tab has used.
   Float weekShare(),
   /// What stands in desk's own part of the conversation.
-  Array<Item> before()
+  Array<Item> before(),
+  /// What the agent of this id runs on and has.
+  Offer offer(String agent)
 }
 
 /// What a step needs.
@@ -517,7 +519,7 @@ Bool _isLeft(Run run) {
 /// What runs by itself and ends with its process.
 Array<String> left(ClaudeTab tab) {
   commands = Runs.running(tab.now.runs)
-    .filter(_isLeft)
+    .filter((run) -> _isLeft(run) && run.isInBackground)
     .map((run) -> if run.command == "" { run.description } else { run.command })
   timers = match tab.ties.timers {
     Some(count) if count > 0 && tab.isOpen() ->
@@ -572,7 +574,8 @@ TurnState _turn(ClaudeTab tab) {
 }
 
 Wire.ClaudeTabState state[Around](ClaudeTab tab) {
-  Snapshot.state(tab._snapshot(Around.weekShare()))
+  offer = tab.talk.successor().fold(Snapshot.noOffer, (_, next) -> Around.offer(next.agent))
+  Snapshot.state(Snapshot(...tab._snapshot(Around.weekShare()), offer))
 }
 
 Snapshot _snapshot(ClaudeTab tab, Float weekShare) {
@@ -600,7 +603,8 @@ Snapshot _snapshot(ClaudeTab tab, Float weekShare) {
     weekShare,
     provider = None,
     signIn = None,
-    next = tab.talk.shared.flatMap((shared) -> shared.next)
+    next = tab.talk.successor(),
+    offer = Snapshot.noOffer
   )
 }
 
@@ -1194,10 +1198,10 @@ _asked[Working](CallId call, Request request) {
       _enter(_Changes(call, change = (session) -> Claude.toggle(session, name, isEnabled))),
     Read(paging) -> _read(_WantsPage(call, paging)),
     ListPrompts -> _read(_WantsPrompts(call)),
-    LeaveTo(agent) -> {
-      Talk.leavesTo(agent)
+    LeaveTo(next) -> {
+      Talk.leavesTo(next)
       Talk.done(call)
-      if agent == None && _isOpen() { _sendNext() }
+      if next == None && _isOpen() { _sendNext() }
     },
     GoBack(message) -> _goBack(call, message),
     ReadRunOutput(run) -> match _run(run) {

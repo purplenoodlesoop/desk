@@ -13,6 +13,7 @@ import Engine.Claudes
 import Engine.Desk (Caller, Deciding, Desk)
 import Engine.ForClaude
 import Engine.Handing
+import Engine.Offers
 import Engine.Order (Outside)
 import Engine.Shells
 import Events.Bus (Bus)
@@ -48,6 +49,14 @@ type Asking = [Deciding, Outside, Terminals, Fail<Refusal>]
   with finally(() -> Desk.leave(call))
   (answer, number) = answers.receive().getOr((Err(Broken("nobody answered")), 0))
   (answer.orRaise(), number)
+}
+
+/// Has the tab do something that needs no answer, in a decision that is being made.
+order[Deciding](TabId id, Request request) {
+  (call, _) = Desk.enter(id)
+  Claudes.step(id, ClaudeTab.Asked(call, request))
+  AgentTabs.step(id, AgentTab.Asked(call, request))
+  Desk.leave(call)
 }
 
 /// Refuses unless the tab is one of Claude's or of another agent's.
@@ -347,7 +356,7 @@ Array<Model> models[Asking](TabId id) {
       },
       None -> ForClaude.askModels()
     }
-    Claudes.offered(listed)
+    Offers.ofClaude(listed)
   } else {
     running.getOr([])
   }

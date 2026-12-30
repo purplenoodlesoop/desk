@@ -9,6 +9,7 @@ import Conversation.Runs (Run)
 import Conversation.Tasks (Task)
 import Conversation.Transcript
 import Desk.V1.Claude as Wire (ClaudeTabState, McpStatus, RunStatus, TurnState)
+import Layout.Shared (Next)
 
 type Snapshot(
   TabId tab,
@@ -33,9 +34,15 @@ type Snapshot(
   /// Of an agent of another maker: whose model it runs, and how to sign in when it needs that.
   Option<String> provider,
   Option<String> signIn,
-  /// The agent that goes on after what runs now.
-  Option<String> next
+  /// The agent that goes on after what runs now, and what it would run on.
+  Option<Next> next,
+  Offer offer
 )
+
+/// What an agent runs on when nobody chose, and which models it has. What is not known yet is missing.
+type Offer(Option<String> model, Option<String> effort, Array<Claude.Model> models)
+
+Offer noOffer = Offer(model = None, effort = None, models = [])
 
 ClaudeTabState state(Snapshot snapshot) {
   TabId(tabId) = snapshot.tab
@@ -67,8 +74,24 @@ ClaudeTabState state(Snapshot snapshot) {
     signIn = text(snapshot.signIn),
     suggestion = snapshot.suggestion,
     weekShare = snapshot.weekShare,
-    nextAgent = text(snapshot.next),
-    nextSettings = None
+    nextAgent = snapshot.next.fold("", (_, next) -> next.agent),
+    nextSettings = snapshot.next.map((next) -> {
+      offer = snapshot.offer
+      Wire.NextSettings(
+        model = next.model.getOr(text(offer.model)),
+        effort = next.effort.getOr(text(offer.effort)),
+        permissionMode = next.mode,
+        models = offer.models.map(model)
+      )
+    })
+  )
+}
+
+Wire.Model model(Claude.Model model) {
+  Wire.Model(
+    value = model.value,
+    displayName = model.name,
+    efforts = model.efforts.map(Textual.toText)
   )
 }
 

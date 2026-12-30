@@ -40,6 +40,7 @@ import Std.Time (Clock)
 import Tabs.AgentTab (AgentTab, Around, Input, Outcome, Setup, Wish)
 import Tabs.Asked (CallId, News, Request)
 import Tabs.Memory (Memory)
+import Tabs.Snapshot
 import Tabs.Talk
 
 /// What the agent does with a prompt, one after another.
@@ -227,7 +228,8 @@ a _around[Test, r](World world, a fn[Around, Clock, Random, r]() action) {
   Random.runSeeded(seed, () -> Time.fromUnix(0).runClockFrom(() -> match action() {
     Around.agent() -> Some(world.agent),
     Around.home() -> "/home/me",
-    Around.kept() -> world.kept
+    Around.kept() -> world.kept,
+    Around.offer(_) -> Snapshot.noOffer
   }))
 }
 

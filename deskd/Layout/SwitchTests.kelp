@@ -1,5 +1,5 @@
 import Layout.Samples
-import Layout.Shared (Due, Shared)
+import Layout.Shared (Due, Next, Shared)
 import Layout.Switch (Left, Native)
 import Layout.Workspace (Kind, Session, Tab)
 import Std.Array
@@ -28,6 +28,10 @@ String _agent(Int number) {
   if number == 0 { Switch.claude } else { "agent${number}" }
 }
 
+Next _next(String agent) {
+  Next(agent, model = None, effort = None, mode = "auto")
+}
+
 _Talk _after(_Talk talk, _Step step) {
   agent = Switch.agentOf(talk.tab).getOr("")
   match step {
@@ -35,7 +39,7 @@ _Talk _after(_Talk talk, _Step step) {
     _Goes(agent = number) -> {
       left =
         Left(count = talk.count, known = talk.count, last = Some("${talk.count}"), name = agent)
-      _Talk(...talk, tab = Switch.to(talk.tab, _agent(number), None, left))
+      _Talk(...talk, tab = Switch.to(talk.tab, _next(_agent(number)), left))
     },
     _Speaks -> {
       shared = talk.tab.shared.getOr(Shared.none)
@@ -73,25 +77,27 @@ eachHearsAllOfItOnceInItsOrder[Test]() {
 whoComesBackHasTheSessionItHad[Test]() {
   left = (Int count, String last, String name) ->
     Left(count, known = count, last = Some(last), name)
-  own = Session(...Workspace.fresh, id = Some("s"), model = Some("opus"))
+  own =
+    Session(...Workspace.fresh, id = Some("s"), model = Some("opus"), permissionMode = Some("auto"))
   tab = Tab(...Samples.tab("a"), kind = Claude(own))
-  there = Switch.to(tab, "codex", Some("auto"), left(4, "last", "Claude"))
+  there = Switch.to(tab, _next("codex"), left(4, "last", "Claude"))
   Test.assertEqual(
     Some(
       Agent(agent = "codex", session = Session(...Workspace.fresh, permissionMode = Some("auto")))
     ),
     Some(there.kind)
   )
+  back = Next(..._next("claude"), model = Some("opus"))
   // Nothing was said meanwhile, so there is nothing to tell.
-  back = Switch.to(there, "claude", None, left(4, "other", "Codex"))
-  Test.assertEqual(Claude(own), back.kind)
+  home = Switch.to(there, back, left(4, "other", "Codex"))
+  Test.assertEqual(Claude(own), home.kind)
   Test.assertEqual(
     Some((Some("last"), None)),
-    back.shared.map((shared) -> (shared.from, shared.due))
+    home.shared.map((shared) -> (shared.from, shared.due))
   )
   // It is told of what it missed, and that others spoke.
   spoken = Tab(...there, shared = there.shared.map((shared) -> Shared(...shared, due = None)))
-  late = Switch.to(spoken, "claude", None, left(9, "", "Codex"))
+  late = Switch.to(spoken, back, left(9, "", "Codex"))
   Test.assertEqual(
     Some(Due(heard = 4, former = Some("Codex"), isBehind = False)),
     late.shared.flatMap((shared) -> shared.due)

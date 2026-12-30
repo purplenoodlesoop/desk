@@ -1,6 +1,6 @@
 /// How another agent goes on with the conversation of a tab, once nothing runs in it any more.
 
-import Border.Claude (ConversationId)
+import Border.Claude (ConversationId, Effort, Mode)
 import Border.Conversations (Conversations, Kept)
 import Border.Message
 import Border.Tab (TabId)
@@ -11,12 +11,16 @@ import Engine.AgentTabs
 import Engine.Asks
 import Engine.Claudes
 import Engine.Desk (Deciding, Desk)
+import Engine.ForAgent
+import Engine.ForClaude
+import Engine.Offers
 import Engine.Order (Outside)
 import Engine.Shown
 import Engine.Telling
 import Host.Machine (Machine)
 import Host.Pictures (Pictures)
 import Ids
+import Layout.Shared (Next)
 import Layout.Switch (Left)
 import Layout.Workspace (Project, Tab)
 import Refusal (Refusal)
@@ -27,6 +31,7 @@ import Std.Time (Clock)
 import Tabs.AgentTab
 import Tabs.Asked as Asking (News, Request)
 import Tabs.ClaudeTab
+import Tabs.Snapshot (Offer)
 import Tabs.Talk (Taken, Talk)
 
 /// The agent of this id goes on when what runs now is over. Gives what would end that the agent of now
@@ -41,10 +46,117 @@ Array<String> setAgent[Deciding, Outside, Fail<Refusal>](TabId id, String agent,
   isOwn = Switch.agentOf(Desk.tab(id)) == Some(agent)
   ends = if isOwn || isConfirmed { [] } else { _session(id).fold([], (_, one) -> one.left) }
   if ends == [] {
-    _ = Asks.ask(id, LeaveTo(agent = if isOwn { None } else { Some(agent) }))
+    Desk.alone(() -> {
+      isChosen =
+        _session(id).flatMap((one) -> one.talk.successor()).any((next) -> next.agent == agent)
+      if !isChosen {
+        Asks.order(id, LeaveTo(next = if isOwn { None } else { Some(_chosen(id, agent)) }))
+      }
+    })
     settle(id)
+    if _successor(id) != None && Offers.of(agent).models.isEmpty() { Desk.do(Desk.AskOffer(agent)) }
   }
   ends
+}
+
+// What it ran on when it had the tab, and else what it runs on by itself.
+Next _chosen[State<Desk>, Fail<Refusal>](TabId id, String agent) {
+  tab = Desk.tab(id)
+  past = tab.shared.flatMap((shared) -> shared.others.get(agent))
+  Next(
+    agent,
+    model = past.flatMap((one) -> one.model),
+    effort = past.flatMap((one) -> one.effort),
+    mode = _mode(tab, agent)
+  )
+}
+
+/// Asks the agent for its models, and tells the tabs in which it is to go on.
+askOffer[Deciding, Outside](String agent) {
+  if agent == Switch.claude {
+    _ = ForClaude.askModels()
+  } else {
+    AgentTabs.known(agent).forEach((known) -> Offers.know(agent, ForAgent.askModels(known)))
+  }
+  Desk.alone(() ->
+    Desk.workspace()
+      .tabs()
+      .forEach((tab) ->
+        if _successor(tab.id).any((next) -> next.agent == agent) { _restate(tab.id) }
+      )
+  )
+}
+
+_restate[Deciding](TabId id) {
+  Claudes.step(id, ClaudeTab.Restate)
+  AgentTabs.step(id, AgentTab.Restate)
+}
+
+// What the next agent will run on
+
+/// The model of the tab: that of the agent which is to go on, while there is one.
+setModel[Asks.Asking](TabId id, String model) {
+  isNexts = _changesNext(id, (next, offer) -> {
+    isOffered = offer.models.any((one) -> one.value == model)
+    working = Switch.agentOf(Desk.tab(id)).getOr("")
+    isWorkings = Offers.of(working).models.any((one) -> one.value == model)
+    // Claude Code takes any that somebody types in, but not one of the agent at work.
+    isTyped = next.agent == Switch.claude && !isWorkings
+    if model != "" && !isOffered && !isTyped { fail(_lacks(next, model)) }
+    Next(...next, model = if model == "" { None } else { Some(model) })
+  })
+  if !isNexts { Asks.setModel(id, model) }
+}
+
+/// Its effort.
+setEffort[Deciding, Fail<Refusal>](TabId id, String effort) {
+  isNexts = _changesNext(id, (next, offer) -> {
+    chosen = next.model.getOr(offer.model.getOr(""))
+    levels = offer.models.find((one) -> one.value == chosen).fold([], (_, one) -> one.efforts)
+    Option<Effort> known = Textual.parse(effort)
+    // It may not have told the levels of this model yet.
+    isOffered = known.any((one) -> levels.isEmpty() || levels.contains(one))
+    if effort != "" && !isOffered { fail(_lacks(next, effort)) }
+    Next(...next, effort = if effort == "" { None } else { Some(effort) })
+  })
+  if !isNexts { _ = Asks.ask(id, SetEffort(effort)) }
+}
+
+/// What it may do unasked.
+setMode[Deciding, Fail<Refusal>](TabId id, String mode) {
+  isNexts = _changesNext(id, (next, _) -> {
+    Option<Mode> own = Textual.parse(mode)
+    isMode = if next.agent == Switch.claude {
+      own != None
+    } else {
+      mode == "default" || (mode == "auto" && _hasAuto(next.agent))
+    }
+    if !isMode { fail(_lacks(next, mode)) }
+    Next(...next, mode)
+  })
+  if !isNexts { _ = Asks.ask(id, SetMode(mode)) }
+}
+
+Refusal _lacks[State<Desk>](Next next, String what) {
+  Invalid("${_nameOf(next.agent)} does not offer ${what}")
+}
+
+// Whether another agent is to go on, and has what was chosen now.
+Bool _changesNext[Deciding, Fail<Refusal>](
+  TabId id,
+  Next fn[State<Desk>, Fail<Refusal>](Next, Offer) change
+) {
+  Desk.alone(() -> match _successor(id) {
+    None -> False,
+    Some(next) -> {
+      Asks.order(id, LeaveTo(next = Some(change(next, Offers.of(next.agent)))))
+      True
+    }
+  })
+}
+
+Option<Next> _successor[State<Desk>](TabId id) {
+  _session(id).flatMap((session) -> session.talk.successor())
 }
 
 // The session of the tab, whoever's it is.
@@ -80,11 +192,9 @@ Option<_Session> _session[State<Desk>](TabId id) {
   }
 }
 
-Option<String> _next[State<Desk>](TabId id) {
-  match _session(id) {
-    Some(session) if session.mayLeave -> session.talk.shared.flatMap((shared) -> shared.next),
-    else -> None
-  }
+// Who can go on now.
+Option<Next> _next[State<Desk>](TabId id) {
+  if _session(id).any((session) -> session.mayLeave) { _successor(id) } else { None }
 }
 
 /// Another agent goes on now, if one is to and may.
@@ -94,12 +204,11 @@ settle[Deciding, Outside](TabId id) {
   )
   // Its conversation may never have been read.
   if isUnread { _ = try(() -> Asks.ask(id, Read(None))) }
-  _next(id).forEach((agent) -> {
+  if _next(id) != None {
     summaries = _fromFile(id)
-    Desk.alone(() ->
-      if _next(id) == Some(agent) { Desk.quietly(() -> _switch(id, agent, summaries)) }
-    )
-  })
+    // The owner may have thought again meanwhile.
+    Desk.alone(() -> _next(id).forEach((next) -> Desk.quietly(() -> _switch(id, next, summaries))))
+  }
 }
 
 // Keeps the pictures that only Claude Code's file has, and gives what compactions left in words there.
@@ -144,8 +253,9 @@ Item _line[Deciding](String notice) {
   )
 }
 
-_switch[Deciding, Fail<Refusal>](TabId id, String agent, Map<String, String> summaries) {
+_switch[Deciding, Fail<Refusal>](TabId id, Next chosen, Map<String, String> summaries) {
   session = _session(id).orFail(NotFound("tab"))
+  _keepOffer(id)
   Asks.endSession(id)
   tab = Desk.tab(id)
   project = Desk.workspace().projectOf(id).orFail(NotFound("tab"))
@@ -157,7 +267,7 @@ _switch[Deciding, Fail<Refusal>](TabId id, String agent, Map<String, String> sum
   whole = said ++ ended
   Desk.orBroken(Store.replace(id, whole))
   left = Left(count = whole.length(), known = said.length(), last = session.last, name)
-  next = Switch.to(tab, agent, Some(_mode(tab, agent)), left)
+  next = Switch.to(tab, chosen, left)
   Desk.change((workspace) -> workspace.changeTab(id, (_) -> next))
   State.update((desk) -> Desk(...desk, kept = desk.kept.insert(id)))
   _begin(
@@ -177,8 +287,7 @@ _begin[Deciding](Tab tab, Project project, Taken taken) {
   Claudes.put(tab, project, False, taken)
   AgentTabs.put(tab, project, None, taken)
   Telling.tell(id, HistoryChanged)
-  Claudes.step(id, ClaudeTab.Restate)
-  AgentTabs.step(id, AgentTab.Restate)
+  _restate(id)
   desk = Desk.now()
   isWaiting = !taken.isHeld && !desk.stored.queues.get(id).getOr([]).isEmpty()
   if isWaiting { AgentTabs.step(id, AgentTab.GoNext) }
@@ -220,17 +329,29 @@ Array<String> _list(String name, Array<Task> tasks) {
   }
 }
 
+Bool _hasAuto[State<Desk>](String agent) {
+  agent == Switch.claude || AgentTabs.known(agent).any((known) -> known.spec.hasAuto())
+}
+
+// The models that the agent has told of are known when it is to come back.
+_keepOffer[State<Desk>](TabId id) {
+  match (Desk.now().agentTabs.get(id), Desk.workspace().tab(id).flatMap(Switch.agentOf)) {
+    (Some(tab), Some(agent)) ->
+      AgentTabs.known(agent).forEach((known) -> Offers.know(agent, tab.models(known))),
+    else -> ()
+  }
+}
+
 // What the next agent may do unasked: never more than the one before, and everything only where the
 // program that opened the tab has said so.
 String _mode[State<Desk>](Tab tab, String agent) {
   isClaudes = Switch.agentOf(tab) == Some(Switch.claude)
   usual = if isClaudes { "auto" } else { "default" }
   mode = tab.session().flatMap((session) -> session.permissionMode).getOr(usual)
-  hasAuto = agent == Switch.claude || AgentTabs.known(agent).any((known) -> known.spec.hasAuto())
   isAll = mode == "bypassPermissions"
   if isAll && tab.label("source") != "" {
     mode
-  } else if (isAll || mode == "auto") && hasAuto {
+  } else if (isAll || mode == "auto") && _hasAuto(agent) {
     "auto"
   } else {
     "default"

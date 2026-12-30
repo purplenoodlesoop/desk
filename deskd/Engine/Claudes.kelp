@@ -7,6 +7,7 @@ import Conversation.Queue
 import Desk.V1.Events as Events (Kind)
 import Desk.V1.Status (StatusSnapshot)
 import Engine.Desk (Deciding, Desk, Work)
+import Engine.Offers
 import Engine.Shown
 import Engine.Telling
 import Events.Bus (Bus)
@@ -72,6 +73,7 @@ a around[State<Desk>, Store, Journal, Clock, r](TabId id, a fn[Around, Clock, r]
   match action() {
     Around.stopped() -> Desk.now().usage.stopped(Clock.now()),
     Around.before() -> Desk.kept(id),
+    Around.offer(agent) -> Offers.of(agent),
     Around.weekShare() -> {
       desk = Desk.now()
       (week, used) = desk.usage.week()
@@ -232,12 +234,6 @@ limitsAre[Deciding](Array<Limit> limits) {
 }
 
 // The models
-
-/// What a Claude tab may run on, of these that Claude Code lists.
-Array<Model> offered[State<Desk>](Array<Model> listed) {
-  desk = Desk.now()
-  Models.offered(listed, desk.typed, desk.given.defaults.model.getOr("claude-opus-5-6"))
-}
 
 /// Keeps the list that a session or a probe has told.
 listed[State<Desk>](Array<Model> models) {

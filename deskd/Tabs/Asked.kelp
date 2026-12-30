@@ -7,7 +7,7 @@ import Border.Tab (TabId)
 import Conversation.Pages (Page)
 import Conversation.Queue (Attachment, Draft, MessageId, Queue)
 import Desk.V1.Claude as Wire (ClaudeTabState, Item)
-import Layout.Shared (Shared)
+import Layout.Shared (Next, Shared)
 import Layout.Workspace (Session)
 import Refusal (Refusal)
 import Std.Map (Map)
@@ -45,7 +45,7 @@ type Request =
   | ReadRunOutput(String)
   | StopRun(String)
   /// Another agent goes on when what runs now is over, or with None this one after all.
-  | LeaveTo(Option<String> agent)
+  | LeaveTo(Option<Next> next)
 
 type Paging(Option<String> before, Bool isBrief)
 

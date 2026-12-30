@@ -52,7 +52,7 @@ import Tabs.AgentTools
 import Tabs.Asked (CallId, Decision, News, Paging, Request)
 import Tabs.Judged
 import Tabs.Memory (Context, Memory, Running, Turn)
-import Tabs.Snapshot (Snapshot)
+import Tabs.Snapshot (Offer, Snapshot)
 import Tabs.Talk (Taken, Talk, Talking)
 import Tabs.Wanted (Wanted)
 
@@ -271,7 +271,9 @@ effect Around {
   /// The owner's home folder.
   String home(),
   /// The conversation as deskd kept it.
-  Array<Item> kept()
+  Array<Item> kept(),
+  /// What the agent of this id runs on and has.
+  Offer offer(String agent)
 }
 
 type _Working = [Talking, State<AgentTab>, State<Array<Wish>>, Around, Clock, Random]
@@ -523,6 +525,11 @@ Array<Task> tasks(AgentTab tab) {
   tab.memory.tasks
 }
 
+/// The models that its agent offers, as far as it has told.
+Array<Claude.Model> models(AgentTab tab, Known agent) {
+  tab.wanted.offered(Some(agent), tab.memory)
+}
+
 /// How many agents it has had.
 Int number(AgentTab tab) {
   tab.memory.number
@@ -572,7 +579,8 @@ Wire.ClaudeTabState state[Around](AgentTab tab) {
       _Failed(needsSignIn = True, ...) -> agent.map(Registry.signIn),
       else -> None
     },
-    next = tab.talk.shared.flatMap((shared) -> shared.next)
+    next = tab.talk.successor(),
+    offer = tab.talk.successor().fold(Snapshot.noOffer, (_, next) -> Around.offer(next.agent))
   ))
 }
 
@@ -1127,10 +1135,10 @@ _asked[_Working](CallId call, Request request) {
         _enter(_Reads(call, paging))
       }
     },
-    LeaveTo(agent) -> {
-      Talk.leavesTo(agent)
+    LeaveTo(next) -> {
+      Talk.leavesTo(next)
       Talk.done(call)
-      if agent == None && _tab().isOpen() { _enter(_SendsNext) }
+      if next == None && _tab().isOpen() { _enter(_SendsNext) }
     },
     ListPrompts -> {
       _recall()

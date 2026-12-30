@@ -1,0 +1,39 @@
+/// What each agent runs on when nobody chose, and which models it has.
+
+import Border.Claude (Model)
+import Engine.Desk (Desk)
+import Layout.Switch
+import Status.Models
+import Tabs.Snapshot (Offer)
+
+/// What a Claude tab may run on, of these that Claude Code lists.
+Array<Model> ofClaude[State<Desk>](Array<Model> listed) {
+  desk = Desk.now()
+  Models.offered(listed, desk.typed, desk.given.defaults.model.getOr("claude-opus-5-6"))
+}
+
+/// The models are missing when nobody has asked the agent for them yet.
+Offer of[State<Desk>](String agent) {
+  desk = Desk.now()
+  if agent == Switch.claude {
+    Offer(
+      model = desk.given.defaults.model,
+      effort = desk.given.defaults.effort,
+      models = desk.listed.fold([], (_, listed) -> ofClaude(listed))
+    )
+  } else {
+    known = desk.agents.find((one) -> one.spec.id == agent)
+    Offer(
+      model = known.flatMap((one) -> one.spec.model),
+      effort = known.flatMap((one) -> one.spec.effort),
+      models = desk.offers.get(agent).getOr([])
+    )
+  }
+}
+
+/// The agent offers these models. One that tells none has not told.
+know[State<Desk>](String agent, Array<Model> models) {
+  if !models.isEmpty() {
+    State.update((desk) -> Desk(...desk, offers = desk.offers.insert(agent, models)))
+  }
+}

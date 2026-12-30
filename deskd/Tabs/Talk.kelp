@@ -8,7 +8,7 @@ import Conversation.Queue (Attachment, Draft, MessageId, Queue, Queued)
 import Conversation.Transcript (Transcript)
 import Desk.V1.Claude as Wire (Item, TurnState)
 import Ids
-import Layout.Shared (Due, Shared)
+import Layout.Shared (Due, Next, Shared)
 import Layout.Workspace as Layout
 import Refusal (Refusal)
 import Std.Random (Random)
@@ -124,14 +124,17 @@ _share[Talking](Shared fn(Shared) change) {
 }
 
 /// The agent that goes on when what runs now is over. None is the one of now.
-leavesTo[Talking](Option<String> agent) {
-  if agent != None || Talking.now().shared != None {
-    _share((shared) -> Shared(...shared, next = agent))
-  }
+leavesTo[Talking](Option<Next> next) {
+  if next != None || Talking.now().shared != None { _share((shared) -> Shared(...shared, next)) }
+}
+
+/// Who goes on after what runs now, if another agent is to.
+Option<Next> successor(Talk talk) {
+  talk.shared.flatMap((shared) -> shared.next)
 }
 
 Bool isLeaving(Talk talk) {
-  talk.shared.any((shared) -> shared.next != None)
+  talk.successor() != None
 }
 
 /// What is due before the next message, if anything is.

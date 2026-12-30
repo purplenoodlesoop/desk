@@ -8,7 +8,7 @@ import Border.Message (Block, Message)
 import Conversation.Handover (Told)
 import Conversation.Samples
 import Desk.V1.Claude as Wire (Content, Item, TurnState)
-import Layout.Shared (Due, Past, Shared)
+import Layout.Shared (Due, Next, Shared)
 import Layout.Workspace (Session)
 import Std.Map (Map)
 import Std.Time
@@ -27,6 +27,10 @@ Array<Item> _said = [
 // Told of all, after Codex.
 Shared _new =
   Shared(...Shared.none, due = Some(Due(heard = 0, former = Some("Codex"), isBehind = False)))
+
+Next _next(String agent) {
+  Next(agent, model = None, effort = None, mode = "auto")
+}
 
 Taken _taken(Shared shared) {
   Taken(...Talk.nothing, shared = Some(shared))
@@ -95,7 +99,7 @@ ofClaudesFileOnlyWhatFollowsIsShown[Test]() {
 }
 
 aTabThatIsToBeLeftSaysNothingMoreAndEndsItsTurn[Test]() {
-  leaving = (Option<String> agent) -> LeaveTo(agent)
+  leaving = (Option<String> agent) -> LeaveTo(next = agent.map(_next))
   world = Claudes.fresh().working().asks(leaving(Some("codex"))).sends("for Codex")
   Test.assertEqual((TurnStateWorking, "codex"), (world.state().turn, world.state().nextAgent))
   Test.assert(!world.news.contains(MayLeave))
@@ -107,20 +111,23 @@ aTabThatIsToBeLeftSaysNothingMoreAndEndsItsTurn[Test]() {
 }
 
 claudeWaitsForItsAgentsAndLeavesCommands[Test]() {
-  start = (String id, String kind) -> TaskStarted(Claude.TaskStart(
+  start = (String id, String kind, Bool isInBackground) -> TaskStarted(Claude.TaskStart(
     id = Claude.TaskId(id),
     toolUse = None,
     kind = Some(kind),
     description = id,
     agent = None,
     parent = None,
-    isInBackground = Some(True),
+    isInBackground = Some(isInBackground),
     isAmbient = False
   ))
   after = (String kind) ->
-    Claudes.fresh().working().hears([start("server", kind), Claudes.ended(Claude.Done)]).tab
+    Claudes.fresh().working().hears([start("server", kind, True), Claudes.ended(Claude.Done)]).tab
   Test.assertEqual((True, ["server"]), (after("local_bash").mayLeave(), after("local_bash").left()))
   Test.assertEqual((False, []), (after("local_agent").mayLeave(), after("local_agent").left()))
+  // The turn itself waits for this one.
+  own = Claudes.fresh().working().hears([start("test", "local_bash", False)])
+  Test.assertEqual([], own.tab.left())
 }
 
 // Other agents
@@ -181,7 +188,7 @@ theCommandOfTheTurnItselfIsNotLeftBehind[Test]() {
   world = waits.sends("one").looks([server, process(21, 0, "sh -c a test")])
   Test.assertEqual(["a server"], world.tab.left())
   // What runs when the turn is over is seen a moment later.
-  ended = world.asks(LeaveTo(agent = Some("claude"))).over(Ok(Agents.EndTurn))
+  ended = world.asks(LeaveTo(next = Some(_next("claude")))).over(Ok(Agents.EndTurn))
   Test.assertEqual(False, ended.tab.mayLeave())
   seen = ended.looks([server])
   Test.assertEqual((True, ["a server"]), (seen.news.contains(MayLeave), seen.tab.left()))
@@ -189,10 +196,10 @@ theCommandOfTheTurnItselfIsNotLeftBehind[Test]() {
 
 anAgentsTabIsLeftWhenItsTurnIsOver[Test]() {
   waits = Others.world(Others.spec, Plain("some/model"), Workspace.fresh, (_, _) -> [Others.Waits])
-  world = waits.sends("one").asks(LeaveTo(agent = Some("claude"))).sends("for Claude")
+  world = waits.sends("one").asks(LeaveTo(next = Some(_next("claude")))).sends("for Claude")
   Test.assertEqual("claude", world.state().nextAgent)
   ended = world.over(Ok(Agents.EndTurn))
   Test.assertEqual((True, [["one"]]), (ended.news.contains(MayLeave), ended.prompts))
-  stays = ended.asks(LeaveTo(agent = None))
+  stays = ended.asks(LeaveTo(next = None))
   Test.assertEqual([["one"], ["for Claude"]], stays.prompts)
 }
