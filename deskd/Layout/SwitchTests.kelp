@@ -1,0 +1,109 @@
+import Layout.Samples
+import Layout.Shared (Due, Shared)
+import Layout.Switch (Left, Native)
+import Layout.Workspace (Kind, Session, Tab)
+import Std.Array
+import Std.Map (Map)
+import Std.Test (Arbitrary)
+
+type _Step =
+  /// Another agent is chosen.
+  | _Goes(Int agent)
+  /// The owner says something, and the agent of now answers.
+  | _Speaks
+
+type _Steps(Array<_Step> all)
+
+instance Arbitrary<_Steps> {
+  generator() {
+    step = Test.between(0, 6).map((pick) -> if pick < 3 { _Goes(agent = pick) } else { _Speaks })
+    step.arrayOf().map((all) -> _Steps(all))
+  }
+}
+
+// A conversation with what each agent has heard of it, item by item.
+type _Talk(Tab tab, Int count, Map<String, Array<Int>> heard)
+
+String _agent(Int number) {
+  if number == 0 { Switch.claude } else { "agent${number}" }
+}
+
+_Talk _after(_Talk talk, _Step step) {
+  agent = Switch.agentOf(talk.tab).getOr("")
+  match step {
+    _Goes(agent = number) if _agent(number) == agent -> talk,
+    _Goes(agent = number) -> {
+      left = Left(count = talk.count, known = talk.count, last = Some("${talk.count}"), name = agent)
+      _Talk(...talk, tab = Switch.to(talk.tab, _agent(number), None, left))
+    },
+    _Speaks -> {
+      shared = talk.tab.shared.getOr(Shared.none)
+      from = shared.due.fold(talk.count, (_, due) -> due.heard)
+      new = Array.range(from, talk.count + 2)
+      session = Session(...talk.tab.session().getOr(Workspace.fresh), id = Some("of ${agent}"))
+      _Talk(
+        tab = Tab(
+          ...talk.tab,
+          kind = Switch.kindOf(agent, session),
+          shared = talk.tab.shared.map((one) -> Shared(...one, due = None))
+        ),
+        count = talk.count + 2,
+        heard = talk.heard.insert(agent, talk.heard.get(agent).getOr([]) ++ new)
+      )
+    }
+  }
+}
+
+eachHearsAllOfItOnceInItsOrder[Test]() {
+  Test.forAll((_Steps(all)) -> {
+    start = _Talk(tab = Samples.tab("a"), count = 0, heard = Empty.empty())
+    end = all.fold(start, _after)
+    end.heard.forEach((items) -> Test.assertEqual(Array.range(0, items.length()), items))
+    // Who speaks now is up to date, or is told the rest.
+    agent = Switch.agentOf(end.tab).getOr("")
+    due = end.tab.shared.flatMap((shared) -> shared.due)
+    Test.assertEqual(
+      due.fold(end.count, (_, one) -> one.heard),
+      end.heard.get(agent).getOr([]).length()
+    )
+  })
+}
+
+whoComesBackHasTheSessionItHad[Test]() {
+  left = (Int count, String last, String name) -> Left(count, known = count, last = Some(last), name)
+  own = Session(...Workspace.fresh, id = Some("s"), model = Some("opus"))
+  tab = Tab(...Samples.tab("a"), kind = Claude(own))
+  there = Switch.to(tab, "codex", Some("auto"), left(4, "last", "Claude"))
+  Test.assertEqual(Some(Agent(
+    agent = "codex",
+    session = Session(...Workspace.fresh, permissionMode = Some("auto"))
+  )), Some(there.kind))
+  // Nothing was said meanwhile, so there is nothing to tell.
+  back = Switch.to(there, "claude", None, left(4, "other", "Codex"))
+  Test.assertEqual(Claude(own), back.kind)
+  Test.assertEqual(
+    Some((Some("last"), None)),
+    back.shared.map((shared) -> (shared.from, shared.due))
+  )
+  // It is told of what it missed, and that others spoke.
+  spoken = Tab(...there, shared = there.shared.map((shared) -> Shared(...shared, due = None)))
+  late = Switch.to(spoken, "claude", None, left(9, "", "Codex"))
+  Test.assertEqual(
+    Some(Due(heard = 4, former = Some("Codex"), isBehind = False)),
+    late.shared.flatMap((shared) -> shared.due)
+  )
+}
+
+aForkGoesOnFromASessionOrIsToldOfAll[Test]() {
+  own = Session(...Workspace.fresh, id = Some("s"), model = Some("opus"))
+  tab = Tab(...Samples.tab("a"), kind = Claude(own))
+  dueOf = (Tab one) -> one.shared.flatMap((shared) -> shared.due)
+  known = Switch.endingAt(tab, 3, True, Some(Native(session = "s", at = "m")))
+  Test.assertEqual(Claude(Session(...own, until = Some("m"))), known.kind)
+  Test.assertEqual(Some(Due(heard = 3, former = None, isBehind = True)), dueOf(known))
+  told = Switch.endingAt(tab, 3, False, None)
+  Test.assertEqual(Claude(Session(...own, id = None)), told.kind)
+  Test.assertEqual(Some(Due(heard = 0, former = None, isBehind = False)), dueOf(told))
+  // Before the first message there is nothing.
+  Test.assertEqual(None, dueOf(Switch.endingAt(tab, 0, False, None)))
+}

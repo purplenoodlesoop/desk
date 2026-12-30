@@ -1,0 +1,114 @@
+/// How a conversation goes from one agent to another, back, and into another tab.
+
+import Layout.Shared (Due, Past, Shared)
+import Layout.Workspace (Kind, Session, Tab)
+
+/// The id of Claude Code among the agents.
+String claude = "claude"
+
+/// The agent of the tab, None in a shell.
+Option<String> agentOf(Tab tab) {
+  match tab.kind {
+    Claude(_) -> Some(claude),
+    Agent(agent, ...) -> Some(agent),
+    Shell(...) -> None
+  }
+}
+
+Kind kindOf(String agent, Session session) {
+  if agent == claude { Claude(session) } else { Agent(agent, session) }
+}
+
+/// What the conversation is when the agent of now leaves it.
+type Left(
+  /// The items of all of it.
+  Int count,
+  /// Those that the agent knows, which are all but what became of it when it left.
+  Int known,
+  /// The last message in Claude Code's file.
+  Option<String> last,
+  /// The agent's name.
+  String name
+)
+
+/// Another agent has the tab. It goes on with the session that it had here, and is told what it has not
+/// heard. `mode` is what it may do unasked.
+Tab to(Tab tab, String agent, Option<String> mode, Left left) {
+  shared = tab.shared.getOr(Shared.none)
+  before = tab.session().getOr(Workspace.fresh)
+  heard = shared.due.fold(left.known, (_, due) -> due.heard)
+  isBehind = shared.due.any((due) -> due.isBehind)
+  past = Past(
+    session = before.id,
+    until = before.until,
+    from = if shared.due == None { left.last } else { shared.from },
+    heard,
+    isBehind,
+    model = before.model,
+    effort = before.effort
+  )
+  next = shared.others.get(agent)
+  session = Session(
+    id = next.flatMap((one) -> one.session),
+    until = next.flatMap((one) -> one.until),
+    model = next.flatMap((one) -> one.model),
+    effort = next.flatMap((one) -> one.effort),
+    permissionMode = mode,
+    isRunning = False
+  )
+  known = next.fold(0, (_, one) -> one.heard)
+  // Who has said nothing since they were chosen has not spoken.
+  former = shared.due.flatMap((due) -> due.former).getOr(left.name)
+  others = agentOf(tab).fold(shared.others, (all, one) -> all.insert(one, past)).remove(agent)
+  isLate = next.any((one) -> one.isBehind) || isBehind
+  Tab(
+    ...tab,
+    kind = kindOf(agent, session),
+    shared = Some(Shared(
+      from = next.flatMap((one) -> one.from),
+      due = if known == left.count && !isLate {
+        None
+      } else {
+        Some(Due(
+          heard = known,
+          former = if known == left.count { None } else { Some(former) },
+          isBehind = isLate
+        ))
+      },
+      next = None,
+      others
+    ))
+  )
+}
+
+/// Where a session of the agent stands that has heard all up to the place, and can go on from there.
+type Native(String session, String at)
+
+/// The conversation ends for the tab at an item, with `count` before it. `native` is None when its agent
+/// has to be told of it from the beginning, in a session of its own.
+Tab endingAt(Tab tab, Int count, Bool isBehind, Option<Native> native) {
+  session = tab.session().getOr(Workspace.fresh)
+  isTold = native != None || count == 0
+  Tab(
+    ...tab,
+    kind = agentOf(tab).fold(tab.kind, (_, agent) -> kindOf(agent, Session(
+      ...session,
+      id = native.map((one) -> one.session),
+      until = native.map((one) -> one.at),
+      isRunning = False
+    ))),
+    shared = Some(Shared(
+      from = native.map((one) -> one.at),
+      due = if isTold && !isBehind {
+        None
+      } else {
+        Some(Due(heard = if isTold { count } else { 0 }, former = None, isBehind))
+      },
+      next = None,
+      // What they have heard beyond this is not of this conversation.
+      others = tab.shared.fold(Empty.empty(), (_, shared) ->
+        shared.others.filter((_, one) -> one.heard <= count)
+      )
+    ))
+  )
+}

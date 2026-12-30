@@ -226,7 +226,8 @@ Tab _tabNamed(String id, Map<String, String> labels) {
     kind = Workspace.Claude(Workspace.fresh),
     labels,
     instructions = None,
-    folder = None
+    folder = None,
+    shared = None
   )
 }
 

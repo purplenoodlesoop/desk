@@ -34,7 +34,8 @@ Desk _desk[Async]() {
     kind = Workspace.Claude(Workspace.fresh),
     labels = Empty.empty(),
     instructions = None,
-    folder = None
+    folder = None,
+    shared = None
   )
   project = Project(
     id = ProjectId("p"),
@@ -83,6 +84,7 @@ a _stored[r](a fn[Store, Journal, r]() action) {
     Store.conversations() -> Ok(Empty.empty()),
     Store.conversation(_) -> Ok([]),
     Store.keep(_, _) -> Ok(()),
+    Store.replace(_, _) -> Ok(()),
     Store.keepOnly(_) -> Ok(()),
     Store.pictures() -> Ok(Empty.empty()),
     Journal.write(_) -> ()

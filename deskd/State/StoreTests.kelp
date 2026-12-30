@@ -4,9 +4,10 @@ import Conversation.Queue (Attachment, Draft, MessageId, PictureKey, Queue, Queu
 import Desk.V1.Claude as Wire (Content, Item)
 import Engine.Attention (Signals)
 import Layout.Samples
+import Layout.Shared (Due, Past, Shared)
 import Lib.Sqlite (SqliteError)
 import Recorded
-import Layout.Workspace (Workspace)
+import Layout.Workspace (Project, Tab, Workspace)
 import State.Store (Placed, Store, Stored)
 import Status.Spend (Owner, Spend)
 import Std.File (FileError)
@@ -129,7 +130,7 @@ whateverIsSavedIsLoadedAgain[Test, Go, Async]() {
 }
 
 Stored _decorated(Array<Samples.Op> ops, Int shift) {
-  workspace = Samples.after(ops)
+  workspace = _shared(Samples.after(ops), shift)
   tabs = workspace.tabs().map((tab) -> tab.id).indexed()
   images = [
     Attachment(mediaType = "image/png", key = PictureKey("a")),
@@ -153,6 +154,36 @@ Stored _decorated(Array<Samples.Op> ops, Int shift) {
   )
 }
 
+// Some of the tabs have had other agents.
+Workspace _shared(Workspace workspace, Int shift) {
+  past = (Int index) -> Past(
+    session = Some("s${index}"),
+    until = if index % 2 == 0 { None } else { Some("u") },
+    from = None,
+    heard = index,
+    isBehind = index % 2 == 0,
+    model = Some("m"),
+    effort = None
+  )
+  shared = (Int index) -> Shared(
+    from = Some("f"),
+    due = if index % 2 == 0 {
+      None
+    } else {
+      Some(Due(heard = index, former = Some("Codex"), isBehind = True))
+    },
+    next = if index % 4 == 0 { Some("codex") } else { None },
+    others = Map.fromArray([("codex", past(index)), ("kiro", past(index + 1))])
+  )
+  projects = workspace.projects.map((project) -> Project(
+    ...project,
+    tabs = project.tabs.indexed().map(((index, tab)) ->
+      if (index + shift) % 3 == 0 { Tab(...tab, shared = Some(shared(index))) } else { tab }
+    )
+  ))
+  Workspace(...workspace, projects)
+}
+
 anAgentsConversationIsKeptItemByItemUntilItsTabGoes[Test, Go, Async]() {
   with folder = _inFolder()
   path = "${folder}/desk.sqlite"
@@ -171,6 +202,9 @@ anAgentsConversationIsKeptItemByItemUntilItsTabGoes[Test, Go, Async]() {
   )
   Test.assertEqual(Set.fromArray([a, b]), _done(Store.conversations()))
   Test.assertEqual(Set.fromArray([PictureKey("shot")]), _done(Store.pictures()))
+  // It may become another one, that is shorter.
+  _done(Store.replace(a, [_said("3", "anew", [])]))
+  Test.assertEqual([_said("3", "anew", [])], _done(Store.conversation(a)))
   _done(Store.keepOnly(Set.fromArray([b])))
   Test.assertEqual(Set.fromArray([b]), _done(Store.conversations()))
   _done(Store.keepOnly(Empty.empty()))

@@ -23,6 +23,7 @@ import State.Rows (
   NodeRow,
   ProjectRow,
   QueuedRow,
+  SharedRow,
   SpendRow,
   TabRow,
   WindowRow
@@ -48,6 +49,8 @@ effect Store {
   Result<SqliteError, Array<Item>> conversation(TabId tab),
   /// Writes new items, and those that changed.
   Result<SqliteError, ()> keep(TabId tab, Array<Placed> items),
+  /// These are all the items, in place of those that were kept.
+  Result<SqliteError, ()> replace(TabId tab, Array<Item> items),
   /// Lets go of the conversations and the marks of all other tabs.
   Result<SqliteError, ()> keepOnly(Set<TabId> tabs),
   /// What deskd remembers of the agents that are held.
@@ -78,6 +81,12 @@ a run[Go, Async, Fail<SqliteError>, r](String path, a fn[Store, Fail<SqliteError
     Store.keep(tab, items) -> try(() ->
       Sqlite.transaction(() -> items.forEach((item) -> Rows.items.put(_itemRow(tab, item))))
     ),
+    Store.replace(tab, items) -> try(() -> Sqlite.transaction(() -> {
+      _ = Rows.items.where((row) -> row.tabId.is(tab)).delete()
+      items.indexed().forEach(((position, item)) ->
+        Rows.items.put(_itemRow(tab, Placed(position, item)))
+      )
+    })),
     Store.keepOnly(tabs) -> try(() -> {
       gone = Rows.items
         .firstOfEach((row) -> row.tabId)
@@ -153,6 +162,7 @@ type _Tables(
   Map<ProjectId, ProjectRow> projects,
   Map<TabId, TabRow> tabs,
   Map<TabId, EndRow> ends,
+  Map<TabId, SharedRow> shared,
   Map<String, NodeRow> nodes,
   Map<Int, WindowRow> windows,
   Map<TabId, DraftRow> drafts,
@@ -167,6 +177,7 @@ _Tables _read[Sqlite, Fail<SqliteError>]() {
       _by(Rows.projects.sortedBy((row) -> [row.position.ascending()]).all(), (row) -> row.id),
     tabs = _by(Rows.tabs.sortedBy((row) -> [row.position.ascending()]).all(), (row) -> row.id),
     ends = _by(Rows.ends.all(), (row) -> row.tabId),
+    shared = _by(Rows.shared.all(), (row) -> row.tabId),
     nodes = _by(Rows.nodes.sortedBy((row) -> [row.slot.ascending()]).all(), (row) -> row.id),
     windows = _by(Rows.windows.all(), (row) -> row.id),
     drafts = _by(Rows.drafts.all(), (row) -> row.tabId),
@@ -188,6 +199,7 @@ _become[Sqlite, Fail<SqliteError>](_Tables before, _Tables after) {
   _put(Rows.projects, before.projects, after.projects)
   _put(Rows.tabs, before.tabs, after.tabs)
   _put(Rows.ends, before.ends, after.ends)
+  _put(Rows.shared, before.shared, after.shared)
   _put(Rows.nodes, before.nodes, after.nodes)
   _put(Rows.windows, before.windows, after.windows)
   _put(Rows.drafts, before.drafts, after.drafts)
@@ -197,6 +209,7 @@ _become[Sqlite, Fail<SqliteError>](_Tables before, _Tables after) {
   _drop(Rows.projects, before.projects, after.projects)
   _drop(Rows.tabs, before.tabs, after.tabs)
   _drop(Rows.ends, before.ends, after.ends)
+  _drop(Rows.shared, before.shared, after.shared)
   _drop(Rows.nodes, before.nodes, after.nodes)
   _drop(Rows.windows, before.windows, after.windows)
   _drop(Rows.drafts, before.drafts, after.drafts)
@@ -258,6 +271,12 @@ _Tables _tables(Stored stored) {
             Some(EndRow(tabId = tab.id, session, message)),
           else -> None
         }),
+      (row) -> row.tabId
+    ),
+    shared = _by(
+      workspace.tabs().filterMap((tab) ->
+        tab.shared.map((shared) -> SharedRow(tabId = tab.id, shared = Document(shared)))
+      ),
       (row) -> row.tabId
     ),
     nodes =
@@ -400,7 +419,9 @@ Workspace _workspace(_Tables tables) {
       id = row.id,
       folder = row.folder,
       name = row.name,
-      tabs = tabs.get(row.id).getOr([]).map((tab) -> _tab(tab, tables.ends.get(tab.id))),
+      tabs = tabs.get(row.id).getOr([]).map((tab) ->
+        _tab(tab, tables.ends.get(tab.id), tables.shared.get(tab.id))
+      ),
       focused = row.focusedTab,
       folding = row.folding
     ))
@@ -422,7 +443,7 @@ Workspace _workspace(_Tables tables) {
 }
 
 // The end of another conversation than the one that the tab has now means nothing.
-Tab _tab(TabRow row, Option<EndRow> end) {
+Tab _tab(TabRow row, Option<EndRow> end, Option<SharedRow> shared) {
   session = Session(
     id = row.sessionId,
     until = end.flatMap((one) ->
@@ -444,7 +465,11 @@ Tab _tab(TabRow row, Option<EndRow> end) {
     },
     labels = _content(row.labels, Empty.empty()),
     instructions = row.instructions,
-    folder = row.cwd
+    folder = row.cwd,
+    shared = shared.map((one) -> {
+      Document(content) = one.shared
+      content
+    })
   )
 }
 

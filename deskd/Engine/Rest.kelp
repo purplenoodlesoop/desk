@@ -150,7 +150,8 @@ whatAStopCutCarriesOnButNoFinishedTicket[Test]() {
     kind,
     labels = Map.fromArray(labels),
     instructions = None,
-    folder = None
+    folder = None,
+    shared = None
   )
   running = Session(...Workspace.fresh, isRunning = True)
   tabs = [

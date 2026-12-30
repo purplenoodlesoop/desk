@@ -60,7 +60,8 @@ Tab tab(String id) {
     kind = Claude(Workspace.fresh),
     labels = Empty.empty(),
     instructions = None,
-    folder = None
+    folder = None,
+    shared = None
   )
 }
 

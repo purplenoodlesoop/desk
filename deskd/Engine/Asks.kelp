@@ -171,7 +171,8 @@ TabId openTab[Asking](ProjectId id, What what, Placement placement, Options opti
     kind,
     labels = Workspace.withoutEmpty(_plain(options.labels)),
     instructions = options.instructions,
-    folder = options.folder
+    folder = options.folder,
+    shared = None
   )
   Desk.alone(() -> {
     branch = _branch()
