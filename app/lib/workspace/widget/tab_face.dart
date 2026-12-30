@@ -121,24 +121,10 @@ class TabFace extends StatelessWidget {
                                 id: tab.id,
                                 place: RenamePlace.sidebar,
                               )),
-                              child: Text.rich(
-                                TextSpan(
-                                  children: [
-                                    if (away != null)
-                                      TextSpan(
-                                        style: TextStyle(
-                                          color: Tone.muted.color,
-                                        ),
-                                        children: [
-                                          emojiSpan("${away.name} · "),
-                                        ],
-                                      ),
-                                    emojiSpan(tab.name),
-                                  ],
-                                ),
+                              child: _Name(
+                                project: away?.name,
+                                name: tab.name,
                                 style: style,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                     ),
@@ -162,6 +148,44 @@ class TabFace extends StatelessWidget {
             _Line(shown: spot == Spot.after, top: false),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The tab's name, after its project's where it stands apart. Short of room,
+/// the project's gives way first, since the tab's tells more.
+class _Name extends StatelessWidget {
+  const _Name({required this.project, required this.name, required this.style});
+
+  final String? project;
+  final String name;
+  final TextStyle style;
+
+  Widget _text(String text, TextStyle style) => Text.rich(
+    emojiSpan(text),
+    style: style,
+    maxLines: 1,
+    overflow: TextOverflow.ellipsis,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final project = this.project;
+    if (project == null) {
+      return _text(name, style);
+    }
+    final quiet = style.copyWith(color: Tone.muted.color);
+    return LayoutBuilder(
+      builder: (context, constraints) => Row(
+        children: [
+          ConstrainedBox(
+            constraints: BoxConstraints(maxWidth: constraints.maxWidth * 0.35),
+            child: _text(project, quiet),
+          ),
+          Text(" · ", style: quiet),
+          Flexible(child: _text(name, style)),
+        ],
       ),
     );
   }

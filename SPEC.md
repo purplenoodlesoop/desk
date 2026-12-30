@@ -369,7 +369,9 @@ its project's name, and not under its project: in amber when it asks something,
 in the accent colour with a ✓ when it is done. The tabs of every machine
 gather there. Once answered or seen, it goes back to its place. A tab whose
 subagents or workflows still run is not done, as Claude goes on when they are; a
-shell that runs on, such as a server, holds nothing up. If the window is open but
+shell that runs on, such as a server, holds nothing up. A
+tab that a program opened (loop) never stands there: the program hears itself how
+it ends, and has its own way to ask. If the window is open but
 not focused, desk also posts one macOS notification for it.
 
 ### Usage

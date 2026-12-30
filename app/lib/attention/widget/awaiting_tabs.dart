@@ -85,7 +85,6 @@ class _Awaiting extends Watch<IMap<String, Transcript>, ISet<String>> {
                 awaiting: true,
               ),
             ),
-      if (value.isNotEmpty) const SizedBox(height: 8),
     ],
   );
 }

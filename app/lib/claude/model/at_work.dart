@@ -66,10 +66,11 @@ extension TabsAtWork on IMap<String, Transcript> {
           !(this[tab.id]?.known?._goesOn ??
               tab.activity == Activity.ACTIVITY_WORKING));
 
-  /// Which of the tabs that the sidebar lists wait for the owner.
+  /// Which of the tabs that the sidebar lists wait for the owner. Not those of
+  /// a program: it hears itself how they end, and has its own way to ask.
   ISet<String> awaiting(Iterable<Project> projects) => projects
       .expand((project) => project.listedTabs)
-      .where(awaitsOwner)
+      .where((tab) => !tab.ofProgram && awaitsOwner(tab))
       .map((tab) => tab.id)
       .toISet();
 }

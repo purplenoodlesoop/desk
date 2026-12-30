@@ -91,6 +91,7 @@ void main() {
             _tab("asks", Attention.ATTENTION_NEEDS_YOU),
             _tab("seen", Attention.ATTENTION_NONE),
             _tab("hidden", unseen)..labels["hidden"] = "yes",
+            _tab("program's", unseen)..labels["source"] = "loop",
           ],
         ),
       ]),
@@ -142,8 +143,13 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-    expect(find.text("atlas · done", findRichText: true), findsOneWidget);
-    expect(find.text("done", findRichText: true), findsNothing);
+    Finder above(String text) => find.descendant(
+      of: find.byType(AwaitingTabs),
+      matching: find.text(text, findRichText: true),
+    );
+    expect(above("atlas"), findsOneWidget);
+    expect(above("done"), findsOneWidget);
+    expect(find.text("done", findRichText: true), findsOneWidget);
     expect(find.text("plain", findRichText: true), findsOneWidget);
   });
 

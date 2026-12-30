@@ -69,6 +69,7 @@ class SidebarContent extends StatelessWidget {
     children: [
       SizedBox(height: 28),
       AwaitingTabs(),
+      SizedBox(height: 6),
       Expanded(child: MachineList()),
       OnActive(child: _AddProject()),
       OnActive(child: _SignInReminder()),
