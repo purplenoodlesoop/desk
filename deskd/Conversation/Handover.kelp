@@ -7,7 +7,7 @@ import Conversation.Queue (PictureKey)
 import Desk.V1.Claude as Wire (Content, Item, ToolCall)
 import Layout.Shared (Due)
 import Std.Json (Json, JsonError)
-import Std.Map (Map)
+import Std.Set
 import Std.String
 
 /// The items that the agent has not heard, and what goes with them.
@@ -228,7 +228,7 @@ Array<String> _speakers(Told told) {
     Some(ContentAgentChange(agentChange)) -> Some(agentChange.agentName),
     else -> None
   })
-  Map.fromArray(([told.speaker] ++ changes).map((name) -> (name, ()))).keys()
+  Set.fromArray([told.speaker] ++ changes).toArray()
 }
 
 Array<_Section> _sections(Told told) {
