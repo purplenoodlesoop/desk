@@ -24,7 +24,7 @@ complaints[Go, Async, r](Running<Pipes> running, fn[Go, Async, r](Bytes) action)
 
 /// The status of the program, once it has ended. What it wrote last may still come until `isRead` is
 /// closed, and what it left behind may keep that open: it has a moment.
-Int endOf[Go, Async, Fail<Unfinished>](Running<way> running, Chan<()> isRead) {
+Int endOf[Async, Fail<Unfinished>](Running<way> running, Chan<()> isRead) {
   status = running.ended()
   Chan.select(
     [isRead.onReceive((Option<()> _) -> ()), Chan.onTimeout(Time.milliseconds(200), () -> ())]

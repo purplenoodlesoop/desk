@@ -11,7 +11,7 @@ import Desk.V1.Holder as Wire (
   TerminalSize,
   What
 )
-import Holder.Reach (Reach, Starter)
+import Holder.Reach (Reach, Reaching, Starter)
 import Journal (Journal)
 import Lib.Rpc (RpcError)
 import Std.Chan (Chan)
@@ -33,10 +33,10 @@ type _Lines(Int last, Map<TabId, _Line> open)
 
 /// Tells all that the shells show. When the action ends the shells stay held, and what was typed last
 /// still arrives, in a second at most.
-a run[Go, Async, Clock, Journal, Starter, r](
+a run[Reaching, Journal, r](
   Reach reach,
-  fn[Go, Async, Clock, Journal, Starter, r](TabId, TerminalSaid) tell,
-  a fn[Terminals, Go, Async, Clock, Journal, Starter, r]() action
+  fn[Async, Clock, Starter, Journal, r](TabId, TerminalSaid) tell,
+  a fn[Terminals, Reaching, Journal, r]() action
 ) {
   none = _Lines(last = 0, open = Empty.empty())
   (result, _) = runState(none, () -> Task.scope(() -> finally(_leaveAll, () -> match action() {
@@ -108,11 +108,11 @@ UInt32 _uint32(Int number) {
 }
 
 // Until the shell is let go of or lost.
-_follow[Go, Async, Clock, Journal, Starter, State<_Lines>, r](
+_follow[Reaching, Journal, State<_Lines>, r](
   Reach reach,
   TabId tab,
   _Line line,
-  fn[Clock, Starter, Journal, r](TabId, TerminalSaid) tell
+  fn[Async, Clock, Starter, Journal, r](TabId, TerminalSaid) tell
 ) {
   isCurrent = () -> _open(tab).any((open) -> open.number == line.number)
   // The state is whether the shell has ended.

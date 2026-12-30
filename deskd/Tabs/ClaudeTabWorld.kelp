@@ -125,7 +125,7 @@ World fresh() {
 }
 
 /// The world after these inputs, and after all that follows from them at once.
-World through(World world, Array<Input> inputs) {
+World through[Test](World world, Array<Input> inputs) {
   match inputs {
     [] -> world,
     [input, ...rest] -> {
@@ -140,12 +140,12 @@ World through(World world, Array<Input> inputs) {
   }
 }
 
-(Array<Wish>, ClaudeTab) _stepped(World world, Input input) {
+(Array<Wish>, ClaudeTab) _stepped[Test](World world, Input input) {
   with world._around()
   world.tab.step(input)
 }
 
-a _around[r](World world, a fn[Around, Clock, Random, r]() action) {
+a _around[Test, r](World world, a fn[Around, Clock, Random, r]() action) {
   seed = world.news.length() + world.told.length() * 1000
   Random.runSeeded(seed, () -> world.now.runClockFrom(() -> match action() {
     Around.stopped() -> world.stop,
@@ -248,16 +248,16 @@ String _nameOf(ConversationId id) {
 
 CallId _call = CallId(1)
 
-World asks(World world, Request request) {
+World asks[Test](World world, Request request) {
   world.through([ClaudeTab.Asked(call = _call, request)])
 }
 
-World sends(World world, String text) {
+World sends[Test](World world, String text) {
   world.asks(Send(text, images = [], isIntoTurn = False))
 }
 
 /// The session says these, one after another.
-World hears(World world, Array<Said> said) {
+World hears[Test](World world, Array<Said> said) {
   said.fold(world, (before, one) -> {
     mark = before.mark + 1
     heard = Heard(mark = Mark(mark), conversation = Some(ConversationId("s")), said = one)
@@ -290,7 +290,7 @@ Said subagent(String parent, String message, Array<Block> blocks) {
   Replied(Message.Reply(...reply, parent = Some(ToolUseId(parent))))
 }
 
-ClaudeTabState state(World world) {
+ClaudeTabState state[Test](World world) {
   with world._around()
   world.tab.state()
 }
@@ -304,7 +304,7 @@ Queue queue(World world) {
 }
 
 /// The conversation as the app has it, by what was told of it.
-Array<Item> items(World world) {
+Array<Item> items[Test](World world) {
   asked = world.asks(Read(None))
   match asked.answers.last() {
     Some(Asked.Conversation(items, ...)) -> items,
@@ -312,7 +312,7 @@ Array<Item> items(World world) {
   }
 }
 
-Array<String> inShort(World world) {
+Array<String> inShort[Test](World world) {
   world.items().map(Samples.inShort)
 }
 
@@ -325,6 +325,6 @@ Array<String> texts(World world) {
 }
 
 /// A tab whose session has begun its first turn.
-World working() {
-  fresh().sends("go").hears([began(Some("none"), "claude-opus-5-6")])
+World working[Test](World world) {
+  world.sends("go").hears([began(Some("none"), "claude-opus-5-6")])
 }

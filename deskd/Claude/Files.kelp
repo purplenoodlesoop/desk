@@ -26,7 +26,7 @@ import Std.String
 import Std.Task
 import Std.Time (Clock, Instant)
 
-type _Reading = [Go, Async, Commands]
+type _Reading = [Async, Commands]
 
 /// `claude` is the folder that Claude Code keeps its things in, `~/.claude` or what `CLAUDE_CONFIG_DIR`
 /// says.
@@ -155,7 +155,7 @@ Array<String> _worktrees[_Reading](String folder) {
 }
 
 // The file of a conversation, in the folder of the project or of another worktree.
-Option<String> _place[_Reading](String projects, String folder, ConversationId id) {
+Option<String> _place[_Reading, Go](String projects, String folder, ConversationId id) {
   ConversationId(name) = id
   own = _resolved(folder)
   fileIn = (String place) -> {
@@ -254,7 +254,7 @@ Bytes _read[Go, Fail<Unreadable>](String path) {
 
 type _Found(Listed listed, Ends ends)
 
-Array<Listed> _list[_Reading](String projects, String folder) {
+Array<Listed> _list[_Reading, Go](String projects, String folder) {
   own = _resolved(folder)
   worktrees = _worktrees(own)
   places = if worktrees.length() <= 1 { [own] } else { [own] ++ worktrees }

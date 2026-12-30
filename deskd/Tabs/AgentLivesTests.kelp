@@ -75,7 +75,7 @@ Array<Deed> _script(World world, String text) {
     ))
 }
 
-World _on(World world, _Owner owner) {
+World _on[Test](World world, _Owner owner) {
   settles = (Decision decision) -> world
     .items()
     .find((item) -> match item.content {
@@ -93,7 +93,7 @@ World _on(World world, _Owner owner) {
   }
 }
 
-(Array<Wish>, AgentTab) _step(World world, AgentTab tab, Input input) {
+(Array<Wish>, AgentTab) _step[Test](World world, AgentTab tab, Input input) {
   Random.runSeeded(99, () -> Time.fromUnix(0).runClockFrom(() -> match tab.step(input) {
     Around.agent() -> Some(world.agent),
     Around.home() -> "/home/me",
@@ -121,11 +121,11 @@ Queue.Queue _queue(World world) {
 }
 
 // The tab as it is after this moment, when the agent has said so much more while nobody was there.
-(Array<Wish>, World) _again(World then, Array<(Int, AgentSaid)> said) {
+(Array<Wish>, World) _again[Test](World then, Array<(Int, AgentSaid)> said) {
   _againWith(then, said, (left) -> left.memory)
 }
 
-(Array<Wish>, World) _againWith(
+(Array<Wish>, World) _againWith[Test](
   World then,
   Array<(Int, AgentSaid)> said,
   Option<Memory> fn(World) remembered
@@ -158,7 +158,7 @@ Queue.Queue _queue(World world) {
 }
 
 // What deskd itself writes has another id each time.
-Array<String> _shown(World world) {
+Array<String> _shown[Test](World world) {
   world
     .items()
     .map((item) -> {

@@ -104,7 +104,7 @@ _Life _start = _Life(
 
 ConversationId _conversation = ConversationId("s")
 
-_Life _says(_Life life, Said said, Option<Message> kept) {
+_Life _says[Test](_Life life, Said said, Option<Message> kept) {
   mark = Mark(life.heard.length() + 1)
   // Between two things some time passes, so that a turn is long enough to be let go in parts.
   later = life.world.now.add(Time.seconds(25))
@@ -139,14 +139,14 @@ Prompt _prompt(String uuid, Array<Block> blocks, Voice voice) {
   Prompt(...Samples.prompt(blocks, voice), uuid = Some(uuid))
 }
 
-_Life _replies(_Life life, String message, Array<Block> blocks, Bool isInFile) {
+_Life _replies[Test](_Life life, String message, Array<Block> blocks, Bool isInFile) {
   (uuid, named) = life._named("reply ")
   reply = Samples.reply(uuid, message, blocks)
   named._says(Replied(reply), if isInFile { Some(FromClaude(reply)) } else { None })
 }
 
 // Claude Code repeats what it was told, and begins a turn.
-_Life _repeats(_Life life) {
+_Life _repeats[Test](_Life life) {
   match life.world.given.get(life.repeated) {
     None -> life,
     Some((uuid, text)) -> {
@@ -159,7 +159,7 @@ _Life _repeats(_Life life) {
   }
 }
 
-_Life _writes(_Life life, String message, String text) {
+_Life _writes[Test](_Life life, String message, String text) {
   writing = (Written written) -> Writing(parent = None, written)
   life
     ._says(writing(MessageBegan(message)), None)
@@ -167,7 +167,7 @@ _Life _writes(_Life life, String message, String text) {
     ._says(writing(Border.TextCame(index = 0, text)), None)
 }
 
-_Life _on(_Life life, _Event event) {
+_Life _on[Test](_Life life, _Event event) {
   isWorking = life._isWorking()
   match event {
     _OwnerSays -> {
@@ -317,7 +317,7 @@ _Life _on(_Life life, _Event event) {
 }
 
 // Something else than the owner opens a turn.
-_Life _opens(_Life life, Origin origin) {
+_Life _opens[Test](_Life life, Origin origin) {
   (uuid, named) = life._named("news ")
   prompt = _prompt(uuid, [Text("<summary>${uuid}</summary>")], Samples.from(origin))
   (message, again) = named._named("m")
@@ -327,7 +327,7 @@ _Life _opens(_Life life, Origin origin) {
     ._replies(message, [Text("so it is")], True)
 }
 
-_Life _writesTo(_Life life, String to) {
+_Life _writesTo[Test](_Life life, String to) {
   (id, named) = life._named("t")
   (message, again) = named._named("m")
   again
@@ -346,7 +346,7 @@ Said _behind(_Life life) {
   )))
 }
 
-_Life _returns(_Life life, String tool, String text) {
+_Life _returns[Test](_Life life, String tool, String text) {
   (uuid, named) = life._named("result ")
   prompt = _prompt(uuid, [Samples.result(tool, text)], Message.owner)
   named._says(Prompted(prompt), Some(FromUser(prompt)))
@@ -362,11 +362,11 @@ Option<Remembered> _remembered(_Life life) {
 
 // Another deskd starts now, when the file has so much of what was said, and hears again all behind this
 // place.
-World _again(_Life life, Int from, Int inFile) {
+World _again[Test](_Life life, Int from, Int inFile) {
   life._takenUp(from, inFile, life._remembered())
 }
 
-World _takenUp(_Life life, Int from, Int inFile, Option<Remembered> ties) {
+World _takenUp[Test](_Life life, Int from, Int inFile, Option<Remembered> ties) {
   stored = life.world.news.fold(Workspace.fresh, (before, news) -> match news {
     SessionIs(session) -> session,
     else -> before
@@ -415,7 +415,7 @@ String _shown(Item item) {
 }
 
 // What the app has, which read the conversation when the tab began, and heard the news from then on.
-Array<String> _inTheApp(_Life life, World world, Int inFile) {
+Array<String> _inTheApp[Test](_Life life, World world, Int inFile) {
   Array<Item> read = _again(_Life(...life, heard = []), 0, inFile).items()
   Map<String, Item> start = Map.fromArray(read.map((item) -> (item.id, item)))
   after = world.news.fold(start, (items, news) -> match news {
@@ -496,7 +496,7 @@ Bool _isInside(_Life life, Int from) {
 }
 
 // What runs beside the conversation, which no file has.
-Array<(String, String, Bool)> _besides(World world) {
+Array<(String, String, Bool)> _besides[Test](World world) {
   state = world.state()
   running = state.runs.filter((run) -> run.status == Wire.RunStatusRunning)
   state.background.map((task) -> (task.id, task.description, True)) ++
@@ -618,7 +618,7 @@ _restsOnlyWhenItMay[Test](_Life life, World world) {
 }
 
 // The session has ended, and is opened again by its conversation, which brings its timers back.
-World _anew(_Life life, Option<Remembered> ties) {
+World _anew[Test](_Life life, Option<Remembered> ties) {
   setup = Setup(...Worlds.setup, ties)
   start = World(
     ...Worlds.world(setup, Session(...Workspace.fresh, id = Some("s")), [], False),

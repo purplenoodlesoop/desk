@@ -28,7 +28,7 @@ import Claude.Lines (Incoming, RequestId)
 import Conversation.Fields
 import Holder.Lines as Holding (End)
 import Holder.Programs
-import Holder.Reach (Reach, Starter)
+import Holder.Reach (Reach, Reaching, Starter)
 import Holder.Talk (Asked, Talk)
 import Holder.Ways as Ways (Name, Ways)
 import Journal (Journal)
@@ -70,10 +70,10 @@ type _Speaking = [Async, Clock, Ways, State<_Sessions>, _Telling]
 
 /// Tells all that the sessions say. When the action ends the sessions of tabs stay held, and what was
 /// said to them last still arrives, in a second at most. All others end with it.
-a run[Go, Async, Clock, Journal, Starter, r](
+a run[Go, Reaching, Journal, r](
   Reach reach,
-  fn[Go, Async, Clock, Journal, Starter, r](Session, Heard) tell,
-  a fn[Claude, Go, Async, Clock, Journal, Starter, r]() action
+  fn[Go, Async, Clock, Starter, Journal, r](Session, Heard) tell,
+  a fn[Claude, Go, Reaching, Journal, r]() action
 ) {
   with Ways.run(reach)
   speaking(tell, action)

@@ -179,7 +179,7 @@ World with(World world, Session session, Setup fn(Setup) change) {
   World(...world, tab = AgentTab.new(change(setup), session, [], Queue.noDraft, None))
 }
 
-World through(World world, Array<Input> inputs) {
+World through[Test](World world, Array<Input> inputs) {
   match inputs {
     [] -> world,
     [input, ...rest] -> {
@@ -211,7 +211,7 @@ World through(World world, Array<Input> inputs) {
   }
 }
 
-a _around[r](World world, a fn[Around, Clock, Random, r]() action) {
+a _around[Test, r](World world, a fn[Around, Clock, Random, r]() action) {
   seed = world.news.length()
   Random.runSeeded(seed, () -> Time.fromUnix(0).runClockFrom(() -> match action() {
     Around.agent() -> Some(world.agent),
@@ -505,24 +505,24 @@ ToolNews news(String id) {
 }
 
 /// The machine's processes are looked at.
-World looks(World world, Array<Process> processes) {
+World looks[Test](World world, Array<Process> processes) {
   world.through([world._of(ProcessesAre(processes))])
 }
 
-World asks(World world, Request request) {
+World asks[Test](World world, Request request) {
   world.through([AgentTab.Asked(call = CallId(1), request)])
 }
 
-World sends(World world, String text) {
+World sends[Test](World world, String text) {
   world.asks(Send(text, images = [], isIntoTurn = False))
 }
 
-World steers(World world, String text) {
+World steers[Test](World world, String text) {
   world.asks(Send(text, images = [], isIntoTurn = True))
 }
 
 /// The agent says how it is signed in.
-World signedIn(World world, String kind, String label) {
+World signedIn[Test](World world, String kind, String label) {
   world.tells(Notified(
     method = "_auth/status_update",
     params = Samples.json("{\"authStatus\": {\"kind\": \"${kind}\", \"label\": \"${label}\"}}")
@@ -530,7 +530,7 @@ World signedIn(World world, String kind, String label) {
 }
 
 /// The agent answers whether the turn has the message that was put into it first.
-World isIn(World world, Bool isTaken) {
+World isIn[Test](World world, Bool isTaken) {
   refused = AgentRefused(code = 0, message = "no turn takes it now", data = None)
   text = world.steers.get(0).getOr("")
   id = world
@@ -542,18 +542,18 @@ World isIn(World world, Bool isTaken) {
 }
 
 /// The turn that runs reads what it was handed.
-World reads(World world) {
+World reads[Test](World world) {
   world.steers.fold(World(...world, steers = []), (before, text) ->
     before.tells(Updated(session = _session, update = TookIn(text)))
   )
 }
 
-ClaudeTabState state(World world) {
+ClaudeTabState state[Test](World world) {
   with world._around()
   world.tab.state()
 }
 
-Array<Item> items(World world) {
+Array<Item> items[Test](World world) {
   (items, _) = {
     with world._around()
     world.tab.read()
@@ -561,12 +561,12 @@ Array<Item> items(World world) {
   items
 }
 
-Array<String> inShort(World world) {
+Array<String> inShort[Test](World world) {
   world.items().map(Samples.inShort)
 }
 
 /// All that the agent has said, in one text.
-String said(World world) {
+String said[Test](World world) {
   String.join(
     world
       .items()
@@ -579,7 +579,7 @@ String said(World world) {
 }
 
 /// The questions and what the judge said, each with its answer, its tool and what it is about.
-Array<(Bool, Bool, String, String)> permissions(World world) {
+Array<(Bool, Bool, String, String)> permissions[Test](World world) {
   world
     .items()
     .filterMap((item) -> match item.content {
@@ -590,12 +590,12 @@ Array<(Bool, Bool, String, String)> permissions(World world) {
 }
 
 /// The agent says this now.
-World tells(World world, AgentSaid said) {
+World tells[Test](World world, AgentSaid said) {
   (after, heard) = world._hear(said)
   after.through([heard])
 }
 
 /// The turn that runs ends so.
-World over(World world, Result<AgentError, StopReason> result) {
+World over[Test](World world, Result<AgentError, StopReason> result) {
   world.tells(world._isOver(result))
 }

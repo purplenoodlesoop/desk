@@ -21,10 +21,11 @@ import Claude.Sessions
 import Gate.Account
 import Gate.Environment
 import Gate.Verdict (Verdict)
-import Holder.Reach (Starter)
+import Holder.Reach (Reaching, Starter)
 import Ids
 import Journal (Journal)
 import Lib.Rpc (RpcError)
+import Lib.Rpc.Client
 import Std.Chan (Chan)
 import Std.File (FileError)
 import Std.Map (Map)
@@ -53,6 +54,7 @@ _with[Go, Async](String folder, fn[_Trying](Chan<Heard>) action) {
   with Time.runClock()
   with Random.run()
   with Journal.toErrors()
+  with Client.run()
   heard = Chan.make(100_000)
   nobody = () -> match _over(folder, heard, action) {
     Starter.start() -> Journal.write("no desk-shells answers")
@@ -60,7 +62,7 @@ _with[Go, Async](String folder, fn[_Trying](Chan<Heard>) action) {
   nobody()
 }
 
-_over[Go, Async, Clock, Random, Journal, Starter](
+_over[Go, Reaching, Random, Journal](
   String folder,
   Chan<Heard> heard,
   fn[_Trying](Chan<Heard>) action

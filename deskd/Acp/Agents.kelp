@@ -22,7 +22,7 @@ import Border.Agents (
 import Conversation.Fields
 import Holder.Lines as Holding (End, Said)
 import Holder.Programs (News)
-import Holder.Reach (Reach, Starter)
+import Holder.Reach (Reach, Reaching, Starter)
 import Holder.Talk (Asked, Talk)
 import Holder.Ways as Ways (Name, Ways)
 import Journal (Journal)
@@ -65,16 +65,16 @@ effect _Telling {
   tell(AgentId agent, Int number, AgentSaid said)
 }
 
-type _Speaking = [Go, Async, Clock, Ways, State<_Running>, _Telling]
+type _Speaking = [Async, Clock, Ways, State<_Running>, _Telling]
 
 type _Asking = [Async, State<_Running>, Fail<AgentError>]
 
 /// Tells all that the agents say, with the numbers of their lines. When the action ends, those that are
 /// held stay, and the others end.
-a run[Go, Async, Clock, Journal, Starter, r](
+a run[Go, Reaching, Journal, r](
   Reach reach,
-  fn[Go, Async, Clock, Journal, Starter, r](AgentId, Int, AgentSaid) tell,
-  a fn[Agents, Go, Async, Clock, Journal, Starter, r]() action
+  fn[Go, Async, Clock, Starter, Journal, r](AgentId, Int, AgentSaid) tell,
+  a fn[Agents, Go, Reaching, Journal, r]() action
 ) {
   with Ways.run(reach)
   now = Time.fromUnix(0).elapsed(Clock.now()).toMilliseconds()
@@ -86,7 +86,7 @@ a run[Go, Async, Clock, Journal, Starter, r](
   result
 }
 
-a _serve[_Speaking, r](a fn[Agents, Go, Async, Clock, r]() action) {
+a _serve[_Speaking, Go, r](a fn[Agents, Go, Async, Clock, r]() action) {
   match action() {
     Agents.start(agent, launch) -> try(() -> _start(agent, launch)),
     Agents.open(agent, folder) -> try(() -> {
@@ -244,7 +244,7 @@ Program _shell(
   )
 }
 
-Agent _start[_Speaking, Fail<AgentError>](AgentId agent, Launch launch) {
+Agent _start[_Speaking, Fail<AgentError>, Go](AgentId agent, Launch launch) {
   Launch(program, arguments, folder, environment, isHeld) = launch
   _end(agent)
   if !Unix.mayExecute(program) { fail(AgentGone(why = "${program} is not on this machine")) }
@@ -300,7 +300,7 @@ Option<_Open> _take[Async, State<_Running>](AgentId agent, Option<Int> number) {
 }
 
 // What it left running is not asked to end, but for one that does not end itself.
-_end[_Speaking](AgentId agent) {
+_end[_Speaking, Go](AgentId agent) {
   match _take(agent, None) {
     Some(open) -> {
       open.process.forEach(Program.terminate)
@@ -310,7 +310,7 @@ _end[_Speaking](AgentId agent) {
   }
 }
 
-_leaveAll[_Speaking]() {
+_leaveAll[_Speaking, Go]() {
   State.get().open
     .toArray()
     .forEach(((agent, open)) -> match open.name {

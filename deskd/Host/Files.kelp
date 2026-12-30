@@ -83,7 +83,7 @@ String _moment[Clock]() {
   Stamp.of(Clock.now()).replace(":", "-")
 }
 
-aFileKeepsItsOwnNameAndStaysInItsFolder[Test, Go]() {
+aFileKeepsItsOwnNameAndStaysInItsFolder[Test]() {
   Test.assertEqual("b.txt", plainName("a\\..\\b.txt"))
   Test.assertEqual("passwd", plainName("../../etc/passwd"))
   Test.assertEqual("file", plainName(".."))

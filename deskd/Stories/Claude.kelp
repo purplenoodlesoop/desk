@@ -54,7 +54,7 @@ type _Now(
 
 type _Question(String id, Json asks, Chan<Json> answer)
 
-type _Living = [State<_Now>, Go, Async, Clock, Random]
+type _Living = [State<_Now>, Async, Clock, Random]
 
 /// Is `claude` with these arguments. The path is that of the turns.
 stand[Go, Async](String turns, Array<String> arguments) {
@@ -135,7 +135,7 @@ _lives[Go, Async, Clock, Random](Turns turns, Array<String> arguments) {
 }
 
 // The first message makes the conversation of its own, with all of the other one up to its end.
-_forks[_Living](_Session session) {
+_forks[_Living, Go](_Session session) {
   if State.get().lastKept == None {
     session.origin.forEach((origin) -> {
       own = _linesTo(origin.file, origin.until)
@@ -202,7 +202,7 @@ Option<String> _lastKept[Go](_Session session) {
 
 // What deskd says
 
-_hears[_Living](Chan<Json> messages) {
+_hears[_Living, Go](Chan<Json> messages) {
   Process.readLine().forEach((text) -> {
     line = Turns.json(text)
     match Fields.text(line, "type") {
@@ -225,7 +225,7 @@ Json _in(Json json, String name) {
   Fields.field(json, name).getOr(JsonNull)
 }
 
-_answers[_Living](Json line) {
+_answers[_Living, Go](Json line) {
   answer = _done(_in(line, "request"))
   // The hook at the end of a turn is no question.
   waiting = State.get().open.filter((question) ->
@@ -240,7 +240,7 @@ _answers[_Living](Json line) {
   _writes([("type", JsonString("control_response")), ("response", Fields.object(response))])
 }
 
-Json _done[_Living](Json request) {
+Json _done[_Living, Go](Json request) {
   match Fields.text(request, "subtype") {
     Some("initialize") -> {
       stops = Fields.items(_in(request, "hooks"), "Stop").get(0).getOr(JsonNull)
@@ -315,7 +315,7 @@ _writes[Go](Array<(String, Json)> fields) {
   Process.print(Json.encode(Fields.object(fields)))
 }
 
-_keeps[_Living](_Session session, String kind, String id, Array<(String, Json)> fields) {
+_keeps[_Living, Go](_Session session, String kind, String id, Array<(String, Json)> fields) {
   parent = State.modify((now) -> (now.lastKept, _Now(...now, lastKept = Some(id))))
   line = [
     ("parentUuid", parent.map(JsonString).getOr(JsonNull)),
@@ -332,7 +332,7 @@ _keeps[_Living](_Session session, String kind, String id, Array<(String, Json)> 
   _sure(() -> File.append(session.file, "${Json.encode(Fields.object(line ++ fields))}\n"))
 }
 
-_says[_Living](_Session session, Array<(String, Json)> fields) {
+_says[_Living, Go](_Session session, Array<(String, Json)> fields) {
   _writes(fields ++ [("session_id", JsonString(session.id)), ("uuid", JsonString(Ids.uuid()))])
 }
 
@@ -346,7 +346,7 @@ String _running[State<_Now>]() {
 }
 
 // Of a subagent when it has a parent, and then it is not kept in this file.
-_speaks[_Living](
+_speaks[_Living, Go](
   _Session session,
   String kind,
   Json message,
@@ -387,7 +387,7 @@ Json _text(String words) {
   Fields.object([("type", JsonString("text")), ("text", JsonString(words))])
 }
 
-_ends[_Living](_Session session, String outcome, Array<(String, Json)> fields) {
+_ends[_Living, Go](_Session session, String outcome, Array<(String, Json)> fields) {
   usual = Turns.json("""
     {"is_error": false, "duration_ms": 1, "duration_api_ms": 1, "num_turns": 1, "total_cost_usd": 0.5, "usage": {}, "modelUsage": {}, "permission_denials": [], "queued_turn_count": 0}
     """)
@@ -404,7 +404,7 @@ Array<(String, Json)> _fields(Json json) {
 
 // A turn
 
-_plays[_Living](_Session session, Json line) {
+_plays[_Living, Go](_Session session, Json line) {
   content = _in(_in(line, "message"), "content")
   words = match content {
     JsonString(text) -> text,
@@ -434,7 +434,7 @@ _plays[_Living](_Session session, Json line) {
   }
 }
 
-_begins[_Living](_Session session) {
+_begins[_Living, Go](_Session session) {
   usual = Turns.json("""
     {"type": "system", "subtype": "init", "apiKeySource": "none", "slash_commands": ["compact", "cost"], "mcp_servers": [], "tools": ["Bash", "Read"], "claude_code_version": "2.1.0", "output_style": "default", "skills": [], "plugins": [], "agents": []}
     """)
@@ -449,7 +449,7 @@ _begins[_Living](_Session session) {
 }
 
 // Whether the turn goes on after it.
-Bool _goesOn[_Living](_Session session, Json written, Array<Json> steps) {
+Bool _goesOn[_Living, Go](_Session session, Json written, Array<Json> steps) {
   step = Turns.changed(written, (text) -> text.replace("$home", session.home))
   field = (String name) -> Fields.field(step, name)
   rest = (String name) -> _fields(step).filter(((other, _)) -> other != name)
@@ -534,7 +534,7 @@ Json _block(Json written) {
 }
 
 // Until the story lets it go on, which takes the word for it away.
-_awaits[_Living](String word) {
+_awaits[_Living, Go](String word) {
   hasCome = try(() -> File.info(word)).toOption().any((found) -> found != None)
   if hasCome {
     _sure(() -> File.remove(word))
@@ -563,7 +563,7 @@ _Question _asked[_Living](Array<(String, Json)> request) {
   _Question(id, asks, answer = Chan.make(1))
 }
 
-_open[_Living](_Question question) {
+_open[_Living, Go](_Question question) {
   State.update((now) -> _Now(...now, open = now.open ++ [question]))
   Process.print(Json.encode(question.asks))
 }
@@ -581,7 +581,7 @@ _withdraws[Go, Async](_Question question) {
 }
 
 // Whether the turn goes on after the question about this call.
-Bool _asks[_Living](_Session session, String call, Array<Json> steps, Bool isWithdrawn) {
+Bool _asks[_Living, Go](_Session session, String call, Array<Json> steps, Bool isWithdrawn) {
   tool = steps
     .flatMap((step) -> Fields.items(step, "content"))
     .find((block) -> Fields.text(block, "tool") == Some(call))
@@ -609,7 +609,7 @@ Bool _asks[_Living](_Session session, String call, Array<Json> steps, Bool isWit
 }
 
 // The turn does not end before the hook is answered.
-_stops[_Living]() {
+_stops[_Living, Go]() {
   now = State.get()
   now.hook.forEach((hook) -> {
     timers = Array.range(0, now.timers).map((number) -> Fields.object([

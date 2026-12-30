@@ -31,7 +31,7 @@ import Host.Updates
 import Journal (Journal)
 import Lib.Command (Commands)
 import Lib.Rpc (Address, Calling, RpcError)
-import Lib.Rpc.Client (Destination, Options, Security, Target)
+import Lib.Rpc.Client (CallStreams, Calls, Destination, Options, Security, Target)
 import Lib.Rpc.Server (Caller, Limits, Listen, Route)
 import Lib.Sqlite (SqliteError)
 import Lib.Unix
@@ -55,6 +55,7 @@ main[Go, Async]() {
   with Random.run()
   with Journal.toErrors()
   with Command.run()
+  with Client.run()
   done = try(() -> mapError(File.errorMessage, () -> mapError(Sqlite.errorMessage, () ->
     mapError(Rpc.errorMessage, () -> match Process.arguments() {
       [] -> _run(),
@@ -76,7 +77,18 @@ main[Go, Async]() {
   }
 }
 
-_run[Calling, Clock, Random, Journal, Commands, Fail<FileError>, Fail<SqliteError>]() {
+_run[
+  Go,
+  Calls,
+  CallStreams,
+  Calling,
+  Clock,
+  Random,
+  Journal,
+  Commands,
+  Fail<FileError>,
+  Fail<SqliteError>
+]() {
   paths = Paths.ours()
   File.createPrivateFolder(paths.home)
   File.createPrivateFolder(paths.judge)
@@ -130,7 +142,7 @@ _run[Calling, Clock, Random, Journal, Commands, Fail<FileError>, Fail<SqliteErro
   }))
 }
 
-Bytes _keyFor[Go, Fail<FileError>](String address) {
+Bytes _keyFor[Go, Random, Fail<FileError>](String address) {
   paths = Paths.ours()
   File.createPrivateFolder(paths.home)
   Devices.keyFor(Devices.ownSecret(paths.device), address)
@@ -177,7 +189,7 @@ String _claudeFolder[Go](Environment environment) {
 
 type _Serving = [Living, Go, Commands]
 
-Array<Route<[_Serving]>> _routes[Go, Async](Paths paths) {
+Array<Route<[_Serving]>> _routes[Async](Paths paths) {
   emoji = Emoji.new(paths.emoji)
   Workspaces.routes ++
     TabsService.routes ++
@@ -254,7 +266,7 @@ _watch[Living, Go](String link, Option<String> running) {
 }
 
 // For the deskd that runs here. One that is older looks for itself.
-_tellInstalled[Calling]() {
+_tellInstalled[Go, Calls, Async]() {
   target = Target(to = At(Socket(Paths.ours().socket)), security = Plaintext)
   asked = Options(...Client.usual, deadline = Some(Time.seconds(5)))
   Result<RpcError, NoteInstalledResponse> told = try(() -> target.connect((connection) ->

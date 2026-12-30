@@ -65,7 +65,7 @@ Desk _desk[Async]() {
   Desk.new(given, stored, Empty.empty(), [], Empty.empty(), Empty.empty())
 }
 
-a _deciding[Async, r](a fn[Deciding, r]() action) {
+a _deciding[Test, Async, r](a fn[Deciding, Test, r]() action) {
   (result, _) = runState(_desk(), () -> _start.runClockFrom(() ->
     Random.runSeeded(1, () -> Bus.run(Ring.new(0, Ring.usual), () -> _stored(action)))
   ))

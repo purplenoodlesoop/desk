@@ -117,24 +117,24 @@ _speaking[Testing](fn[Claude, Testing]() action) {
   )
 }
 
-_tells[Go, Async, State<Stand>](Holding.Said said) {
+_tells[Async, State<Stand>](Holding.Said said) {
   number = State.modify((Stand one) -> (one.last + 1, Stand(...one, last = one.last + 1)))
   State.get().talk.forEach((talk) -> talk.news.send(Ok(Held.Heard(number, said))))
 }
 
 /// Claude Code writes this line.
-says[Go, Async, State<Stand>](String line) {
+says[Async, State<Stand>](String line) {
   _tells(Holding.Line(Bytes.fromString(line)))
 }
 
-ends[Go, Async, State<Stand>](End end) {
+ends[Async, State<Stand>](End end) {
   // The next one may be there as soon as the end is heard.
   talk = State.get().talk
   _tells(Holding.Over(end))
   talk.forEach((one) -> one.news.close())
 }
 
-_isAsked[Go, Async, State<Stand>](Asked asked) {
+_isAsked[Async, State<Stand>](Asked asked) {
   match asked {
     Talking.IsDone(number) -> State.update((one) -> Stand(...one, done = one.done ++ [number])),
     Talking.Write(bytes) -> {
@@ -146,7 +146,7 @@ _isAsked[Go, Async, State<Stand>](Asked asked) {
   }
 }
 
-_answers[Go, Async, State<Stand>](Json request) {
+_answers[Async, State<Stand>](Json request) {
   subtype = subtypeOf(request)
   id = Fields.text(request, "request_id").getOr("")
   one = State.get()
@@ -181,7 +181,7 @@ String subtypeOf(Json request) {
   Fields.field(request, "request").flatMap((asked) -> Fields.text(asked, "subtype")).getOr("")
 }
 
-Opened opened[Claude, Go, Async, Clock, Ways, State<Stand>]() {
+Opened opened[Claude, Async]() {
   match Claude.open(tab, opening) {
     Ok(one) -> one,
     Err(error) -> unreachable("it did not open: ${error}")
@@ -189,7 +189,7 @@ Opened opened[Claude, Go, Async, Clock, Ways, State<Stand>]() {
 }
 
 /// Everything heard once this many things were.
-Array<Heard> heard[Go, Async, State<Stand>](Int count) {
+Array<Heard> heard[Async, State<Stand>](Int count) {
   match Task.timeout(Time.seconds(10), () -> _await(() -> State.get().heard.length() >= count)) {
     Some(_) -> State.get().heard,
     None -> unreachable("only this was heard: ${State.get().heard}")

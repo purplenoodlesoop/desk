@@ -108,7 +108,7 @@ a _patient[Async, r](a fn[Clock, Async, r]() action) {
 }
 
 // How the check of it ends, and what was done with it.
-(Outcome, _Now) _checked[Async](Tomorrow tomorrow) {
+(Outcome, _Now) _checked[Async, Test](Tomorrow tomorrow) {
   heard = Chan.make(100)
   now = _Now(
     heard,

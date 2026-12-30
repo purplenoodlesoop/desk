@@ -3,12 +3,11 @@
 
 import Desk.V1.Holder as Wire (ListProgramsRequest, ReleaseProgramRequest)
 import Holder.Programs (Programs)
-import Holder.Reach (Reach, Starter)
+import Holder.Reach (Reach, Reaching)
 import Holder.Talk (Talk)
 import Journal (Journal)
 import Lib.Program (Program)
 import Std.Task
-import Std.Time (Clock)
 
 type Name = Held(String) | Own(String)
 
@@ -22,10 +21,7 @@ effect Ways {
   release(Name name)
 }
 
-a run[Go, Async, Clock, Journal, Starter, r](
-  Reach reach,
-  a fn[Ways, Go, Async, Clock, Journal, Starter, r]() action
-) {
+a run[Go, Reaching, Journal, r](Reach reach, a fn[Ways, Go, Reaching, Journal, r]() action) {
   with Programs.run()
   Task.scope(() -> match action() {
     Ways.held() -> reach
