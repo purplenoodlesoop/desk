@@ -49,6 +49,9 @@ final insideWanted = Event<(String, String)>();
 /// How long after a failed load the tab on screen is asked for again.
 final loadAgain = Store<Duration>.accum((_) => const Duration(seconds: 3));
 
+/// Compared by identity: each change makes another map, and to compare two by
+/// what is in them would read all that was said in every tab, for each word
+/// that comes.
 final transcripts = Store<IMap<String, Transcript>>.accum((ctx) {
   // Tabs whose earlier turns are on their way.
   final fetching = <String>{};
@@ -200,4 +203,4 @@ final transcripts = Store<IMap<String, Transcript>>.accum((ctx) {
       }
     });
   return const IMapConst({});
-});
+}, equals: identical);

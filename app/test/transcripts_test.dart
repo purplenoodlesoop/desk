@@ -1,5 +1,7 @@
 import "package:caffeine/caffeine.dart";
 import "package:desk/claude/store/transcripts.dart";
+import "package:desk/gen/desk/v1/claude.pb.dart";
+import "package:desk/gen/desk/v1/events.pb.dart" as wire;
 import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/link/store/link.dart";
 import "package:desk/workspace/store/workspace.dart";
@@ -66,6 +68,29 @@ void main() {
     await scope.fire(_tabAppeared, "seat").settled;
     await Future<void>.delayed(Duration.zero);
     expect(asked, contains("seat"));
+  });
+
+  test("a change of a conversation is told without reading all that was said "
+      "to find whether it is one", () async {
+    final scope = Scope(
+      overrides: {
+        shownTabs.overrideWith(
+          Store.accum((_) => const IListConst<String>([])),
+        ),
+        workspace.overrideWith(Store.accum((_) => _with(const []))),
+      },
+    );
+    addTearDown(scope.dispose);
+    var told = 0;
+    final listening = scope.stream(transcripts).listen((_) => told++);
+    addTearDown(listening.cancel);
+    // Only by what is in them could the second be known to change nothing, and
+    // that took seconds with long conversations, for each word that came.
+    for (var at = 1; at <= 2; at++) {
+      final same = wire.Event(kind: .claudeState(ClaudeTabState(tabId: "a")));
+      await scope.fire(incoming, same).settled;
+      expect(told, at);
+    }
   });
 
   test(
