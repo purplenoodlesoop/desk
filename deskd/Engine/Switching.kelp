@@ -93,7 +93,8 @@ _switch[Deciding, Fail<Refusal>](TabId id, Next chosen, File file) {
   _keepOffer(id)
   name = Front.nameOf(Switch.agentOf(Desk.tab(id)).getOr(""))
   said = session.said(file) ++ _list(name, session.tasks).map(_line)
-  ended = session.left.map((what) -> _line("Ended with ${name}: ${what}"))
+  ended =
+    session.left.map((what) -> _line("Ended by desk at the switch, no longer running: ${what}"))
   whole = said ++ ended
   left = Left(count = whole.length(), known = said.length(), last = session.last, name)
   Front.goOn(id, session, whole, (tab) -> Switch.to(tab, chosen, left))
