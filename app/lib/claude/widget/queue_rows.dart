@@ -1,8 +1,12 @@
+import "package:desk/app/glyph.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/store/composing.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
+import "package:desk/image/model/kept_image.dart";
+import "package:desk/image/store/image_reader.dart";
+import "package:desk/image/widget/thumbnail.dart";
 import "package:desk/keyboard/model/key_hints.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
@@ -70,6 +74,15 @@ class _Row extends StatelessWidget {
       spacing: 8,
       children: [
         Text("Queued", style: TextStyle(fontSize: 12, color: Tone.quiet.color)),
+        for (final image in message.images)
+          Thumbnail(
+            image: KeptImage(
+              imageKey: image.key,
+              read: context.state(imageReader),
+            ),
+            size: const Size.square(20),
+            radius: 4,
+          ),
         Expanded(
           child: Press(
             onTap: () => context.fire(queuedPicked, (tab, message)),
@@ -91,6 +104,17 @@ class _Row extends StatelessWidget {
               style: TextStyle(fontSize: 12, color: Tone.quiet.color),
             ),
           ),
+        Tooltip(
+          message: "Take it out of the queue",
+          child: GlyphButton(
+            glyph: Glyph.close,
+            small: true,
+            onTap: () => context.fire(
+              queuedDropped,
+              DropQueuedRequest(tabId: tab, queuedId: message.id),
+            ),
+          ),
+        ),
       ],
     ),
   );

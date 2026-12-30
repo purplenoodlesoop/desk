@@ -161,6 +161,32 @@ final class Falcon {
     ]),
   });
 
+  /// Gone back in, with a message that waits for its pictures to be taken.
+  IMap<String, Transcript> get wentBack => IMap({
+    "falcon/fork": _fork,
+    "falcon/queue": _loaded(
+      _state("falcon/queue", "gpt-6.3-astra")
+        ..canBringBack = true
+        ..queue.add(
+          QueuedMessage(
+            id: "q",
+            text: "Does it look like this?",
+            images: [Image(key: "k")],
+          ),
+        ),
+      [
+        ..._claudes,
+        Item(
+          id: "n",
+          content: const .notice(
+            "Codex does not take images, so the queued message with them was "
+            "not sent. Take it out of the queue, or let another agent go on.",
+          ),
+        ),
+      ],
+    ),
+  });
+
   /// Claude works on it, with a message that waits, and [next] is to go on.
   IMap<String, Transcript> running({String next = ""}) => IMap({
     "falcon/fork": _fork,

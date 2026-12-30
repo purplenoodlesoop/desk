@@ -3,6 +3,7 @@ import "package:desk/claude/model/printed.dart";
 import "package:desk/claude/model/threads.dart";
 import "package:desk/claude/store/jumps.dart";
 import "package:desk/claude/store/transcripts.dart";
+import "package:desk/claude/widget/bring_back_line.dart";
 import "package:desk/claude/widget/item_view.dart";
 import "package:desk/claude/widget/items.dart";
 import "package:desk/claude/widget/prompt_header.dart";
@@ -20,6 +21,7 @@ class TranscriptScroller extends StatefulWidget {
     required this.streaming,
     required this.query,
     this.earlier = false,
+    this.canBringBack = false,
     super.key,
   });
 
@@ -31,6 +33,9 @@ class TranscriptScroller extends StatefulWidget {
   /// The conversation goes on before [items]; more is asked for as the view
   /// nears the top.
   final bool earlier;
+
+  /// What came after was gone back behind, and deskd has it still.
+  final bool canBringBack;
 
   @override
   State<TranscriptScroller> createState() => _TranscriptScrollerState();
@@ -337,6 +342,13 @@ class _TranscriptScrollerState extends State<TranscriptScroller> {
             child: Padding(
               padding: EdgeInsets.fromLTRB(18, 6, 18, 0),
               child: Cursor(),
+            ),
+          ),
+        if (widget.canBringBack && (widget.query ?? "").isEmpty)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(18, 6, 18, 0),
+              child: BringBackLine(tab: widget.tab),
             ),
           ),
         const SliverToBoxAdapter(child: SizedBox(height: 12)),

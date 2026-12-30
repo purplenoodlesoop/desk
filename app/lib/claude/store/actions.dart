@@ -23,7 +23,8 @@ final queuedDropped = Event<DropQueuedRequest>();
 final queuedSteered = Event<(String, QueuedMessage)>();
 final interrupted = Event<String>();
 
-/// The owner goes back to before one of their messages. (tab, item)
+/// The owner goes back to before one of their messages, or with none named has
+/// again what they went back behind. (tab, item)
 final rewound = Event<(String, String)>();
 final answered = Event<AnswerRequest>();
 final modeSet = Event<SetPermissionModeRequest>();
@@ -89,7 +90,7 @@ final claudeActions = Store<bool>.accum((ctx) {
     )
     ..on(rewound).run(
       (where) => send(
-        "go back",
+        where.$2.isEmpty ? "bring it back" : "go back",
         (d) =>
             d.claude.rewind(RewindRequest(tabId: where.$1, itemId: where.$2)),
       ),

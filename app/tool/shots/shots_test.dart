@@ -603,6 +603,10 @@ void main() {
       debugDefaultTargetPlatformOverride = TargetPlatform.macOS;
       await shots.take("switched$light", of(falcon.workspace, falcon.said));
       await shots.take(
+        "went-back$light",
+        of(falcon.workspace, falcon.wentBack),
+      );
+      await shots.take(
         "popup$light",
         of(falcon.workspace, falcon.said),
         act: () => shots.opened("GPT-6.3 Astra"),
@@ -636,16 +640,19 @@ void main() {
         ("phone-popup-running", "falcon/queue", () => shots.opened("Opus 5.6")),
         ("phone-popup", "falcon/queue", () => shots.opened("GPT-6.3 Astra")),
         ("phone-fork", "falcon/fork", null),
+        ("phone-went-back", "falcon/queue", null),
         ("phone-home", "", null),
       ]) {
         KeyHints.hide();
         final running = name == "phone-popup-running";
+        final said = switch (name) {
+          "phone-popup-running" => falcon.running(next: "codex"),
+          "phone-went-back" => falcon.wentBack,
+          _ => falcon.said,
+        };
         final forge = Scope(
           overrides: {
-            ...of(
-              running ? (falcon.before..clearWindow()) : phone,
-              running ? falcon.running(next: "codex") : falcon.said,
-            ),
+            ...of(running ? (falcon.before..clearWindow()) : phone, said),
             remoteMachine.overrideWith(Store.accum((_) => "forge")),
           },
         );
