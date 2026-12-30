@@ -8,7 +8,7 @@ import Agents.Judge (Action, Verdict)
 import Agents.Plans
 import Agents.Registry (Known, Steering)
 import Agents.Reported (Reasoning, Reported)
-import Agents.Starting (Before, Begun, Plan)
+import Agents.Starting (Before, Begun, Plan, Previous)
 import Border.Agents (
   AgentError,
   AgentId,
@@ -63,6 +63,8 @@ type Wish =
   | Keep(Array<Placed>)
   /// This is what the next deskd has to know, and nothing when no agent runs.
   | Remember(Option<Memory>)
+  /// The session can be forked before this message, at this cursor.
+  | Point(String item, String session, String cursor)
   /// What the agent said up to this line is kept.
   | Forget(Int line)
   /// `ReadyTo` follows, once it is known which agents there are.
@@ -525,6 +527,11 @@ Array<Task> tasks(AgentTab tab) {
   tab.memory.tasks
 }
 
+/// Where its session can be forked with all that was said in it.
+Option<String> cursor(AgentTab tab) {
+  tab.memory.cursor
+}
+
 /// The models that its agent offers, as far as it has told.
 Array<Claude.Model> models(AgentTab tab, Known agent) {
   tab.wanted.offered(Some(agent), tab.memory)
@@ -556,7 +563,10 @@ Wire.ClaudeTabState state[Around](AgentTab tab) {
     tab = tab.setup.id,
     session = tab.talk.session.id,
     turn = tab._turn(),
-    model = _or(tab.memory.reported.map((told) -> told.model.value), tab.wanted.model),
+    model = _or(
+      _or(tab.memory.reported.map((told) -> told.model.value), tab.wanted.model),
+      agent.flatMap((one) -> one.spec.model)
+    ),
     effort = tab.wanted.effortShown(agent, tab.memory, tab.isOpen()),
     mode = if hasModes { Some(tab._modeShown(agent)) } else { None },
     context = tab.memory.context.map((Context(used, most)) -> (used, most)),
@@ -725,7 +735,8 @@ _begin[_Working](Map<String, String> environment) {
           answered = [],
           reasoning = None,
           isOnPlan = False,
-          reported = None
+          reported = None,
+          cursor = None
         ),
         line = 0,
         steered = [],
@@ -744,7 +755,12 @@ _begin[_Working](Map<String, String> environment) {
       plan = Starting.Plan(
         agent = AgentId("${Asked.tabName(tab.setup.id)} ${number}"),
         launch,
-        previous = tab.talk.session.id.map(AgentSessionId),
+        previous = tab.talk.session.id
+          .map(AgentSessionId)
+          .map((session) -> match tab.talk.session.until {
+            None -> Loads(session),
+            Some(cursor) -> Forks(session, cursor = if cursor == "" { None } else { Some(cursor) })
+          }),
         isByFlags = model != None || effort != None
       )
       _do(Begin(number, plan))
@@ -768,6 +784,7 @@ _begun[_Working](Begun begun) {
   tab = _tab()
   agent = Around.agent()
   session = begun.session
+  hasHeard = begun.before == IsLoaded || begun.before == IsForked
   AgentSessionId(id) = session.id
   match begun.before {
     CannotLoad ->
@@ -778,11 +795,13 @@ _begun[_Working](Begun begun) {
       ))
       _note("session ${tab.talk.session.id.getOr("")} not loaded: ${why}")
     },
-    WasNone | IsLoaded -> ()
+    IsNoFork(why) -> _note("session ${tab.talk.session.id.getOr("")} not forked: ${why}"),
+    WasNone | IsLoaded | IsForked -> ()
   }
   // What it had heard went with its session.
-  if begun.before != IsLoaded && begun.before != WasNone && tab.talk.shared != None {
-    Talk.dueIs(Some(Due(heard = 0, former = None, isBehind = False)))
+  if !hasHeard && begun.before != WasNone && tab.talk.shared != None {
+    isBehind = tab.talk.due().any((due) -> due.isBehind)
+    Talk.dueIs(Some(Due(heard = 0, former = None, isBehind)))
   }
   (model, effort) = tab.wanted.atStart(agent)
   running = Running(
@@ -795,7 +814,7 @@ _begun[_Working](Begun begun) {
   )
   State.update((one) -> AgentTab(...one, skipsReplay = False, text = None))
   _learn((memory) -> {
-    isDue = memory.areInstructionsDue || begun.before != IsLoaded
+    isDue = memory.areInstructionsDue || !hasHeard
     Memory(...memory, running = Some(running), areInstructionsDue = isDue)
   })
   _forget()
@@ -806,7 +825,7 @@ _begun[_Working](Begun begun) {
   isLate = tab.early.filterMap(Reported.byChoices).last()
   _or(isLate, told).forEach((reported) -> { _ = _reports(reported) })
   if _tab().phase == _Starting(isBegun = True) {
-    Talk.store((stored) -> Layout.Session(...stored, id = Some(id)))
+    Talk.store((stored) -> Layout.Session(...stored, id = Some(id), until = None))
     usual = if begun.before == IsLoaded { None } else { agent.flatMap((one) -> one.spec.model) }
     wanted = _or(tab.wanted.model, usual)
     isLive = agent.any((one) -> one.spec.liveArgs != None) && tab.wanted.flagged(agent) == None
@@ -1317,6 +1336,13 @@ _push[_Working](String text, Array<Attachment> images, Bool takesBack) {
   State.update((tab) -> AgentTab(...tab, steered = []))
   told = _told(text)
   id = Ids.uuid()
+  before = _tab().memory
+  match (before.cursor, before.running) {
+    (Some(cursor), Some(Running(session = AgentSessionId(session), ...))) ->
+      _do(Point(item = id, session, cursor)),
+    else -> ()
+  }
+  _learn((memory) -> Memory(...memory, cursor = None))
   keys = images.map((image) -> image.key)
   _put((transcript, now) -> transcript.said(id, text, keys, now)).forEach((item) ->
     Talking.tell(ItemIs(item))
@@ -1482,8 +1508,23 @@ _isUpdated[_Working](AgentSessionId session, Update update) {
     ChoicesChanged(choices)
         if tab.phase == _Starting(isBegun = True) && tab.memory.running == None ->
       State.update((one) -> AgentTab(...one, early = one.early ++ [choices])),
-    else -> if isOwn && !tab.skipsReplay { _update(update) }
+    // What is said again ends with the place that the session is at.
+    CursorAt(cursor) ->
+      if isOwn || tab.skipsReplay { _learn((memory) -> Memory(...memory, cursor = Some(cursor))) },
+    else -> if isOwn && !tab.skipsReplay {
+      _movesOn(update)
+      _update(update)
+    }
   }
+}
+
+// What is said now is behind the last cursor.
+_movesOn[_Working](Update update) {
+  isSaid = match update {
+    UserChunk(_) | ReplyChunk(_) | ThoughtChunk(_) | ToolTold(_) | TookIn(...) -> True,
+    else -> False
+  }
+  if isSaid { _learn((memory) -> Memory(...memory, cursor = None)) }
 }
 
 _update[_Working](Update update) {
@@ -1527,7 +1568,7 @@ _update[_Working](Update update) {
       _show(_tab()._idOf(_tab().line), Notice(notice = String.join(parts, "\n")))
     },
     TookIn(text) -> _tookIn(_tab()._idOf(_tab().line), text),
-    OtherUpdate(...) -> ()
+    CursorAt(...) | OtherUpdate(...) -> ()
   }
 }
 

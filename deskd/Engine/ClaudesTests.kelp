@@ -85,6 +85,8 @@ a _stored[r](a fn[Store, Journal, r]() action) {
     Store.conversation(_) -> Ok([]),
     Store.keep(_, _) -> Ok(()),
     Store.replace(_, _) -> Ok(()),
+    Store.point(_, _) -> Ok(None),
+    Store.keepPoint(_, _, _, _) -> Ok(()),
     Store.keepOnly(_) -> Ok(()),
     Store.pictures() -> Ok(Empty.empty()),
     Journal.write(_) -> ()

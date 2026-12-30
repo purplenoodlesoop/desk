@@ -1,0 +1,96 @@
+/// What a tab runs on, chosen for its agent, or for the one that is to go on.
+
+import Border.Claude (Effort, Mode)
+import Border.Tab (TabId)
+import Engine.AgentTabs
+import Engine.Asks
+import Engine.Desk (Deciding, Desk)
+import Engine.ForAgent
+import Engine.ForClaude
+import Engine.Front
+import Engine.Offers
+import Engine.Order (Outside)
+import Layout.Shared (Next)
+import Layout.Switch
+import Refusal (Refusal)
+import Tabs.Asked (Request)
+import Tabs.Snapshot (Offer)
+
+/// Asks the agent for its models, and tells the tabs in which it is to go on.
+askOffer[Deciding, Outside](String agent) {
+  if agent == Switch.claude {
+    _ = ForClaude.askModels()
+  } else {
+    AgentTabs.known(agent).forEach((known) -> Offers.know(agent, ForAgent.askModels(known)))
+  }
+  Desk.alone(() ->
+    Desk.workspace()
+      .tabs()
+      .forEach((tab) ->
+        if Front.successor(tab.id).any((next) -> next.agent == agent) { Front.restate(tab.id) }
+      )
+  )
+}
+
+// What the next agent will run on
+
+/// The model of the tab: that of the agent which is to go on, while there is one.
+setModel[Asks.Asking](TabId id, String model) {
+  isNexts = _changesNext(id, (next, offer) -> {
+    isOffered = offer.models.any((one) -> one.value == model)
+    working = Switch.agentOf(Desk.tab(id)).getOr("")
+    isWorkings = Offers.of(working).models.any((one) -> one.value == model)
+    // Claude Code takes any that somebody types in, but not one of the agent at work.
+    isTyped = next.agent == Switch.claude && !isWorkings
+    if model != "" && !isOffered && !isTyped { fail(_lacks(next, model)) }
+    Next(...next, model = if model == "" { None } else { Some(model) })
+  })
+  if !isNexts { Asks.setModel(id, model) }
+}
+
+/// Its effort.
+setEffort[Deciding, Fail<Refusal>](TabId id, String effort) {
+  isNexts = _changesNext(id, (next, offer) -> {
+    chosen = next.model.getOr(offer.model.getOr(""))
+    levels = offer.models.find((one) -> one.value == chosen).fold([], (_, one) -> one.efforts)
+    Option<Effort> known = Textual.parse(effort)
+    // It may not have told the levels of this model yet.
+    isOffered = known.any((one) -> levels.isEmpty() || levels.contains(one))
+    if effort != "" && !isOffered { fail(_lacks(next, effort)) }
+    Next(...next, effort = if effort == "" { None } else { Some(effort) })
+  })
+  if !isNexts { _ = Asks.ask(id, SetEffort(effort)) }
+}
+
+/// What it may do unasked.
+setMode[Deciding, Fail<Refusal>](TabId id, String mode) {
+  isNexts = _changesNext(id, (next, _) -> {
+    Option<Mode> own = Textual.parse(mode)
+    isMode = if next.agent == Switch.claude {
+      own != None
+    } else {
+      mode == "default" || (mode == "auto" && Front.hasAuto(next.agent))
+    }
+    if !isMode { fail(_lacks(next, mode)) }
+    Next(...next, mode)
+  })
+  if !isNexts { _ = Asks.ask(id, SetMode(mode)) }
+}
+
+Refusal _lacks[State<Desk>](Next next, String what) {
+  Invalid("${Front.nameOf(next.agent)} does not offer ${what}")
+}
+
+// Whether another agent is to go on, and has what was chosen now.
+Bool _changesNext[Deciding, Fail<Refusal>](
+  TabId id,
+  Next fn[State<Desk>, Fail<Refusal>](Next, Offer) change
+) {
+  Desk.alone(() -> match Front.successor(id) {
+    None -> False,
+    Some(next) -> {
+      Asks.order(id, LeaveTo(next = Some(change(next, Offers.of(next.agent)))))
+      True
+    }
+  })
+}

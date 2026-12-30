@@ -114,6 +114,9 @@ type MemoryRow(
   String memory
 )
 
+/// Where the session of an agent can be forked before a message. An older deskd has no such table.
+type PointRow(TabId tabId as "tab_id", String itemId as "item_id", String session, String cursor)
+
 /// What a tab shows of it until the owner has seen it. An older deskd has no such table.
 type MarkRow(
   TabId tabId as "tab_id",
@@ -160,8 +163,11 @@ Table<TabId, MemoryRow> memories = Sqlite.table("held_agents", (row) -> row.tabI
 
 Table<TabId, MarkRow> marks = Sqlite.table("tab_marks", (row) -> row.tabId)
 
+Table<(TabId, String), PointRow> points =
+  Sqlite.table("fork_points", (row) -> Sqlite.both(row.tabId, row.itemId))
+
 Schema schema =
   Sqlite.schema((projects, tabs, nodes, windows)) ++
   Sqlite.schema((drafts, queued, attachments, spends)) ++
   Sqlite.schema((items, memories, ends, marks)) ++
-  Sqlite.schema(shared)
+  Sqlite.schema((shared, points))

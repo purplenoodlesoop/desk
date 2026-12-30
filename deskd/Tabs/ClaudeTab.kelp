@@ -994,9 +994,9 @@ Array<Item> _before[Working]() {
   if Talking.now().shared == None { [] } else { Around.before() }
 }
 
-// What of the file stands only there. Without the message that it begins behind there is nothing yet, or
-// the file has begun anew with a compaction.
-Array<Kept> _own(ClaudeTab tab, Array<Kept> all) {
+/// What of the file stands only there. Without the message that it begins behind there is nothing yet, or
+/// the file has begun anew with a compaction.
+Array<Kept> own(ClaudeTab tab, Array<Kept> all) {
   from = tab.talk.shared.flatMap((shared) -> shared.from)
   match from.map((message) -> all.findIndex((one) -> one.uuid == message)) {
     None -> all,
@@ -1012,7 +1012,7 @@ _historyIs[Working](Result<Unreadable, Array<Kept>> messages, Array<Kept> below)
     isGoingOn = tab.talk.session.isRunning && !tab.isCut
     match messages {
       Ok(kept) -> {
-        own = tab._own(kept)
+        own = tab.own(kept)
         start = tab.talk.transcript.restore(_before())
         State.update((one) -> ClaudeTab(...one, saved = one.saved.map((_) -> own), below))
         Talking.change((talk) -> Talk(...talk, transcript = start.withHistory(own, isGoingOn, now)))
@@ -1375,7 +1375,7 @@ _goBack[Working](CallId call, String message) {
     (None, Some(id)) -> _later(_messages(_tab(), ConversationId(id)), (said) -> match said {
       Err(error) -> Talk.answer(call, Err(Broken(Conversations.errorMessage(error)))),
       Ok(all) -> {
-        isThere = _tab()._own(all).any((one) -> one.uuid == message && _isOwners(one))
+        isThere = _tab().own(all).any((one) -> one.uuid == message && _isOwners(one))
         match all.findIndex((one) -> one.uuid == message) {
           Some(place) if isThere ->
             _wentBack(call, id, all.get(place - 1).map((last) -> last.uuid)),

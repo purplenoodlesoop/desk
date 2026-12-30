@@ -250,6 +250,16 @@ Workspace closeTab[Fail<Refusal>](Workspace workspace, TabId id) {
   hidden._put(Project(...project, tabs = left, focused))
 }
 
+/// The tab comes right after another of its project.
+Workspace putBehind[Fail<Refusal>](Workspace workspace, TabId id, TabId other) {
+  project = workspace._theProjectOf(id)
+  tab = project.tabs.find((one) -> one.id == id).orFail(NotFound("tab"))
+  tabs = project.tabs
+    .filter((one) -> one.id != id)
+    .flatMap((one) -> if one.id == other { [one, tab] } else { [one] })
+  workspace._put(Project(...project, tabs))
+}
+
 /// Changes what is known of a tab, whose id stays.
 Workspace changeTab[Fail<Refusal>](Workspace workspace, TabId id, Tab fn(Tab) change) {
   project = workspace._theProjectOf(id)

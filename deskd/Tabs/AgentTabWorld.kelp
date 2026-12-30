@@ -3,7 +3,7 @@
 import Agents.Commands (Process)
 import Agents.Judge (Action, Verdict)
 import Agents.Registry (JudgeModel, Known, Spec, Steering)
-import Agents.Starting (Before, Begun, Plan)
+import Agents.Starting (Before, Begun, Plan, Previous)
 import Border.Agents (
   Agent,
   AgentError,
@@ -70,9 +70,12 @@ type World(
   Array<Deed> fn(World, String) script,
   Option<AgentError> refusal,
   Bool canLoad,
+  Bool canFork,
   Bool losesSessions,
   /// The arguments of each start.
   Array<Array<String>> starts,
+  /// The session that each went on with.
+  Array<Option<Previous>> previous,
   /// The parts of each prompt.
   Array<Array<String>> prompts,
   /// What it was told of the conversation with each of them.
@@ -90,6 +93,8 @@ type World(
   Array<Action> judged,
   Array<Item> kept,
   Option<Memory> memory,
+  /// Where its session can be forked, by the message that comes next.
+  Array<(String, String)> points,
   /// What the agent has said, with how often it had been spoken to then.
   Array<(Int, AgentSaid)> lines,
   Array<Int> spokenTo,
@@ -156,8 +161,10 @@ World world(Spec spec, Models models, Session session, Array<Deed> fn(World, Str
     script,
     refusal = None,
     canLoad = True,
+    canFork = True,
     losesSessions = False,
     starts = [],
+    previous = [],
     prompts = [],
     records = [],
     model = "auto",
@@ -170,6 +177,7 @@ World world(Spec spec, Models models, Session session, Array<Deed> fn(World, Str
     judged = [],
     kept = [],
     memory = None,
+    points = [],
     lines = [],
     spokenTo = [],
     fed = 0,
@@ -251,6 +259,7 @@ Input _of(World world, Outcome outcome) {
       (World(...world, kept), [])
     },
     Remember(memory) -> (World(...world, memory), []),
+    Point(item, cursor, ...) -> (World(...world, points = world.points ++ [(item, cursor)]), []),
     Forget(...) | Join(...) -> (world, []),
     Prepare -> (world, [ReadyTo(environment = Empty.empty())]),
     Begin(plan, ...) -> world._begins(plan),
@@ -326,14 +335,22 @@ AgentSessionId _session = AgentSessionId("fake-session")
 (World, Array<Input>) _begins(World world, Plan plan) {
   begun = (AgentId agent, Before before) -> Begun(
     agent,
-    facts = Agent(process = 7, canLoad = world.canLoad, takesImages = True),
+    facts =
+      Agent(process = 7, canLoad = world.canLoad, canFork = world.canFork, takesImages = True),
     session = AgentSession(id = _session, choices = world._choices(), whole = world._whole(plan)),
     before
   )
-  next =
-    World(...world, starts = world.starts ++ [plan.launch.arguments], lines = [], spokenTo = [])
+  next = World(
+    ...world,
+    starts = world.starts ++ [plan.launch.arguments],
+    previous = world.previous ++ [plan.previous],
+    lines = [],
+    spokenTo = []
+  )
   result = match (world.refusal, plan.previous) {
     (Some(why), _) -> Err(why),
+    (None, Some(Forks(...))) ->
+      Ok(begun(plan.agent, if world.canFork { IsForked } else { IsNoFork(why = "it cannot") })),
     (None, None) -> Ok(begun(plan.agent, WasNone)),
     (None, Some(_)) -> Ok(begun(plan.agent, if !world.canLoad {
       CannotLoad

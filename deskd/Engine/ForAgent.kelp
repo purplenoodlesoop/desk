@@ -107,7 +107,7 @@ perform[Doing](TabId id, Wish wish) {
       tell(input)
     }),
     // `Engine.AgentTabs` has done these.
-    Tell(_) | Keep(_) | Remember(_) -> ()
+    Tell(_) | Keep(_) | Remember(_) | Point(...) -> ()
   }
 }
 

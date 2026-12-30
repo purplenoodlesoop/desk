@@ -47,6 +47,13 @@ effect Agents {
   Result<AgentError, AgentSession> open(AgentId agent, String folder),
   /// An earlier session. What was said in it is heard again before this returns.
   Result<AgentError, AgentSession> load(AgentId agent, AgentSessionId session, String folder),
+  /// A new session that has heard what this one has, up to the cursor, or all when there is none.
+  Result<AgentError, AgentSession> fork(
+    AgentId agent,
+    AgentSessionId session,
+    Option<String> cursor,
+    String folder
+  ),
   /// Returns when the turn has ended.
   Result<AgentError, StopReason> prompt(AgentId agent, AgentSessionId session, Array<Part> parts),
   /// Returns at once. The end of the turn is heard as `TurnOver` with this number, one that no other
@@ -91,6 +98,7 @@ type Agent(
   /// Of its process, under which the commands that it runs are found.
   Int process,
   Bool canLoad,
+  Bool canFork,
   Bool takesImages
 )
 
@@ -156,6 +164,8 @@ type Update =
   | Noticed(String title, Option<String> description)
   /// The turn has read this message, which `steer` had handed to it.
   | TookIn(String text)
+  /// A fork at this cursor has heard all that was said in the session until now.
+  | CursorAt(String cursor)
   /// One that deskd does not show, by its name.
   | OtherUpdate(String kind)
 

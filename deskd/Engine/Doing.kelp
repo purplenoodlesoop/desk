@@ -1,5 +1,6 @@
 /// Does outside what the decisions want done, and tells them the outcome.
 
+import Engine.Choosing
 import Engine.Claudes
 import Engine.Desk (Deciding, Desk, Work)
 import Border.Agents (Agents)
@@ -24,7 +25,7 @@ _begin[Doing](Work work) {
     ForAgent(tab, wish) -> ForAgent.perform(tab, wish),
     // Here and not beside the rest, so that the last word is the one that is kept.
     Settle(tab) -> Order.start(() -> Switching.settle(tab)),
-    AskOffer(agent) -> Order.start(() -> Switching.askOffer(agent)),
+    AskOffer(agent) -> Order.start(() -> Choosing.askOffer(agent)),
     KeepTies -> match Machine.keepTies(Desk.now().ties) {
       Ok(_) -> (),
       Err(why) -> Journal.write("background task failed: ${why}")

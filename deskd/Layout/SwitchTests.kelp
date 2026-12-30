@@ -1,5 +1,6 @@
+import Border.Tab (TabId)
 import Layout.Samples
-import Layout.Shared (Due, Next, Shared)
+import Layout.Shared (Due, Next, Past, Shared)
 import Layout.Switch (Left, Native)
 import Layout.Workspace (Kind, Session, Tab)
 import Std.Array
@@ -116,4 +117,26 @@ aForkGoesOnFromASessionOrIsToldOfAll[Test]() {
   Test.assertEqual(Some(Due(heard = 0, former = None, isBehind = False)), dueOf(told))
   // Before the first message there is nothing.
   Test.assertEqual(None, dueOf(Switch.endingAt(tab, 0, False, None)))
+}
+
+noSessionIsInTwoTabs[Test]() {
+  past = (String session, Option<String> from) -> Past(
+    session = Some(session),
+    until = None,
+    from,
+    heard = 2,
+    isBehind = False,
+    isTold = False,
+    model = None,
+    effort = None
+  )
+  others = Map.fromArray([("claude", past("s", Some("m"))), ("kiro", past("k", None))])
+  tab = Tab(...Samples.tab("new"), shared = Some(Shared(...Shared.none, others)))
+  own = Switch.inItsOwnTab(tab, TabId("old")).shared.getOr(Shared.none)
+  Test.assertEqual(Some(TabId("old")), own.origin)
+  // Claude goes on in a fork of its session, and the other is told anew.
+  Test.assertEqual(
+    [("claude", Some("m"))],
+    own.others.toArray().map(((agent, one)) -> (agent, one.until))
+  )
 }
