@@ -9,11 +9,13 @@ class MenuColumns extends StatelessWidget {
 
   final List<Widget> children;
 
+  /// What the popup has room for beside the edges of the screen.
+  static double widest(BuildContext context) =>
+      MediaQuery.sizeOf(context).width - 40;
+
   @override
   Widget build(BuildContext context) => ConstrainedBox(
-    constraints: BoxConstraints(
-      maxWidth: MediaQuery.sizeOf(context).width - 40,
-    ),
+    constraints: BoxConstraints(maxWidth: widest(context)),
     child: Wrap(children: children),
   );
 }

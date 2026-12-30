@@ -59,13 +59,16 @@ class SettingsMenu extends StatelessWidget {
     final current = ahead.currentModel(offered);
     final efforts = ahead.efforts(offered, usual: told);
     final modes = Mode.of(chosen.id, ahead.permissionMode);
+    // Nothing else is to be chosen before that is answered, and the question
+    // stands beside the choice it came from and not below a long list.
+    final asked = context.state(endings).containsKey(tab.id);
     return MenuAnchor(
       menuChildren: [
         MenuColumns(
           children: [
             if (agents.length > 1)
               AgentColumn(tab: tab.id, agents: agents, chosen: chosen),
-            if (!waits || offered.isNotEmpty)
+            if (!asked && (!waits || offered.isNotEmpty))
               MenuColumn(
                 title: "Model",
                 children: [
@@ -108,7 +111,7 @@ class SettingsMenu extends StatelessWidget {
                     ),
                 ],
               ),
-            if (efforts.isNotEmpty)
+            if (!asked && efforts.isNotEmpty)
               MenuColumn(
                 title: "Effort",
                 children: [
@@ -123,7 +126,7 @@ class SettingsMenu extends StatelessWidget {
                     ),
                 ],
               ),
-            if (ahead.permissionMode.isNotEmpty && modes.isNotEmpty)
+            if (!asked && ahead.permissionMode.isNotEmpty && modes.isNotEmpty)
               MenuColumn(
                 title: "Mode",
                 children: [

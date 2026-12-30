@@ -1,3 +1,5 @@
+import "dart:math";
+
 import "package:desk/app/family.dart";
 import "package:desk/app/menu_entry.dart";
 import "package:desk/app/tone.dart";
@@ -110,13 +112,11 @@ class _Line extends StatelessWidget {
   final String text;
   final bool command;
 
-  /// What the popup is made as wide as for a line: it takes the width that the
-  /// columns have.
-  static const _asks = 330.0;
-
   @override
   Widget build(BuildContext context) => Container(
-    constraints: const BoxConstraints(maxWidth: _asks),
+    constraints: BoxConstraints(
+      maxWidth: min(420, MenuColumns.widest(context)),
+    ),
     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
     child: Text(
       text,

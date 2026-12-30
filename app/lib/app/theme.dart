@@ -161,7 +161,7 @@ extension DeskTheme on Brightness {
               borderRadius: const Radius.circular(4),
               // The box is drawn around the words and takes no room of its own:
               // any wider, and it covers the space before the next word.
-              padding: const EdgeInsets.symmetric(horizontal: 2),
+              padding: const EdgeInsets.symmetric(horizontal: 1),
             ),
             table: TableStyle(
               borderColor: Tone.rule.color,

@@ -1,4 +1,3 @@
-import "package:desk/app/glyph.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/app/when.dart";
@@ -46,6 +45,7 @@ class ForkOriginLine extends StatelessWidget {
       workspace,
       (snapshot) => snapshot.tab(origin.tabId) != null,
     );
+    final folder = origin.folder;
     final at = item.at.time?.sent(DateTime.now());
     final name = Text(
       origin.tabName,
@@ -61,7 +61,7 @@ class ForkOriginLine extends StatelessWidget {
       spacing: 6,
       children: [
         _Passage(
-          sign: GlyphIcon(Glyph.fork, color: Tone.quiet.color, size: 11),
+          sign: const ForkSign(),
           children: [
             const NoteLine(text: "Forked from "),
             Flexible(
@@ -78,9 +78,9 @@ class ForkOriginLine extends StatelessWidget {
         if (open)
           NoteLine(
             text:
-                "Both tabs work in the same folder, "
-                "${origin.folder.split("/").last}, so a file changed in one is "
-                "changed in the other too.",
+                "Both tabs work in the same folder"
+                "${folder.isEmpty ? "" : ", ${folder.split("/").last}"}, so a "
+                "file changed in one is changed in the other too.",
           ),
       ],
     );

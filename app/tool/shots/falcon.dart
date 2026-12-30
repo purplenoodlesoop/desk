@@ -121,11 +121,7 @@ final class Falcon {
       id: "f",
       at: _at(14, 9),
       content: .forkOrigin(
-        ForkOrigin(
-          tabId: "falcon/queue",
-          tabName: "Offline queue",
-          folder: _folder,
-        ),
+        ForkOrigin(tabId: "falcon/queue", tabName: "Offline queue"),
       ),
     ),
     _owner("4", "Try it with SQLite instead.", 14, 11),

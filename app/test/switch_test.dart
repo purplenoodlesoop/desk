@@ -133,6 +133,7 @@ void main() {
     await tester.tap(find.text("Codex"));
     await tester.pumpAndSettle();
     expect(find.text("npm run dev"), findsOneWidget);
+    expect(find.text("Model"), findsNothing);
     await tester.tap(find.text("Stay with Claude"));
     await tester.pumpAndSettle();
     expect(find.text("npm run dev"), findsNothing);

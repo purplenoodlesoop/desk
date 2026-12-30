@@ -110,12 +110,7 @@ class TabFace extends StatelessWidget {
                     Row(
                       spacing: 3,
                       children: [
-                        if (tab.forkedFrom.isNotEmpty)
-                          GlyphIcon(
-                            Glyph.fork,
-                            color: Tone.quiet.color,
-                            size: 11,
-                          ),
+                        if (tab.forkedFrom.isNotEmpty) const ForkSign(),
                         _Mark(entry: tab, done: away != null && !tab.asks),
                       ],
                     ),
