@@ -59,7 +59,7 @@ Memory _memory = Memory(
   ],
   context = Some(Context(used = 1234, most = 200_000)),
   commands = ["compact"],
-  cursor = Some("after:1"),
+  cursor = None,
   cleared = "call",
   refusals = 1,
   refused = [Refused(input = "rm a", at = 3)],
@@ -161,8 +161,20 @@ Option<Memory> _found(String kept) {
 
 whatEachVersionRememberedOfAnAgentIsRead[Test, Go]() {
   _Written written = Recorded.read("held_agents")
-  written.forEach((kept) -> Test.assertEqual(Some(_memory), _found(Json.encode(kept))))
+  written
+    .toArray()
+    .forEach(((version, kept)) -> {
+      // Those before it knew nothing of forks, and told no agent of a conversation.
+      memory = if version == "forks" { _withFork } else { _memory }
+      Test.assertEqual(Some(memory), _found(Json.encode(kept)))
+    })
 }
+
+Memory _withFork = Memory(
+  ..._memory,
+  cursor = Some("after:1"),
+  turn = Some(Turn(request = Some(3), isSent = True, since = _at, tells = Some(True)))
+)
 
 whatEachVersionKeptOfSessionsIsRead[Test, Go]() {
   _Written written = Recorded.read("ties")
