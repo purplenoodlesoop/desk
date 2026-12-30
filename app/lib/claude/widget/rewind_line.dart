@@ -4,11 +4,9 @@ import "package:desk/app/tone.dart";
 import "package:desk/app/when.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
-import "package:desk/gen/desk/v1/workspace.pb.dart";
-import "package:desk/workspace/model/shown.dart";
-import "package:desk/workspace/store/workspace.dart";
+import "package:desk/workspace/store/tab_actions.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
-import "package:material_ui/material_ui.dart" hide Tab;
+import "package:material_ui/material_ui.dart";
 
 /// When a message was sent: the time today, the weekday within a week, the
 /// date before that.
@@ -29,8 +27,9 @@ class Sent extends StatelessWidget {
   );
 }
 
-/// Under one of the owner's messages: when it was sent and, in a Claude tab,
-/// the way back to before it, which asks once more before it goes.
+/// Under one of the owner's messages: when it was sent, the way back to before
+/// it, which asks once more before it goes, and a fork from there, which leaves
+/// this conversation as it is.
 class RewindLine extends StatefulWidget {
   const RewindLine({required this.tab, required this.item, super.key});
 
@@ -53,9 +52,6 @@ class _RewindLineState extends State<RewindLine> {
 
   @override
   Widget build(BuildContext context) {
-    final claude =
-        context.state(workspace).tab(widget.tab)?.kind ==
-        TabKind.TAB_KIND_CLAUDE;
     final at = widget.item.at.time;
     if (_asking) {
       return SelectionContainer.disabled(
@@ -83,15 +79,23 @@ class _RewindLineState extends State<RewindLine> {
     return Row(
       mainAxisAlignment: MainAxisAlignment.end,
       children: [
-        if (claude)
-          Tooltip(
-            message: "Go back to before this message",
-            child: GlyphButton(
-              glyph: Glyph.rewind,
-              small: true,
-              onTap: () => _ask(asking: true),
-            ),
+        Tooltip(
+          message: "Go back to before this message",
+          child: GlyphButton(
+            glyph: Glyph.rewind,
+            small: true,
+            onTap: () => _ask(asking: true),
           ),
+        ),
+        const SizedBox(width: 4),
+        Tooltip(
+          message: "Fork from before this message",
+          child: GlyphButton(
+            glyph: Glyph.fork,
+            small: true,
+            onTap: () => context.fire(tabForked, (widget.tab, widget.item.id)),
+          ),
+        ),
         if (at != null) ...[const SizedBox(width: 4), Sent(at: at)],
       ],
     );

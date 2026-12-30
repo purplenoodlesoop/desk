@@ -14,6 +14,7 @@ import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/machine/store/remote.dart";
 import "package:desk/workspace/model/folder_picker.dart";
 import "package:desk/workspace/model/geometry.dart";
+import "package:desk/workspace/model/kind.dart";
 import "package:desk/workspace/model/neighbour.dart";
 import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/model/sidebar_width.dart";
@@ -132,6 +133,12 @@ final commands = Store<bool>.accum((ctx) {
         open(aim, Edge.EDGE_RIGHT, shell);
       case Command.shellBelow:
         open(aim, Edge.EDGE_BELOW, shell);
+      case Command.fork:
+        onTab(aim, (tab) async {
+          if (workspace(ctx).tab(tab)?.kind.converses ?? false) {
+            await tabForked(ctx, (tab, "")).settled;
+          }
+        });
       case Command.previousTab:
         stepTab(-1);
       case Command.nextTab:

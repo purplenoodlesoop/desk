@@ -2,6 +2,7 @@ import "package:desk/app/tone.dart";
 import "package:desk/claude/model/printed.dart";
 import "package:desk/claude/widget/claude_notice.dart";
 import "package:desk/claude/widget/items.dart";
+import "package:desk/claude/widget/passage.dart";
 import "package:desk/claude/widget/plan.dart";
 import "package:desk/claude/widget/requests.dart";
 import "package:desk/claude/widget/tool_call.dart";
@@ -72,11 +73,12 @@ class ItemView extends StatelessWidget {
     ItemContentWorkedMs(:final workedMs) => NoteLine(
       text: worked(Duration(milliseconds: workedMs.toInt())),
     ),
-    ItemContentAgentChange(:final agentChange) => NoteLine(
-      text: "${agentChange.agentName} goes on from here",
+    ItemContentAgentChange(:final agentChange) => AgentChangeLine(
+      change: agentChange,
     ),
-    ItemContentForkOrigin(:final forkOrigin) => NoteLine(
-      text: "Forked from ${forkOrigin.tabName}",
+    ItemContentForkOrigin(:final forkOrigin) => ForkOriginLine(
+      item: item,
+      origin: forkOrigin,
     ),
     ItemContentNotSet() => const SizedBox.shrink(),
   };

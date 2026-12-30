@@ -31,6 +31,7 @@ import "package:desk/phone/store/alerts.dart";
 import "package:desk/phone/store/folds.dart";
 import "package:desk/phone/widget/machine_section.dart";
 import "package:desk/phone/widget/phone_app.dart";
+import "package:desk/phone/widget/phone_home_screen.dart";
 import "package:desk/shell/model/feed.dart";
 import "package:desk/shell/store/shells.dart";
 import "package:desk/status/store/status.dart";
@@ -264,6 +265,21 @@ void main() {
     expect(find.text("mobile · forge · needs you"), findsOneWidget);
   });
 
+  testWidgets("a tab that a machine brings to the front, such as a fork, "
+      "opens full screen once the machine lists it", (tester) async {
+    final forge = _forge(_snapshot([_tab("1")]));
+    await _phone(tester, forge);
+    await tester
+        .element(find.byType(PhoneHomeScreen))
+        .fire(tabFocused, "@forge/mobile/2")
+        .settled;
+    await tester.pumpAndSettle();
+    expect(find.byType(ClaudeCard), findsNothing);
+    await forge.fire(_next, _snapshot([_tab("1"), _tab("2")])).settled;
+    await tester.pumpAndSettle();
+    expect(tester.widget<ClaudeCard>(find.byType(ClaudeCard)).tab.id, "2");
+  });
+
   testWidgets("a tab opens full screen with its question and its composer, "
       "and back returns to the machines", (tester) async {
     final asked = Transcript.loaded(
@@ -330,6 +346,30 @@ void main() {
 
     expect(remoteOf(local: false).read(viewReport).windowFocused, isFalse);
     expect(remoteOf(local: true).read(viewReport).windowFocused, isTrue);
+  });
+
+  test("what a machine brings to the front reaches the phone's own scope", () {
+    final app = Scope(
+      overrides: {
+        localMachine.overrideWith(Store.accum((_) => false)),
+        machineAddresses.overrideWith(
+          Store.accum(
+            (_) => const IMapConst<String, String>({"forge": "127.0.0.1:9"}),
+          ),
+        ),
+      },
+    );
+    addTearDown(app.dispose);
+    final brought = <String>[];
+    app.listen(tabFocused, brought.add);
+    app
+        .read(machines)
+        .whereType<Remote>()
+        .single
+        .scope
+        .read(screen)
+        .fire(tabFocused, "@forge/p/t");
+    expect(brought, ["@forge/p/t"]);
   });
 
   testWidgets("each machine is a card; a project is a folder that closes and "

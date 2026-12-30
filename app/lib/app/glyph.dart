@@ -19,6 +19,7 @@ enum Glyph {
   up(0xEAB7),
   back(0xEAB5),
   rewind(0xEAE2),
+  fork(0xEA63),
   down(0xEAB4),
   stop(0xF04DB, 11);
 

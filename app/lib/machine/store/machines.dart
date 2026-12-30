@@ -27,8 +27,6 @@ final machineAddresses = Store<IMap<String, String>>.accum(
 /// has none: every machine is remote, and no window of its own is kept.
 final localMachine = Store<bool>.accum((_) => true);
 
-Firing _nowhere<T>(Event<T> event, T value) => Firing(Future.value());
-
 /// Opens a machine: its root scope, connected from then on.
 final machineOpener = Store<Scope Function(String name, Address address)>.accum(
   (ctx) => (name, address) {
@@ -37,7 +35,7 @@ final machineOpener = Store<Scope Function(String name, Address address)>.accum(
       name: name,
       look: appearance(ctx),
       cycle: () => appearanceCycled(ctx).settled,
-      here: local ? ctx.fire : _nowhere,
+      here: ctx.fire,
       reportsView: local,
       key: deviceKey(ctx),
     );

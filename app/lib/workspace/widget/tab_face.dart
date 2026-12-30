@@ -107,7 +107,18 @@ class TabFace extends StatelessWidget {
                 child: Row(
                   spacing: 8,
                   children: [
-                    _Mark(entry: tab, done: away != null && !tab.asks),
+                    Row(
+                      spacing: 3,
+                      children: [
+                        if (tab.forkedFrom.isNotEmpty)
+                          GlyphIcon(
+                            Glyph.fork,
+                            color: Tone.quiet.color,
+                            size: 11,
+                          ),
+                        _Mark(entry: tab, done: away != null && !tab.asks),
+                      ],
+                    ),
                     Expanded(
                       child: editing
                           ? RenameField(

@@ -434,6 +434,7 @@ limit resets.
 | ⌘T / ⌘⇧T | New Claude tab / new shell tab, shown alone |
 | ⌘D / ⌘⇧D | New Claude tab split beside the focused tab, right / below |
 | ⌘E / ⌘⇧E | New shell tab split beside the focused tab, right / below |
+| ⌘⇧F | Fork the conversation of the focused tab, from its end |
 | ⌘1 – ⌘9, ⌘⇧[ / ⌘⇧] | Show tab N / previous / next of the focused project |
 | ⌘B | Pin the sidebar, or unpin it to slide in at the left edge |
 | ⌃⇥ / ⌃⇧⇥ | Focus the next / previous tab of the split, its input box or shell ready to type in |

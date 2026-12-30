@@ -55,6 +55,11 @@ enum Command {
     "⌘⇧E",
     SingleActivator(LogicalKeyboardKey.keyE, meta: true, shift: true),
   ),
+  fork(
+    "Fork",
+    "⌘⇧F",
+    SingleActivator(LogicalKeyboardKey.keyF, meta: true, shift: true),
+  ),
   previousTab(
     "Previous tab",
     "⌘⇧[",

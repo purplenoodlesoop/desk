@@ -22,6 +22,10 @@ final tabUnsplit = Event<String>();
 final tabHidden = Event<String>();
 final tabZoomed = Event<String>();
 final tabRenamed = Event<(String, String)>();
+
+/// Another tab goes on from before a message, or from the end where none is
+/// named. (tab, item)
+final tabForked = Event<(String, String)>();
 final closeLapsed = Event<void>();
 
 /// What tabs do. A move of the window is made by this Mac's deskd, which
@@ -44,13 +48,20 @@ final closingTab = Store<String?>.accum((ctx) {
     }
   }
 
-  void opened(OpenRequest request) {
-    final placement = request.placement;
-    final offscreen = request.deepCopy()
-      ..placement = Placement(where: .offscreen(Offscreen()));
-    send("open the tab", (d) async {
-      final tab = (await d.tabs.open(offscreen)).tabId;
-      final leaf = at.leaf(request.projectId, tab);
+  /// A tab that [open] opens as it is told goes to [placement] in the window.
+  void place(
+    String what,
+    String project,
+    Placement placement,
+    Future<String> Function(Desk desk, Placement placement) open,
+  ) {
+    if (at.machine == null || placement.where is PlacementWhereOffscreen) {
+      send(what, (d) => open(d, placement));
+      return;
+    }
+    send(what, (d) async {
+      final tab = await open(d, Placement(where: .offscreen(Offscreen())));
+      final leaf = at.leaf(project, tab);
       await (switch (placement.where) {
         PlacementWhereBeside(:final beside) => at.fire(tabSplit, (
           leaf,
@@ -64,13 +75,30 @@ final closingTab = Store<String?>.accum((ctx) {
   }
 
   ctx
-    ..on(tabOpened).run((request) {
-      if (at.machine == null ||
-          request.placement.where is PlacementWhereOffscreen) {
-        send("open the tab", (d) => d.tabs.open(request));
-      } else {
-        opened(request);
-      }
+    ..on(tabOpened).run(
+      (request) => place(
+        "open the tab",
+        request.projectId,
+        request.placement,
+        (d, placement) async =>
+            (await d.tabs.open(request.deepCopy()..placement = placement))
+                .tabId,
+      ),
+    )
+    ..on(tabForked).run((fork) {
+      final (tab, item) = fork;
+      place(
+        "fork the conversation",
+        deskWorkspace(ctx).projectOfTab(tab)?.id ?? "",
+        shownTabs(ctx).contains(tab)
+            ? Placement(
+                where: .beside(Beside(tabId: tab, edge: Edge.EDGE_RIGHT)),
+              )
+            : Placement(where: .alone(Alone())),
+        (d, placement) async => (await d.tabs.fork(
+          ForkRequest(tabId: tab, itemId: item, placement: placement),
+        )).tabId,
+      );
     })
     ..on(tabClosed).drop((tab) async* {
       final confirmed = ctx.current == tab;
