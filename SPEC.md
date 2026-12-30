@@ -130,6 +130,11 @@ box, so nothing clips them and they take no room. Amber `#ffb800` means only
 "needs you"; red `#ff4d5e` only "refused". Inter for the interface, FiraCode
 Nerd Font Mono 14 for shells and code. No light mode in 0.1.0.
 
+What changes by itself is drawn on one beat, about seventeen times a second for
+all tabs together (`CalmFrames`), since each frame draws the whole window: words of
+replies, spinners, the status line's shimmer, seconds. Nothing waits while the
+mouse, the trackpad or the keyboard is in use, nor does anything that is animated.
+
 ### Claude tab
 
 - One Claude Code session per tab, in the project's folder.

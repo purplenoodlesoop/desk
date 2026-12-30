@@ -1,6 +1,7 @@
 import "dart:async";
 
 import "package:desk/app/motion.dart";
+import "package:desk/claude/widget/spinner.dart";
 import "package:material_ui/material_ui.dart";
 
 class Shimmer extends StatefulWidget {
@@ -8,6 +9,7 @@ class Shimmer extends StatefulWidget {
     required this.base,
     required this.highlight,
     required this.child,
+    this.clock = DateTime.now,
     super.key,
   });
 
@@ -15,29 +17,32 @@ class Shimmer extends StatefulWidget {
   final Color highlight;
   final Widget child;
 
+  /// The time that the sweep goes by.
+  final DateTime Function() clock;
+
   @override
   State<Shimmer> createState() => _ShimmerState();
 }
 
-/// The sweep moves in steps a timer sets, never with the display: at the
-/// display's 120 frames a second, each working tab redrew its status text
-/// every frame, most of desk's work while Claude worked. Twenty steps a
-/// second look the same. Every shimmer reads one clock, so they move together.
+/// The sweep moves about a letter at a time, with the steps of the spinner
+/// beside it and by the same clock, so that all of them in all tabs are drawn
+/// at once. Each frame draws the whole window anew: at the display's 120 a
+/// second, or each in a time of its own, they were most of desk's work.
 class _ShimmerState extends State<Shimmer> {
-  static const step = Duration(milliseconds: 50);
-
-  late double _at = _now();
+  late double _at;
   Timer? _next;
-
-  static double _now() {
-    final cycle = Motion.shimmer.duration.inMicroseconds;
-    return (DateTime.now().microsecondsSinceEpoch % cycle) / cycle;
-  }
 
   @override
   void initState() {
     super.initState();
-    _next = Timer.periodic(step, (_) => setState(() => _at = _now()));
+    _step();
+  }
+
+  void _step() {
+    final now = Duration(microseconds: widget.clock().microsecondsSinceEpoch);
+    final cycle = Motion.shimmer.duration.inMicroseconds;
+    _at = (now.inMicroseconds % cycle) / cycle;
+    _next = Timer(Spinner.nextStep(now) - now, () => setState(_step));
   }
 
   @override

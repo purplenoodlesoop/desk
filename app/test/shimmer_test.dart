@@ -13,8 +13,8 @@ final class _Counting extends CustomPainter {
 }
 
 void main() {
-  testWidgets("a shimmer redraws what it covers at most twenty times a "
-      "second, not once per display frame", (tester) async {
+  testWidgets("a shimmer redraws what it covers with the steps of the spinner, "
+      "not once per display frame", (tester) async {
     final counting = _Counting();
     await tester.pumpWidget(
       Directionality(
@@ -22,6 +22,7 @@ void main() {
         child: Shimmer(
           base: const Color(0xFF808080),
           highlight: const Color(0xFFFFFFFF),
+          clock: tester.binding.clock.now,
           child: CustomPaint(painter: counting, size: const Size(80, 16)),
         ),
       ),
@@ -30,6 +31,6 @@ void main() {
     for (var at = 0; at < 120; at++) {
       await tester.pump(const Duration(microseconds: 8333));
     }
-    expect(counting._paints, inInclusiveRange(15, 21));
+    expect(counting._paints, inInclusiveRange(8, 9));
   });
 }

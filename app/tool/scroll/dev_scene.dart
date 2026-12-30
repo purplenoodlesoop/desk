@@ -190,7 +190,7 @@ final sceneTranscripts = Store<IMap<String, Transcript>>.accum((ctx) {
 });
 
 void main() {
-  DeskBinding();
+  MacBinding();
   const scene = DevScene();
   final scope = scene.scope;
   registerExtension("ext.desk.stream", (method, parameters) async {

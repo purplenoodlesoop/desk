@@ -21,11 +21,11 @@ import "package:molt/molt.dart";
 Future<void> watch() => const Watch().begin();
 
 void main() {
-  DeskBinding();
-  PaintingBinding.instance.imageCache.maximumSizeBytes = 16 << 20;
   // The one place the form is chosen: a Mac runs beside its own deskd, the
   // phone reaches every machine over island.
   final phone = Platform.isAndroid;
+  phone ? DeskBinding() : MacBinding();
+  PaintingBinding.instance.imageCache.maximumSizeBytes = 16 << 20;
   if (phone) {
     KeyHints.hide();
     ImageSource.usePhonePicker();
