@@ -21,6 +21,7 @@ import Status.Checks (Outcome)
 import Std.Chan (Chan)
 import Std.Json (Json)
 import Std.Random
+import Std.String
 import Std.Task
 import Std.Time (Clock, Instant)
 import Tabs.ClaudeTabWorld as Worlds
@@ -46,6 +47,8 @@ type _Now(
   String title,
   Array<Kept> kept,
   Array<Kept> new,
+  /// What it was told without being asked.
+  Array<Kept> told,
   /// It wrote into the old one.
   Bool isSpoilt,
   Array<Session> open,
@@ -120,6 +123,7 @@ a _patient[Async, r](a fn[Clock, Async, r]() action) {
     title = "",
     kept = [],
     new = [],
+    told = [],
     isSpoilt = False,
     open = [],
     answers = [],
@@ -149,7 +153,28 @@ a _playing[State<_Now>, Async, r](Tomorrow tomorrow, a fn[Claude, Conversations,
         }
       }
     },
-    Claude.tell(_, _, _) -> Ok(()),
+    Claude.tell(session, uuid, parts) -> {
+      text = String.join(
+        parts.filterMap((part) -> match part {
+          Border.Words(words) -> Some(words),
+          Border.Shown(_) -> None
+        }),
+        ""
+      )
+      now = State.modify((_Now before) -> {
+        after = _Now(...before, told = [_kept(uuid, Conversations.Owner, text)])
+        (after, after)
+      })
+      end = Border.TurnEnded(TurnEnd(
+        result = Border.Done,
+        took = Time.seconds(0),
+        cost = Some(0.0),
+        queued = 0,
+        of = Some(uuid)
+      ))
+      now.heard.send((session, Heard(mark = Mark(1), conversation = None, said = end)))
+      Ok(())
+    },
     Claude.say(session, saying) -> {
       _says(tomorrow, session, saying)
       Ok(())
@@ -208,6 +233,7 @@ _says[State<_Now>, Async](Tomorrow tomorrow, Session session, Saying saying) {
     isSpoilt = tomorrow.isInPlace,
     new =
       now.kept.slice(0, 2) ++
+      now.told ++
       [
         _kept(saying.uuid, Conversations.Owner, saying.text),
         _kept("r", Conversations.Claude, "pong")
@@ -280,6 +306,21 @@ whatIsMissingInATurnIsNamed[Test, Async]() {
       else -> False
     })
   )
+}
+
+whoDoesNotKnowWhatItWasToldIsNamed[Test, Async]() {
+  (outcome, _) = _checked(Tomorrow(
+    ..._today,
+    says = (said) -> match said {
+      Border.Replied(_) ->
+        [Border.Replied(Reply(..._reply, blocks = [Message.Text("Which word?")]))],
+      else -> [said]
+    },
+    keeps = (kept) -> kept.map((one) ->
+      if one.uuid == "r" { _kept("r", Conversations.Claude, "Which word?") } else { one }
+    )
+  ))
+  Test.assertEqual(_differs("it doesn't know what it was told without being asked"), outcome)
 }
 
 timersThatAreNotToldAreNamed[Test, Async]() {
