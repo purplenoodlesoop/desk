@@ -84,6 +84,8 @@ type Desk(
   SignIn signIn,
   /// Stays when a later look does not tell it.
   Option<String> plan,
+  /// The models that the other agents told last, by their ids.
+  Map<String, Array<Model>> offers,
   /// The models that Claude Code listed last.
   Option<Array<Model>> listed,
   /// The reset of a limit that is waited for.
@@ -127,6 +129,8 @@ type Work =
   | ForAgent(TabId tab, AgentTab.Wish wish)
   /// Another agent goes on with the tab, if that may be now.
   | Settle(TabId tab)
+  /// Asks the agent for its models, which is to go on somewhere.
+  | AskOffer(String agent)
   /// Keeps what may call the sessions, as it is now.
   | KeepTies
   /// Keeps what is known of the checks, as it is now.
@@ -174,6 +178,7 @@ Desk new[Async](
     plans = Empty.empty(),
     signIn = SignIn.unknown,
     plan = None,
+    offers = Empty.empty(),
     listed = None,
     reset = None,
     areLimitsAsked = False,

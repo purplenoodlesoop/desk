@@ -15,6 +15,7 @@ import Tabs.AgentTab (AgentTab, Around, Input, Outcome, Setup, Wish)
 import Tabs.AgentTabWorld as Worlds (Deed, Models, Moment, World)
 import Tabs.Asked (Decision, News, Request)
 import Tabs.Memory (Memory)
+import Tabs.Snapshot
 
 // What the agent does in its turns, and what the owner does meanwhile.
 type _Does = _Speaks | _UsesTool | _Asks | _Plans | _WaitsLong | _Reads
@@ -96,6 +97,7 @@ World _on[Test](World world, _Owner owner) {
 (Array<Wish>, AgentTab) _step[Test](World world, AgentTab tab, Input input) {
   Random.runSeeded(99, () -> Time.fromUnix(0).runClockFrom(() -> match tab.step(input) {
     Around.agent() -> Some(world.agent),
+    Around.offer(_) -> Snapshot.noOffer,
     Around.home() -> "/home/me",
     Around.kept() -> world.kept
   }))

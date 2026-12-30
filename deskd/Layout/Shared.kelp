@@ -16,11 +16,14 @@ type Shared(
   Option<String> from,
   /// What the agent of now is to be told before the next message.
   Option<Due> due,
-  /// The agent that goes on when what runs now is over.
-  Option<String> next,
+  /// Who goes on when what runs now is over.
+  Option<Next> next,
   /// How it stands with the agents that do not speak now, by their ids.
   Map<String, Past> others
 )
+
+/// The agent that is to go on, and what was chosen for it. What nobody chose is `None`.
+type Next(String agent, Option<String> model, Option<String> effort, String mode)
 
 type Due(
   /// How many items the agent has heard.

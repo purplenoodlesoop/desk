@@ -4,7 +4,7 @@ import Conversation.Queue (Attachment, Draft, MessageId, PictureKey, Queue, Queu
 import Desk.V1.Claude as Wire (Content, Item)
 import Engine.Attention (Signals)
 import Layout.Samples
-import Layout.Shared (Due, Past, Shared)
+import Layout.Shared (Due, Next, Past, Shared)
 import Lib.Sqlite (SqliteError)
 import Recorded
 import Layout.Workspace (Project, Tab, Workspace)
@@ -175,7 +175,11 @@ Workspace _shared(Workspace workspace, Int shift) {
     } else {
       Some(Due(heard = index, former = Some("Codex"), isBehind = True))
     },
-    next = if index % 4 == 0 { Some("codex") } else { None },
+    next = if index % 4 == 0 {
+      Some(Next(agent = "codex", model = Some("m"), effort = None, mode = "auto"))
+    } else {
+      None
+    },
     others = Map.fromArray([("codex", past(index)), ("kiro", past(index + 1))])
   )
   projects = workspace.projects.map((project) -> Project(

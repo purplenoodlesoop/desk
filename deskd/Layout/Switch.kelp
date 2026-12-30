@@ -1,6 +1,6 @@
 /// How a conversation goes from one agent to another, back, and into another tab.
 
-import Layout.Shared (Due, Past, Shared)
+import Layout.Shared (Due, Next, Past, Shared)
 import Layout.Workspace (Kind, Session, Tab)
 
 /// The id of Claude Code among the agents.
@@ -32,8 +32,9 @@ type Left(
 )
 
 /// Another agent has the tab. It goes on with the session that it had here, and is told what it has not
-/// heard. `mode` is what it may do unasked.
-Tab to(Tab tab, String agent, Option<String> mode, Left left) {
+/// heard.
+Tab to(Tab tab, Next chosen, Left left) {
+  agent = chosen.agent
   shared = tab.shared.getOr(Shared.none)
   before = tab.session().getOr(Workspace.fresh)
   heard = shared.due.fold(left.known, (_, due) -> due.heard)
@@ -52,9 +53,9 @@ Tab to(Tab tab, String agent, Option<String> mode, Left left) {
   session = Session(
     id = next.flatMap((one) -> one.session),
     until = next.flatMap((one) -> one.until),
-    model = next.flatMap((one) -> one.model),
-    effort = next.flatMap((one) -> one.effort),
-    permissionMode = mode,
+    model = chosen.model,
+    effort = chosen.effort,
+    permissionMode = Some(chosen.mode),
     isRunning = False
   )
   known = next.fold(0, (_, one) -> one.heard)

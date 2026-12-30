@@ -36,6 +36,7 @@ import Std.Random (Random)
 import Std.Time (Clock, Duration, Instant)
 import Tabs.Asked (CallId, News, Request)
 import Tabs.ClaudeTab (Around, ClaudeTab, Defaults, Host, Input, Outcome, Setup, Wish)
+import Tabs.Snapshot
 import Tabs.Talk
 
 type World(
@@ -159,7 +160,8 @@ a _around[Test, r](World world, a fn[Around, Clock, Random, r]() action) {
   Random.runSeeded(seed, () -> world.now.runClockFrom(() -> match action() {
     Around.stopped() -> world.stop,
     Around.weekShare() -> 0.0,
-    Around.before() -> world.before
+    Around.before() -> world.before,
+    Around.offer(_) -> Snapshot.noOffer
   }))
 }
 
