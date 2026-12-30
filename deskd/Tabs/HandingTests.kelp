@@ -1,5 +1,6 @@
 // How a tab goes on with a conversation that other agents had a part in, and leaves it to them.
 
+import Agents.Commands
 import Border.Agents (AgentSaid, AgentSessionId, Update)
 import Border.Claude (ConversationId, Said, TurnEnd, TurnResult)
 import Border.Conversations (Kept)
@@ -170,6 +171,20 @@ anAgentThatLostItsSessionIsToldAll[Test]() {
     .filterMap((told) -> told.map((one) -> (one.items.length() > 1, one.isBack)))
   Test.assertEqual([(False, True)], heard(False))
   Test.assertEqual([(True, False)], heard(True))
+}
+
+theCommandOfTheTurnItselfIsNotLeftBehind[Test]() {
+  process = (Int id, Int age, String command) ->
+    Commands.Process(id, parent = 7, age = Time.seconds(age), command)
+  waits = Others.world(Others.spec, Plain("some/model"), Workspace.fresh, (_, _) -> [Others.Waits])
+  server = process(20, 3, "sh -c a server")
+  world = waits.sends("one").looks([server, process(21, 0, "sh -c a test")])
+  Test.assertEqual(["a server"], world.tab.left())
+  // What runs when the turn is over is seen a moment later.
+  ended = world.asks(LeaveTo(agent = Some("claude"))).over(Ok(Agents.EndTurn))
+  Test.assertEqual(False, ended.tab.mayLeave())
+  seen = ended.looks([server])
+  Test.assertEqual((True, ["a server"]), (seen.news.contains(MayLeave), seen.tab.left()))
 }
 
 anAgentsTabIsLeftWhenItsTurnIsOver[Test]() {

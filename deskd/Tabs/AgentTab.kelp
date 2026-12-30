@@ -211,6 +211,8 @@ opaque type AgentTab(
   Array<Run> runs,
   /// It was asked for the machine's processes, and hears of them.
   Bool isLooking,
+  /// The runs are those of a turn that is over, and may have ended with it.
+  Bool areRunsOld,
   /// What waits for the owner, by the id of the item that shows it.
   Map<String, _Question> questions,
   /// What the judge reads, with how many messages the owner had sent then.
@@ -255,6 +257,7 @@ AgentTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Opti
     processes = [],
     runs = [],
     isLooking = False,
+    areRunsOld = False,
     questions = Empty.empty(),
     judged = Empty.empty(),
     replying = []
@@ -492,6 +495,7 @@ Bool mayLeave(AgentTab tab) {
   !isStarting &&
     (tab.isWhole || tab.talk.session.id == None || hasFailed) &&
     !tab.talk.isWorking &&
+    !tab.areRunsOld &&
     tab.questions.isEmpty() &&
     tab.judged.isEmpty() &&
     tab.replying == [] &&
@@ -503,9 +507,10 @@ Bool _isToLeave(AgentTab tab) {
   tab.talk.isLeaving() && tab.mayLeave()
 }
 
-/// What runs under the agent and ends with it.
+/// What runs under the agent beside its turn and ends with it. What this turn has begun it may end too.
 Array<String> left(AgentTab tab) {
-  tab.runs.map((run) -> run.command)
+  since = tab.talk.liveness.map((live) -> live.turnStartedAt)
+  tab.runs.filter((run) -> since.all((start) -> run.startedAt < start)).map((run) -> run.command)
 }
 
 /// All that was said in it, as far as it is read.
@@ -600,7 +605,10 @@ _tellChanges[_Working](AgentTab before, Bool isDue) {
 }
 
 _setWorking[_Working](Bool isWorking) {
-  if Talk.works(isWorking) && !isWorking { _learn((memory) -> Memory(...memory, turn = None)) }
+  if Talk.works(isWorking) && !isWorking {
+    _learn((memory) -> Memory(...memory, turn = None))
+    State.update((tab) -> AgentTab(...tab, areRunsOld = !tab.runs.isEmpty()))
+  }
 }
 
 // How an agent starts and ends
@@ -948,7 +956,9 @@ _fail[_Working](String why, Bool needsSignIn) {
 _isGone[_Working](String why) {
   if Talking.now().isWorking { _line(Interrupted(interrupted = why)) }
   _setWorking(False)
-  State.update((tab) -> AgentTab(...tab, runs = [], processes = [], steered = []))
+  State.update((tab) ->
+    AgentTab(...tab, runs = [], areRunsOld = False, processes = [], steered = [])
+  )
   _cancelAll()
 }
 
@@ -1414,7 +1424,7 @@ _processesAre[_Working](Array<Process> processes) {
       State.update((one) -> AgentTab(...one, processes))
     }
     // `_lookWhileNeeded` goes on with it.
-    State.update((one) -> AgentTab(...one, isLooking = False))
+    State.update((one) -> AgentTab(...one, isLooking = False, areRunsOld = False))
   }
 }
 

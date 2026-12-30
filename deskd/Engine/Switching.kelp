@@ -42,8 +42,6 @@ Array<String> setAgent[Deciding, Outside, Fail<Refusal>](TabId id, String agent,
   ends = if isOwn || isConfirmed { [] } else { _session(id).fold([], (_, one) -> one.left) }
   if ends == [] {
     _ = Asks.ask(id, LeaveTo(agent = if isOwn { None } else { Some(agent) }))
-    // It may never have been read.
-    if !isOwn { _ = Asks.ask(id, Read(None)) }
     settle(id)
   }
   ends
@@ -91,6 +89,11 @@ Option<String> _next[State<Desk>](TabId id) {
 
 /// Another agent goes on now, if one is to and may.
 settle[Deciding, Outside](TabId id) {
+  isUnread = _session(id).any((session) ->
+    session.talk.isLeaving() && !session.talk.isWorking && !session.mayLeave
+  )
+  // Its conversation may never have been read.
+  if isUnread { _ = try(() -> Asks.ask(id, Read(None))) }
   _next(id).forEach((agent) -> {
     summaries = _fromFile(id)
     Desk.alone(() ->

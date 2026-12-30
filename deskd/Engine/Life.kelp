@@ -155,6 +155,11 @@ _takeUp[Living]() {
     Ok(shells) -> shells.filter((id) -> !there.contains(id)).forEach((id) -> Terminals.close(id)),
     Err(Terminals.Unheld(why)) -> Journal.write("background task failed: ${why}")
   }
+  // Another agent was to go on with these.
+  workspace
+    .tabs()
+    .filter((tab) -> tab.shared.any((shared) -> shared.next != None))
+    .forEach((tab) -> Desk.do(Desk.Settle(tab = tab.id)))
   waiting = cut ++ memories.keys()
   _ = Desk.within(Time.seconds(30), (desk) -> _haveGoneOn(desk, waiting))
 }
