@@ -48,7 +48,9 @@ effect Store {
   /// The tabs whose conversations are kept.
   Result<SqliteError, Set<TabId>> conversations(),
   Result<SqliteError, Array<Item>> conversation(TabId tab),
-  /// Writes new items, and those that changed.
+  /// Writes new items, and those that changed. One that is kept stays in its place, and a new one comes
+  /// behind all that are kept, whatever place it is given: nobody can put anything over a conversation
+  /// that they do not know of.
   Result<SqliteError, ()> keep(TabId tab, Array<Placed> items),
   /// These are all the items, in place of those that were kept.
   Result<SqliteError, ()> replace(TabId tab, Array<Item> items),
@@ -82,9 +84,9 @@ a run[Go, Async, Fail<SqliteError>, r](String path, a fn[Store, Fail<SqliteError
       Set.fromArray(Rows.items.firstOfEach((row) -> row.tabId).pick((row) -> row.tabId).all())
     ),
     Store.conversation(tab) -> try(() -> _conversation(tab)),
-    Store.keep(tab, items) -> try(() ->
-      Sqlite.transaction(() -> items.forEach((item) -> Rows.items.put(_itemRow(tab, item))))
-    ),
+    Store.keep(tab, items) -> try(() -> Sqlite.transaction(() ->
+      _placed(tab, items).forEach((item) -> Rows.items.put(_itemRow(tab, item)))
+    )),
     Store.replace(tab, items) -> try(() -> Sqlite.transaction(() -> {
       _ = Rows.items.where((row) -> row.tabId.is(tab)).delete()
       items
@@ -147,6 +149,25 @@ Array<Item> _conversation[Sqlite, Fail<SqliteError>](TabId tab) {
     Result<ProtobufError, Item> read = try(() -> Protobuf.decode(row.item))
     read.toOption().orFail(SqliteUnreadable(table = "conversation", column = "item"))
   })
+}
+
+// Each in the place that it has, or behind the last.
+Array<Placed> _placed[Sqlite, Fail<SqliteError>](TabId tab, Array<Placed> items) {
+  own = Rows.items.where((row) -> row.tabId.is(tab))
+  ids = items.map((one) -> one.item.id)
+  known = Map.fromArray(
+    own.where((row) -> row.itemId.isIn(ids)).all().map((row) -> (row.itemId, row.position))
+  )
+  last = own.sortedBy((row) -> [row.position.descending()]).take(1).all().get(0)
+  end = last.fold(-1, (_, row) -> row.position)
+  (_, placed) = items.fold((end, []), ((before, all), one) -> match known.get(one.item.id) {
+    Some(position) -> (before, all ++ [Placed(...one, position)]),
+    None -> {
+      position = one.position.max(before + 1)
+      (position, all ++ [Placed(...one, position)])
+    }
+  })
+  placed
 }
 
 ItemRow _itemRow(TabId tab, Placed placed) {

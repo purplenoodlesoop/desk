@@ -144,8 +144,6 @@ type Setup(
   Option<String> instructions,
   /// The id of the agent.
   String agent,
-  /// deskd keeps its conversation.
-  Bool isKept,
   Taken taken
 )
 
@@ -440,12 +438,10 @@ _forget[_Working]() {
 _recall[_Working]() {
   if !_tab().isRecalled {
     State.update((tab) -> AgentTab(...tab, isRecalled = True))
-    if _tab().setup.isKept {
-      items = Around.kept()
-      if !items.isEmpty() {
-        State.update((tab) -> AgentTab(...tab, isWhole = True))
-        Talking.change((talk) -> Talk(...talk, transcript = talk.transcript.restore(items)))
-      }
+    items = Around.kept()
+    if !items.isEmpty() {
+      State.update((tab) -> AgentTab(...tab, isWhole = True))
+      Talking.change((talk) -> Talk(...talk, transcript = talk.transcript.restore(items)))
     }
   }
 }
@@ -1561,7 +1557,7 @@ _update[_Working](Update update) {
     ContextUsed(used, most) ->
       _learn((memory) -> Memory(...memory, context = Some(Context(used, most)))),
     AgentCommands(names) -> _learn((memory) -> Memory(...memory, commands = names)),
-    Titled(title) -> if title != "" { Talking.tell(NameIs(title)) },
+    Titled(title) -> if title != "" { Talking.tell(NameIs(name = title, isGiven = True)) },
     Noticed(title, description) -> {
       _breakText()
       parts = [title, description.getOr("")].filter((part) -> part != "")

@@ -983,7 +983,8 @@ _findName[Working](ConversationId id) {
   _later(
     () -> Conversations.find(folder, id),
     (found) -> match found {
-      Ok(Some(Listed(title, ...))) if title != "" -> Talking.tell(NameIs(title)),
+      Ok(Some(Listed(title, isGiven, ...))) if title != "" ->
+        Talking.tell(NameIs(name = title, isGiven)),
       else -> ()
     }
   )

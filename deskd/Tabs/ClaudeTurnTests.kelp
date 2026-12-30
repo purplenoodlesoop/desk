@@ -371,7 +371,7 @@ aSessionIsAskedForItsServersOnceMoreAfterItsStart[Test]() {
 
 aTabHasTheNameOfItsSession[Test]() {
   world = Worlds.fresh().working().hears([Worlds.ended(Claude.Done)])
-  Test.assert(world.news.contains(NameIs("about s")))
+  Test.assert(world.news.contains(NameIs(name = "about s", isGiven = True)))
 }
 
 theContextIsKnownDuringATurn[Test]() {

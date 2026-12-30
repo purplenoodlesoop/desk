@@ -395,6 +395,12 @@ Array<Item> kept[Store, Journal](TabId id) {
   }
 }
 
+/// From now on this is what deskd keeps of the tab's conversation.
+keepAll[State<Desk>, Store, Fail<Refusal>](TabId id, Array<Item> items) {
+  orBroken(Store.replace(id, items))
+  State.update((desk) -> Desk(...desk, kept = desk.kept.insert(id)))
+}
+
 /// Keeps what other agents have had in the conversation.
 keepShared[State<Desk>, Store, Journal](TabId id, Option<Shared> shared) {
   if !now().isStopping { changeTab(id, (tab) -> Tab(...tab, shared)) }

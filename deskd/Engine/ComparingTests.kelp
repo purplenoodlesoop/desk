@@ -183,7 +183,7 @@ a _playing[State<_Now>, Async, r](Tomorrow tomorrow, a fn[Claude, Conversations,
     },
     Conversations.find(_, id) -> {
       _Now now = State.get()
-      Ok(Some(Listed(id, title = tomorrow.titled(now.title), changedAt = _start)))
+      Ok(Some(Listed(id, title = tomorrow.titled(now.title), isGiven = True, changedAt = _start)))
     },
     Conversations.list(_) -> Ok([]),
     Conversations.below(_, _, _) -> Ok([])

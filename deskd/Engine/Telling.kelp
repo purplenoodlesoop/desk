@@ -7,6 +7,8 @@ import Desk.V1.Workspace as WireWorkspace (Activity)
 import Engine.Desk (Desk)
 import Events.Bus (Bus)
 import Journal (Journal)
+import Layout.Switch
+import Layout.Workspace (Tab)
 import State.Store (Store, Stored)
 import Std.Time (Clock)
 import Tabs.Asked (News)
@@ -43,16 +45,21 @@ tell[State<Desk>, Store, Bus, Journal, Clock, Async](TabId id, News news) {
       State.update((desk) -> Desk(...desk, ties = desk.ties.insert(id, ties)))
       Desk.do(Desk.KeepTies)
     },
-    // An agent that came later knows only what it was told, and names the conversation after that.
-    NameIs(name) ->
-      if Desk.workspace().tab(id).any((tab) -> !tab.shared.any((shared) -> shared.isTold)) {
-        Desk.setName(id, name)
-      },
+    NameIs(name, isGiven) -> if Desk.workspace().tab(id).any((tab) -> _mayBeCalled(tab, isGiven)) {
+      Desk.setName(id, name)
+    },
     // `Engine.AgentTabs` has done this.
     OfPlan(...) -> (),
     Answered(call, answer) -> Desk.answer(call, answer),
     Noted(line) -> Journal.write(line)
   }
+}
+
+// An agent that came later knows only what it was told, and names the conversation after that. Words of
+// the conversation are its name only as long as it has none.
+Bool _mayBeCalled(Tab tab, Bool isGiven) {
+  isTold = tab.shared.any((shared) -> shared.isTold)
+  !isTold && (isGiven || tab.name == Switch.nameless)
 }
 
 _save[State<Desk>, Store, Journal](Stored fn(Stored) change) {

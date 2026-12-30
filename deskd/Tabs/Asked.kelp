@@ -81,7 +81,8 @@ type News =
   /// Whether something waits for the owner.
   | Waits(Bool)
   | TurnFinished
-  | NameIs(String)
+  /// The agent calls the conversation so. Without a title that somebody gave it, these are words from it.
+  | NameIs(String name, Bool isGiven)
   /// What may call the session while it does nothing.
   | TiesAre(Remembered)
   /// What the agent of this id tells of the owner's plan.

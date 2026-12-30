@@ -1,3 +1,4 @@
+import Std.Array
 import Std.UInt32
 import Border.Tab (TabId)
 import Conversation.Queue (Attachment, Draft, MessageId, PictureKey, Queue, Queued)
@@ -254,4 +255,77 @@ a _well[r](a fn[Fail<FileError>, r]() action) {
 
 a _inFolder[Go, r](a fn[Go, r](String) action) {
   _well(() -> File.temporary(action))
+}
+
+type _Op =
+  /// So many new items. Who is blind has not read what is kept, and begins at the first place.
+  | _Says(Int count, Bool isBlind)
+  | _GoesBack(Int left)
+  /// The conversation goes on in another tab too.
+  | _Forks(Int left)
+  /// An item that is kept turns out to be longer.
+  | _Changes(Int which)
+
+type _Ops(Array<_Op> all)
+
+instance Arbitrary<_Ops> {
+  generator() {
+    op = Test.between(0, 8).flatMap((kind) -> Test.between(0, 6).map((count) -> match kind {
+      0 -> _GoesBack(left = count),
+      1 -> _Forks(left = count),
+      2 -> _Changes(which = count),
+      else -> _Says(count, isBlind = kind % 2 == 0)
+    }))
+    op.arrayOf().map((all) -> _Ops(all = all.slice(0, 12)))
+  }
+}
+
+// Each step is in a deskd of its own. The tab that a conversation goes on in is the last.
+nothingThatIsKeptIsEverLost[Test, Go, Async]() {
+  Test.forAllWith(25, (_Ops(all)) -> _inFolder((folder) -> {
+    path = "${folder}/desk.sqlite"
+    Array<Array<Item>> none = [[]]
+    _ = all
+      .indexed()
+      .fold(none, (tabs, (number, op)) -> {
+        at = tabs.length() - 1
+        (tab, own) = (TabId("${at}"), tabs.get(at).getOr([]))
+        with = (Array<Item> items) -> tabs.set(at, items).getOr(tabs)
+        after = _opened(path, () -> match op {
+          _Says(count, isBlind) -> {
+            new = Array.range(0, count).map((one) -> _said("${number}.${one}", "said", []))
+            start = if isBlind { 0 } else { own.length() }
+            _done(Store.keep(
+              tab,
+              new.indexed().map(((place, item)) -> Placed(position = start + place, item))
+            ))
+            with(own ++ new)
+          },
+          _GoesBack(left) -> {
+            _done(Store.replace(tab, own.slice(0, left)))
+            with(own.slice(0, left))
+          },
+          _Forks(left) -> {
+            _done(Store.replace(TabId("${at + 1}"), own.slice(0, left)))
+            tabs ++ [own.slice(0, left)]
+          },
+          _Changes(which) -> match own.get(which) {
+            None -> tabs,
+            Some(item) -> {
+              longer = Item(...item, content = Some(UserText(userText = "said ${number}")))
+              _done(Store.keep(tab, [Placed(position = which, item = longer)]))
+              with(own.set(which, longer).getOr(own))
+            }
+          }
+        })
+        _opened(path, () ->
+          after
+            .indexed()
+            .forEach(((name, items)) ->
+              Test.assertEqual(items, _done(Store.conversation(TabId("${name}"))))
+            )
+        )
+        after
+      })
+  }))
 }

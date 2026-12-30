@@ -8,6 +8,7 @@ import Conversation.Tasks (Task)
 import Conversation.Transcript
 import Desk.V1.Claude as Wire (Content, Item)
 import Engine.AgentTabs
+import Engine.Asks
 import Engine.Claudes
 import Engine.Desk (Deciding, Desk)
 import Engine.Order (Outside)
@@ -17,6 +18,7 @@ import Host.Pictures (Pictures)
 import Layout.Shared (Next)
 import Layout.Switch
 import Layout.Workspace (Project, Tab)
+import Refusal (Refusal)
 import Std.Map (Map)
 import Tabs.AgentTab
 import Tabs.Asked (News)
@@ -85,6 +87,21 @@ Taken taken[State<Desk>](Front front, Tab tab) {
     isHeld = front.talk.isHeld
   )
 }
+/// The tab goes on with this conversation, as `change` has it, in another session. What the old one still
+/// had to keep is kept before, and it writes nothing after.
+goOn[Deciding, Fail<Refusal>](TabId id, Front front, Array<Item> items, Tab fn(Tab) change) {
+  project = Desk.workspace().projectOf(id).orFail(NotFound("tab"))
+  Asks.endSession(id)
+  changed = try(() -> {
+    Desk.keepAll(id, items)
+    Desk.change((workspace) -> workspace.changeTab(id, change))
+  })
+  // It has a session also when the database could not do it.
+  tab = Desk.tab(id)
+  begin(tab, project, front.taken(tab))
+  changed.orRaise()
+}
+
 /// The tab has a session of its agent, which starts when it is needed.
 begin[Deciding](Tab tab, Project project, Taken taken) {
   id = tab.id

@@ -48,7 +48,7 @@ TabId fork[Asking](TabId id, String message, Placement placement) {
       Switch.endingAt(_with(copy, mode), place.count, place.isBehind, place.native),
       id
     )
-    Desk.orBroken(Store.replace(new, said.slice(0, place.count) ++ [_origin(source)]))
+    Desk.keepAll(new, said.slice(0, place.count) ++ [_origin(source)])
     project = Desk.workspace().projectOf(id).orFail(NotFound("tab"))
     branch = BranchId(Ids.uuid())
     Desk.change((workspace) ->
@@ -129,12 +129,9 @@ goBack[Asking](TabId id, String message) {
       }
       said = front.said(file)
       place = _placeOf(id, front, file, said, message)
-      project = Desk.workspace().projectOf(id).orFail(NotFound("tab"))
-      Desk.orBroken(Store.replace(id, said.slice(0, place.count)))
-      Asks.endSession(id)
-      tab = Switch.endingAt(Desk.tab(id), place.count, True, place.native)
-      Desk.change((workspace) -> workspace.changeTab(id, (_) -> tab))
-      Front.begin(tab, project, front.taken(tab))
+      Front.goOn(id, front, said.slice(0, place.count), (tab) ->
+        Switch.endingAt(tab, place.count, True, place.native)
+      )
     })
   }
 }
