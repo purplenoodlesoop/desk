@@ -21,6 +21,7 @@ askOffer[Deciding, Outside](String agent) {
   if agent == Switch.claude {
     _ = ForClaude.askModels()
   } else {
+    _ = Desk.now().agentsKnown.receive()
     AgentTabs.known(agent).forEach((known) -> Offers.know(agent, ForAgent.askModels(known)))
   }
   Desk.alone(() ->

@@ -167,7 +167,6 @@ stop
 start
   $a item id 10 = {"id":"id 10","at":"<time>","notice":"What Claude had on its list:\n- Read (done)\n- Write (begun)"}
   $a.liveness.outputTokens = "5"
-  $a.nextSettings.models is gone
 lets turn=mate
   $a item id 18 line 2 goes on: "I am done."
   $a historyReset {"tabId":"$a"}
