@@ -154,7 +154,14 @@ TabId openTab[Asking](ProjectId id, What what, Placement placement, Options opti
     NewAgent(id = agent) -> {
       findAgents()
       known = _agentHere(agent)
-      (known.spec.name, Agent(agent = known.spec.id, session = chosen))
+      usual = match options.mode {
+        None -> known.spec.mode,
+        else mode -> mode
+      }
+      (
+        known.spec.name,
+        Agent(agent = known.spec.id, session = Session(...chosen, permissionMode = usual))
+      )
     }
   }
   tab = Tab(

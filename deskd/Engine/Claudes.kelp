@@ -121,7 +121,15 @@ _restate[Deciding]() {
 
 StatusSnapshot status[State<Desk>, Clock]() {
   desk = Desk.now()
-  Shown.status(desk.usage, desk.signIn, desk.plan, desk.checks, Clock.now())
+  now = Clock.now()
+  plans = desk.agents
+    .filter((agent) -> agent.spec.isOnPlan && agent.path != None)
+    .map((agent) -> {
+      plan = desk.plans.get(agent.spec.id)
+      periods = plan.fold(Empty.empty(), (_, one) -> one.periods.map((period) -> period.at(now)))
+      Shown.planOf(agent, plan.flatMap((one) -> one.name), periods)
+    })
+  Shown.status(desk.usage, desk.signIn, desk.plan, desk.checks, plans, now)
 }
 
 tellStatus[Deciding]() {

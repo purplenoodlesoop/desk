@@ -45,9 +45,11 @@ Memory _memory = Memory(
     provider = Some("maker"),
     models = [Model(value = "big", name = "Big", efforts = ["low", "high"])],
     choice = Some("model"),
-    effort = Some(EffortChoice(choice = "effort", current = "high", levels = ["low", "high"]))
+    effort = Some(EffortChoice(choice = "effort", current = "high", levels = ["low", "high"])),
+    mode = None
   )),
   reasoning = Some(Reasoning(effort = "high", efforts = ["low", "high"])),
+  isOnPlan = False,
   tasks = [
     Task(
       id = "1",
@@ -177,13 +179,22 @@ whatEachVersionKnewOfChecksIsRead[Test, Go]() {
   written.forEach((kept) -> Test.assertEqual(_checks, Checks.read(kept)))
 }
 
+// All of it, and maybe more, which the version of before passes over.
+Bool _has(Json now, Json before) {
+  match (now, before) {
+    (JsonObject(all), JsonObject(fields)) ->
+      fields.toArray().all(((name, value)) -> all.get(name).any((one) -> _has(one, value))),
+    else -> now == before
+  }
+}
+
 // The way back to a version of before is open as long as this holds.
 whatThisVersionWritesIsReadByThoseOfBefore[Test, Go]() {
   form = (String name, String version) -> {
     _Written written = Recorded.read(name)
     written.get(version)
   }
-  Test.assertEqual(form("held_agents", "27c0b9a"), Some(_json(_memory)))
+  Test.assert(form("held_agents", "27c0b9a").any((before) -> _has(_json(_memory), before)))
   Test.assertEqual(form("ties", "9173150"), Some(_json(_remembered)))
   Test.assertEqual(form("checks", "9173150"), Some(_json(_checks)))
 }

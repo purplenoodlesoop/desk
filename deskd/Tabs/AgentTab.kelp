@@ -5,7 +5,8 @@
 import Agents.Commands (Process)
 import Agents.Consent (Consent)
 import Agents.Judge (Action, Verdict)
-import Agents.Registry (Known)
+import Agents.Plans (Told)
+import Agents.Registry (Known, Steering)
 import Agents.Reported (Reasoning, Reported)
 import Agents.Starting (Before, Begun, Plan)
 import Border.Agents (
@@ -81,6 +82,8 @@ type Wish =
   /// The turn that runs is handed these messages, which stay queued until it has read them. With
   /// `isAnew` they take the place of all that it was handed before.
   | Steer(AgentSessionId session, Bool isAnew, Array<String> texts)
+  /// The turn that runs gets this message. `IsIn` follows.
+  | PutIn(AgentSessionId session, MessageId id, String text)
   | EndTurn(CallId call, AgentSessionId session)
   | Choose(AgentSessionId session, String choice, String value)
   | Reply(Int line, PermissionId question, PermissionAnswer answer)
@@ -119,8 +122,12 @@ type Outcome =
   | TurnIsEnding(CallId call, Result<AgentError, ()> result)
   | IsChosen(Result<AgentError, Array<Choice>>)
   | IsJudged(PermissionId question, Verdict verdict)
+  /// Whether the turn has taken the message.
+  | IsIn(MessageId id, String text, Result<AgentError, ()> result)
   | ProcessesAre(Array<Process>)
   | ModelsAreDue
+  /// By now it has to have said how it is signed in.
+  | SignInIsDue
 
 type Setup(
   TabId id,
@@ -159,7 +166,7 @@ type _Question(Int line, PermissionQuestion asked)
 // efforts, and begins at its own. Whoever asked for it waits, or the start of the agent.
 type _Choosing(Option<String> model, _Step next, Option<CallId> call)
 
-type _Step = _TheModel | _TheEffort | _Nothing
+type _Step = _TheModel | _TheEffort | _TheMode | _Nothing
 
 // The text that is being written, whose parts follow each other.
 type _Text(WrittenBlock kind, String id, Option<String> message, String text)
@@ -173,7 +180,7 @@ opaque type AgentTab(
   /// The last line that was heard.
   Int line,
   Array<_Entry> waiting,
-  /// Those of the queue that the turn was handed.
+  /// Those of the queue that the turn was handed, or that are on their way into it.
   Array<MessageId> steered,
   Array<_Choosing> choosing,
   /// What was heard of choices before the session was known to be open.
@@ -472,14 +479,14 @@ TurnState _turn(AgentTab tab) {
 
 Wire.ClaudeTabState state[Around](AgentTab tab) {
   agent = Around.agent()
-  hasModes = tab.wanted.isTrusting || agent.any((one) -> one.spec.judge != None)
+  hasModes = tab.wanted.isTrusting || agent.any((one) -> one.spec.hasAuto())
   Snapshot.state(Snapshot(
     tab = tab.setup.id,
     session = tab.talk.session.id,
     turn = tab._turn(),
     model = _or(tab.memory.reported.map((told) -> told.model.value), tab.wanted.model),
     effort = tab.wanted.effortShown(agent, tab.memory, tab.isOpen()),
-    mode = if hasModes { Some(tab.mode) } else { None },
+    mode = if hasModes { Some(tab._modeShown(agent)) } else { None },
     context = tab.memory.context.map((Context(used, most)) -> (used, most)),
     servers = [],
     tasks = tab.memory.tasks,
@@ -501,6 +508,16 @@ Wire.ClaudeTabState state[Around](AgentTab tab) {
       else -> None
     }
   ))
+}
+
+// What the agent says that it runs in, where it has modes of its own.
+String _modeShown(AgentTab tab, Option<Known> agent) {
+  own = tab.memory.reported.flatMap((reported) -> reported.mode)
+  told = match (agent, own) {
+    (Some(known), Some(mode)) if tab.isOpen() -> Registry.modeOf(known.spec, mode.current),
+    else -> None
+  }
+  told.getOr(tab.mode)
 }
 
 Option<a> _or(Option<a> one, Option<a> other) {
@@ -543,7 +560,7 @@ _admitWaiting[_Working]() {
     _Sends(...) | _SendsNext | _GoesOn | _Answers(...) -> True,
     else -> False
   })
-  if tab.choosing.isEmpty() {
+  if tab.choosing.isEmpty() && !(tab.isOpen() && _awaitsSignIn()) {
     if needsNew &&
       tab.isOpen() &&
       tab.wanted.needsStart(Around.agent(), tab.memory) &&
@@ -629,9 +646,11 @@ _begin[_Working](Map<String, String> environment) {
           mark = 0,
           answered = [],
           reasoning = None,
+          isOnPlan = False,
           reported = None
         ),
         line = 0,
+        steered = [],
         early = [],
         choosing = [],
         replying = [],
@@ -641,7 +660,7 @@ _begin[_Working](Map<String, String> environment) {
         program = agent.path.getOr(""),
         arguments = Registry.arguments(agent.spec, model, effort, tab.wanted.mode()),
         folder = tab.setup.folder,
-        environment,
+        environment = Registry.variables(agent.spec, environment),
         isHeld = True
       )
       plan = Starting.Plan(
@@ -739,7 +758,35 @@ _opened[_Working]() {
     _line(Interrupted(interrupted = "deskd stopped during this turn."))
     Talk.store((session) -> Layout.Session(...session, isRunning = False))
   }
+  if _awaitsSignIn() {
+    _do(
+      After(rest = Time.seconds(20), input = Of(number = tab.memory.number, outcome = SignInIsDue))
+    )
+  }
   _admitWaiting()
+}
+
+// Nothing is said to an agent that runs on a plan alone until it has said that it does.
+Bool _awaitsSignIn[_Working]() {
+  !_tab().memory.isOnPlan && Around.agent().any((agent) -> agent.spec.isOnPlan)
+}
+
+_ofPlan[_Working](Told told) {
+  Talking.tell(OfPlan(agent = _tab().setup.agent, told))
+  match told {
+    OnPlan(...) -> {
+      _learn((memory) -> Memory(...memory, isOnPlan = True))
+      if _tab().isOpen() { _admitWaiting() }
+    },
+    NotSignedIn -> _fail(_signInReason(), True),
+    Billed(how) -> _fail(_billed(how), True),
+    Used(_) -> ()
+  }
+}
+
+String _billed[_Working](String how) {
+  "${_name()} is signed in with ${how}, billed per use\n" ++
+    "desk runs ${_name()} on your own plan only. Sign in with it, then send again."
 }
 
 // Whether there may be an agent that has to end.
@@ -828,7 +875,7 @@ _fail[_Working](String why, Bool needsSignIn) {
 _isGone[_Working](String why) {
   if Talking.now().isWorking { _line(Interrupted(interrupted = why)) }
   _setWorking(False)
-  State.update((tab) -> AgentTab(...tab, runs = [], processes = []))
+  State.update((tab) -> AgentTab(...tab, runs = [], processes = [], steered = []))
   _cancelAll()
 }
 
@@ -867,8 +914,9 @@ _choose[_Working]() {
         _TheModel -> (Wanted.modelChoice(tab.memory, choosing.model), _TheEffort),
         _TheEffort -> {
           level = _or(tab.wanted.effort, Around.agent().flatMap((agent) -> agent.spec.effort))
-          (Wanted.effortChoice(tab.memory, level), _Nothing)
+          (Wanted.effortChoice(tab.memory, level), _TheMode)
         },
+        _TheMode -> (Wanted.modeChoice(tab.memory, Around.agent(), tab.mode), _Nothing),
         _Nothing -> (None, _Nothing)
       }
       if choosing.next == _Nothing {
@@ -1028,14 +1076,19 @@ _setMode[_Working](CallId call, String mode) {
   if _tab().wanted.isTrusting {
     why = "The program that opened this tab lets its tools run unasked"
     Talk.answer(call, Err(NotNow(why)))
-  } else if !Around.agent().any((agent) -> agent.spec.judge != None) {
+  } else if !Around.agent().any((agent) -> agent.spec.hasAuto()) {
     Talk.answer(call, Err(_cannot("change their permission mode")))
   } else if mode != "default" && mode != "auto" {
     Talk.answer(call, Err(Invalid("${_name()} tabs can only ask first, or run on auto")))
   } else {
     State.update((tab) -> AgentTab(...tab, mode))
     Talk.store((session) -> Layout.Session(...session, permissionMode = Some(mode)))
-    Talk.done(call)
+    isThere = _tab().isOpen() || !_tab().choosing.isEmpty()
+    if isThere && Around.agent().any((agent) -> agent.spec.modes != None) {
+      _change(call, None, True)
+    } else {
+      Talk.done(call)
+    }
   }
 }
 
@@ -1070,18 +1123,41 @@ Result<Refusal, Asked.Answer> _send[_Working](
         _sendNext()
         isWaiting = Queue.contains(Talking.now().queue, id)
         // It is handed over without pictures only.
-        if isWaiting && isIntoTurn && images.isEmpty() {
-          State.update((tab) -> AgentTab(...tab, steered = tab.steered ++ [id]))
-          _steer(False)
-        }
+        if isWaiting && isIntoTurn && images.isEmpty() { _intoTurn(id, text) }
         Ok(Asked.Sent(if isWaiting { Some(id) } else { None }))
       }
     }
   }
 }
 
-Bool _canSteer[_Working]() {
-  Around.agent().any((agent) -> agent.spec.canSteer)
+Option<Steering> _steering[_Working]() {
+  Around.agent().flatMap((agent) -> agent.spec.steering)
+}
+
+_intoTurn[_Working](MessageId id, String text) {
+  tab = _tab()
+  marks = () -> State.update((one) -> AgentTab(...one, steered = one.steered ++ [id]))
+  match (_steering(), tab.memory.running) {
+    (Some(Handed), _) -> {
+      marks()
+      _steer(False)
+    },
+    (Some(Joins), Some(running)) if tab.isOpen() && tab.talk.isWorking -> {
+      marks()
+      _do(PutIn(session = running.session, id, text))
+    },
+    else -> ()
+  }
+}
+
+// One that the turn did not take waits for the next.
+_isIn[_Working](MessageId id, String text, Result<AgentError, ()> result) {
+  State.update((tab) -> AgentTab(...tab, steered = tab.steered.filter((one) -> one != id)))
+  match result {
+    Ok(_) -> _tookIn(Ids.uuid(), text),
+    Err(error) -> _note("a message waits for the next turn: ${error.errorMessage()}")
+  }
+  _sendNext()
 }
 
 // The turn is handed the last of what it is to be handed, or all of it anew. An agent that cannot take
@@ -1091,7 +1167,7 @@ _steer[_Working](Bool isAnew) {
   all = tab.talk.queue
     .filter((message) -> tab.steered.contains(message.id))
     .map((message) -> message.text)
-  if tab.isOpen() && tab.talk.isWorking && _canSteer() {
+  if tab.isOpen() && tab.talk.isWorking && _steering() == Some(Handed) {
     texts = if isAnew { all } else { all.slice(all.length() - 1, all.length()) }
     tab.memory.running.forEach((running) -> _do(Steer(session = running.session, isAnew, texts)))
   }
@@ -1099,7 +1175,7 @@ _steer[_Working](Bool isAnew) {
 
 // The turn has read it, so it waits no longer. One that the owner has dropped in that moment is shown all
 // the same.
-_tookIn[_Working](String text) {
+_tookIn[_Working](String id, String text) {
   _breakText()
   isIt = (Queued message) -> message.text.trim() == text.trim()
   Talking.now().queue
@@ -1107,14 +1183,19 @@ _tookIn[_Working](String text) {
     .forEach((read) ->
       Talking.change((talk) -> Talk(...talk, queue = Queue.drop(talk.queue, read.id)))
     )
-  id = _tab()._idOf(_tab().line)
   _put((transcript, now) -> transcript.said(id, text, [], now)).forEach((item) ->
     Talking.tell(ItemIs(item))
   )
 }
 
 _sendNext[_Working]() {
-  if _tab().isOpen() { Talk.next().forEach((head) -> _push(head.text, head.images, _canSteer())) }
+  tab = _tab()
+  // One that is on its way into the turn is not said twice.
+  isUnderway =
+    _steering() == Some(Joins) && tab.talk.queue.get(0).any((head) -> tab.steered.contains(head.id))
+  if tab.isOpen() && !isUnderway {
+    Talk.next().forEach((head) -> _push(head.text, head.images, _steering() == Some(Handed)))
+  }
 }
 
 _push[_Working](String text, Array<Attachment> images, Bool takesBack) {
@@ -1205,8 +1286,12 @@ _outcome[_Working](Outcome outcome) {
     },
     IsChosen(result) -> _isChosen(result),
     IsJudged(question, verdict) -> _isJudged(question, verdict),
+    IsIn(id, text, result) -> _isIn(id, text, result),
     ProcessesAre(processes) -> _processesAre(processes),
-    ModelsAreDue -> _modelsAreThere()
+    ModelsAreDue -> _modelsAreThere(),
+    SignInIsDue -> if _tab().isOpen() && _awaitsSignIn() {
+      _fail("${_name()} did not say how it is signed in, and desk runs it on your plan only", False)
+    }
   }
 }
 
@@ -1255,7 +1340,9 @@ _hears[_Working](Int line, AgentSaid said) {
         )
       }
     },
-    Notified(...) -> (),
+    Notified(method, params) -> if Around.agent().any((agent) -> agent.spec.isOnPlan) {
+      Plans.read(method, params).forEach(_ofPlan)
+    },
     AgentComplained(text) -> _noteThat("stderr", text.trim().slice(0, 500)),
     AgentGarbled(why) -> _note("a line of the agent's could not be read: ${why}"),
     AgentEnded(why) -> {
@@ -1322,7 +1409,7 @@ _update[_Working](Update update) {
       parts = [title, description.getOr("")].filter((part) -> part != "")
       _show(_tab()._idOf(_tab().line), Notice(notice = String.join(parts, "\n")))
     },
-    TookIn(text) -> _tookIn(text),
+    TookIn(text) -> _tookIn(_tab()._idOf(_tab().line), text),
     OtherUpdate(...) -> ()
   }
 }
@@ -1374,7 +1461,13 @@ _tool[_Working](ToolNews news) {
   _breakText()
   before = Talking.now().transcript.call(Message.ToolUseId(news.id))
   call = AgentTools.told(before, news)
-  _show(news.id, ContentToolCall(toolCall = call))
+  content = ContentToolCall(toolCall = call)
+  if AgentTools.isOnlyPrinted(news) {
+    // Told with the next news: whole each time, it would be told once for each line of a long build.
+    _ = _put((transcript, at) -> transcript.put(news.id, None, content, [], at))
+  } else {
+    _show(news.id, content)
+  }
   if call.done {
     Talk.live((live) -> live.toolsReturned([call.toolUseId], now))
   } else if before == None || !AgentTools.isSettled(news.status) {

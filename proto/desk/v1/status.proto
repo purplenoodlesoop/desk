@@ -84,11 +84,21 @@ message ClaudeCheck {
   repeated ClaudeNews news = 6;
 }
 
+// How much is used of the owner's plan with the maker of another agent, such as
+// Codex. One for each agent on this machine that tells it.
+message PlanUsage {
+  string agent_id = 1;
+  string name = 2;
+  // Its plan is empty, and it is not known, until the agent has told of it.
+  Usage usage = 3;
+}
+
 message StatusSnapshot {
   Usage usage = 1;
   SignIn sign_in = 2;
   // Not set before the first check.
   ClaudeCheck claude_check = 3;
+  repeated PlanUsage plans = 4;
 }
 
 message DismissClaudeNewsRequest {

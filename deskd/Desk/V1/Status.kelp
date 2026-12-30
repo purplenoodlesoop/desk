@@ -311,11 +311,25 @@ instance Described<ClaudeCheck> {
   schema() { Schema(name = "desk.v1.ClaudeCheck", file = protoFile) }
 }
 
+/// How much is used of the owner's plan with the maker of another agent, such as
+/// Codex. One for each agent on this machine that tells it.
+type PlanUsage(
+  String agentId as "1",
+  String name as "2",
+  /// Its plan is empty, and it is not known, until the agent has told of it.
+  Option<Usage> usage as "3"
+)
+
+instance Described<PlanUsage> {
+  schema() { Schema(name = "desk.v1.PlanUsage", file = protoFile) }
+}
+
 type StatusSnapshot(
   Option<Usage> usage as "1",
   Option<SignIn> signIn as "2",
   /// Not set before the first check.
-  Option<ClaudeCheck> claudeCheck as "3"
+  Option<ClaudeCheck> claudeCheck as "3",
+  Array<PlanUsage> plans as "4"
 )
 
 instance Described<StatusSnapshot> {
@@ -392,17 +406,19 @@ ProtoFile protoFile = ProtoFile(
     Q2xhdWRlQ2hlY2sSGAoHdmVyc2lvbhgBIAEoCVIHdmVyc2lvbhI5CgpjaGVja2VkX2F0GAIgASgLMhouZ29vZ2xlLnBy
     b3RvYnVmLlRpbWVzdGFtcFIJY2hlY2tlZEF0EiQKDmlzX2FzX2V4cGVjdGVkGAMgASgIUgxpc0FzRXhwZWN0ZWQSJwoP
     d2FpdGluZ192ZXJzaW9uGAQgASgJUg53YWl0aW5nVmVyc2lvbhIfCgt3YWl0aW5nX2ZvchgFIAEoCVIKd2FpdGluZ0Zv
-    chInCgRuZXdzGAYgAygLMhMuZGVzay52MS5DbGF1ZGVOZXdzUgRuZXdzIpkBCg5TdGF0dXNTbmFwc2hvdBIkCgV1c2Fn
-    ZRgBIAEoCzIOLmRlc2sudjEuVXNhZ2VSBXVzYWdlEigKB3NpZ25faW4YAiABKAsyDy5kZXNrLnYxLlNpZ25JblIGc2ln
-    bkluEjcKDGNsYXVkZV9jaGVjaxgDIAEoCzIULmRlc2sudjEuQ2xhdWRlQ2hlY2tSC2NsYXVkZUNoZWNrIioKGERpc21p
-    c3NDbGF1ZGVOZXdzUmVxdWVzdBIOCgJpZBgBIAEoCVICaWQiGwoZRGlzbWlzc0NsYXVkZU5ld3NSZXNwb25zZSIWChRU
-    cnlDbGF1ZGVOZXdzUmVxdWVzdCIXChVUcnlDbGF1ZGVOZXdzUmVzcG9uc2UiEgoQR2V0U3RhdHVzUmVxdWVzdCJgChFH
-    ZXRTdGF0dXNSZXNwb25zZRIvCgZzdGF0dXMYASABKAsyFy5kZXNrLnYxLlN0YXR1c1NuYXBzaG90UgZzdGF0dXMSGgoI
-    c2VxdWVuY2UYAiABKARSCHNlcXVlbmNlKnkKC0xpbWl0U3RhdHVzEhwKGExJTUlUX1NUQVRVU19VTlNQRUNJRklFRBAA
-    EhgKFExJTUlUX1NUQVRVU19BTExPV0VEEAESGAoUTElNSVRfU1RBVFVTX1dBUk5JTkcQAhIYChRMSU1JVF9TVEFUVVNf
-    UkVBQ0hFRBADKo4BCg5DbGF1ZGVOZXdzS2luZBIgChxDTEFVREVfTkVXU19LSU5EX1VOU1BFQ0lGSUVEEAASHgoaQ0xB
-    VURFX05FV1NfS0lORF9ESUZGRVJFTlQQARIeChpDTEFVREVfTkVXU19LSU5EX1VOQ0hFQ0tFRBACEhoKFkNMQVVERV9O
-    RVdTX0tJTkRfVFJJQUwQA2IGcHJvdG8z
+    chInCgRuZXdzGAYgAygLMhMuZGVzay52MS5DbGF1ZGVOZXdzUgRuZXdzImAKCVBsYW5Vc2FnZRIZCghhZ2VudF9pZBgB
+    IAEoCVIHYWdlbnRJZBISCgRuYW1lGAIgASgJUgRuYW1lEiQKBXVzYWdlGAMgASgLMg4uZGVzay52MS5Vc2FnZVIFdXNh
+    Z2UiwwEKDlN0YXR1c1NuYXBzaG90EiQKBXVzYWdlGAEgASgLMg4uZGVzay52MS5Vc2FnZVIFdXNhZ2USKAoHc2lnbl9p
+    bhgCIAEoCzIPLmRlc2sudjEuU2lnbkluUgZzaWduSW4SNwoMY2xhdWRlX2NoZWNrGAMgASgLMhQuZGVzay52MS5DbGF1
+    ZGVDaGVja1ILY2xhdWRlQ2hlY2sSKAoFcGxhbnMYBCADKAsyEi5kZXNrLnYxLlBsYW5Vc2FnZVIFcGxhbnMiKgoYRGlz
+    bWlzc0NsYXVkZU5ld3NSZXF1ZXN0Eg4KAmlkGAEgASgJUgJpZCIbChlEaXNtaXNzQ2xhdWRlTmV3c1Jlc3BvbnNlIhYK
+    FFRyeUNsYXVkZU5ld3NSZXF1ZXN0IhcKFVRyeUNsYXVkZU5ld3NSZXNwb25zZSISChBHZXRTdGF0dXNSZXF1ZXN0ImAK
+    EUdldFN0YXR1c1Jlc3BvbnNlEi8KBnN0YXR1cxgBIAEoCzIXLmRlc2sudjEuU3RhdHVzU25hcHNob3RSBnN0YXR1cxIa
+    CghzZXF1ZW5jZRgCIAEoBFIIc2VxdWVuY2UqeQoLTGltaXRTdGF0dXMSHAoYTElNSVRfU1RBVFVTX1VOU1BFQ0lGSUVE
+    EAASGAoUTElNSVRfU1RBVFVTX0FMTE9XRUQQARIYChRMSU1JVF9TVEFUVVNfV0FSTklORxACEhgKFExJTUlUX1NUQVRV
+    U19SRUFDSEVEEAMqjgEKDkNsYXVkZU5ld3NLaW5kEiAKHENMQVVERV9ORVdTX0tJTkRfVU5TUEVDSUZJRUQQABIeChpD
+    TEFVREVfTkVXU19LSU5EX0RJRkZFUkVOVBABEh4KGkNMQVVERV9ORVdTX0tJTkRfVU5DSEVDS0VEEAISGgoWQ0xBVURF
+    X05FV1NfS0lORF9UUklBTBADYgZwcm90bzM=
     """,
   imports = [Timestamp.protoFile]
 )

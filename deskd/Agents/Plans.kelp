@@ -1,0 +1,112 @@
+/// What an agent tells of the owner's plan with its maker, beside the protocol: how it is signed in, and
+/// how much of the plan's limits is used. As `codex-acp` tells it.
+
+import Conversation.Fields
+import Status.Usage (Level, Period)
+import Std.Json (FromJson, Json, JsonError)
+import Std.Map (Map)
+import Std.Time
+
+type Told =
+  /// The name of the plan, when it is known.
+  | OnPlan(Option<String> plan)
+  | NotSignedIn
+  /// By a key, a gateway or a cloud, each of which is billed for each use.
+  | Billed(String how)
+  | Used(Map<String, Period>)
+
+/// None for a notification about something else.
+Option<Told> read(String method, Json params) {
+  match method {
+    "_auth/status_update" -> Fields.field(params, "authStatus").map(_signIn),
+    "quota/status_update" -> Some(Used(limits(params))),
+    else -> None
+  }
+}
+
+Told _signIn(Json status) {
+  label = Fields.text(status, "label").getOr("an unknown sign-in")
+  match Fields.text(status, "kind") {
+    Some("account") -> OnPlan(plan = label.stripPrefix("ChatGPT ")),
+    Some("none") -> NotSignedIn,
+    else -> Billed(how = label)
+  }
+}
+
+type _Pool(String poolId, Option<String> label, Array<Json> meters)
+
+type _Meter(
+  String meterId,
+  String label,
+  Float usedPercent,
+  /// Without one it is no limit that resets, but credits.
+  String window,
+  Option<String> resetsAt
+)
+
+/// The limits that reset, in the order in which they are told. Those of the plan itself have no more
+/// than their own name.
+Map<String, Period> limits(Json told) {
+  Array<_Pool> pools = _readable(Fields.items(told, "pools"))
+  Map.fromArray(pools.flatMap((pool) -> {
+    Array<_Meter> meters = _readable(pool.meters)
+    isPlan = pool.poolId == "codex"
+    meters.map((meter) -> (
+      if isPlan { meter.meterId } else { "${pool.poolId}:${meter.meterId}" },
+      Period(
+        label =
+          if isPlan { meter.label } else { "${pool.label.getOr(pool.poolId)} ${meter.label}" },
+        used = meter.usedPercent / 100.0,
+        resetsAt = meter.resetsAt.flatMap(Time.parse),
+        level = _levelOf(meter.usedPercent)
+      )
+    ))
+  }))
+}
+
+Level _levelOf(Float percent) {
+  if percent >= 100.0 { Reached } else if percent >= 80.0 { Near } else { Free }
+}
+
+Array<a> _readable[FromJson<a>](Array<Json> items) {
+  Fields.readable(items, (item) -> FromJson.fromJson(item, Json.defaults))
+}
+
+theLimitsAreThoseThatReset[Test]() {
+  Result<JsonError, Json> told = try(() -> Json.decode("""
+    {"pools": [
+      {"poolId": "codex", "state": "available", "meters": [
+        {"meterId": "primary", "label": "Weekly limit", "usedPercent": 3, "window": "P7D",
+         "resetsAt": "2027-01-06T02:00:09.000Z"}
+      ]},
+      {"poolId": "fast", "label": "Spark", "meters": [
+        {"meterId": "primary", "label": "5h limit", "usedPercent": 100, "window": "PT5H"}
+      ]},
+      {"poolId": "credits", "label": "Credits", "meters": [
+        {"meterId": "balance", "remaining": 0, "unit": "credits"}
+      ]}
+    ]}
+    """))
+  Test.assertEqual(
+    [
+      ("primary", "Weekly limit", 0.03, Free, Time.parse("2027-01-06T02:00:09.000Z")),
+      ("fast:primary", "Spark 5h limit", 1.0, Reached, None)
+    ],
+    limits(told.toOption().getOr(JsonNull))
+      .toArray()
+      .map(((id, period)) -> (id, period.label, period.used, period.level, period.resetsAt))
+  )
+}
+
+onlyAnAccountIsAPlan[Test]() {
+  said = (String kind, String label) -> read(
+    "_auth/status_update",
+    Fields.object(
+      [("authStatus", Fields.object([("kind", JsonString(kind)), ("label", JsonString(label))]))]
+    )
+  )
+  Test.assertEqual(Some(OnPlan(plan = Some("Pro"))), said("account", "ChatGPT Pro"))
+  Test.assertEqual(Some(NotSignedIn), said("none", "Not logged in"))
+  Test.assertEqual(Some(Billed(how = "OpenAI API key")), said("api_key", "OpenAI API key"))
+  Test.assertEqual(Some(Billed(how = "AWS Bedrock")), said("external", "AWS Bedrock"))
+}

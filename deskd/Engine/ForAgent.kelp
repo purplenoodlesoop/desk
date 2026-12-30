@@ -1,19 +1,22 @@
 /// Does what agents' tabs want done outside.
 
 import Agents.Judge as Judging (Judges)
+import Agents.Plans
+import Agents.Registry (Spec)
 import Agents.Starting
-import Border.Agents (AgentError, AgentId, Agents, Part)
+import Border.Agents (AgentError, AgentId, Agents, Launch, Part)
 import Border.Claude (Picture)
 import Border.Tab (TabId)
 import Conversation.Queue (Attachment)
 import Engine.AgentTabs
 import Engine.Desk (Deciding, Desk)
 import Engine.ForClaude
-import Engine.Order (Doing, Order)
+import Engine.Order (Doing, Order, Outside)
 import Host.Machine (Machine)
 import Host.Pictures (Pictures)
+import Ids
 import Journal (Journal)
-import Std.Time (Clock)
+import Std.Time (Clock, Instant)
 import Tabs.AgentTab (Input, Outcome, Wish)
 import Tabs.Asked as Asking
 
@@ -63,6 +66,11 @@ perform[Doing](TabId id, Wish wish) {
         Err(error) -> _note(id, "a message waits for the next turn: ${error.errorMessage()}")
       })
     }),
+    PutIn(session, id = message, text) -> Order.inLine(id, () -> of(IsIn(
+      id = message,
+      text,
+      result = _withAgent(id, (agent) -> Agents.join(agent, session, text))
+    ))),
     EndTurn(call, session) -> Order.start(() ->
       of(TurnIsEnding(call, result = _withAgent(id, (agent) -> Agents.cancel(agent, session))))
     ),
@@ -139,4 +147,46 @@ _look[Doing](TabId id, Int number) {
       if isThere && Order.number(id) == number { _look(id, number) }
     }
   }
+}
+
+/// Asks each agent that runs on a plan of the owner's how much of it is used. One is started for it, as
+/// this is shown also when none runs, and says nothing to a model.
+askPlans[Deciding, Outside]() {
+  Desk.now().agents
+    .filter((agent) -> agent.spec.isOnPlan)
+    .forEach((agent) -> agent.path.forEach((program) -> _askPlan(agent.spec, program)))
+}
+
+_askPlan[Deciding, Outside](Spec spec, String program) {
+  agent = AgentId("plan ${spec.id} ${Ids.uuid()}")
+  launch = Launch(
+    program,
+    arguments = Registry.arguments(spec, None, None, None),
+    folder = Desk.now().given.home,
+    environment = Registry.variables(spec, Machine.forAgents()),
+    isHeld = False
+  )
+  told = {
+    with finally(() -> Agents.stop(agent))
+    try(() -> {
+      _ = Agents.start(agent, launch).orRaise()
+      limits = Agents.limits(agent).orRaise()
+      // It says a moment later which plan that is.
+      isNamed = (Desk desk) -> desk.plans.get(spec.id).any((plan) -> plan.name != None)
+      _ = Desk.within(Time.seconds(5), isNamed)
+      limits
+    })
+  }
+  match told {
+    Ok(limits) -> Desk.alone(() -> AgentTabs.planTold(spec.id, Plans.Used(Plans.limits(limits)))),
+    Err(error) -> Journal.write("${spec.name}'s limits unavailable: ${error.errorMessage()}")
+  }
+}
+
+/// When the next of these limits resets.
+Option<Instant> nextReset[State<Desk>]() {
+  Desk.now().plans
+    .values()
+    .flatMap((plan) -> plan.periods.values().filterMap((period) -> period.resetsAt))
+    .minimum((end) -> end)
 }

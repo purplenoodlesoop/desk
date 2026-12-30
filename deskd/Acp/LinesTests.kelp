@@ -116,6 +116,19 @@ aToolTellsItsChangesAndItsText[Test]() {
   )
 }
 
+aQuestionNamesTheFilesThatItIsAbout[Test]() {
+  title = (String told) -> match _read(
+    "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"session/request_permission\",\"params\":" ++
+      "{\"sessionId\":\"s\",\"options\":[],\"toolCall\":{\"toolCallId\":\"c\"," ++
+      "\"title\":\"${told}\",\"locations\":[{\"path\":\"/p/b.txt\"}]}}}"
+  ) {
+    Says(PermissionAsked(question)) -> question.tool.title,
+    else -> None
+  }
+  Test.assertEqual(Some("Edit files: /p/b.txt"), title("Edit files"))
+  Test.assertEqual(Some("Edit b.txt"), title("Edit b.txt"))
+}
+
 choicesInGroupsStandInOneList[Test]() {
   answer = Fields.object([
     (

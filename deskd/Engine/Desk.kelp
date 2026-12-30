@@ -20,7 +20,7 @@ import Lib.Sqlite
 import Refusal (Refusal)
 import State.Store (Store, Stored)
 import Status.Checks (Checks)
-import Status.Usage (Usage)
+import Status.Usage (Period, Usage)
 import Std.Chan (Chan)
 import Std.Map (Map)
 import Std.Random (Random)
@@ -78,6 +78,8 @@ type Desk(
   /// How often deskd was told that another one may be installed.
   Int installs,
   Usage usage,
+  /// What agents of other makers told of the owner's plan, by their ids.
+  Map<String, Plan> plans,
   SignIn signIn,
   /// Stays when a later look does not tell it.
   Option<String> plan,
@@ -111,6 +113,9 @@ type Desk(
   /// Whoever has the one thing in it asks Claude Code for its models.
   Chan<()> listing
 )
+
+/// The name of a plan, and the limits that reset.
+type Plan(Option<String> name, Map<String, Period> periods)
 
 /// Somebody who waits. The answer comes with the number of the last event.
 type Caller(TabId tab, Chan<(Result<Refusal, Answer>, Int)> answers)
@@ -163,6 +168,7 @@ Desk new[Async](
     looks = 0,
     installs = 0,
     usage = Empty.empty(),
+    plans = Empty.empty(),
     signIn = SignIn.unknown,
     plan = None,
     listed = None,

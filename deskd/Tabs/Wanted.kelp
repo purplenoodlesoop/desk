@@ -88,6 +88,15 @@ Option<(String, String)> effortChoice(Memory memory, Option<String> level) {
   }
 }
 
+/// The same for the agent's own mode, for a tab with this one.
+Option<(String, String)> modeChoice(Memory memory, Option<Known> agent, String mode) {
+  wanted = agent.flatMap((known) -> Registry.ownMode(known.spec, mode))
+  match (memory.reported.flatMap((reported) -> reported.mode), wanted) {
+    (Some(own), Some(value)) if own.current != value -> Some((own.choice, value)),
+    else -> None
+  }
+}
+
 /// The models that the owner may choose from.
 Array<Model> offered(Wanted wanted, Option<Known> agent, Memory memory) {
   usual = wanted.flagEfforts(agent, memory)

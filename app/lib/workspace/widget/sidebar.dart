@@ -12,6 +12,7 @@ import "package:desk/keyboard/model/command.dart";
 import "package:desk/keyboard/store/commands.dart";
 import "package:desk/keyboard/widget/keystroke.dart";
 import "package:desk/link/store/calls.dart";
+import "package:desk/machine/model/machine.dart";
 import "package:desk/machine/widget/machine_list.dart";
 import "package:desk/machine/widget/machine_set.dart";
 import "package:desk/status/store/status.dart";
@@ -76,8 +77,20 @@ class SidebarContent extends StatelessWidget {
       RelaunchNotice(),
       OnActive(child: _FaultLine()),
       OnActive(child: UsageCard()),
+      _OnThisMac(child: PlanCards()),
     ],
   );
+}
+
+/// [child] acting on this Mac, whichever machine is the active one.
+class _OnThisMac extends StatelessWidget {
+  const _OnThisMac({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) =>
+      OnMachine(machine: const Machine.local(), child: child);
 }
 
 class _AddProject extends StatelessWidget {

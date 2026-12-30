@@ -30,65 +30,136 @@ class UsageCard extends StatelessWidget {
       return const SizedBox.shrink();
     }
     final stopped = usage.sendsStoppedUntil.time;
-    final resets = {
-      for (final window in usage.windows) window.resetsAt.time?.weekdayTime,
-    };
-    final shared = resets.length == 1 ? resets.single : null;
-    return Container(
-      margin: const EdgeInsets.only(top: 6),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-      decoration: BoxDecoration(
-        color: Tone.raised.color,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        spacing: 10,
-        children: [
-          if (!known && !onlyKnown) const _Quiet("not known yet"),
-          if (known)
-            for (final pair in usage.windows.slices(2))
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                spacing: 12,
-                children: [
-                  for (final window in pair)
-                    Expanded(
-                      child: _Window(window: window, ownReset: shared == null),
-                    ),
-                ],
-              ),
-          if (stopped != null && stopped.isAfter(DateTime.now()))
-            _Quiet("Limit reached, resets ${stopped.weekdayTime}"),
-          if (usage.plan.isNotEmpty || shared != null || up)
-            // One line, however narrow the sidebar.
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              alignment: Alignment.centerLeft,
-              child: Row(
-                spacing: 7,
-                children: [
-                  if (usage.plan.isNotEmpty || shared != null)
-                    _Quiet(
-                      [
-                        if (usage.plan.isNotEmpty) usage.plan.capitalized,
-                        if (shared != null) "resets $shared",
-                      ].join(" · "),
-                    ),
-                  if (up) _Checked(now.claudeCheck),
-                ],
-              ),
-            ),
-        ],
-      ),
+    return _Card(
+      children: [
+        if (!known && !onlyKnown) const _Quiet("not known yet"),
+        if (known) _Windows(windows: usage.windows),
+        if (stopped != null && stopped.isAfter(DateTime.now()))
+          _Quiet("Limit reached, resets ${stopped.weekdayTime}"),
+        if (usage.said.isNotEmpty || up)
+          _Foot(
+            children: [
+              if (usage.said.isNotEmpty) _Quiet(usage.said),
+              if (up) _Checked(now.claudeCheck),
+            ],
+          ),
+      ],
     );
   }
 }
 
+/// How much is used of the owner's plan with each other maker whose agent this
+/// machine has, such as Codex: a card for each.
+class PlanCards extends StatelessWidget {
+  const PlanCards({super.key});
+
+  @override
+  Widget build(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      if (context.state(link) is Up)
+        for (final plan in context.state(status).plans)
+          _Card(
+            key: ValueKey(plan.agentId),
+            children: [
+              if (plan.usage.known && plan.usage.windows.isNotEmpty)
+                _Windows(windows: plan.usage.windows, of: plan.name)
+              else
+                _Quiet("${plan.name}: not known yet"),
+              if (plan.usage.said.isNotEmpty)
+                _Foot(children: [_Quiet(plan.usage.said)]),
+            ],
+          ),
+    ],
+  );
+}
+
+class _Card extends StatelessWidget {
+  const _Card({required this.children, super.key});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => Container(
+    margin: const EdgeInsets.only(top: 6),
+    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+    decoration: BoxDecoration(
+      color: Tone.raised.color,
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 10,
+      children: children,
+    ),
+  );
+}
+
+/// The limits, two side by side.
+class _Windows extends StatelessWidget {
+  const _Windows({required this.windows, this.of});
+
+  final List<UsageWindow> windows;
+
+  /// Whose limits they are, where that has to be said: a limit alone is named
+  /// after it, and of several the first says it.
+  final String? of;
+
+  String _name(UsageWindow window) => switch (of) {
+    null => window.short,
+    final of when windows.length == 1 => of,
+    final of when window == windows.first => "$of ${window.short}",
+    _ => window.short,
+  };
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    spacing: 10,
+    children: [
+      for (final pair in windows.slices(2))
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          spacing: 12,
+          children: [
+            for (final window in pair)
+              Expanded(
+                child: _Window(
+                  window: window,
+                  name: _name(window),
+                  ownReset: windows.sharedReset == null,
+                ),
+              ),
+          ],
+        ),
+    ],
+  );
+}
+
+/// One line, however narrow the sidebar.
+class _Foot extends StatelessWidget {
+  const _Foot({required this.children});
+
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) => FittedBox(
+    fit: BoxFit.scaleDown,
+    alignment: Alignment.centerLeft,
+    child: Row(spacing: 7, children: children),
+  );
+}
+
 class _Window extends StatelessWidget {
-  const _Window({required this.window, required this.ownReset});
+  const _Window({
+    required this.window,
+    required this.name,
+    required this.ownReset,
+  });
 
   final UsageWindow window;
+  final String name;
 
   /// Whether this window shows its own reset: only when the windows reset at
   /// different times; a shared reset is shown once under all of them.
@@ -111,7 +182,7 @@ class _Window extends StatelessWidget {
           children: [
             Expanded(
               child: Text(
-                window.short,
+                name,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12, color: Tone.soft.color),
@@ -189,6 +260,23 @@ class _Quiet extends StatelessWidget {
   @override
   Widget build(BuildContext context) =>
       Text(text, style: TextStyle(fontSize: 11, color: tone.color));
+}
+
+extension on Usage {
+  /// The plan, and when its limits reset if that is one time.
+  String get said => [
+    if (plan.isNotEmpty) plan.capitalized,
+    if (windows.sharedReset case final shared?) "resets $shared",
+  ].join(" · ");
+}
+
+extension on List<UsageWindow> {
+  String? get sharedReset {
+    final resets = {
+      for (final window in this) window.resetsAt.time?.weekdayTime,
+    };
+    return resets.length == 1 ? resets.single : null;
+  }
 }
 
 extension on UsageWindow {

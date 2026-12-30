@@ -34,6 +34,8 @@ type Memory(
   Bool isHeld,
   Option<Reported> reported,
   Option<Reasoning> reasoning,
+  /// It has said that it runs on the owner's plan.
+  Bool isOnPlan,
   Array<Task> tasks,
   Option<Context> context,
   Array<String> commands,
@@ -84,6 +86,7 @@ instance Empty<Memory> {
       isHeld = False,
       reported = None,
       reasoning = None,
+      isOnPlan = False,
       tasks = [],
       context = None,
       commands = [],
@@ -157,6 +160,7 @@ Memory _read(String kept, Instant now) {
     reported = _part(json, "reported", usual.reported),
     // 9173150 wrote it as Kiro tells it.
     reasoning = _part(json, "reasoning", Reported.reasoning(json)),
+    isOnPlan = _part(json, "isOnPlan", usual.isOnPlan),
     tasks = _part(json, "tasks", usual.tasks),
     context = _part(json, "context", usual.context),
     commands = _part(json, "commands", usual.commands),

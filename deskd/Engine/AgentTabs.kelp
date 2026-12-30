@@ -1,16 +1,19 @@
 /// The tabs of agents of other makers, and which of these agents there are.
 
+import Agents.Plans (Told)
 import Agents.Registry (Known)
 import Border.Tab (TabId)
 import Conversation.Queue
 import Desk.V1.Claude as WireClaude (Item)
-import Engine.Desk (Deciding, Desk, Work)
+import Engine.Claudes
+import Engine.Desk (Deciding, Desk, Plan, Work)
 import Engine.Telling
 import Journal (Journal)
 import Layout.Workspace (Project, Tab)
 import State.Store (Store)
 import Std.String
 import Tabs.AgentTab (AgentTab, Around, Input, Setup, Wish)
+import Tabs.Asked
 import Tabs.Memory (Memory)
 
 /// The tab gets a session, which starts when it is needed. It has a memory when its agent runs already.
@@ -84,6 +87,7 @@ Option<Known> known[State<Desk>](String agent) {
 
 _follow[Deciding](TabId id, Wish wish) {
   match wish {
+    Tell(Asked.OfPlan(agent, told)) -> planTold(agent, told),
     Tell(news) -> Telling.tell(id, news),
     Keep(items) -> if Desk.workspace().tab(id) != None {
       Desk.quietly(() -> Desk.orBroken(Store.keep(id, items)))
@@ -104,5 +108,20 @@ agentsAre[Deciding](Array<Known> agents) {
     names = agents.map((agent) -> "${agent.spec.id} ${agent.path.getOr("not found")}")
     Journal.write("agents: ${String.join(names, ", ")}")
     Desk.tellWorkspace()
+    Claudes.tellStatus()
+  }
+}
+
+/// What an agent tells of the owner's plan.
+planTold[Deciding](String agent, Told told) {
+  before = Desk.now().plans.get(agent).getOr(Plan(name = None, periods = Empty.empty()))
+  after = match told {
+    OnPlan(plan) -> Plan(...before, name = plan),
+    NotSignedIn | Billed(...) -> Plan(name = None, periods = Empty.empty()),
+    Used(periods) -> Plan(...before, periods)
+  }
+  if after != before {
+    State.update((desk) -> Desk(...desk, plans = desk.plans.insert(agent, after)))
+    Claudes.tellStatus()
   }
 }

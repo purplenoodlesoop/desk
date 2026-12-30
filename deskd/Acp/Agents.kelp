@@ -114,6 +114,22 @@ a _serve[_Speaking, r](a fn[Agents, Go, Async, Clock, r]() action) {
       try(() -> { _ = _patiently(agent, "_session/steer", (sessionId = session, message = text)) }),
     Agents.takeBack(agent, session) ->
       try(() -> { _ = _patiently(agent, "_session/steer/clear", (sessionId = session)) }),
+    Agents.join(agent, session, text) -> try(() -> {
+      idle = Fields.object([("idleBehavior", JsonString("promptRequired"))])
+      answer = _patiently(
+        agent,
+        "_session/steering",
+        Fields.object([
+          ("sessionId", ToJson.toJson(session, Json.defaults)),
+          ("prompt", JsonArray([Lines.part(PartText(text))])),
+          ("_meta", Fields.object([("steering", idle)]))
+        ])
+      )
+      if Fields.text(answer, "outcome") != Some("injected") {
+        fail(AgentRefused(code = 0, message = "no turn takes it now", data = None))
+      }
+    }),
+    Agents.limits(agent) -> try(() -> _patiently(agent, "quota/status", JsonObject(Empty.empty()))),
     Agents.cancel(agent, session) ->
       try(() -> _write(agent, Lines.notification("session/cancel", (sessionId = session)))),
     Agents.choose(agent, session, choice, value) -> try(() -> {

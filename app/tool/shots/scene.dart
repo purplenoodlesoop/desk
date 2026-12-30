@@ -227,6 +227,25 @@ final class Scene {
       ],
     ),
     signIn: SignIn(admitted: true),
+    plans: [
+      PlanUsage(
+        agentId: "codex",
+        name: "Codex",
+        usage: Usage(
+          known: true,
+          plan: "Prolite",
+          windows: [
+            UsageWindow(
+              kind: "primary",
+              label: "Weekly limit",
+              utilization: 0.03,
+              status: LimitStatus.LIMIT_STATUS_ALLOWED,
+              resetsAt: Timestamp.fromDateTime(DateTime(2027, 1, 6, 4)),
+            ),
+          ],
+        ),
+      ),
+    ],
     claudeCheck: ClaudeCheck(
       version: "2.1.358",
       checkedAt: ago(600),

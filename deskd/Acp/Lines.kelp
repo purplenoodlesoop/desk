@@ -219,8 +219,25 @@ ToolNews _tool[Fail<JsonError>](Json update) {
       else -> None
     },
     input = Fields.field(update, "rawInput"),
-    output = Fields.field(update, "rawOutput")
+    output = Fields.field(update, "rawOutput"),
+    printed = Fields.field(update, "_meta")
+      .flatMap((meta) -> Fields.field(meta, "terminal_output_delta"))
+      .flatMap((more) -> Fields.text(more, "data"))
   )
+}
+
+// Whoever is asked has to know which files it is about, which Codex tells beside its title.
+ToolNews _withPlaces[Fail<JsonError>](Json call) {
+  tool = _tool(call)
+  title = tool.title.getOr("")
+  places = Fields.items(call, "locations")
+    .filterMap((place) -> Fields.text(place, "path"))
+    .filter((path) -> !title.contains(path.split("/").last().getOr(path)))
+  if places == [] {
+    tool
+  } else {
+    ToolNews(...tool, title = Some("${title}: ${String.join(places, ", ")}"))
+  }
 }
 
 ToolContent _content(Json part) {
@@ -275,7 +292,7 @@ PermissionQuestion _question[Fail<JsonError>](Json id, Json params) {
   PermissionQuestion(
     id = _named(id),
     session = Fields.given(params, "sessionId"),
-    tool = _tool(Fields.given(params, "toolCall")),
+    tool = _withPlaces(Fields.given(params, "toolCall")),
     options = Fields.readable(Fields.items(params, "options"), (option) -> {
       name = Fields.given(option, "optionId")
       PermissionOption(

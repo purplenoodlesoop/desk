@@ -10,13 +10,17 @@ type Model(String value, String name, Array<String> efforts)
 /// An effort that can be changed while the agent runs.
 type EffortChoice(String choice, String current, Array<String> levels)
 
+/// The mode of its own that the agent runs in, and the choice by which it is changed.
+type ModeChoice(String choice, String current)
+
 type Reported(
   Model model,
   Option<String> provider,
   Array<Model> models,
   /// The name of the choice by which the model is changed. None when it takes a new start.
   Option<String> choice,
-  Option<EffortChoice> effort
+  Option<EffortChoice> effort,
+  Option<ModeChoice> mode
 )
 
 // `kiro/claude-opus`, or `Kiro / Claude Opus`.
@@ -40,6 +44,8 @@ Option<Reported> byChoices(Array<Choice> choices) {
     current = choice.current,
     levels = choice.values.map((value) -> value.value)
   ))
+  mode =
+    _of(choices, "mode").map((choice) -> ModeChoice(choice = choice.id, current = choice.current))
   _of(choices, "model").map((choice) -> {
     present = effort.map((one) -> one.levels).getOr([])
     models = choice.values.map((value) -> {
@@ -47,7 +53,7 @@ Option<Reported> byChoices(Array<Choice> choices) {
       isPresent = own == [] && value.value == choice.current
       Model(value = value.value, name = value.name, efforts = if isPresent { present } else { own })
     })
-    _reported(choice.current, models, Some(choice.id), effort)
+    _reported(choice.current, models, Some(choice.id), effort, mode)
   })
 }
 
@@ -63,12 +69,13 @@ Reported _reported(
   String current,
   Array<Model> models,
   Option<String> choice,
-  Option<EffortChoice> effort
+  Option<EffortChoice> effort,
+  Option<ModeChoice> mode
 ) {
   model = models
     .find((one) -> one.value == current)
     .getOr(Model(value = current, name = current, efforts = []))
-  Reported(model, provider = _providerOf(model.value, model.name), models, choice, effort)
+  Reported(model, provider = _providerOf(model.value, model.name), models, choice, effort, mode)
 }
 
 /// The older way, as Kiro has it: `models` in the answer to the opening of a session. Such an agent
@@ -79,7 +86,7 @@ Option<Reported> byModels(Json answer) {
     models = Fields.items(told, "availableModels").map((one) ->
       Model(value = Fields.given(one, "modelId"), name = Fields.given(one, "name"), efforts = [])
     )
-    _reported(Fields.given(told, "currentModelId"), models, None, None)
+    _reported(Fields.given(told, "currentModelId"), models, None, None, None)
   }).toOption()
 }
 

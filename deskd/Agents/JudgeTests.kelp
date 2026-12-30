@@ -72,6 +72,8 @@ a _agents[State<_Office>, State<Heard>, Async, r](
     Agents.cancel(_, _) -> Ok(()),
     Agents.steer(_, _, _) -> Ok(()),
     Agents.takeBack(_, _) -> Ok(()),
+    Agents.join(_, _, _) -> Ok(()),
+    Agents.limits(_) -> Err(AgentSilent),
     Agents.choose(_, _, _, value) -> Ok(_choices(value)),
     Agents.delete(_, _) -> {
       _count((office) -> _Office(...office, deleted = office.deleted + 1))

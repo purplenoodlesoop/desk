@@ -90,6 +90,8 @@ Claude/Send until=kiro:working {"tabId":"$kiro","text":"take your time","priorit
   workspace.projects[$project].working = 2
 install
   $asks notify {"tabId":"$asks","title":"Agent permission","body":"Agent permission needs you in work"}
+  workspace.agents = ["codex","opencode","omp","kiro","turn","permission","live","cancel","auth","folder","env","command"]
+  workspace.agents[codex] = {"id":"codex","name":"Codex","signIn":"codex login"}
   workspace.projects[$project].tabs[$a].attention = "ATTENTION_NONE"
   workspace.projects[$project].tabs[$a].attentionSince is gone
 lets turn=through until=a:idle

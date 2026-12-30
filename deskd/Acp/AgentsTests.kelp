@@ -154,7 +154,8 @@ aTurnIsHeardInItsOrder[Test, Go, Async]() {
         status = Some(Border.ToolPending),
         content = None,
         input = Some(Fields.object([("command", JsonString("ls src"))])),
-        output = None
+        output = None,
+        printed = None
       ),
       ToolNews(
         id = "call-1",
@@ -164,7 +165,8 @@ aTurnIsHeardInItsOrder[Test, Go, Async]() {
         status = Some(Border.ToolCompleted),
         content = Some([Border.ContentText("main.ts")]),
         input = None,
-        output = None
+        output = None,
+        printed = None
       )
     ],
     tools

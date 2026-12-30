@@ -1,6 +1,7 @@
 /// What is asked of a tab with a session, and what is told of it. It is the same for
 /// Claude and for other agents.
 
+import Agents.Plans (Told)
 import Border.Claude (Model)
 import Border.Tab (TabId)
 import Conversation.Pages (Page)
@@ -77,6 +78,8 @@ type News =
   | NameIs(String)
   /// What may call the session while it does nothing.
   | TiesAre(Remembered)
+  /// What the agent of this id tells of the owner's plan.
+  | OfPlan(String agent, Told told)
   | Answered(CallId call, Result<Refusal, Answer> answer)
   /// A line for the log.
   | Noted(String)

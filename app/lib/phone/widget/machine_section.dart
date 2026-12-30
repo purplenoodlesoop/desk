@@ -96,6 +96,7 @@ class MachineSection extends StatelessWidget {
             ),
           ),
           const UsageCard(onlyKnown: true),
+          const PlanCards(),
           if (projects.isEmpty && state is Up)
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 6),

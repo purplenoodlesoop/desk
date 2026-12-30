@@ -15,6 +15,17 @@ type JudgeModel(
   Array<String> notes
 )
 
+/// How a message gets into the turn that runs.
+type Steering =
+  /// The agent keeps it until the turn reads it, which it tells, and gives it back before that.
+  | Handed
+  /// The turn has it once the agent has answered.
+  | Joins
+
+/// The agent's own modes: the one that asks before it changes anything, the one that asks only about
+/// what it finds unsafe, and the one that asks nothing.
+type OwnModes(String asks, String auto, String trusts)
+
 type Spec(
   /// `kiro`.
   String id,
@@ -30,14 +41,23 @@ type Spec(
   /// Starts it so that it can change model and effort while it runs. The owner's tabs are started
   /// with these, and those of programs whose tools run unasked with the flags.
   Option<Array<String>> liveArgs,
-  /// It takes a message into the turn that runs.
-  Bool canSteer,
+  /// None when it takes no message into the turn that runs.
+  Option<Steering> steering,
   /// Of a tab that was given none, where the agent has them.
   Option<String> model,
   Option<String> effort,
   Option<JudgeModel> judge,
   /// This machine's own commands that only read, with what each does.
   Map<String, String> reads,
+  /// Where the agent itself decides what needs a word of the owner's.
+  Option<OwnModes> modes,
+  /// The mode of a tab that was given none, `auto`.
+  Option<String> mode,
+  /// It runs on the owner's plan with its maker alone, never on a key that is billed for each use. It
+  /// tells how it is signed in, and how much of the plan is used.
+  Bool isOnPlan,
+  /// Variables that it does not get.
+  Array<String> without,
   /// What it is given to bring itself up to date, once a day.
   Option<Array<String>> update
 )
@@ -56,16 +76,38 @@ Spec _plain(String id, String name, String command, Array<String> args, String s
     effortFlag = None,
     trustArgs = [],
     liveArgs = None,
-    canSteer = False,
+    steering = None,
     model = None,
     effort = None,
     judge = None,
     reads = Empty.empty(),
+    modes = None,
+    mode = None,
+    isOnPlan = False,
+    without = [],
     update = None
   )
 }
 
 Array<Spec> defaults = [
+  Spec(
+    ..._plain("codex", "Codex", "codex-acp", [], "codex login"),
+    steering = Some(Joins),
+    model = Some("gpt-6.3-astra"),
+    effort = Some("high"),
+    modes = Some(OwnModes(asks = "read-only", auto = "agent", trusts = "agent-full-access")),
+    mode = Some("auto"),
+    isOnPlan = True,
+    without = [
+      "OPENAI_API_KEY",
+      "OPENAI_BASE_URL",
+      "CODEX_API_KEY",
+      "CODEX_ACCESS_TOKEN",
+      "CODEX_CONFIG",
+      "MODEL_PROVIDER",
+      "DEFAULT_AUTH_REQUEST"
+    ]
+  ),
   _plain("opencode", "OpenCode", "opencode", ["acp"], "opencode auth login"),
   _plain("omp", "oh-my-pi", "omp", ["acp"], "omp login"),
   Spec(
@@ -74,7 +116,7 @@ Array<Spec> defaults = [
     effortFlag = Some("--effort"),
     trustArgs = ["--trust-all-tools"],
     liveArgs = Some(["--agent-engine", "v3"]),
-    canSteer = True,
+    steering = Some(Handed),
     model = Some("claude-opus-5.5"),
     effort = Some("high"),
     judge = Some(JudgeModel(
@@ -201,11 +243,15 @@ Spec _with(Spec spec, _Entry entry) {
     effortFlag = _or(entry.effortFlag, spec.effortFlag),
     trustArgs = entry.trustArgs.getOr(spec.trustArgs),
     liveArgs = _or(entry.liveArgs, spec.liveArgs),
-    canSteer = spec.canSteer,
+    steering = spec.steering,
     model = _or(entry.model, spec.model),
     effort = _or(entry.effort, spec.effort),
     judge = _or(judge, spec.judge),
     reads = entry.reads.getOr(spec.reads),
+    modes = spec.modes,
+    mode = spec.mode,
+    isOnPlan = spec.isOnPlan,
+    without = spec.without,
     update = _or(entry.update, spec.update)
   )
 }
@@ -222,6 +268,30 @@ String signIn(Known agent) {
 /// Whether the tools of a tab with this mode run unasked.
 Bool isTrusting(Option<String> mode) {
   mode == Some("bypassPermissions")
+}
+
+/// All variables of the agent, of these that agents get.
+Map<String, String> variables(Spec spec, Map<String, String> all) {
+  all.filter((name, _) -> !spec.without.contains(name))
+}
+
+/// The agent's own mode for a tab with this one.
+Option<String> ownMode(Spec spec, String mode) {
+  spec.modes.map((own) -> match mode {
+    "bypassPermissions" -> own.trusts,
+    "auto" -> own.auto,
+    else -> own.asks
+  })
+}
+
+/// The mode of a tab whose agent runs in this one of its own.
+Option<String> modeOf(Spec spec, String own) {
+  ["bypassPermissions", "auto", "default"].find((mode) -> ownMode(spec, mode) == Some(own))
+}
+
+/// Whether the owner may put such a tab on auto.
+Bool hasAuto(Spec spec) {
+  spec.judge != None || spec.modes != None
 }
 
 /// Whether the model and the effort of such a tab are on the agent's command line, and are not changed

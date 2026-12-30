@@ -68,6 +68,11 @@ effect Agents {
   Result<AgentError, ()> steer(AgentId agent, AgentSessionId session, String text),
   /// Takes back what was handed so and has not been read.
   Result<AgentError, ()> takeBack(AgentId agent, AgentSessionId session),
+  /// Puts a message into the turn that runs, which has it when this returns. Refused when there is no
+  /// turn that takes it.
+  Result<AgentError, ()> join(AgentId agent, AgentSessionId session, String text),
+  /// What the agent tells of the limits of the owner's plan, for `Agents.Plans`.
+  Result<AgentError, Json> limits(AgentId agent),
   /// Ends the turn that runs.
   Result<AgentError, ()> cancel(AgentId agent, AgentSessionId session),
   Result<AgentError, Array<Choice>> choose(
@@ -165,7 +170,9 @@ type ToolNews(
   Option<ToolStatus> status,
   Option<Array<ToolContent>> content,
   Option<Json> input,
-  Option<Json> output
+  Option<Json> output,
+  /// What a command has printed since the last news.
+  Option<String> printed
 )
 
 type ToolStatus =

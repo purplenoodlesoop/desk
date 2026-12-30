@@ -251,6 +251,7 @@ them.
 
   | id | name | ACP command | sign-in |
   |---|---|---|---|
+  | `codex` | Codex | `codex-acp` | `codex login` |
   | `opencode` | OpenCode | `opencode acp` | `opencode auth login` |
   | `omp` | oh-my-pi | `omp acp` | `omp login` |
 
@@ -334,6 +335,20 @@ them.
   Until answered, the turn waits. In a tab a program opened with permissions
   bypassed, each request is allowed at once and never waits; what a guard asks
   there is refused, since nobody is there to decide.
+- **Codex** runs through [codex-acp](https://github.com/agentclientprotocol/codex-acp),
+  from 2.18 on, which has to be on the agents' path beside `codex` itself for the
+  sign-in. A new tab starts on GPT-6.3 Astra at high effort and on auto. It has
+  modes of its own, so no judge of desk's reads its actions: ask is its
+  *Read-only*, which asks before it changes anything, auto its *Auto review*, which
+  asks only about what it finds unsafe, and a tab that a program opened with
+  permissions bypassed has *Full access*. The header shows the mode that it says it
+  runs in. A message sent into the turn is in it once Codex has answered
+  (`_session/steering`), and stays queued for the next when no turn takes it.
+- **Codex runs on the owner's ChatGPT plan alone.** It says how it is signed in
+  (`_auth/status_update`), and desk says nothing to it before. An API key, a gateway
+  or a cloud, each billed per use, refuses the tab, also when that changes while it
+  runs, and so does silence for 20 seconds. `OPENAI_API_KEY` and its like never
+  reach it.
 - **Sign-in.** When the agent answers that it needs authentication, the tab says
   so with a **Sign in** button that opens a shell tab running the agent's own
   sign-in command in the project. Keys stay with the agent; desk never sees or
@@ -395,6 +410,13 @@ and never assumes one. The numbers come from Claude Code itself:
 
 Nothing is estimated by desk: before Claude Code has reported anything, the card
 reads "not known yet".
+
+Under it stands a card for each other agent of this Mac that runs on a plan of the
+owner's, which is Codex, whichever machine or tab is in front; the phone has it on
+each machine's card. codex-acp tells the limits (`quota/status`) with each turn.
+When no Codex runs, deskd starts one that says nothing to a model: when it starts
+itself, when the owner comes back to desk, not twice in three minutes, and when a
+limit resets.
 
 ### Keyboard
 

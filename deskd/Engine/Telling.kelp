@@ -42,6 +42,8 @@ tell[State<Desk>, Store, Bus, Journal, Clock, Async](TabId id, News news) {
       Desk.do(Desk.KeepTies)
     },
     NameIs(name) -> Desk.setName(id, name),
+    // `Engine.AgentTabs` has done this.
+    OfPlan(...) -> (),
     Answered(call, answer) -> Desk.answer(call, answer),
     Noted(line) -> Journal.write(line)
   }

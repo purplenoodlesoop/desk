@@ -2,7 +2,7 @@
 
 import Agents.Commands (Process)
 import Agents.Judge (Action, Verdict)
-import Agents.Registry (JudgeModel, Known, Spec)
+import Agents.Registry (JudgeModel, Known, Spec, Steering)
 import Agents.Starting (Before, Begun, Plan)
 import Border.Agents (
   Agent,
@@ -26,7 +26,7 @@ import Border.Agents (
   Update
 )
 import Border.Tab (TabId)
-import Conversation.Queue
+import Conversation.Queue (MessageId)
 import Conversation.Samples
 import Desk.V1.Claude as Wire (ClaudeTabState, Content, Item)
 import Layout.Workspace (Session)
@@ -74,6 +74,8 @@ type World(
   Array<Array<String>> prompts,
   String model,
   String effort,
+  /// The agent's own mode, when it has any.
+  String mode,
   /// What the turn was handed and has not read.
   Array<String> steers,
   /// What is left of the script of this turn.
@@ -117,11 +119,15 @@ Spec spec = Spec(
   effortFlag = None,
   trustArgs = [],
   liveArgs = None,
-  canSteer = True,
+  steering = Some(Handed),
   model = None,
   effort = None,
   judge = None,
   reads = Empty.empty(),
+  modes = None,
+  mode = None,
+  isOnPlan = False,
+  without = [],
   update = None
 )
 
@@ -144,6 +150,7 @@ World world(Spec spec, Models models, Session session, Array<Deed> fn(World, Str
     prompts = [],
     model = "auto",
     effort = "medium",
+    mode = "",
     steers = [],
     deeds = [],
     asked = None,
@@ -248,13 +255,17 @@ Input _of(World world, Outcome outcome) {
     },
     AgentTab.Steer(isAnew, texts, ...) ->
       (World(...world, steers = (if isAnew { [] } else { world.steers }) ++ texts), []),
+    // Somebody else says when the turn has it.
+    PutIn(text, ...) -> (World(...world, steers = world.steers ++ [text]), []),
     AgentTab.EndTurn(call, ...) -> {
       told = World(...world, deeds = [], fed = world.fed + 1)
       (after, over) = told._hear(told._isOver(Ok(Cancelled)))
       (after, [world._of(TurnIsEnding(call, result = Ok(()))), over])
     },
     Choose(choice, value, ...) -> {
-      next = if choice == "model" {
+      next = if choice == "mode" {
+        World(...world, mode = value)
+      } else if choice == "model" {
         World(...world, model = value, effort = "medium")
       } else {
         World(...world, effort = value)
@@ -329,12 +340,14 @@ Array<String> _levels = ["low", "medium", "high"]
 
 Array<Choice> _choices(World world) {
   value = (String name) -> ChoiceValue(value = name, name, meta = None)
-  match world.models {
-    Plain(model) -> [_choice("model", "model", model, [value(model), value("other/model")])],
-    Older -> [],
-    Live(isLate = True) if world.prompts == [] && world.model == "auto" -> [],
-    Live(...) -> world._live()
-  }
+  own = if world.mode == "" { [] } else { [_choice("mode", "mode", world.mode, [])] }
+  own ++
+    match world.models {
+      Plain(model) -> [_choice("model", "model", model, [value(model), value("other/model")])],
+      Older -> [],
+      Live(isLate = True) if world.prompts == [] && world.model == "auto" -> [],
+      Live(...) -> world._live()
+    }
 }
 
 Array<Choice> _live(World world) {
@@ -486,7 +499,8 @@ ToolNews news(String id) {
     status = None,
     content = None,
     input = None,
-    output = None
+    output = None,
+    printed = None
   )
 }
 
@@ -505,6 +519,26 @@ World sends(World world, String text) {
 
 World steers(World world, String text) {
   world.asks(Send(text, images = [], isIntoTurn = True))
+}
+
+/// The agent says how it is signed in.
+World signedIn(World world, String kind, String label) {
+  world.tells(Notified(
+    method = "_auth/status_update",
+    params = Samples.json("{\"authStatus\": {\"kind\": \"${kind}\", \"label\": \"${label}\"}}")
+  ))
+}
+
+/// The agent answers whether the turn has the message that was put into it first.
+World isIn(World world, Bool isTaken) {
+  refused = AgentRefused(code = 0, message = "no turn takes it now", data = None)
+  text = world.steers.get(0).getOr("")
+  id = world
+    .state().queue
+    .find((message) -> message.text == text)
+    .map((message) -> MessageId(message.id))
+    .getOr(MessageId(""))
+  world.through([world._of(IsIn(id, text, result = if isTaken { Ok(()) } else { Err(refused) }))])
 }
 
 /// The turn that runs reads what it was handed.

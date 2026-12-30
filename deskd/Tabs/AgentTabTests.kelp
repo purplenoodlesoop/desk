@@ -1,5 +1,5 @@
 import Agents.Commands (Process)
-import Agents.Registry (Known, Spec)
+import Agents.Registry (Known, OwnModes, Spec, Steering)
 import Border.Agents (
   AgentError,
   Chunk,
@@ -194,7 +194,7 @@ whatTheTurnDidNotReadIsSaidOnceInTheNext[Test]() {
 }
 
 anAgentThatCannotTakeItReadsItInTheNextTurn[Test]() {
-  world = _world(Spec(...Worlds.spec, canSteer = False), _plain, [Worlds.Waits])
+  world = _world(Spec(...Worlds.spec, steering = None), _plain, [Worlds.Waits])
   handed = world.sends("one").steers("two")
   Test.assertEqual((["two"], []), (_queued(handed), handed.steers))
   Test.assertEqual([["one"], ["two"]], handed.over(Ok(Agents.EndTurn)).prompts)
@@ -231,6 +231,61 @@ anAgentThatIsNotHereSaysSo[Test]() {
   world = _world(Worlds.spec, _plain, [])
   gone = World(...world, agent = Known(...world.agent, path = None)).sends("hello")
   Test.assertEqual([NotNow("Fake (fake) was not found on deskd's PATH")], gone.refusals)
+}
+
+// Codex, which runs on the owner's plan alone and has modes of its own.
+Spec _onPlan = Spec(
+  ...Worlds.spec,
+  steering = Some(Joins),
+  modes = Some(OwnModes(asks = "asks", auto = "auto", trusts = "all")),
+  isOnPlan = True
+)
+
+World _codex(Option<String> permissionMode, Array<Deed> script) {
+  session = Session(...Workspace.fresh, permissionMode)
+  world = Worlds.world(_onPlan, _plain, session, (_, _) -> script)
+  World(...world, mode = "asks")
+}
+
+nothingIsSaidBeforeTheAgentIsKnownToRunOnThePlan[Test]() {
+  start = _codex(None, []).sends("hello")
+  Test.assertEqual([], start.prompts)
+  Test.assertEqual([["hello"]], start.signedIn("account", "ChatGPT Pro").prompts)
+  billed = start.signedIn("api_key", "OpenAI API key")
+  Test.assertEqual(([], TurnStateFailed, 1), (billed.prompts, billed.state().turn, billed.stopped))
+  Test.assert(billed.state().failure.contains("OpenAI API key, billed per use"))
+  Test.assertEqual("/bin/fake login", start.signedIn("none", "Not logged in").state().signIn)
+  // Also when that changes while it runs.
+  later = start.signedIn("account", "ChatGPT Pro").signedIn("api_key", "OpenAI API key")
+  Test.assertEqual(TurnStateFailed, later.state().turn)
+}
+
+aTabHasTheAgentsOwnModeForItsOwn[Test]() {
+  opened = (Option<String> mode) -> _codex(mode, []).sends("hello").signedIn("account", "")
+  shown = (World world) -> (world.mode, world.state().permissionMode)
+  Test.assertEqual(("asks", "default"), shown(opened(None)))
+  Test.assertEqual(("auto", "auto"), shown(opened(Some("auto"))))
+  Test.assertEqual(("all", "bypassPermissions"), shown(opened(Some("bypassPermissions"))))
+  Test.assertEqual(("asks", "default"), shown(opened(Some("auto")).asks(SetMode("default"))))
+  // Before it runs too.
+  Test.assertEqual("auto", _codex(None, []).asks(SetMode("auto")).state().permissionMode)
+}
+
+aMessageThatJoinsTheTurnIsSaidOnce[Test]() {
+  start = Worlds.world(_onPlan, _plain, Workspace.fresh, (_, text) ->
+    if text == "one" { [Worlds.Waits] } else { [Tells(Worlds.says("${text};"))] }
+  )
+  put = start.sends("one").signedIn("account", "").steers("two")
+  Test.assertEqual((["two"], ["two"]), (_queued(put), put.steers))
+  taken = put.isIn(True)
+  Test.assertEqual(([], ["owner: one", "owner: two"]), (_queued(taken), taken.inShort()))
+  // The turn may end before the agent has answered.
+  over = put.over(Ok(Agents.EndTurn))
+  Test.assertEqual([["one"]], over.prompts)
+  Test.assertEqual([["one"]], over.isIn(True).prompts)
+  Test.assertEqual([["one"], ["two"]], over.isIn(False).prompts)
+  // A turn that did not take it leaves it to the next.
+  Test.assertEqual([["one"], ["two"]], put.isIn(False).over(Ok(Agents.EndTurn)).prompts)
 }
 
 // Who decides
@@ -600,6 +655,20 @@ theEndOfATurnIsToldInWords[Test]() {
       ["notice: The model refused to go on."]
     ],
     [Agents.EndTurn, Cancelled, MaxTokens, MaxTurnRequests, Refusal].map(notices)
+  )
+}
+
+whatACommandGoesOnToPrintIsItsResult[Test]() {
+  printed = (String text) -> ToolNews(...Worlds.news("c"), printed = Some(text))
+  told = [
+    ToolNews(...Worlds.news("c"), name = Some("exec_command"), kind = Some("execute")),
+    printed("one\n"),
+    printed("two\n"),
+    ToolNews(...Worlds.news("c"), status = Some(ToolCompleted))
+  ].fold(None, (before, news) -> Some(AgentTools.told(before, news)))
+  Test.assertEqual(
+    Some(("Run", "one\ntwo\n", True)),
+    told.map((call) -> (call.name, call.result, call.done))
   )
 }
 

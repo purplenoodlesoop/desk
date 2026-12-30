@@ -1,6 +1,7 @@
 /// What is heard from outside, and which tab it is for.
 
 import Agents.Judge as Judging (Heard)
+import Agents.Plans
 import Border.Agents (AgentId, AgentSaid)
 import Border.Claude as Border (Session)
 import Border.Tab (TabId)
@@ -36,6 +37,13 @@ agent[Deciding, State<Heard>](AgentId id, Int line, AgentSaid said) {
     }
   } else {
     match name.split(" ") {
+      // One that was only asked for the limits of a plan.
+      ["plan", agent, ...] -> match said {
+        Notified(method, params) -> Plans.read(method, params).forEach((told) ->
+          Desk.alone(() -> AgentTabs.planTold(agent, told))
+        ),
+        else -> ()
+      },
       [tab, number, ...] -> Desk.alone(() -> AgentTabs.step(
         TabId(tab),
         AgentTab.Of(number = Int.parse(number).getOr(0), outcome = AgentTab.Hears(line, said))

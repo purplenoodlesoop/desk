@@ -9,7 +9,7 @@ Spec _plain(String id) {
 }
 
 Spec _first() {
-  match Registry.defaults.get(0) {
+  match Registry.defaults.find((spec) -> spec.id == "opencode") {
     Some(spec) -> spec,
     None -> unreachable("there are agents")
   }
@@ -51,13 +51,13 @@ theSignInRunsTheAgentWhereItWasFound[Test]() {
 theHostsFileAddsAgentsAndChangesThem[Test]() {
   read = (String agents) -> Registry.withFile(Registry.defaults, "{\"agents\": [${agents}]}")
   ids = (String agents) -> read(agents).map((all) -> all.map((spec) -> spec.id))
-  Test.assertEqual(Ok(["opencode", "omp", "kiro"]), ids(""))
+  Test.assertEqual(Ok(["codex", "opencode", "omp", "kiro"]), ids(""))
   Test.assertEqual(
-    Ok(["omp", "kiro", "mine"]),
+    Ok(["codex", "omp", "kiro", "mine"]),
     ids("{\"id\": \"opencode\", \"disabled\": true}, {\"id\": \"mine\", \"command\": \"my\"}")
   )
   // One without a command is none.
-  Test.assertEqual(Ok(["opencode", "omp", "kiro"]), ids("{\"id\": \"mine\"}"))
+  Test.assertEqual(Ok(["codex", "opencode", "omp", "kiro"]), ids("{\"id\": \"mine\"}"))
   changed = read(
     "{\"id\": \"kiro\", \"effort\": \"low\", \"reads\": {\"jira-read\": \"tickets\"}}, " ++
       "{\"id\": \"mine\", \"command\": \"my\"}"

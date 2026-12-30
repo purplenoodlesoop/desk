@@ -12,6 +12,7 @@ import Engine.Checking
 import Engine.Claudes
 import Engine.Desk (Deciding, Desk)
 import Engine.Doing
+import Engine.ForAgent
 import Engine.ForClaude
 import Engine.Order (Outside)
 import Engine.Rest (Busy, Doing)
@@ -46,6 +47,13 @@ a run[Living, r](a fn[Living, r]() action) {
       Task.start(Doing.all)
       Task.start(_seeAgents)
       Task.start(_seeSignIn)
+      Task.start(() -> {
+        _ = Desk.now().agentsKnown.receive()
+        _atEachLook(Time.minutes(3), () -> {
+          ForAgent.askPlans()
+          ForAgent.nextReset()
+        })
+      })
       Task.start(() -> {
         Clock.sleep(Desk.now().given.checkAfter)
         _atEachLook(Time.minutes(1), () -> {

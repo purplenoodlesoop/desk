@@ -13,7 +13,7 @@ import Gate.Verdict (Verdict)
 import Layout.Tree (Axis, BranchId, Tree)
 import Layout.Workspace (Folding, Kind, Project, ProjectId, Tab, Workspace)
 import Status.Checks (Checks)
-import Status.Usage (Level, Usage)
+import Status.Usage (Level, Period, Usage)
 import Std.Map (Map)
 import Std.Set (Set)
 import Std.Time (Instant)
@@ -146,22 +146,17 @@ WireLayout.Split _split(Tree tree) {
   }))
 }
 
-StatusSnapshot status(Usage usage, SignIn signIn, Option<String> plan, Checks checks, Instant now) {
+StatusSnapshot status(
+  Usage usage,
+  SignIn signIn,
+  Option<String> plan,
+  Checks checks,
+  Array<WireStatus.PlanUsage> plans,
+  Instant now
+) {
   StatusSnapshot(
     usage = Some(WireStatus.Usage(
-      windows = usage.periods
-        .toArray()
-        .map(((kind, period)) -> WireStatus.UsageWindow(
-          kind,
-          label = period.label,
-          utilization = period.used,
-          resetsAt = period.resetsAt,
-          status = match period.level {
-            Free -> LimitStatusAllowed,
-            Near -> LimitStatusWarning,
-            Reached -> LimitStatusReached
-          }
-        )),
+      windows = _windows(usage.periods),
       sendsStoppedUntil = _stoppedUntil(usage, now),
       known = !usage.periods.isEmpty(),
       plan = plan.getOr(signIn.plan.getOr(""))
@@ -175,7 +170,38 @@ StatusSnapshot status(Usage usage, SignIn signIn, Option<String> plan, Checks ch
       expiresAt = signIn.expiresAt,
       expiringSoon = signIn.isEnding
     )),
-    claudeCheck = checks.shown()
+    claudeCheck = checks.shown(),
+    plans
+  )
+}
+
+Array<WireStatus.UsageWindow> _windows(Map<String, Period> periods) {
+  periods
+    .toArray()
+    .map(((kind, period)) -> WireStatus.UsageWindow(
+      kind,
+      label = period.label,
+      utilization = period.used,
+      resetsAt = period.resetsAt,
+      status = match period.level {
+        Free -> LimitStatusAllowed,
+        Near -> LimitStatusWarning,
+        Reached -> LimitStatusReached
+      }
+    ))
+}
+
+/// Of an agent of another maker. A plan whose limits are not known yet is shown as that.
+WireStatus.PlanUsage planOf(Known agent, Option<String> name, Map<String, Period> periods) {
+  WireStatus.PlanUsage(
+    agentId = agent.spec.id,
+    name = agent.spec.name,
+    usage = Some(WireStatus.Usage(
+      windows = _windows(periods),
+      sendsStoppedUntil = None,
+      known = !periods.isEmpty(),
+      plan = name.getOr("")
+    ))
   )
 }
 
