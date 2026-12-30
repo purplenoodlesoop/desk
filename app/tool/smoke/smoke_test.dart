@@ -8,6 +8,7 @@ import "package:desk/claude/model/transcript.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/store/composers.dart";
 import "package:desk/claude/store/composing.dart";
+import "package:desk/claude/store/endings.dart";
 import "package:desk/claude/store/runs.dart";
 import "package:desk/claude/store/transcripts.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
@@ -364,6 +365,54 @@ void main() {
     await smoke.until(
       "the sessions of before",
       () => scope.read(sessions)[smoke.project.id]?.isNotEmpty ?? false,
+    );
+
+    // Another agent goes on with a conversation, and Claude after it.
+    final three = await smoke.claude();
+    scope.read(endings);
+    await smoke.asks(three, "hello", "Good morning");
+    await smoke.send(three, "run behind");
+    await smoke.until(
+      "what it leaves running",
+      () => smoke.state(three)!.runs.isNotEmpty && smoke.idle(three),
+    );
+    final other = SetAgentRequest(tabId: three, agentId: "turn");
+    await agentSet(scope, other).settled;
+    await smoke.until(
+      "the question of what ends",
+      () => scope.read(endings)[three] != null,
+    );
+    expect(smoke.space.tab(three)?.kind, TabKind.TAB_KIND_CLAUDE);
+    await agentSet(scope, other.deepCopy()..endingConfirmed = true).settled;
+    await smoke.until(
+      "the other agent",
+      () => smoke.space.tab(three)?.agentId == "turn",
+    );
+    await smoke.asks(three, "look", "There is one file.");
+    await smoke.until(
+      "its models",
+      () =>
+          scope
+              .read(models)[three]
+              ?.any((model) => model.value == "other/model") ??
+          false,
+    );
+    await agentSet(
+      scope,
+      SetAgentRequest(tabId: three, agentId: "claude"),
+    ).settled;
+    await smoke.until(
+      "Claude again",
+      () => smoke.space.tab(three)?.kind == TabKind.TAB_KIND_CLAUDE,
+    );
+    await smoke.asks(three, "and on", "Yes.");
+    expect(
+      smoke
+          .items(three)
+          .map((item) => item.content)
+          .whereType<ItemContentAgentChange>()
+          .map((content) => content.agentChange.agentId),
+      ["turn", "claude"],
     );
 
     // deskd starts again in the middle of a turn.
