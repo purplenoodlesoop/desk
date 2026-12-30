@@ -523,6 +523,27 @@ Bool mayLeave(AgentTab tab) {
     tab.waiting == []
 }
 
+/// Whether it can go back now: no turn runs, and no message is on its way to the agent.
+Bool mayGoBack(AgentTab tab) {
+  !tab.talk.isWorking &&
+    !tab.talk.session.isRunning &&
+    tab.memory.turn == None &&
+    tab.questions.isEmpty() &&
+    !tab.waiting.any(_isMessage)
+}
+
+/// Whether what it went back behind can be brought back now.
+Bool canBringBack(AgentTab tab) {
+  tab.talk.hasAside && tab.unread == None && tab.mayGoBack()
+}
+
+Bool _isMessage(_Entry entry) {
+  match entry {
+    _Sends(...) | _SendsNext | _GoesOn -> True,
+    else -> False
+  }
+}
+
 Bool _isToLeave(AgentTab tab) {
   tab.talk.isLeaving() && tab.mayLeave()
 }
@@ -610,6 +631,7 @@ Wire.ClaudeTabState state[Around](AgentTab tab) {
       _Failed(needsSignIn = True, ...) -> agent.map(Registry.signIn),
       else -> None
     },
+    canBringBack = tab.canBringBack(),
     next = tab.talk.successor(),
     offer = tab.talk.successor().fold(Snapshot.noOffer, (_, next) -> Around.offer(next.agent))
   ))
@@ -666,8 +688,8 @@ _enter[_Working](_Entry entry) {
 _admitWaiting[_Working]() {
   tab = _tab()
   needsNew = tab.waiting.any((entry) -> match entry {
-    _Sends(...) | _SendsNext | _GoesOn | _Answers(...) -> True,
-    else -> False
+    _Answers(...) -> True,
+    else -> _isMessage(entry)
   })
   if tab.choosing.isEmpty() && !(tab.isOpen() && _awaitsSignIn()) {
     if needsNew &&
@@ -998,7 +1020,7 @@ _hasHeard[_Working]() {
     tab.memory.turn.forEach((turn) -> {
       State.update((one) -> AgentTab(...one, isHeard = True))
       if turn.tells == Some(True) { Talk.dueIs(None) }
-      Talking.tell(IsHeard)
+      Talk.isHeard()
     })
   }
 }

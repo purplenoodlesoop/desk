@@ -33,8 +33,8 @@ service Claude {
   // Takes a tab back to just before one of the owner's messages, as if it and
   // all after it had never been sent. A conversation that Claude has alone stays
   // as it was among the project's earlier sessions. Of any other, deskd keeps
-  // what comes after until the next message has been sent: up to then an empty
-  // item_id brings all of it back. Files stay as they are.
+  // what comes after until the next message has come to the agent: up to then an
+  // empty item_id brings all of it back (can_bring_back). Files stay as they are.
   rpc Rewind(RewindRequest) returns (RewindResponse);
   rpc Prompts(PromptsRequest) returns (PromptsResponse);
   rpc ListSessions(ListSessionsRequest) returns (ListSessionsResponse);
@@ -238,6 +238,10 @@ message ClaudeTabState {
   // SetModel, SetEffort and SetPermissionMode are for that agent and not for the
   // one at work, and a model that it does not have is refused.
   NextSettings next_settings = 22;
+  // Going back has laid a part of the conversation aside, and Rewind with an
+  // empty item_id brings it back now. Gone once the next message has come to the
+  // agent, and false while a turn runs.
+  bool can_bring_back = 23;
 }
 
 message AgentUsage {

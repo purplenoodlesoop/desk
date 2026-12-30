@@ -55,8 +55,12 @@ effect Store {
   /// Saves everything, and keeps the items as `keep` does, both or neither.
   Result<SqliteError, ()> goOn(Stored stored, TabId tab, Array<Item> items),
   /// Saves everything, and these are all the items of the tab now, both or neither. The others that it had
-  /// are laid aside.
-  Result<SqliteError, ()> goBack(Stored stored, TabId tab, Array<Item> items),
+  /// are laid aside. Gives whether there are any.
+  Result<SqliteError, Bool> goBack(Stored stored, TabId tab, Array<Item> items),
+  /// Saves everything, and lets go of all that is kept of the tab's conversation, both or neither.
+  Result<SqliteError, ()> forget(Stored stored, TabId tab),
+  /// The tabs that have something laid aside.
+  Result<SqliteError, Set<TabId>> asides(),
   /// What was laid aside, in its order.
   Result<SqliteError, Array<Item>> aside(TabId tab),
   /// Something new has been said, and what was laid aside goes.
@@ -83,13 +87,16 @@ a run[Go, Async, Fail<SqliteError>, r](String path, a fn[Store, Fail<SqliteError
   (result, _) = runState(_read(), () -> match action() {
     Store.load() -> State.get()._stored(),
     Store.save(stored) -> _saves(stored, () -> ()),
-    Store.conversations() -> try(() ->
-      Set.fromArray(Rows.items.firstOfEach((row) -> row.tabId).pick((row) -> row.tabId).all())
-    ),
+    Store.conversations() -> try(() -> Set.fromArray(_tabsIn(Rows.items))),
     Store.conversation(tab) -> try(() -> _items(_rows(Rows.items, tab))),
     Store.keep(tab, items) -> try(() -> Sqlite.transaction(() -> _keep(tab, items))),
     Store.goOn(stored, tab, items) -> _saves(stored, () -> _keep(tab, _inOrder(items))),
     Store.goBack(stored, tab, items) -> _saves(stored, () -> _goBack(tab, items)),
+    Store.forget(stored, tab) -> _saves(stored, () -> {
+      _empty(Rows.items, tab)
+      _empty(Rows.cut, tab)
+    }),
+    Store.asides() -> try(() -> Set.fromArray(_tabsIn(Rows.cut))),
     Store.aside(tab) -> try(() -> _items(_rows(Rows.cut, tab))),
     Store.dropAside(tab) -> try(() -> _empty(Rows.cut, tab)),
     Store.point(tab, item) ->
@@ -97,13 +104,7 @@ a run[Go, Async, Fail<SqliteError>, r](String path, a fn[Store, Fail<SqliteError
     Store.keepPoint(tabId, itemId, session, cursor) ->
       try(() -> Rows.points.put(PointRow(tabId, itemId, session, cursor))),
     Store.keepOnly(tabs) -> try(() -> {
-      gone = [Rows.items, Rows.cut].flatMap((table) ->
-        table
-          .firstOfEach((row) -> row.tabId)
-          .pick((row) -> row.tabId)
-          .all()
-          .filter((tab) -> !tabs.contains(tab))
-      )
+      gone = [Rows.items, Rows.cut].flatMap(_tabsIn).filter((tab) -> !tabs.contains(tab))
       _ = Rows.items.where((row) -> row.tabId.isIn(gone)).delete()
       _ = Rows.cut.where((row) -> row.tabId.isIn(gone)).delete()
       _ = Rows.points.where((row) -> row.tabId.isIn(gone)).delete()
@@ -150,6 +151,10 @@ Array<ItemRow> _rows[Sqlite, Fail<SqliteError>](_Items table, TabId tab) {
   table.where((row) -> row.tabId.is(tab)).sortedBy((row) -> [row.position.ascending()]).all()
 }
 
+Array<TabId> _tabsIn[Sqlite, Fail<SqliteError>](_Items table) {
+  table.firstOfEach((row) -> row.tabId).pick((row) -> row.tabId).all()
+}
+
 _empty[Sqlite, Fail<SqliteError>](_Items table, TabId tab) {
   _ = table.where((row) -> row.tabId.is(tab)).delete()
 }
@@ -170,7 +175,7 @@ _keep[Sqlite, Fail<SqliteError>](TabId tab, Array<Placed> items) {
 }
 
 // What it had last is laid aside before what was laid aside earlier, since that came behind it.
-_goBack[Sqlite, Fail<SqliteError>](TabId tab, Array<Item> items) {
+Bool _goBack[Sqlite, Fail<SqliteError>](TabId tab, Array<Item> items) {
   left = Set.fromArray(items.map((item) -> item.id))
   aside =
     (_rows(Rows.items, tab) ++ _rows(Rows.cut, tab)).filter((row) -> !left.contains(row.itemId))
@@ -178,6 +183,7 @@ _goBack[Sqlite, Fail<SqliteError>](TabId tab, Array<Item> items) {
   _empty(Rows.cut, tab)
   _inOrder(items).forEach((item) -> Rows.items.put(_itemRow(tab, item)))
   aside.indexed().forEach(((position, row)) -> Rows.cut.put(ItemRow(...row, position)))
+  aside != []
 }
 
 // Each in the place that it has, or behind the last.
@@ -218,17 +224,18 @@ a _content(Option<Document<a>> document, a fallback) {
 // All other tables
 
 // With what else is to happen in the same moment.
-Result<SqliteError, ()> _saves[State<_Tables>, Sqlite](
+Result<SqliteError, a> _saves[State<_Tables>, Sqlite](
   Stored stored,
-  fn[Sqlite, Fail<SqliteError>]() besides
+  a fn[Sqlite, Fail<SqliteError>]() besides
 ) {
   try(() -> {
     after = _tables(stored)
-    Sqlite.transaction(() -> {
+    result = Sqlite.transaction(() -> {
       State.get()._become(after)
       besides()
     })
     State.update((_) -> after)
+    result
   })
 }
 

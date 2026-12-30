@@ -511,6 +511,23 @@ Bool mayLeave(ClaudeTab tab) {
     !isBusy
 }
 
+/// Whether it can go back now: no turn runs, and no message is on its way to Claude.
+Bool mayGoBack(ClaudeTab tab) {
+  !tab.talk.isWorking &&
+    !tab.talk.session.isRunning &&
+    tab.questions.isEmpty() &&
+    !Runs.running(tab.now.runs).any((run) -> !_isLeft(run)) &&
+    !tab.waiting.any((entry) -> match entry {
+      _Sends(...) | _GoesOn -> True,
+      _Changes(...) -> False
+    })
+}
+
+/// Whether what it went back behind can be brought back now.
+Bool canBringBack(ClaudeTab tab) {
+  tab.talk.hasAside && tab.unread == None && tab.mayGoBack()
+}
+
 Bool _isToLeave(ClaudeTab tab) {
   tab.talk.isLeaving() && tab.mayLeave()
 }
@@ -612,6 +629,7 @@ Snapshot _snapshot(ClaudeTab tab, Float weekShare) {
     weekShare,
     provider = None,
     signIn = None,
+    canBringBack = tab.canBringBack(),
     next = tab.talk.successor(),
     offer = Snapshot.noOffer
   )
@@ -1055,6 +1073,8 @@ _historyIs[Working](Result<Unreadable, Array<Kept>> messages, Array<Kept> below)
     match messages {
       Ok(kept) -> {
         own = tab.own(kept)
+        // deskd may have stopped before it knew that the message had come there.
+        if own != [] { Talk.isHeard() }
         State.update((one) -> ClaudeTab(...one, saved = one.saved.map((_) -> own), below))
         Talking.change((talk) -> Talk(...talk, transcript = start.withHistory(own, isGoingOn, now)))
       },
@@ -1492,7 +1512,7 @@ _outcome[Working](Int number, Outcome outcome) {
       }
     },
     IsSaid(result) -> if isNow {
-      if result == Ok(()) { Talking.tell(IsHeard) }
+      if result == Ok(()) { Talk.isHeard() }
       _isSaid(result)
     },
     IsTold(result) -> if isNow {
@@ -1681,7 +1701,9 @@ _hear[Working](Said said) {
     Cleared(next) -> {
       ConversationId(id) = next
       State.update((tab) -> ClaudeTab(...tab, last = None))
-      Talking.change((talk) -> Talk(...talk, transcript = Empty.empty(), shared = None))
+      Talking.change((talk) ->
+        Talk(...talk, transcript = Empty.empty(), shared = None, hasAside = False)
+      )
       // Its timers go on in the new conversation.
       _tie(Ties.begun)
       Talk.store((session) -> Layout.Session(...session, id = Some(id)))

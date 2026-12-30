@@ -664,7 +664,9 @@ that changes, the README must say so; desk cannot detect it.
   forked is in `fork_points`. An older deskd leaves these tables alone; it shows what Claude was told as a message of the owner's.
 - What is kept of a conversation is never put over: a new item comes behind all that are there, also at a switch. Only going back
   takes items out. They are laid aside (`cut_conversation`) until the next message has come to the agent, and up to then an
-  empty message in `Claude/Rewind` brings all of them back. `/clear` in a tab that other agents had a part in does the same.
+  empty message in `Claude/Rewind` brings all of them back; `can_bring_back` says when it would.
+- `/clear` in a tab that other agents had a part in deletes what desk keeps of the conversation, and nothing brings that back. What
+  Claude had of it stays among the project's earlier sessions.
 - A conversation of which a part cannot be read is not switched, forked or gone back in; the refusal says why.
 - Shell output buffers are memory only.
 - Logs: deskd writes plain lines to `~/Library/Logs/deskd.log` (launchd routes its output there); never a secret.

@@ -13,13 +13,14 @@ import Border.Agents (
   StopReason,
   Update
 )
-import Border.Claude (Claude)
+import Border.Claude (Claude, ConversationId, Heard, Mark, Opened, Said)
 import Border.Conversations (Conversations)
 import Border.Tab (TabId)
 import Border.Terminals (Terminals)
 import Desk.V1.Claude as Wire (Content, Item)
 import Engine.AgentTabs
 import Engine.Asks
+import Engine.Claudes as ClaudeTabs
 import Engine.Desk (Deciding, Desk, Given, Work)
 import Engine.Forking
 import Engine.Order (Outside)
@@ -39,13 +40,14 @@ import Std.Chan
 import Std.Json (Json)
 import Std.Map (Map)
 import Std.Random
-import Std.Set
+import Std.Set (Set)
 import Std.Test (Arbitrary)
 import Std.Time (Clock)
 import Tabs.AgentTab (Input, Outcome, Wish)
 import Tabs.AgentTabWorld as Worlds
 import Tabs.Asked (Answer, Request)
 import Tabs.ClaudeTab (Defaults)
+import Tabs.ClaudeTabWorld as Claudes
 
 type _Op =
   | _Says
@@ -120,11 +122,12 @@ Desk _desk[Async]() {
       queues = Empty.empty(),
       spends = Empty.empty()
     ),
-    []
+    [],
+    Empty.empty()
   )
 }
 
-Desk _begun[Async](Stored stored, Array<TabId> kept) {
+Desk _begun[Async](Stored stored, Array<TabId> kept, Set<TabId> asides) {
   given = Given(
     home = "/desk",
     owner = "/home",
@@ -135,7 +138,7 @@ Desk _begun[Async](Stored stored, Array<TabId> kept) {
     package = "/deskd",
     checkAfter = Time.minutes(3)
   )
-  desk = Desk.new(given, stored, Set.fromArray(kept), [], Empty.empty(), Empty.empty())
+  desk = Desk.new(given, stored, Set.fromArray(kept), asides, [], Empty.empty(), Empty.empty())
   Desk(...desk, agents = _agents)
 }
 
@@ -263,7 +266,8 @@ _lives[_Living](Int number, (Int, _Op) step) {
     }),
     _Restarts -> {
       Desk.now().agentTabs.keys().forEach((id) -> Desk.alone(() -> AgentTabs.step(id, KeepIsDue)))
-      next = _begun(Desk.now().stored, world.kept.keys())
+      asides = Desk.orBroken(Store.asides())
+      next = _begun(Desk.now().stored, world.kept.keys(), asides)
       State.update((_) -> next)
       State.update((_World one) -> _World(...one, late = []))
       _adds()
@@ -367,6 +371,65 @@ whatATabWentBackBehindComesBackUntilSomethingNewIsSaid[Test, Async]() {
   Test.assertEqual(Ok(()), done)
 }
 
+// What the tab says of it, and what comes of trying.
+_isBroughtBack[_Living, Test](Bool isSo) {
+  says = match Asks.ask(_first, Read(None)) {
+    (Conversation(state, ...), _) -> state.canBringBack,
+    else -> !isSo
+  }
+  Test.assertEqual((isSo, isSo), (says, try(() -> Forking.goBack(_first, "")) == Ok(())))
+}
+
+aTabSaysThatItCanBringBackExactlyWhenItCan[Test, Async]() {
+  done = try(() -> _alive(() -> {
+    _adds()
+    back = () -> _goesThrough([_GoesBack(message = 0)])
+    _goesThrough([_Says, _Says])
+    _isBroughtBack(False)
+    back()
+    _isBroughtBack(True)
+    _isBroughtBack(False)
+    // The next deskd knows it too.
+    back()
+    _goesThrough([_Restarts])
+    _isBroughtBack(True)
+    // A message is on its way, and then it is there.
+    back()
+    Desk.alone(() -> Asks.order(_first, Send(text = "new", images = [], isIntoTurn = False)))
+    _isBroughtBack(False)
+    _works()
+    _isBroughtBack(False)
+    // Claude has it now, and begins anew.
+    back()
+    _ = Switching.setAgent(_first, Switch.claude, True)
+    _isBroughtBack(True)
+    back()
+    _clears()
+    _isBroughtBack(False)
+    _World world = State.get()
+    Test.assertEqual((None, None), (world.kept.get(_first), world.aside.get(_first)))
+  }))
+  Test.assertEqual(Ok(()), done)
+}
+
+// The session of the tab, which is Claude's, is there and hears `/clear`.
+_clears[_Living]() {
+  opened = Opened(account = Some(Claudes.subscription), models = [], tellsOpen = True, found = None)
+  heard = Heard(
+    mark = Mark(1),
+    conversation = None,
+    said = Cleared(next = ConversationId("00000000-0000-4000-8000-000000000000"))
+  )
+  step = (ClaudeTab.Input input) -> Desk.alone(() -> ClaudeTabs.step(_first, input))
+  number = Desk.now().claudes.get(_first).fold(0, (_, tab) -> tab.number()) + 1
+  [
+    ClaudeTab.Shown,
+    ClaudeTab.ReadyTo(host = Ok(Claudes.host)),
+    ClaudeTab.Of(number, outcome = ClaudeTab.Opens(Ok(opened))),
+    ClaudeTab.Of(number, outcome = ClaudeTab.Hears(heard))
+  ].forEach(step)
+}
+
 // Around it
 
 a _alive[Test, Async, Fail<Refusal>, r](a fn[_Living, Test, r]() action) {
@@ -430,7 +493,17 @@ a _stored[State<_World>, r](a fn[Store, Journal, State<_World>, r]() action) {
       left = all.filter((one) -> !items.any((item) -> item.id == one.id))
       State.update((_World one) -> _World(...one, aside = one.aside.insert(tab, left)))
       put(tab, (_) -> items)
+      Ok(left != [])
+    },
+    Store.forget(_, tab) -> {
+      State.update((_World world) ->
+        _World(...world, kept = world.kept.remove(tab), aside = world.aside.remove(tab))
+      )
       Ok(())
+    },
+    Store.asides() -> {
+      _World world = State.get()
+      Ok(Set.fromArray(world.aside.filter((_, items) -> items != []).keys()))
     },
     Store.aside(tab) -> {
       _World world = State.get()
@@ -466,7 +539,7 @@ a _outside[r](
     Pictures.isKept(_) -> False,
     Pictures.read(_) -> None,
     Pictures.keepOnly(_) -> (),
-    Machine.claude() -> None,
+    Machine.claude() -> Some("/bin/claude"),
     Machine.claudeVersion() -> None,
     Machine.signIn() -> unreachable(nobody("sign in")),
     Machine.agents() -> _agents,

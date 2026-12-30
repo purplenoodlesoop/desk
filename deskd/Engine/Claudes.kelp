@@ -43,7 +43,7 @@ put[Deciding](Tab tab, Project project, Bool isHeld, Taken taken) {
         isPrograms = tab.label("source") != "",
         defaults = desk.given.defaults,
         ties = desk.ties.get(tab.id),
-        taken
+        taken = Taken(...taken, hasAside = desk.asides.contains(tab.id))
       )
       queue = desk.stored.queues.get(tab.id).getOr([])
       draft = desk.stored.drafts.get(tab.id).getOr(Queue.noDraft)

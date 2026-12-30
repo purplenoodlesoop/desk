@@ -114,24 +114,25 @@ goBack[Asking](TabId id, String message) {
   _ = Asks.ask(id, Read(None))
   Front.demandRead(id)
   file = Front.file(id)
-  isClaudes = Desk.now().claudes
-    .get(id)
-    .any((tab) ->
-      Desk.workspace().tab(id).all((one) -> one.shared == None) ||
-      tab.own(file.messages).any((kept) -> kept.uuid == message)
-    )
+  isClaudes =
+    message != "" &&
+    Desk.now().claudes
+      .get(id)
+      .any((tab) ->
+        Desk.workspace().tab(id).all((one) -> one.shared == None) ||
+        tab.own(file.messages).any((kept) -> kept.uuid == message)
+      )
   if isClaudes {
     _ = Asks.ask(id, GoBack(message))
   } else {
     Desk.alone(() -> {
       front = Front.of(id).orFail(NotFound("tab"))
-      if !front.mayLeave {
+      if !front.mayGoBack {
         name = Front.nameOf(Switch.agentOf(Desk.tab(id)).getOr(""))
         fail(NotNow("${name} is working: stop it first, then go back"))
       }
-      aside = Desk.orBroken(Store.aside(id))
-      if message == "" && aside == [] { fail(Missing("Nothing was gone back behind")) }
-      said = front.said(file) ++ aside
+      if message == "" && !front.canBringBack { fail(Missing("Nothing was gone back behind")) }
+      said = front.said(file) ++ Desk.orBroken(Store.aside(id))
       place = _placeOf(id, front, file, said, message)
       Front.goOn(id, front, () -> Desk.goBack(id, said.slice(0, place.count), (workspace) ->
         workspace.changeTab(id, (tab) -> Switch.endingAt(tab, place.count, True, place.native))

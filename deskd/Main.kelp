@@ -115,14 +115,13 @@ _run[
   with Pictures.run(paths.images)
   with Machine.run(Settings(paths, environment, hasOwnToken = ownToken != None))
   with Bus.run(Ring.new(Ring.start(Clock.now()), Ring.usual))
-  kept = match Store.conversations() {
-    Ok(tabs) -> tabs,
-    Err(error) -> fail(error)
-  }
+  kept = Store.conversations().orRaise()
+  asides = Store.asides().orRaise()
   desk = Desk.new(
     given,
     Store.load(),
     kept,
+    asides,
     Machine.typedModels(paths.models),
     Machine.keptTies(paths.ties),
     Machine.keptChecks(paths.checks)

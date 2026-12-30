@@ -66,7 +66,7 @@ Desk _desk[Async]() {
     package = "/deskd",
     checkAfter = Time.minutes(3)
   )
-  Desk.new(given, stored, Empty.empty(), [], Empty.empty(), Empty.empty())
+  Desk.new(given, stored, Empty.empty(), Empty.empty(), [], Empty.empty(), Empty.empty())
 }
 
 a _deciding[Test, Async, r](a fn[Deciding, Test, r]() action) {
@@ -88,7 +88,9 @@ a _stored[r](a fn[Store, Journal, r]() action) {
     Store.conversation(_) -> Ok([]),
     Store.keep(_, _) -> Ok(()),
     Store.goOn(_, _, _) -> Ok(()),
-    Store.goBack(_, _, _) -> Ok(()),
+    Store.goBack(_, _, _) -> Ok(False),
+    Store.forget(_, _) -> Ok(()),
+    Store.asides() -> Ok(Empty.empty()),
     Store.aside(_) -> Ok([]),
     Store.dropAside(_) -> Ok(()),
     Store.point(_, _) -> Ok(None),
