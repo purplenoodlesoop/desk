@@ -102,6 +102,7 @@ a _serve[_Speaking, r](a fn[Claude, Async, Clock, Ways, r]() action) {
     Claude.held() -> Ok(Ways.held().filter((name) -> !name.contains(" ")).map(TabId)),
     Claude.open(session, opening) -> _open(session, opening),
     Claude.say(session, saying) -> _write(session, Lines.message(saying)),
+    Claude.tell(session, uuid, parts) -> _write(session, Lines.told(uuid, parts)),
     Claude.answer(session, question, answer) -> _reply(session, question, answer),
     Claude.interrupt(session) -> _tellTo(session, "interrupt", []),
     Claude.setModel(session, model) ->

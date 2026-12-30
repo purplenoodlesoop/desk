@@ -173,7 +173,8 @@ Opening _opening(Place place, Option<ConversationId> resume, Option<String> unti
     mode = Some(Border.Default),
     model = Some("haiku"),
     effort = Some(Border.Low),
-    instructions = None
+    instructions = None,
+    reads = None
   )
 }
 

@@ -11,6 +11,7 @@ import Conversation.Queue (Attachment)
 import Engine.AgentTabs
 import Engine.Desk (Deciding, Desk)
 import Engine.ForClaude
+import Engine.Handing
 import Engine.Order (Doing, Order, Outside)
 import Host.Machine (Machine)
 import Host.Pictures (Pictures)
@@ -48,9 +49,10 @@ perform[Doing](TabId id, Wish wish) {
       Agents.takeUp(agent, after)
     },
     Forget(line) -> { _ = _withAgent(id, (agent) -> Ok(Agents.done(agent, line))) },
-    Prompt(request, session, takesBack, instructions, text, images) -> {
+    Prompt(request, session, takesBack, instructions, told, text, images, takesPictures) -> {
       say = () -> {
-        parts = _parts(instructions, text, images)
+        record = told.fold([], (_, one) -> Handing.write(id, one, takesPictures))
+        parts = _parts(instructions, record, text, images)
         // What an agent does not take back it reads twice, which is better than never.
         if takesBack { _ = _withAgent(id, (agent) -> Agents.takeBack(agent, session)) }
         sent = _withAgent(id, (agent) -> Agents.begin(agent, request, session, parts))
@@ -125,7 +127,12 @@ Result<AgentError, a> _withAgent[Agents, State<Order>](
 }
 
 // An agent takes no instructions of its own: they lead the first message of a session.
-Array<Part> _parts[Pictures](Option<String> instructions, String text, Array<Attachment> images) {
+Array<Part> _parts[Pictures](
+  Option<String> instructions,
+  Array<Claude.Told> record,
+  String text,
+  Array<Attachment> images
+) {
   first = instructions.map((given) ->
     PartText("Instructions for this whole session, from the program that opened it:\n\n${given}")
   )
@@ -133,7 +140,14 @@ Array<Part> _parts[Pictures](Option<String> instructions, String text, Array<Att
     Picture(mediaType, bytes) = ForClaude.picture(image)
     PartImage(mediaType, bytes)
   })
-  first.fold([], (_, part) -> [part]) ++ shown ++ (if text == "" { [] } else { [PartText(text)] })
+  before = record.map((part) -> match part {
+    Claude.Words(words) -> PartText(words),
+    Claude.Shown(Picture(mediaType, bytes)) -> PartImage(mediaType, bytes)
+  })
+  first.fold([], (_, part) -> [part]) ++
+    before ++
+    shown ++
+    (if text == "" { [] } else { [PartText(text)] })
 }
 
 // The commands that run under the agent, as long as it is there.

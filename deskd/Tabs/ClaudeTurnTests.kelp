@@ -217,7 +217,7 @@ newsOfClaudeCodeAreNotTheOwnersWords[Test]() {
   )
   handed = "This agent's report was delivered to you as a message from \"a2\". Read it there."
   hidden = Message.Voice(...Message.owner, isHidden = True)
-  took = TurnEnd(result = Claude.Done, took = Time.seconds(192), cost = None, queued = 0)
+  took = TurnEnd(result = Claude.Done, took = Time.seconds(192), cost = None, queued = 0, of = None)
   world = Worlds.fresh()
     .working()
     .hears([
@@ -265,13 +265,19 @@ aTurnThatEndsWithAnErrorSaysWhy[Test]() {
 eachTurnTellsWhatTheSessionHasCost[Test]() {
   [None, Some("s")].forEach((id) -> {
     start = Worlds.world(Worlds.setup, Session(...Workspace.fresh, id), [], False)
-    end = TurnEnd(result = Claude.Done, took = Time.milliseconds(10), cost = Some(1.25), queued = 0)
+    end = TurnEnd(
+      result = Claude.Done,
+      took = Time.milliseconds(10),
+      cost = Some(1.25),
+      queued = 0,
+      of = None
+    )
     Test.assertEqual([(1.25, id != None)], start.sends("go").hears([TurnEnded(end)]).spent)
   })
 }
 
 aTurnWithOthersBehindItIsNotTheLast[Test]() {
-  end = TurnEnd(result = Claude.Done, took = Time.seconds(1), cost = None, queued = 1)
+  end = TurnEnd(result = Claude.Done, took = Time.seconds(1), cost = None, queued = 1, of = None)
   world = Worlds.fresh().working().hears([TurnEnded(end)])
   Test.assertEqual(TurnStateWorking, world.state().turn)
   Test.assert(!world.news.contains(TurnFinished))

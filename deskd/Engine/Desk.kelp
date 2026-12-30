@@ -6,7 +6,7 @@ import Agents.Registry (Known)
 import Border.Agents (AgentId, PermissionId)
 import Border.Claude as Border (Heard, Model)
 import Border.Tab (TabId)
-import Desk.V1.Claude as WireClaude (ClaudeTabState)
+import Desk.V1.Claude as WireClaude (ClaudeTabState, Item)
 import Desk.V1.Events as Events (Kind)
 import Desk.V1.Workspace as WireWorkspace (Activity, WorkspaceSnapshot)
 import Engine.Attention (Mark, Signals, View)
@@ -15,6 +15,7 @@ import Events.Bus (Bus)
 import Gate.Environment (Environment)
 import Gate.SignIn (SignIn)
 import Journal (Journal)
+import Layout.Shared (Shared)
 import Layout.Workspace (Project, Session, Tab, Workspace)
 import Lib.Sqlite
 import Refusal (Refusal)
@@ -124,6 +125,8 @@ type Caller(TabId tab, Chan<(Result<Refusal, Answer>, Int)> answers)
 type Work =
   | ForClaude(TabId tab, ClaudeTab.Wish wish)
   | ForAgent(TabId tab, AgentTab.Wish wish)
+  /// Another agent goes on with the tab, if that may be now.
+  | Settle(TabId tab)
   /// Keeps what may call the sessions, as it is now.
   | KeepTies
   /// Keeps what is known of the checks, as it is now.
@@ -373,6 +376,23 @@ setName[State<Desk>, Store, Bus, Journal](TabId id, String name) {
     changeTab(id, (tab) -> Tab(...tab, name))
     tellWorkspace()
   }
+}
+
+/// What deskd itself keeps of the tab's conversation.
+Array<Item> kept[Store, Journal](TabId id) {
+  match Store.conversation(id) {
+    Ok(items) -> items,
+    Err(why) -> {
+      TabId(name) = id
+      Journal.write("tab ${name}: its conversation is unreadable: ${Sqlite.errorMessage(why)}")
+      []
+    }
+  }
+}
+
+/// Keeps what other agents have had in the conversation.
+keepShared[State<Desk>, Store, Journal](TabId id, Option<Shared> shared) {
+  if !now().isStopping { changeTab(id, (tab) -> Tab(...tab, shared)) }
 }
 
 /// Keeps what a session is and runs on.

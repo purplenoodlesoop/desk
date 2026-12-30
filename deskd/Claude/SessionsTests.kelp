@@ -77,7 +77,8 @@ Opening opening = Opening(
   mode = None,
   model = None,
   effort = None,
-  instructions = None
+  instructions = None,
+  reads = None
 )
 
 withStand[Test, Go, Async](Stand stand, fn[Claude, Testing]() action) {

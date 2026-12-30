@@ -14,9 +14,10 @@ Bool isLast(Heard heard, Mark last) {
   }
 }
 
-/// The conversation of the file, without what is heard again. The last turn has its end in what is
+/// The conversation of the file behind what stands before it, without what is heard again. The last turn has its end in what is
 /// heard, if it has one at all.
 Transcript conversation(
+  Transcript start,
   Array<Kept> saved,
   Array<Kept> below,
   Array<Heard> again,
@@ -44,7 +45,7 @@ Transcript conversation(
     else -> None
   })
   messages = saved.slice(0, end) ++ below.filter((kept) -> !uuids.contains(kept.uuid))
-  Transcript.withHistory(Empty.empty(), messages, goesOn.get(0).getOr(isRunning), now)
+  start.withHistory(messages, goesOn.get(0).getOr(isRunning), now)
 }
 
 /// The questions that wait for an answer still. When the session does not come to tell, those that were

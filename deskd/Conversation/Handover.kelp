@@ -5,6 +5,7 @@
 import Conversation.Fields
 import Conversation.Queue (PictureKey)
 import Desk.V1.Claude as Wire (Content, Item, ToolCall)
+import Layout.Shared (Due)
 import Std.Json (Json, JsonError)
 import Std.Map (Map)
 import Std.String
@@ -35,6 +36,22 @@ type Manner(
 type Part = Words(String) | Shows(PictureKey)
 
 type Handover(Array<Part> parts, String file)
+
+/// What the agent of this name is due to hear of these items, which are all.
+Told since(Array<Item> items, Due due, String agent) {
+  changes = (Array<Item> some) -> some.filterMap((item) -> match item.content {
+    Some(ContentAgentChange(agentChange)) -> Some(agentChange),
+    else -> None
+  })
+  first = changes(items).get(0).map((change) -> change.formerName)
+  last = changes(items.slice(0, due.heard)).last().map((change) -> change.agentName)
+  Told(
+    items = items.slice(due.heard, items.length()),
+    speaker = last.getOr(first.getOr(due.former.getOr(agent))),
+    isBack = due.heard > 0,
+    isBehind = due.isBehind
+  )
+}
 
 // Something said or done, by the word that its marks have.
 type _Section(String kind, String text, Bool isSpoken, Array<PictureKey> pictures)

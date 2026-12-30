@@ -24,6 +24,7 @@ import Border.Claude (
 import Border.Conversations (Conversations, Kept, Listed)
 import Border.Message (Block, Message, ToolUseId)
 import Border.Tab (TabId)
+import Conversation.Handover
 import Conversation.Queue (Attachment, Queue)
 import Conversation.Samples
 import Desk.V1.Claude as Wire (ClaudeTabState, Item)
@@ -35,6 +36,7 @@ import Std.Random (Random)
 import Std.Time (Clock, Duration, Instant)
 import Tabs.Asked (CallId, News, Request)
 import Tabs.ClaudeTab (Around, ClaudeTab, Defaults, Host, Input, Outcome, Setup, Wish)
+import Tabs.Talk
 
 type World(
   ClaudeTab tab,
@@ -44,6 +46,8 @@ type World(
   Option<Stop> stop,
   /// The conversations on disk.
   Map<ConversationId, Array<Kept>> saved,
+  /// What stands in desk's own part of the conversation.
+  Array<Item> before,
   /// What subagents have said, on disk too.
   Array<Kept> below,
   Array<Opening> openings,
@@ -51,6 +55,8 @@ type World(
   Array<Told> told,
   /// The messages that sessions were given, by their names.
   Array<(String, String)> given,
+  /// What they were told of the conversation, under which names.
+  Array<(String, Handover.Told)> records,
   /// How full its context is, of a hundred.
   Int context,
   /// It answers late when it is asked to end a turn.
@@ -91,7 +97,8 @@ Setup setup = Setup(
   instructions = None,
   isPrograms = False,
   defaults = Defaults(model = Some("claude-opus-5-6"), effort = Some("high")),
-  ties = None
+  ties = None,
+  taken = Talk.nothing
 )
 
 World world(Setup setup, Session session, Queue queue, Bool isHeld) {
@@ -101,10 +108,12 @@ World world(Setup setup, Session session, Queue queue, Bool isHeld) {
     opened = Ok(Opened(account = Some(subscription), models = [], tellsOpen = True, found = None)),
     stop = None,
     saved = Empty.empty(),
+    before = [],
     below = [],
     openings = [],
     told = [],
     given = [],
+    records = [],
     context = 10,
     isSlow = False,
     closed = 0,
@@ -149,7 +158,8 @@ a _around[Test, r](World world, a fn[Around, Clock, Random, r]() action) {
   seed = world.news.length() + world.told.length() * 1000
   Random.runSeeded(seed, () -> world.now.runClockFrom(() -> match action() {
     Around.stopped() -> world.stop,
-    Around.weekShare() -> 0.0
+    Around.weekShare() -> 0.0,
+    Around.before() -> world.before
   }))
 }
 
@@ -169,6 +179,10 @@ a _around[Test, r](World world, a fn[Around, Clock, Random, r]() action) {
     Say(uuid, text, turn, ...) -> {
       after = told(WasTold(text, turn))
       (World(...after, given = after.given ++ [(uuid, text)]), of(IsSaid(Ok(()))))
+    },
+    HandOver(uuid, told = record) -> {
+      after = World(...world, records = world.records ++ [(uuid, record)])
+      (after, of(IsTold(Ok(()))))
     },
     Reply(question, answer) -> (told(WasAnswered(question, answer)), []),
     EndTurn(call) -> {
@@ -222,6 +236,7 @@ a _answering[State<World>, r](a fn[Claude, Conversations, r]() action) {
     Claude.held() -> Ok([]),
     Claude.open(_, _) -> abort unreachable("a wish of its own"),
     Claude.say(_, _) -> Ok(()),
+    Claude.tell(_, _, _) -> Ok(()),
     Claude.answer(_, _, _) -> Ok(()),
     Claude.interrupt(_) -> Ok(()),
     Claude.limits(_) -> Ok(None),
@@ -278,7 +293,7 @@ Said began(Option<String> apiKeySource, String model) {
 }
 
 Said ended(TurnResult result) {
-  TurnEnded(TurnEnd(result, took = Time.seconds(0), cost = None, queued = 0))
+  TurnEnded(TurnEnd(result, took = Time.seconds(0), cost = None, queued = 0, of = None))
 }
 
 Said claude(String message, Array<Block> blocks) {

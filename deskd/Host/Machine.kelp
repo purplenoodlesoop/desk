@@ -44,6 +44,10 @@ effect Machine {
   Bool isFolder(String path),
   /// The end of a file, and whether something stands before it.
   Result<String, (String, Bool)> endOf(String file),
+  /// Keeps a record of a conversation in the folder, for agents to read.
+  Result<String, ()> keepRecord(String folder, String name, String text),
+  /// Deletes the folder with all records in it, if there is one.
+  dropRecords(String folder),
   /// Keeps what may call the sessions of the tabs.
   Result<String, ()> keepTies(Map<TabId, Remembered> ties),
   /// Keeps the models that were typed in.
@@ -78,6 +82,17 @@ a run[Go, Async, Commands, Journal, Clock, r](
       info.toOption().flatMap((found) -> found).any((found) -> found.isFolder)
     },
     Machine.endOf(file) -> _endOf(file),
+    Machine.keepRecord(folder, name, text) -> match try(() -> File.createPrivateFolder(folder)) {
+      Ok(_) -> _keep("${folder}/${name}", text),
+      Err(error) -> Err(File.errorMessage(error))
+    },
+    Machine.dropRecords(folder) -> {
+      names = try(() -> File.list(folder)).toOption().getOr([])
+      _ = try(() -> {
+        names.forEach((name) -> File.remove("${folder}/${name}"))
+        File.remove(folder)
+      })
+    },
     Machine.keepTies(ties) -> {
       named = Map.fromArray(ties.toArray().map(((TabId(tab), one)) -> (tab, one)))
       _keep(settings.paths.ties, Json.encode(named))

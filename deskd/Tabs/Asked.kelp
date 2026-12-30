@@ -7,6 +7,7 @@ import Border.Tab (TabId)
 import Conversation.Pages (Page)
 import Conversation.Queue (Attachment, Draft, MessageId, Queue)
 import Desk.V1.Claude as Wire (ClaudeTabState, Item)
+import Layout.Shared (Shared)
 import Layout.Workspace (Session)
 import Refusal (Refusal)
 import Std.Map (Map)
@@ -43,6 +44,8 @@ type Request =
   | ListPrompts
   | ReadRunOutput(String)
   | StopRun(String)
+  /// Another agent goes on when what runs now is over, or with None this one after all.
+  | LeaveTo(Option<String> agent)
 
 type Paging(Option<String> before, Bool isBrief)
 
@@ -72,6 +75,9 @@ type News =
   | SessionIs(Session)
   | QueueIs(Queue)
   | DraftIs(Draft)
+  | SharedIs(Option<Shared>)
+  /// Nothing runs any more, and the agent that is to go on can.
+  | MayLeave
   /// Whether something waits for the owner.
   | Waits(Bool)
   | TurnFinished

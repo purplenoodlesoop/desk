@@ -65,7 +65,8 @@ everySessionIsOpenedWithTheChoicesOfItsTab[Test]() {
     mode = Some(Auto),
     model = Some("claude-opus-5-6"),
     effort = Some(High),
-    instructions = None
+    instructions = None,
+    reads = None
   )
   Test.assertEqual([plain], opening(Workspace.fresh))
   own = Session(

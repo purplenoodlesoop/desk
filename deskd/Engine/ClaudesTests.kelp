@@ -186,7 +186,8 @@ aCostThatIsToldBeforeTheLimitsAreKnownIsOfTheWeekThatWasCounted[Test, Async]() {
       project.tabs.forEach((tab) -> Claudes.add(tab, project, False))
     )
     _opens(_hearer)
-    end = TurnEnd(result = Border.Done, took = Time.seconds(1), cost = Some(1.0), queued = 0)
+    end =
+      TurnEnd(result = Border.Done, took = Time.seconds(1), cost = Some(1.0), queued = 0, of = None)
     heard = Heard(mark = Mark(1), conversation = None, said = Border.TurnEnded(end))
     Claudes.step(_hearer, ClaudeTab.Of(number = 1, outcome = ClaudeTab.Hears(heard)))
     Desk.now().stored.spends
@@ -230,9 +231,13 @@ theStateThatIsToldLastHasTheShareOfNow[Test, Async]() {
       used = Some(0.4),
       isOverage = False
     )))
-    _hears(Border.TurnEnded(
-      TurnEnd(result = Border.Done, took = Time.seconds(1), cost = Some(1.0), queued = 0)
-    ))
+    _hears(Border.TurnEnded(TurnEnd(
+      result = Border.Done,
+      took = Time.seconds(1),
+      cost = Some(1.0),
+      queued = 0,
+      of = None
+    )))
     _told(_hearer).last().map((state) -> state.weekShare)
   })
   Test.assertEqual(Some(0.4), last)
