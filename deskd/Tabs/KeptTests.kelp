@@ -59,6 +59,7 @@ Memory _memory = Memory(
   ],
   context = Some(Context(used = 1234, most = 200_000)),
   commands = ["compact"],
+  cursor = Some("after:1"),
   cleared = "call",
   refusals = 1,
   refused = [Refused(input = "rm a", at = 3)],

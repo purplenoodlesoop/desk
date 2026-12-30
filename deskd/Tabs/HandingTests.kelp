@@ -1,6 +1,7 @@
 // How a tab goes on with a conversation that other agents had a part in, and leaves it to them.
 
 import Agents.Commands
+import Agents.Starting (Previous)
 import Border.Agents (AgentSaid, AgentSessionId, Update)
 import Border.Claude (ConversationId, Said, TurnEnd, TurnResult)
 import Border.Conversations (Kept)
@@ -202,4 +203,51 @@ anAgentsTabIsLeftWhenItsTurnIsOver[Test]() {
   Test.assertEqual((True, [["one"]]), (ended.news.contains(MayLeave), ended.prompts))
   stays = ended.asks(LeaveTo(next = None))
   Test.assertEqual([["one"], ["for Claude"]], stays.prompts)
+}
+
+// Forks of agents' sessions
+
+Deed _cursor(String cursor) {
+  Tells(CursorAt(cursor))
+}
+
+aSessionIsForkedBeforeAMessageWhereItsLastTurnEnded[Test]() {
+  start = Others.world(Others.spec, Plain("some/model"), Workspace.fresh, (_, text) ->
+    if text == "two" {
+      [Tells(Others.says("no place"))]
+    } else {
+      [Tells(Others.says("done")), _cursor("after ${text}")]
+    }
+  )
+  world = ["one", "two", "three", "four"].fold(start, (before, text) -> before.sends(text))
+  ids = world
+    .items()
+    .filterMap((item) -> match item.content {
+      Some(UserText(userText = text)) -> Some((item.id, text)),
+      else -> None
+    })
+  Test.assertEqual(
+    [("two", "after one"), ("four", "after three")],
+    world.points.map(((id, cursor)) ->
+      (ids.find(((item, _)) -> item == id).fold("", (_, (_, text)) -> text), cursor)
+    )
+  )
+  Test.assertEqual(Some("after four"), world.tab.cursor())
+}
+
+aForkKnowsAllOrIsToldAll[Test]() {
+  shared = Shared(...Shared.none, due = Some(Due(heard = 2, former = None, isBehind = True)))
+  session = Session(...Workspace.fresh, id = Some("theirs"), until = Some("after one"))
+  forked = (Bool canFork) -> Others.World(..._agent(shared, session), canFork).sends("go on")
+  Test.assertEqual(
+    [Some(Forks(session = AgentSessionId("theirs"), cursor = Some("after one")))],
+    forked(True).previous
+  )
+  told = (Bool canFork) -> forked(canFork).records.filterMap((one) ->
+    one.map((record) -> (record.items.length(), record.isBehind))
+  )
+  Test.assertEqual([(0, True)], told(True))
+  Test.assertEqual([(2, True)], told(False))
+  // The owner need not know which of the two it was.
+  Test.assertEqual(forked(True).inShort(), forked(False).inShort())
 }

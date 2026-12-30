@@ -98,6 +98,8 @@ _follow[Deciding](TabId id, Wish wish) {
         Desk.tellWorkspace()
       }
     },
+    Point(item, session, cursor) ->
+      Desk.quietly(() -> Desk.orBroken(Store.keepPoint(id, item, session, cursor))),
     Remember(memory) -> Desk.quietly(() -> Desk.orBroken(Store.remember(id, memory))),
     else -> Desk.do(ForAgent(tab = id, wish))
   }

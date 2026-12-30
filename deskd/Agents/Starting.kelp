@@ -5,12 +5,18 @@ import Border.Agents (Agent, AgentError, AgentId, AgentSession, AgentSessionId, 
 type Plan(
   AgentId agent,
   Launch launch,
-  /// The session that the tab had before.
-  Option<AgentSessionId> previous,
+  Option<Previous> previous,
   /// The model or the effort is on its command line, which the agent spends on the first session that
   /// it opens.
   Bool isByFlags
 )
+
+/// The session that the tab goes on with.
+type Previous =
+  /// Its own.
+  | Loads(AgentSessionId session)
+  /// A new one that has heard what another has, up to the cursor, or all of it.
+  | Forks(AgentSessionId session, Option<String> cursor)
 
 type Begun(
   /// The one that runs, which is another one after a session that could not be loaded.
@@ -24,9 +30,13 @@ type Begun(
 type Before =
   | WasNone
   | IsLoaded
+  /// It is a new one that has heard what the other had.
+  | IsForked
   /// The agent cannot load any.
   | CannotLoad
   | IsLost(String why)
+  /// It is a new one, since the other could not be forked there.
+  | IsNoFork(String why)
 
 Begun begin[Agents, Fail<AgentError>](Plan plan) {
   facts = Agents.start(plan.agent, plan.launch).orRaise()
@@ -35,20 +45,48 @@ Begun begin[Agents, Fail<AgentError>](Plan plan) {
     Begun(agent = plan.agent, facts, session = Agents.open(plan.agent, folder).orRaise(), before)
   match plan.previous {
     None -> open(WasNone),
-    Some(_) if !facts.canLoad -> open(CannotLoad),
-    Some(id) -> match Agents.load(plan.agent, id, folder) {
-      Ok(session) -> Begun(agent = plan.agent, facts, session, before = IsLoaded),
-      Err(SignInNeeded(why)) -> fail(SignInNeeded(why)),
-      Err(error) -> {
-        lost = IsLost(why = error.errorMessage())
-        if plan.isByFlags {
-          Agents.stop(plan.agent)
-          AgentId(name) = plan.agent
-          again = begin(Plan(...plan, agent = AgentId("${name} again"), previous = None))
-          Begun(...again, before = lost)
-        } else {
-          open(lost)
-        }
+    Some(Loads(...)) if !facts.canLoad -> open(CannotLoad),
+    Some(Forks(...)) if !facts.canFork -> open(IsNoFork(why = "it makes no forks")),
+    Some(Loads(session = id)) -> _goesOn(
+      plan,
+      facts,
+      Agents.load(plan.agent, id, folder),
+      IsLoaded,
+      (why) -> IsLost(why),
+      open
+    ),
+    Some(Forks(session = id, cursor)) -> _goesOn(
+      plan,
+      facts,
+      Agents.fork(plan.agent, id, cursor, folder),
+      IsForked,
+      (why) -> IsNoFork(why),
+      open
+    )
+  }
+}
+
+// With the session, or a new one where there is none.
+Begun _goesOn[Agents, Fail<AgentError>](
+  Plan plan,
+  Agent facts,
+  Result<AgentError, AgentSession> found,
+  Before well,
+  Before fn(String) lost,
+  Begun fn[Agents, Fail<AgentError>](Before) open
+) {
+  match found {
+    Ok(session) -> Begun(agent = plan.agent, facts, session, before = well),
+    Err(SignInNeeded(why)) -> fail(SignInNeeded(why)),
+    Err(error) -> {
+      before = lost(error.errorMessage())
+      if plan.isByFlags {
+        Agents.stop(plan.agent)
+        AgentId(name) = plan.agent
+        again = begin(Plan(...plan, agent = AgentId("${name} again"), previous = None))
+        Begun(...again, before)
+      } else {
+        open(before)
       }
     }
   }

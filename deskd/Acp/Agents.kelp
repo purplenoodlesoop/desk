@@ -99,6 +99,17 @@ a _serve[_Speaking, Go, r](a fn[Agents, Go, Async, Clock, r]() action) {
       whole = _ask(agent, "session/load", place)
       AgentSession(id = session, choices = Lines.choices(whole), whole)
     }),
+    Agents.fork(agent, session, cursor, folder) -> try(() -> {
+      place = [
+        ("sessionId", ToJson.toJson(session, Json.defaults)),
+        ("cwd", JsonString(folder)),
+        ("mcpServers", JsonArray(_noServers))
+      ]
+      at = cursor.fold([], (_, one) -> [("cursorId", JsonString(one))])
+      whole = _ask(agent, "session/fork", Fields.object(place ++ at))
+      id = Fields.text(whole, "sessionId").orFail(_unclear("session/fork"))
+      AgentSession(id = AgentSessionId(id), choices = Lines.choices(whole), whole)
+    }),
     Agents.prompt(agent, session, parts) ->
       try(() -> _reason(_ask(agent, _prompt, _turn(session, parts)))),
     Agents.begin(agent, request, session, parts) ->
@@ -256,9 +267,11 @@ Agent _start[_Speaking, Fail<AgentError>, Go](AgentId agent, Launch launch) {
   answer = _patiently(agent, "initialize", Lines.hello)
   able = Fields.field(answer, "agentCapabilities").getOr(JsonNull)
   prompts = Fields.field(able, "promptCapabilities").getOr(JsonNull)
+  sessions = Fields.field(able, "sessionCapabilities").getOr(JsonNull)
   Agent(
     process,
     canLoad = Fields.isTrue(able, "loadSession"),
+    canFork = Fields.field(sessions, "fork").any((one) -> one != JsonNull),
     takesImages = Fields.isTrue(prompts, "image")
   )
 }

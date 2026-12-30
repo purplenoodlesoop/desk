@@ -1,7 +1,9 @@
 /// How a conversation goes from one agent to another, back, and into another tab.
 
+import Border.Tab (TabId)
 import Layout.Shared (Due, Next, Past, Shared)
 import Layout.Workspace (Kind, Session, Tab)
+import Std.Map (Map)
 
 /// The id of Claude Code among the agents.
 String claude = "claude"
@@ -81,6 +83,24 @@ Tab to(Tab tab, Next chosen, Left left) {
       },
       next = None,
       others
+    ))
+  )
+}
+
+/// The conversation in a tab of its own, `origin` having it too. No session can be in two tabs, so what
+/// others have heard of it goes on in forks, which only Claude Code makes at any time.
+Tab inItsOwnTab(Tab tab, TabId origin) {
+  others = tab.shared.fold(Empty.empty(), (_, shared) -> shared.others)
+  known = others
+    .get(claude)
+    .map((past) -> Past(...past, until = if past.until == None { past.from } else { past.until }))
+    .flatMap((past) -> if past.until == None { None } else { Some(past) })
+  Tab(
+    ...tab,
+    shared = Some(Shared(
+      ...tab.shared.getOr(Shared.none),
+      origin = Some(origin),
+      others = known.fold(Empty.empty(), (_, past) -> Map.fromArray([(claude, past)]))
     ))
   )
 }

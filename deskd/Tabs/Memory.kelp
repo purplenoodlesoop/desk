@@ -39,6 +39,8 @@ type Memory(
   Array<Task> tasks,
   Option<Context> context,
   Array<String> commands,
+  /// Where the session can be forked with all that was said in it, when nothing was said since.
+  Option<String> cursor,
   /// The use of a tool that the judge allowed last. Kiro asks a second time for the same command, to
   /// read the folder that it runs in.
   String cleared,
@@ -93,6 +95,7 @@ instance Empty<Memory> {
       tasks = [],
       context = None,
       commands = [],
+      cursor = None,
       cleared = "",
       refusals = 0,
       refused = [],
@@ -167,6 +170,7 @@ Memory _read(String kept, Instant now) {
     tasks = _part(json, "tasks", usual.tasks),
     context = _part(json, "context", usual.context),
     commands = _part(json, "commands", usual.commands),
+    cursor = _part(json, "cursor", usual.cursor),
     cleared = _part(json, "cleared", usual.cleared),
     refusals = _part(json, "refusals", usual.refusals),
     refused = _part(json, "refused", usual.refused),

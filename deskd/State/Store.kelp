@@ -19,6 +19,7 @@ import State.Rows (
   KindName,
   MarkRow,
   MemoryRow,
+  PointRow,
   NodeKind,
   NodeRow,
   ProjectRow,
@@ -51,6 +52,9 @@ effect Store {
   Result<SqliteError, ()> keep(TabId tab, Array<Placed> items),
   /// These are all the items, in place of those that were kept.
   Result<SqliteError, ()> replace(TabId tab, Array<Item> items),
+  /// The session and the cursor at which it can be forked before this message.
+  Result<SqliteError, Option<(String, String)>> point(TabId tab, String item),
+  Result<SqliteError, ()> keepPoint(TabId tab, String item, String session, String cursor),
   /// Lets go of the conversations and the marks of all other tabs.
   Result<SqliteError, ()> keepOnly(Set<TabId> tabs),
   /// What deskd remembers of the agents that are held.
@@ -87,6 +91,10 @@ a run[Go, Async, Fail<SqliteError>, r](String path, a fn[Store, Fail<SqliteError
         .indexed()
         .forEach(((position, item)) -> Rows.items.put(_itemRow(tab, Placed(position, item))))
     })),
+    Store.point(tab, item) ->
+      try(() -> Rows.points.get((tab, item)).map((row) -> (row.session, row.cursor))),
+    Store.keepPoint(tabId, itemId, session, cursor) ->
+      try(() -> Rows.points.put(PointRow(tabId, itemId, session, cursor))),
     Store.keepOnly(tabs) -> try(() -> {
       gone = Rows.items
         .firstOfEach((row) -> row.tabId)
@@ -94,6 +102,7 @@ a run[Go, Async, Fail<SqliteError>, r](String path, a fn[Store, Fail<SqliteError
         .all()
         .filter((tab) -> !tabs.contains(tab))
       _ = Rows.items.where((row) -> row.tabId.isIn(gone)).delete()
+      _ = Rows.points.where((row) -> row.tabId.isIn(gone)).delete()
       marked = Rows.marks.all().map((row) -> row.tabId).filter((tab) -> !tabs.contains(tab))
       _ = Rows.marks.where((row) -> row.tabId.isIn(marked)).delete()
     }),
