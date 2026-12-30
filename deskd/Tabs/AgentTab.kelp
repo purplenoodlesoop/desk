@@ -936,10 +936,22 @@ _wasSaid[_Working](Array<(Int, AgentSaid)> all) {
   before = Talking.now().transcript
   State.update((tab) -> AgentTab(...tab, phase = _Open, isWhole = True))
   turn = _tab().memory.turn
-  liveness = turn.map((one) -> Liveness.begun(one.since))
-  Talking.change((talk) -> Talk(...talk, isWorking = turn != None, liveness))
+  // What was said in turns before this one may be heard again ahead of it.
+  isEarlier = (AgentSaid said) -> match said {
+    TurnOver(request, ...) -> turn.any((one) -> one.request.any((own) -> own != request)),
+    else -> False
+  }
+  begins = (Bool isHeard) -> {
+    liveness = turn.map((one) -> Liveness.begun(one.since))
+    Talking.change((talk) -> Talk(...talk, isWorking = turn != None, liveness))
+    State.update((tab) -> AgentTab(...tab, isHeard))
+  }
+  begins(all.any(((_, said)) -> isEarlier(said)))
   (_, wishes) = runState([], () -> {
-    all.forEach(((line, said)) -> _hears(line, said))
+    all.forEach(((line, said)) -> {
+      _hears(line, said)
+      if isEarlier(said) { begins(False) }
+    })
     _missed(all.any(((_, said)) -> match said {
       AgentComplained(_) -> False,
       else -> True

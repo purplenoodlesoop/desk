@@ -185,6 +185,8 @@ _isAsIfItHadStayed[Test](World whole, World then) {
     Test.assertEqual(_shown(world), _shown(again))
     (one, other) = (world.state(), again.state())
     Test.assertEqual((one.turn, one.queue, one.tasks), (other.turn, other.queue, other.tasks))
+    written = (Wire.ClaudeTabState state) -> state.liveness.map((live) -> live.outputTokens)
+    Test.assertEqual(written(one), written(other))
   })
   // Nothing is answered twice, and nothing is sent but what is queued.
   (answered, sent) = _toAgent(wishes)
