@@ -99,7 +99,7 @@ World _on[Test](World world, _Owner owner) {
     Around.agent() -> Some(world.agent),
     Around.offer(_) -> Snapshot.noOffer,
     Around.home() -> "/home/me",
-    Around.kept() -> world.kept
+    Around.kept() -> Ok(world.kept)
   }))
 }
 

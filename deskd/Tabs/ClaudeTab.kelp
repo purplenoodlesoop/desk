@@ -196,6 +196,8 @@ opaque type ClaudeTab(
   Array<Claude.Model> models,
   String suggestion,
   _History history,
+  /// Why a part of the conversation could not be read.
+  Option<String> unread,
   Array<_Reader> readers,
   /// Questions that wait for the owner.
   Map<QuestionId, Question> questions,
@@ -241,6 +243,7 @@ ClaudeTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Boo
     models = [],
     suggestion = "",
     history = _Unread,
+    unread = None,
     readers = [],
     questions = Empty.empty(),
     written = Empty.empty(),
@@ -291,8 +294,8 @@ effect Around {
   Option<Stop> stopped(),
   /// The part of the week's limit that the tab has used.
   Float weekShare(),
-  /// What stands in desk's own part of the conversation.
-  Array<Item> before(),
+  /// What stands in desk's own part of the conversation, or why it cannot be read.
+  Result<String, Array<Item>> before(),
   /// What the agent of this id runs on and has.
   Offer offer(String agent)
 }
@@ -499,6 +502,7 @@ Bool mayRest(ClaudeTab tab) {
 Bool mayLeave(ClaudeTab tab) {
   isBusy = Runs.running(tab.now.runs).any((run) -> !_isLeft(run))
   tab.history == _IsRead &&
+    tab.unread == None &&
     !tab._isStarting() &&
     !tab._isCatchingUp() &&
     !tab.talk.isWorking &&
@@ -532,6 +536,11 @@ Array<String> left(ClaudeTab tab) {
 /// The last message that the file of its conversation has.
 Option<String> last(ClaudeTab tab) {
   tab.last
+}
+
+/// Why its conversation could not be read, if so.
+Option<String> unread(ClaudeTab tab) {
+  tab.unread
 }
 
 /// All that was said in it, as far as it is read.
@@ -656,11 +665,20 @@ _enter[Working](_Entry entry) {
 }
 
 _start[Working]() {
+  _forgetUnread()
   State.update((tab) -> ClaudeTab(...tab, phase = _Starting(isOpening = False)))
   match _tab().history {
-    _IsRead -> _do(Prepare),
+    _IsRead -> _prepare(),
     _Reading -> (),
     _Unread -> _readHistory()
+  }
+}
+
+_prepare[Working]() {
+  match (_tab().unread, Talking.now().shared) {
+    // It could not be told what others have said.
+    (Some(why), Some(_)) -> _refuse(Asked.unread(why)),
+    else -> _do(Prepare)
   }
 }
 
@@ -992,7 +1010,28 @@ _findName[Working](ConversationId id) {
 
 // What stands in desk's own part of the conversation.
 Array<Item> _before[Working]() {
-  if Talking.now().shared == None { [] } else { Around.before() }
+  match if Talking.now().shared == None { Ok([]) } else { Around.before() } {
+    Ok(items) -> items,
+    Err(why) -> {
+      _isUnread(why)
+      []
+    }
+  }
+}
+
+_isUnread[Working](String why) {
+  State.update((tab) -> ClaudeTab(...tab, unread = Some(why)))
+  _note(Asked.unread(why))
+}
+
+// It is read once more, as long as nothing goes on in it.
+_forgetUnread[Working]() {
+  tab = _tab()
+  isQuiet = !tab.isOpen() && !tab._isStarting()
+  if tab.unread != None && tab.history == _IsRead && isQuiet {
+    State.update((one) -> ClaudeTab(...one, history = _Unread))
+    Talking.change((talk) -> Talk(...talk, transcript = Empty.empty()))
+  }
 }
 
 /// What of the file stands only there. Without the message that it begins behind there is nothing yet, or
@@ -1011,16 +1050,18 @@ _historyIs[Working](Result<Unreadable, Array<Kept>> messages, Array<Kept> below)
   if tab.history == _Reading {
     now = Clock.now()
     isGoingOn = tab.talk.session.isRunning && !tab.isCut
+    State.update((one) -> ClaudeTab(...one, unread = None))
+    start = tab.talk.transcript.restore(_before())
     match messages {
       Ok(kept) -> {
         own = tab.own(kept)
-        start = tab.talk.transcript.restore(_before())
         State.update((one) -> ClaudeTab(...one, saved = one.saved.map((_) -> own), below))
         Talking.change((talk) -> Talk(...talk, transcript = start.withHistory(own, isGoingOn, now)))
       },
-      Err(error) -> _note(
-        "transcript of ${tab.talk.session.id.getOr("")} unreadable: ${Conversations.errorMessage(error)}"
-      )
+      Err(error) -> {
+        Talking.change((talk) -> Talk(...talk, transcript = start))
+        _isUnread(Conversations.errorMessage(error))
+      }
     }
     kept = messages.toOption().getOr([])
     State.update((one) -> ClaudeTab(
@@ -1033,7 +1074,7 @@ _historyIs[Working](Result<Unreadable, Array<Kept>> messages, Array<Kept> below)
     ))
     if tab.isCut { _wasCut() }
     tab.readers.forEach(_serve)
-    if _tab().phase == _Starting(isOpening = False) { _do(Prepare) }
+    if _tab().phase == _Starting(isOpening = False) { _prepare() }
   }
 }
 
@@ -1079,6 +1120,7 @@ _wasCut[Working]() {
 }
 
 _read[Working](_Reader reader) {
+  _forgetUnread()
   match _tab().history {
     _IsRead -> _serve(reader),
     else -> {
@@ -1449,7 +1491,10 @@ _outcome[Working](Int number, Outcome outcome) {
         else -> ()
       }
     },
-    IsSaid(result) -> if isNow { _isSaid(result) },
+    IsSaid(result) -> if isNow {
+      if result == Ok(()) { Talking.tell(IsHeard) }
+      _isSaid(result)
+    },
     IsTold(result) -> if isNow {
       if result == Ok(()) { Talk.dueIs(None) }
       _isSaid(result)

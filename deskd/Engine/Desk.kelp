@@ -383,27 +383,56 @@ setName[State<Desk>, Store, Bus, Journal](TabId id, String name) {
   }
 }
 
-/// What deskd itself keeps of the tab's conversation.
-Array<Item> kept[Store, Journal](TabId id) {
+/// What deskd itself keeps of the tab's conversation, or why that cannot be read.
+Result<String, Array<Item>> kept[Store](TabId id) {
   match Store.conversation(id) {
-    Ok(items) -> items,
-    Err(why) -> {
-      TabId(name) = id
-      Journal.write("tab ${name}: its conversation is unreadable: ${Sqlite.errorMessage(why)}")
-      []
-    }
+    Ok(items) -> Ok(items),
+    Err(why) -> Err(Sqlite.errorMessage(why))
   }
 }
 
-/// From now on this is what deskd keeps of the tab's conversation.
-keepAll[State<Desk>, Store, Fail<Refusal>](TabId id, Array<Item> items) {
-  orBroken(Store.replace(id, items))
-  State.update((desk) -> Desk(...desk, kept = desk.kept.insert(id)))
+/// The workspace changes and the tab's conversation goes on, both or neither: what is kept of it stays,
+/// and what is new comes behind.
+goOn[State<Desk>, Store, Bus, Fail<Refusal>](
+  TabId id,
+  Array<Item> items,
+  Workspace fn[Fail<Refusal>](Workspace) change
+) {
+  _withConversation(id, change, (stored) -> Store.goOn(stored, id, items))
 }
 
-/// Keeps what other agents have had in the conversation.
-keepShared[State<Desk>, Store, Journal](TabId id, Option<Shared> shared) {
-  if !now().isStopping { changeTab(id, (tab) -> Tab(...tab, shared)) }
+/// The same with a conversation that has these items only. The others are laid aside until something new
+/// has been said.
+goBack[State<Desk>, Store, Bus, Fail<Refusal>](
+  TabId id,
+  Array<Item> items,
+  Workspace fn[Fail<Refusal>](Workspace) change
+) {
+  _withConversation(id, change, (stored) -> Store.goBack(stored, id, items))
+}
+
+_withConversation[State<Desk>, Store, Bus, Fail<Refusal>](
+  TabId id,
+  Workspace fn[Fail<Refusal>](Workspace) change,
+  Result<Sqlite.SqliteError, ()> fn[Store](Stored) write
+) {
+  stored = Stored(...now().stored, workspace = change(workspace()))
+  orBroken(write(stored))
+  State.update((desk) -> Desk(...desk, stored, kept = desk.kept.insert(id)))
+  tellWorkspace()
+}
+
+/// Keeps what other agents have had in the conversation. With None it has begun anew, without them.
+keepShared[State<Desk>, Store, Bus, Journal](TabId id, Option<Shared> shared) {
+  change = (Tab tab) -> Tab(...tab, shared)
+  hadOthers = workspace().tab(id).any((tab) -> tab.shared != None)
+  if now().isStopping {
+    ()
+  } else if shared == None && hadOthers {
+    quietly(() -> goBack(id, [], (workspace) -> workspace.changeTab(id, change)))
+  } else {
+    changeTab(id, change)
+  }
 }
 
 /// Keeps what a session is and runs on.

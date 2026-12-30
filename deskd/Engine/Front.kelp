@@ -15,12 +15,14 @@ import Engine.Order (Outside)
 import Engine.Shown
 import Engine.Telling
 import Host.Pictures (Pictures)
-import Layout.Shared (Next)
+import Events.Bus (Bus)
+import Layout.Shared (Next, Shared)
 import Layout.Switch
 import Layout.Workspace (Project, Tab)
 import Refusal (Refusal)
 import Std.Map (Map)
 import Tabs.AgentTab
+import State.Store (Store)
 import Tabs.Asked (News)
 import Tabs.ClaudeTab
 import Tabs.Talk (Taken, Talk)
@@ -29,6 +31,8 @@ type Front(
   Talk talk,
   /// Another agent could go on now.
   Bool mayLeave,
+  /// Why the conversation could not be read.
+  Option<String> unread,
   Array<Task> tasks,
   /// What runs by itself and ends with the session.
   Array<String> left,
@@ -47,6 +51,7 @@ Option<Front> of[State<Desk>](TabId id) {
     (Some(tab), _) -> Some(Front(
       talk = tab.talk(),
       mayLeave = tab.mayLeave(),
+      unread = tab.unread(),
       tasks = tab.talk().transcript.tasks,
       left = tab.left(),
       last = tab.last(),
@@ -56,6 +61,7 @@ Option<Front> of[State<Desk>](TabId id) {
     (None, Some(tab)) -> Some(Front(
       talk = tab.talk(),
       mayLeave = tab.mayLeave(),
+      unread = tab.unread(),
       tasks = tab.tasks(),
       left = tab.left(),
       last = None,
@@ -64,6 +70,14 @@ Option<Front> of[State<Desk>](TabId id) {
     )),
     (None, None) -> None
   }
+}
+
+/// Refuses while a part of the conversation is not known: nobody can go on with it, or write it down anew.
+demandRead[Deciding, Fail<Refusal>](TabId id) {
+  unread = () -> of(id).flatMap((session) -> session.unread)
+  // It is tried once more.
+  if unread() != None { _ = Asks.ask(id, Asked.Read(None)) }
+  unread().forEach((why) -> fail(NotNow(Asked.unread(why))))
 }
 
 /// Who goes on after what runs now, if another agent is to.
@@ -87,19 +101,27 @@ Taken taken[State<Desk>](Front front, Tab tab) {
     isHeld = front.talk.isHeld
   )
 }
-/// The tab goes on with this conversation, as `change` has it, in another session. What the old one still
-/// had to keep is kept before, and it writes nothing after.
-goOn[Deciding, Fail<Refusal>](TabId id, Front front, Array<Item> items, Tab fn(Tab) change) {
+
+/// The tab goes on in another session, after `changes`. What the old one still had to keep is kept before,
+/// and it writes nothing after.
+goOn[Deciding, Fail<Refusal>](
+  TabId id,
+  Front front,
+  fn[State<Desk>, Store, Bus, Fail<Refusal>]() changes
+) {
   project = Desk.workspace().projectOf(id).orFail(NotFound("tab"))
   Asks.endSession(id)
-  changed = try(() -> {
-    Desk.keepAll(id, items)
-    Desk.change((workspace) -> workspace.changeTab(id, change))
-  })
-  // It has a session also when the database could not do it.
+  changed = try(changes)
   tab = Desk.tab(id)
-  begin(tab, project, front.taken(tab))
-  changed.orRaise()
+  match changed {
+    Ok(_) -> begin(tab, project, front.taken(tab)),
+    Err(why) -> {
+      // It has a session all the same, which nobody follows, and the queue waits for the owner.
+      stays = Tab(...tab, shared = tab.shared.map((shared) -> Shared(...shared, next = None)))
+      begin(stays, project, Taken(...front.taken(stays), isHeld = True))
+      fail(why)
+    }
+  }
 }
 
 /// The tab has a session of its agent, which starts when it is needed.
@@ -128,7 +150,7 @@ type File(
 )
 
 /// Reads it, and keeps the pictures that are nowhere else.
-File file[Deciding, Outside](TabId id) {
+File file[Deciding, Outside, Fail<Refusal>](TabId id) {
   tab = Desk.workspace().tab(id)
   session = match tab.map((one) -> one.kind) {
     Some(Workspace.Claude(one)) -> Some(one),
@@ -138,7 +160,10 @@ File file[Deciding, Outside](TabId id) {
     .flatMap((one) -> one.folder)
     .getOr(Desk.workspace().projectOf(id).fold("", (_, project) -> project.folder))
   said = session.fold([], (_, one) -> one.id.fold([], (_, conversation) ->
-    Conversations.messages(folder, ConversationId(conversation), one.until).toOption().getOr([])
+    match Conversations.messages(folder, ConversationId(conversation), one.until) {
+      Ok(messages) -> messages,
+      Err(why) -> fail(Broken(Asked.unread(Conversations.errorMessage(why))))
+    }
   ))
   prompts = said.filterMap((kept) -> match kept.message {
     Message.FromUser(prompt) -> Some((kept.uuid, prompt)),

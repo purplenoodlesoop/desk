@@ -47,6 +47,8 @@ type World(
   Option<Stop> stop,
   /// The conversations on disk.
   Map<ConversationId, Array<Kept>> saved,
+  /// Nobody can read those now.
+  Bool isUnreadable,
   /// What stands in desk's own part of the conversation.
   Array<Item> before,
   /// What subagents have said, on disk too.
@@ -109,6 +111,7 @@ World world(Setup setup, Session session, Queue queue, Bool isHeld) {
     opened = Ok(Opened(account = Some(subscription), models = [], tellsOpen = True, found = None)),
     stop = None,
     saved = Empty.empty(),
+    isUnreadable = False,
     before = [],
     below = [],
     openings = [],
@@ -160,7 +163,7 @@ a _around[Test, r](World world, a fn[Around, Clock, Random, r]() action) {
   Random.runSeeded(seed, () -> world.now.runClockFrom(() -> match action() {
     Around.stopped() -> world.stop,
     Around.weekShare() -> 0.0,
-    Around.before() -> world.before,
+    Around.before() -> Ok(world.before),
     Around.offer(_) -> Snapshot.noOffer
   }))
 }
@@ -217,11 +220,16 @@ a _answering[State<World>, r](a fn[Claude, Conversations, r]() action) {
       Some(Listed(id, title = "about ${_nameOf(id)}", isGiven = True, changedAt = State.get().now))
     ),
     Conversations.messages(_, id, until) -> {
-      all = State.get().saved.get(id).getOr([])
-      match until.map((last) -> (last, all.findIndex((one) -> one.uuid == last))) {
-        None -> Ok(all),
-        Some((_, Some(place))) -> Ok(all.slice(0, place + 1)),
-        Some((uuid, None)) -> Err(Conversations.NoMessage(uuid))
+      World world = State.get()
+      all = world.saved.get(id).getOr([])
+      if world.isUnreadable {
+        Err(Conversations.FileTrouble(why = "input/output error"))
+      } else {
+        match until.map((last) -> (last, all.findIndex((one) -> one.uuid == last))) {
+          None -> Ok(all),
+          Some((_, Some(place))) -> Ok(all.slice(0, place + 1)),
+          Some((uuid, None)) -> Err(Conversations.NoMessage(uuid))
+        }
       }
     },
     Claude.setModel(_, model) -> {

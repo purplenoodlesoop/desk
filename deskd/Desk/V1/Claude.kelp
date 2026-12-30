@@ -1126,8 +1126,10 @@ Unary<HistoryRequest, HistoryResponse> claudeHistory = Unary(path = "/desk.v1.Cl
 Unary<ReadItemRequest, ReadItemResponse> claudeReadItem = Unary(path = "/desk.v1.Claude/ReadItem")
 
 /// Takes a tab back to just before one of the owner's messages, as if it and
-/// all after it had never been sent. A conversation of Claude's stays as it was
-/// among the project's earlier sessions; files stay as they are.
+/// all after it had never been sent. A conversation that Claude has alone stays
+/// as it was among the project's earlier sessions. Of any other, deskd keeps
+/// what comes after until the next message has been sent: up to then an empty
+/// item_id brings all of it back. Files stay as they are.
 Unary<RewindRequest, RewindResponse> claudeRewind = Unary(path = "/desk.v1.Claude/Rewind")
 
 Unary<PromptsRequest, PromptsResponse> claudePrompts = Unary(path = "/desk.v1.Claude/Prompts")

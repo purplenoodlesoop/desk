@@ -47,6 +47,11 @@ type Request =
   /// Another agent goes on when what runs now is over, or with None this one after all.
   | LeaveTo(Option<Next> next)
 
+/// Why a conversation stays as it is, in a line.
+String unread(String why) {
+  "The conversation could not be read: ${why}"
+}
+
 type Paging(Option<String> before, Bool isBrief)
 
 /// What the owner says to a question.
@@ -81,6 +86,8 @@ type News =
   /// Whether something waits for the owner.
   | Waits(Bool)
   | TurnFinished
+  /// What was said last has come to the agent.
+  | IsHeard
   /// The agent calls the conversation so. Without a title that somebody gave it, these are words from it.
   | NameIs(String name, Bool isGiven)
   /// What may call the session while it does nothing.

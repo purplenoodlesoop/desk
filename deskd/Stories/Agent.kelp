@@ -122,7 +122,9 @@ _answers[Go](Json id, (String, Json) answer) {
       ("result", Fields.object([("sessionId", JsonString(_id))] ++ who._choices())),
     ("session/load", "mate") -> {
       session = Fields.text(params, "sessionId").getOr("")
-      who._is(session, _saidIn(session))
+      answer = who._is(session, _saidIn(session))
+      _tellsPlace()
+      answer
     },
     // The place is after so many messages.
     ("session/fork", "mate") -> {
@@ -257,12 +259,15 @@ String _plays[_Living](_Who who, Json params) {
   steps =
     Turns.of(who.turns, who._sceneFor(asked)).map((step) -> Heard.filled(who._filled(step), heard))
   steps.forEach((step) -> who._does(step))
-  if who.kind == "mate" {
-    _tells(Turns.json("""
-      {"sessionUpdate": "cursor_update", "cursorId": "after:${heard.length()}", "capabilities": {"fork": {}}, "anchor": {"type": "agent_message", "messageId": "m", "position": "after"}}
-      """))
-  }
+  if who.kind == "mate" { _tellsPlace() }
   if who.kind == "cancel" { "cancelled" } else { "end_turn" }
+}
+
+// Where the session can be forked with all that was said in it.
+_tellsPlace[_Living]() {
+  _tells(Turns.json("""
+    {"sessionUpdate": "cursor_update", "cursorId": "after:${State.get().heard.length()}", "capabilities": {"fork": {}}, "anchor": {"type": "agent_message", "messageId": "m", "position": "after"}}
+    """))
 }
 
 // A judge reads the action of another agent, and Kiro takes its time when it is told to.

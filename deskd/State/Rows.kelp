@@ -159,6 +159,11 @@ Table<Owner, SpendRow> spends = Sqlite.table("spend", (row) -> row.owner)
 Table<(TabId, String), ItemRow> items =
   Sqlite.table("conversation", (row) -> Sqlite.both(row.tabId, row.itemId))
 
+/// What a tab has gone back behind, until something new has been said in it. An older deskd has no such
+/// table.
+Table<(TabId, String), ItemRow> cut =
+  Sqlite.table("cut_conversation", (row) -> Sqlite.both(row.tabId, row.itemId))
+
 Table<TabId, MemoryRow> memories = Sqlite.table("held_agents", (row) -> row.tabId)
 
 Table<TabId, MarkRow> marks = Sqlite.table("tab_marks", (row) -> row.tabId)
@@ -170,4 +175,4 @@ Schema schema =
   Sqlite.schema((projects, tabs, nodes, windows)) ++
   Sqlite.schema((drafts, queued, attachments, spends)) ++
   Sqlite.schema((items, memories, ends, marks)) ++
-  Sqlite.schema((shared, points))
+  Sqlite.schema((shared, points, cut))

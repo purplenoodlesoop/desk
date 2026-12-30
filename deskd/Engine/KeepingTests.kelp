@@ -32,6 +32,7 @@ import Host.Pictures (Pictures)
 import Journal (Journal)
 import Layout.Switch
 import Layout.Workspace (Kind, Placement, Project, ProjectId, Tab, Workspace)
+import Lib.Sqlite (SqliteError)
 import Refusal (Refusal)
 import State.Store (Placed, Store, Stored)
 import Std.Chan
@@ -76,7 +77,10 @@ type _World(
   Map<TabId, Array<String>> told,
   Map<TabId, Array<Item>> kept,
   Map<(TabId, String), (String, String)> points,
-  Array<(TabId, Wish)> late
+  Map<TabId, Array<Item>> aside,
+  Array<(TabId, Wish)> late,
+  /// The database cannot be read now.
+  Bool isBroken
 )
 
 type _Living = [Deciding, Outside, Terminals, Fail<Refusal>, State<_World>]
@@ -178,6 +182,13 @@ _does[_Living](TabId tab, Wish wish) {
           AgentSession(id = AgentSessionId("${name} ${number}"), choices = [], whole = JsonNull),
         before
       )
+      // It says where a session stands that it has loaded.
+      if before == IsLoaded {
+        update = CursorAt(cursor = "loaded")
+        step(
+          Of(number, outcome = Hears(line = 0, said = Updated(session = begun.session.id, update)))
+        )
+      }
       step(Of(number, outcome = Begins(Ok(begun))))
     },
     Prompt(request, session, text, ...) -> {
@@ -293,10 +304,80 @@ nothingThatWasSaidIsLostOrChanged[Test, Async]() {
   })
 }
 
+_goesThrough[_Living](Array<_Op> steps) {
+  steps
+    .indexed()
+    .forEach(((number, op)) -> {
+      _lives(number, (0, op))
+      _comesLate()
+    })
+}
+
+Array<String> _keptIn[State<_World>](TabId tab) {
+  _World world = State.get()
+  _words(world.kept.get(tab).getOr([]))
+}
+
+aForkBeforeWhatAnAgentWasToldIsToldItToo[Test, Async]() {
+  heard = try(() -> _alive(() -> {
+    _adds()
+    // The first agent comes back, and hears with the last message what the second has said.
+    _goesThrough([_Says, _Switches, _Says, _Switches, _Says, _Forks(message = 0)])
+    new = Desk.workspace().tabs().find((tab) -> tab.id != _first).flatMap((tab) -> tab.shared)
+    new.flatMap((shared) -> shared.due).map((due) -> due.heard)
+  }))
+  Test.assertEqual(Ok(Some(0)), heard)
+}
+
+aConversationThatCannotBeReadStaysAsItIs[Test, Async]() {
+  done = try(() -> _alive(() -> {
+    _adds()
+    _goesThrough([_Says, _Switches, _Says, _Restarts])
+    whole = _keptIn(_first)
+    breaks = (Bool isBroken) -> State.update((_World world) -> _World(...world, isBroken))
+    breaks(True)
+    refused = [
+      try(() -> { _ = Switching.setAgent(_first, "one", True) }),
+      try(() -> { _ = Forking.fork(_first, "", OffScreen) }),
+      try(() -> Forking.goBack(_first, "any"))
+    ]
+    _works()
+    Test.assert(refused.all((result) -> result != Ok(())))
+    Test.assertEqual((1, whole), (Desk.workspace().tabs().length(), _keptIn(_first)))
+    breaks(False)
+    _goesThrough([_Switches])
+    Test.assertEqual(whole, _keptIn(_first))
+    Test.assertEqual(Some("one"), Desk.workspace().tab(_first).flatMap(Switch.agentOf))
+  }))
+  Test.assertEqual(Ok(()), done)
+}
+
+whatATabWentBackBehindComesBackUntilSomethingNewIsSaid[Test, Async]() {
+  done = try(() -> _alive(() -> {
+    _adds()
+    _goesThrough([_Says, _Says])
+    whole = _keptIn(_first)
+    _goesThrough([_GoesBack(message = 0)])
+    Test.assertEqual(whole.slice(0, 2), _keptIn(_first))
+    Forking.goBack(_first, "")
+    Test.assertEqual(whole, _keptIn(_first))
+    _goesThrough([_GoesBack(message = 1), _Says])
+    Test.assert(try(() -> Forking.goBack(_first, "")) != Ok(()))
+  }))
+  Test.assertEqual(Ok(()), done)
+}
+
 // Around it
 
 a _alive[Test, Async, Fail<Refusal>, r](a fn[_Living, Test, r]() action) {
-  none = _World(told = Empty.empty(), kept = Empty.empty(), points = Empty.empty(), late = [])
+  none = _World(
+    told = Empty.empty(),
+    kept = Empty.empty(),
+    points = Empty.empty(),
+    aside = Empty.empty(),
+    late = [],
+    isBroken = False
+  )
   (result, _) = runState(none, () -> {
     (result, _) = runState(_desk(), () -> Time.fromUnix(1_797_206_400).runClockFrom(() ->
       Random.runSeeded(1, () ->
@@ -312,6 +393,12 @@ a _stored[State<_World>, r](a fn[Store, Journal, State<_World>, r]() action) {
   put = (TabId tab, Array<Item> fn(Array<Item>) change) -> State.update((_World world) ->
     _World(...world, kept = world.kept.insert(tab, change(world.kept.get(tab).getOr([]))))
   )
+  keep = (TabId tab, Array<Item> items) -> put(tab, (kept) -> items.fold(kept, (all, item) ->
+    match all.findIndex((one) -> one.id == item.id) {
+      Some(place) -> all.set(place, item).getOr(all),
+      None -> all ++ [item]
+    }
+  ))
   match action() {
     Store.load() -> unreachable("it is loaded"),
     Store.memories() -> Ok(Empty.empty()),
@@ -322,20 +409,35 @@ a _stored[State<_World>, r](a fn[Store, Journal, State<_World>, r]() action) {
     Store.conversations() -> Ok(Empty.empty()),
     Store.conversation(tab) -> {
       _World world = State.get()
-      Ok(world.kept.get(tab).getOr([]))
+      if world.isBroken {
+        Err(SqliteUnreadable(table = "conversation", column = "item"))
+      } else {
+        Ok(world.kept.get(tab).getOr([]))
+      }
     },
     // As `State.Store` has it.
     Store.keep(tab, items) -> {
-      put(tab, (kept) -> items.fold(kept, (all, Placed(item, ...)) ->
-        match all.findIndex((one) -> one.id == item.id) {
-          Some(place) -> all.set(place, item).getOr(all),
-          None -> all ++ [item]
-        }
-      ))
+      keep(tab, items.map((one) -> one.item))
       Ok(())
     },
-    Store.replace(tab, items) -> {
+    Store.goOn(_, tab, items) -> {
+      keep(tab, items)
+      Ok(())
+    },
+    Store.goBack(_, tab, items) -> {
+      _World world = State.get()
+      all = world.kept.get(tab).getOr([]) ++ world.aside.get(tab).getOr([])
+      left = all.filter((one) -> !items.any((item) -> item.id == one.id))
+      State.update((_World one) -> _World(...one, aside = one.aside.insert(tab, left)))
       put(tab, (_) -> items)
+      Ok(())
+    },
+    Store.aside(tab) -> {
+      _World world = State.get()
+      Ok(world.aside.get(tab).getOr([]))
+    },
+    Store.dropAside(tab) -> {
+      State.update((_World world) -> _World(...world, aside = world.aside.remove(tab)))
       Ok(())
     },
     Store.point(tab, item) -> {
