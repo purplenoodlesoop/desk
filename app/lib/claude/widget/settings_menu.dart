@@ -38,7 +38,10 @@ class SettingsMenu extends StatelessWidget {
 
   final Tab tab;
   final ClaudeTabState state;
-  final IList<Model> models;
+
+  /// Null for as long as the agent has not told them: a model has no name to be
+  /// read by until then.
+  final IList<Model>? models;
   final bool compact;
 
   /// Who could go on with the conversation: a choice from two on.
@@ -50,6 +53,7 @@ class SettingsMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final models = this.models ?? const IListConst([]);
     final waits = state.nextAgent.isNotEmpty;
     final chosen = waits ? agents.named(state.nextAgent) : tab.agent;
     // One that waits takes the models that it told of, and none by its id.
@@ -152,7 +156,7 @@ class SettingsMenu extends StatelessWidget {
         CommandEntry(command: Command.fork, aim: Aim.tab(tab.id)),
       ],
       builder: (context, menu, _) => HeaderButton(
-        label: state.model.isEmpty
+        label: state.model.isEmpty || this.models == null
             ? tab.agent.name
             : compact
             ? state.modelLabel(models)

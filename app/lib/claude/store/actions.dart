@@ -146,7 +146,8 @@ final claudeActions = Store<bool>.accum((ctx) {
 
 /// Each opened tab's models, asked for once its conversation is loaded and it
 /// is on screen: asking an agent starts it, which only opening its tab may do.
-/// Another agent in the tab has models of its own.
+/// Another agent in the tab has models of its own. A tab is not among them
+/// until its agent has answered.
 final models = Store<IMap<String, IList<Model>>>.accum((ctx) {
   final asked = <String, String>{};
   String agentOf(String tab) => workspace(ctx).tab(tab)?.agent.id ?? "";
@@ -159,8 +160,7 @@ final models = Store<IMap<String, IList<Model>>>.accum((ctx) {
     if (wanted.isEmpty) {
       return;
     }
-    yield (now) =>
-        wanted.fold(now, (known, tab) => known.add(tab, const IListConst([])));
+    yield (now) => now.removeWhere((tab, _) => wanted.contains(tab));
     for (final tab in wanted) {
       asked[tab] = agentOf(tab);
       modelsWanted(ctx, tab);
@@ -178,7 +178,7 @@ final models = Store<IMap<String, IList<Model>>>.accum((ctx) {
             .listModels(ListModelsRequest(tabId: tab));
         yield (now) => now.add(tab, answer.models.toIList());
       } on Object catch (_) {
-        return;
+        yield (now) => now.putIfAbsent(tab, () => const IListConst([]));
       }
     });
   return const IMapConst({});

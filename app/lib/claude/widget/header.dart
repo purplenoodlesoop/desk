@@ -16,7 +16,6 @@ import "package:desk/workspace/store/tab_actions.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:desk/workspace/widget/marks.dart";
 import "package:desk/workspace/widget/pane_actions.dart";
-import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart" hide Tab;
 
@@ -40,7 +39,7 @@ class ClaudeHeader extends SteadyWatch {
   Widget show(BuildContext context, ClaudeTabState? state) {
     final tab = entry;
     final refused = state != null && state.failure.isNotEmpty;
-    final known = context.state(models)[tab.id] ?? const IListConst([]);
+    final known = context.state(models)[tab.id];
     final agents = context.state(workspace).agentsFor(tab);
     final percent = state?.contextPercent;
     return SizedBox(

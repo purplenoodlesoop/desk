@@ -145,6 +145,23 @@ void main() {
     expect(ran, ["auto"]);
   });
 
+  testWidgets("a model is not shown by its id while its name is on the way", (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      SettingsMenu(
+        tab: Tab(id: "t"),
+        state: ClaudeTabState(model: "claude-opus-5-5"),
+        models: null,
+        compact: false,
+      ),
+      [],
+    );
+    expect(find.text("Claude"), findsOneWidget);
+    expect(find.textContaining("claude-opus"), findsNothing);
+  });
+
   testWidgets(
     "each opening of the model popup asks again what the tab offers",
     (tester) async {
