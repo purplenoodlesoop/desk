@@ -171,7 +171,22 @@ final class Falcon {
     "falcon/queue": _loaded(
       _state("falcon/queue", "claude-opus-5-6")
         ..turn = TurnState.TURN_STATE_WORKING
+        ..liveness = Liveness(
+          turnStartedAt: Timestamp.fromDateTime(
+            DateTime.now().subtract(const Duration(seconds: 64)),
+          ),
+          phase: Phase.PHASE_TOOL,
+          tool: "Edit",
+          runningTools: 1,
+          outputTokens: Int64(1234),
+        )
         ..nextAgent = next
+        ..nextSettings = NextSettings(
+          model: "gpt-6.3-astra",
+          effort: "high",
+          permissionMode: "auto",
+          models: [_astra],
+        )
         ..queue.add(
           QueuedMessage(
             id: "q",
@@ -185,10 +200,12 @@ final class Falcon {
   Model _model(String value, String name) =>
       Model(value: value, displayName: name, efforts: ["medium", "high"]);
 
+  Model get _astra => _model("gpt-6.3-astra", "GPT-6.3 Astra");
+
   IMap<String, IList<Model>> models(WorkspaceSnapshot of) => IMap({
     for (final tab in of.projects.first.tabs)
       tab.id: tab.kind == TabKind.TAB_KIND_AGENT
-          ? [_model("gpt-6.3-astra", "GPT-6.3 Astra")].lock
+          ? [_astra].lock
           : [
               _model("claude-opus-5-6", "Opus 5.6"),
               _model("claude-sonnet-5-6", "Sonnet 5.6"),

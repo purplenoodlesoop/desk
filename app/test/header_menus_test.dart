@@ -1,6 +1,5 @@
 import "package:caffeine/caffeine.dart";
 import "package:desk/app/theme.dart";
-import "package:desk/claude/model/labels.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/widget/mcp_menu.dart";
 import "package:desk/claude/widget/settings_menu.dart";
@@ -115,15 +114,15 @@ void main() {
     tester,
   ) async {
     final ran = <Object>[];
-    for (final (mode, modes) in [
-      ("default", Mode.agents),
-      ("bypassPermissions", const <Mode>[]),
+    for (final (mode, choice) in [
+      ("default", true),
+      ("bypassPermissions", false),
     ]) {
       await _pump(
         tester,
         SettingsMenu(
           key: ValueKey(mode),
-          tab: Tab(id: "t"),
+          tab: Tab(id: "t", kind: TabKind.TAB_KIND_AGENT, agentId: "kiro"),
           state: ClaudeTabState(
             model: "opus",
             effort: "high",
@@ -131,15 +130,14 @@ void main() {
           ),
           models: _models,
           compact: false,
-          modes: modes,
         ),
         ran,
       );
       await tester.tap(find.textContaining("Opus 5.5 · high"));
       await tester.pumpAndSettle();
       expect(find.text("plan"), findsNothing);
-      expect(find.text("Mode"), modes.isEmpty ? findsNothing : findsOneWidget);
-      if (modes.isNotEmpty) {
+      expect(find.text("Mode"), choice ? findsOneWidget : findsNothing);
+      if (choice) {
         await tester.tap(find.text("auto"));
         await tester.pumpAndSettle();
       }

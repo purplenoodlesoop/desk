@@ -23,7 +23,8 @@ import "package:material_ui/material_ui.dart" hide Tab;
 /// Who has the tab's conversation, with which model, effort and mode, side by
 /// side in one popup, or below each other where it is too narrow. Choosing one
 /// keeps the popup open, so all can be set in one go; it closes on a click
-/// outside or Escape. The conversation is forked from here too.
+/// outside or Escape. Once another agent is to go on, all is about that one.
+/// The conversation is forked from here too.
 class SettingsMenu extends StatelessWidget {
   const SettingsMenu({
     required this.tab,
@@ -31,7 +32,6 @@ class SettingsMenu extends StatelessWidget {
     required this.models,
     required this.compact,
     this.agents = const IListConst([]),
-    this.modes = Mode.values,
     this.onSignIn,
     super.key,
   });
@@ -44,64 +44,70 @@ class SettingsMenu extends StatelessWidget {
   /// Who could go on with the conversation: a choice from two on.
   final IList<Agent> agents;
 
-  /// The modes this tab can be put on: none for a program's agent.
-  final List<Mode> modes;
-
   /// An agent tab's own sign-in, for adding a provider's key: the last entry
   /// under the models.
   final VoidCallback? onSignIn;
 
   @override
   Widget build(BuildContext context) {
-    final current = state.currentModel(models);
+    final chosen = state.nextAgent.isEmpty
+        ? tab.agent
+        : agents.named(state.nextAgent);
+    final ahead = state.ahead;
+    final offered = state.nextAgent.isEmpty
+        ? models
+        : state.nextSettings.models.toIList();
+    final current = ahead.currentModel(offered);
     final efforts = current?.efforts ?? const <String>[];
+    final modes = Mode.of(chosen.id, ahead.permissionMode);
     return MenuAnchor(
       menuChildren: [
         MenuColumns(
           children: [
             if (agents.length > 1)
-              AgentColumn(tab: tab, state: state, agents: agents),
-            MenuColumn(
-              title: "Model",
-              children: [
-                for (final model in models)
-                  MenuChoice(
-                    label: model.displayName.isEmpty
-                        ? model.value
-                        : model.displayName,
-                    chosen: model == current,
-                    onPressed: () => context.fire(
-                      modelSet,
-                      SetModelRequest(tabId: tab.id, model: model.value),
+              AgentColumn(tab: tab.id, agents: agents, chosen: chosen),
+            if (state.nextAgent.isEmpty || offered.isNotEmpty)
+              MenuColumn(
+                title: "Model",
+                children: [
+                  for (final model in offered)
+                    MenuChoice(
+                      label: model.displayName.isEmpty
+                          ? model.value
+                          : model.displayName,
+                      chosen: model == current,
+                      onPressed: () => context.fire(
+                        modelSet,
+                        SetModelRequest(tabId: tab.id, model: model.value),
+                      ),
                     ),
-                  ),
-                MenuEntry(
-                  onPressed: () => unawaited(() async {
-                    final id = await askModelId(context);
-                    if (id != null && context.mounted) {
-                      await context
-                          .fire(
-                            modelSet,
-                            SetModelRequest(tabId: tab.id, model: id),
-                          )
-                          .settled;
-                    }
-                  }()),
-                  child: Text(
-                    "Other model…",
-                    style: TextStyle(color: Tone.muted.color),
-                  ),
-                ),
-                if (onSignIn case final signIn?)
                   MenuEntry(
-                    onPressed: signIn,
+                    onPressed: () => unawaited(() async {
+                      final id = await askModelId(context);
+                      if (id != null && context.mounted) {
+                        await context
+                            .fire(
+                              modelSet,
+                              SetModelRequest(tabId: tab.id, model: id),
+                            )
+                            .settled;
+                      }
+                    }()),
                     child: Text(
-                      "Sign in…",
+                      "Other model…",
                       style: TextStyle(color: Tone.muted.color),
                     ),
                   ),
-              ],
-            ),
+                  if (onSignIn case final signIn? when state.nextAgent.isEmpty)
+                    MenuEntry(
+                      onPressed: signIn,
+                      child: Text(
+                        "Sign in…",
+                        style: TextStyle(color: Tone.muted.color),
+                      ),
+                    ),
+                ],
+              ),
             if (efforts.isNotEmpty)
               MenuColumn(
                 title: "Effort",
@@ -109,7 +115,7 @@ class SettingsMenu extends StatelessWidget {
                   for (final effort in efforts)
                     MenuChoice(
                       label: effort,
-                      chosen: effort == state.effort,
+                      chosen: effort == ahead.effort,
                       onPressed: () => context.fire(
                         effortSet,
                         SetEffortRequest(tabId: tab.id, effort: effort),
@@ -117,14 +123,14 @@ class SettingsMenu extends StatelessWidget {
                     ),
                 ],
               ),
-            if (state.permissionMode.isNotEmpty && modes.isNotEmpty)
+            if (ahead.permissionMode.isNotEmpty && modes.isNotEmpty)
               MenuColumn(
                 title: "Mode",
                 children: [
                   for (final mode in modes)
                     MenuChoice(
                       label: mode.label,
-                      chosen: mode.value == state.permissionMode,
+                      chosen: mode.value == ahead.permissionMode,
                       onPressed: () => context.fire(
                         modeSet,
                         SetPermissionModeRequest(
@@ -137,6 +143,8 @@ class SettingsMenu extends StatelessWidget {
               ),
           ],
         ),
+        if (agents.length > 1)
+          AgentNote(tab: tab, state: state, agents: agents, chosen: chosen),
         const MenuRule(),
         CommandEntry(command: Command.fork, aim: Aim.tab(tab.id)),
       ],

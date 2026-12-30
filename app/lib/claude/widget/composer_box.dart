@@ -45,10 +45,7 @@ class ComposerBox extends SteadyWatch {
     final next = state?.nextAgent ?? "";
     final to = next.isEmpty
         ? entry.agent
-        : context
-              .state(workspace)
-              .agentsFor(entry)
-              .firstWhere((agent) => agent.id == next);
+        : context.state(workspace).agentsFor(entry).named(next);
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
       child: Column(

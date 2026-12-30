@@ -10,6 +10,13 @@ extension TabAgent on Tab {
       : _claude;
 }
 
+extension AgentNamed on IList<Agent> {
+  Agent named(String id) => firstWhere(
+    (each) => each.id == id,
+    orElse: () => Agent(id: id, name: id),
+  );
+}
+
 extension AgentsHere on WorkspaceSnapshot {
   /// Who could have the conversation of [tab]: Claude, the machine's other
   /// agents, and in any case the one that has it.

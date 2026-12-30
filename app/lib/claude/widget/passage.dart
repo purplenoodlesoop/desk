@@ -5,7 +5,6 @@ import "package:desk/app/when.dart";
 import "package:desk/claude/widget/items.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
-import "package:desk/workspace/model/folder.dart";
 import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/store/actions.dart";
 import "package:desk/workspace/store/workspace.dart";
@@ -34,7 +33,7 @@ class AgentChangeLine extends StatelessWidget {
 }
 
 /// Up to here the conversation is another tab's, and the way there, for as long
-/// as that tab is open. Until then both work on the same files.
+/// as that tab is open and both work on the same files.
 class ForkOriginLine extends StatelessWidget {
   const ForkOriginLine({required this.item, required this.origin, super.key});
 
@@ -79,8 +78,9 @@ class ForkOriginLine extends StatelessWidget {
         if (open)
           NoteLine(
             text:
-                "Both tabs work in ${origin.folder.abbreviated}: what one "
-                "changes on disk, the other finds changed.",
+                "Both tabs work in the same folder, "
+                "${origin.folder.split("/").last}, so a file changed in one is "
+                "changed in the other too.",
           ),
       ],
     );

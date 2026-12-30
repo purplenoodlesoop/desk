@@ -633,14 +633,19 @@ void main() {
       final phone = falcon.workspace..clearWindow();
       for (final (name, tab, act) in [
         ("phone-switched", "falcon/queue", null),
+        ("phone-popup-running", "falcon/queue", () => shots.opened("Opus 5.6")),
         ("phone-popup", "falcon/queue", () => shots.opened("GPT-6.3 Astra")),
         ("phone-fork", "falcon/fork", null),
         ("phone-home", "", null),
       ]) {
         KeyHints.hide();
+        final running = name == "phone-popup-running";
         final forge = Scope(
           overrides: {
-            ...of(phone, falcon.said),
+            ...of(
+              running ? (falcon.before..clearWindow()) : phone,
+              running ? falcon.running(next: "codex") : falcon.said,
+            ),
             remoteMachine.overrideWith(Store.accum((_) => "forge")),
           },
         );

@@ -7,6 +7,7 @@ import "package:desk/claude/store/composers.dart";
 import "package:desk/claude/store/endings.dart";
 import "package:desk/claude/store/transcripts.dart";
 import "package:desk/claude/widget/composer_box.dart";
+import "package:desk/claude/widget/header.dart";
 import "package:desk/claude/widget/settings_menu.dart";
 import "package:desk/gen/desk/v1/claude.pbgrpc.dart";
 import "package:desk/gen/desk/v1/workspace.pb.dart";
@@ -76,6 +77,7 @@ void main() {
   Future<List<SetAgentRequest>> popup(
     WidgetTester tester, {
     bool codex = true,
+    ClaudeTabState? state,
   }) async {
     final set = <SetAgentRequest>[];
     await tester.pumpWidget(
@@ -100,8 +102,8 @@ void main() {
               alignment: Alignment.topLeft,
               child: SettingsMenu(
                 tab: _claudes,
-                state: ClaudeTabState(model: "opus"),
-                models: const IListConst([]),
+                state: state ?? ClaudeTabState(model: "opus"),
+                models: [Model(value: "opus")].lock,
                 agents: _with(_claudes, codex: codex).agentsFor(_claudes),
                 compact: false,
               ),
@@ -110,7 +112,7 @@ void main() {
         ),
       ),
     );
-    await tester.tap(find.text("opus"));
+    await tester.tap(find.byType(HeaderButton));
     await tester.pumpAndSettle();
     return set;
   }
@@ -145,6 +147,41 @@ void main() {
       SetAgentRequest(tabId: "t", agentId: "codex", endingConfirmed: true),
     );
     expect(find.text("npm run dev"), findsNothing);
+  });
+
+  testWidgets("once an agent is to go on, the popup is about its settings and "
+      "not those of the one at work", (tester) async {
+    ClaudeTabState waiting([NextSettings? next]) => ClaudeTabState(
+      model: "opus",
+      permissionMode: "bypassPermissions",
+      turn: TurnState.TURN_STATE_WORKING,
+      nextAgent: "codex",
+      nextSettings: next,
+    );
+    await popup(
+      tester,
+      state: waiting(
+        NextSettings(
+          model: "astra",
+          effort: "high",
+          permissionMode: "default",
+          models: [
+            Model(value: "astra", efforts: ["high"]),
+          ],
+        ),
+      ),
+    );
+    for (final its in ["astra", "high", "ask", "auto"]) {
+      expect(find.text(its), findsOneWidget);
+    }
+    expect(find.text("opus"), findsNothing);
+    expect(find.text("bypass"), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await popup(tester, state: waiting());
+    expect(find.text("Codex"), findsOneWidget);
+    expect(find.text("Model"), findsNothing);
+    expect(find.text("Mode"), findsNothing);
   });
 
   testWidgets("the input box names who hears what is sent now: the agent that "

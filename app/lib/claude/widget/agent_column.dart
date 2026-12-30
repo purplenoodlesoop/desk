@@ -13,121 +13,121 @@ import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart" hide Tab;
 
-/// Who goes on with the conversation, and from when on. What the agent that
-/// has it left running ends with a change, so that is asked once more.
+/// Who goes on with the conversation.
 class AgentColumn extends StatelessWidget {
   const AgentColumn({
     required this.tab,
+    required this.agents,
+    required this.chosen,
+    super.key,
+  });
+
+  final String tab;
+  final IList<Agent> agents;
+  final Agent chosen;
+
+  @override
+  Widget build(BuildContext context) => MenuColumn(
+    title: "Agent",
+    children: [
+      for (final agent in agents)
+        MenuChoice(
+          label: agent.name,
+          chosen: agent.id == chosen.id,
+          onPressed: () => context.fire(
+            agentSet,
+            SetAgentRequest(tabId: tab, agentId: agent.id),
+          ),
+        ),
+    ],
+  );
+}
+
+/// From when on the choice of an agent counts. What the one that has the
+/// conversation left running ends with a change, so that is asked once more.
+class AgentNote extends StatelessWidget {
+  const AgentNote({
+    required this.tab,
     required this.state,
     required this.agents,
+    required this.chosen,
     super.key,
   });
 
   final Tab tab;
   final ClaudeTabState state;
   final IList<Agent> agents;
-
-  String _name(String id) =>
-      agents.where((agent) => agent.id == id).firstOrNull?.name ?? id;
+  final Agent chosen;
 
   @override
   Widget build(BuildContext context) {
-    final now = tab.agent;
-    final next = state.nextAgent;
-    void choose(String agent, {bool confirmed = false}) => context.fire(
-      agentSet,
-      SetAgentRequest(
-        tabId: tab.id,
-        agentId: agent,
-        endingConfirmed: confirmed,
-      ),
-    );
-    return MenuColumn(
-      title: "Agent",
-      children: [
-        for (final agent in agents)
-          MenuChoice(
-            label: agent.name,
-            chosen: agent.id == (next.isEmpty ? now.id : next),
-            onPressed: () => choose(agent.id),
-          ),
-        if (context.state(endings)[tab.id] case (final agent, final runs)) ...[
-          _Note(
-            "What ${now.name} left running ends when "
-            "${_name(agent)} goes on:",
-          ),
-          for (final run in runs) _Run(run),
+    final now = tab.agent.name;
+    if (context.state(endings)[tab.id] case (final id, final runs)) {
+      final next = agents.named(id).name;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          _Line("What $now left running ends when $next goes on:"),
+          for (final run in runs) _Line(run, command: true),
           MenuEntry(
-            onPressed: () => choose(agent, confirmed: true),
+            onPressed: () => context.fire(
+              agentSet,
+              SetAgentRequest(
+                tabId: tab.id,
+                agentId: id,
+                endingConfirmed: true,
+              ),
+            ),
             closeOnActivate: false,
             child: Text(
-              "Go on with ${_name(agent)}",
+              "Go on with $next",
               style: TextStyle(color: Tone.accent.color),
             ),
           ),
           MenuEntry(
             onPressed: () => context.fire(endingDropped, tab.id),
             closeOnActivate: false,
-            child: Text("Stay with ${now.name}"),
+            child: Text("Stay with $now"),
           ),
-        ] else
-          _Note(switch (state.duringTurn || state.goesOn) {
-            _ when next.isNotEmpty =>
-              "${_name(next)} goes on once ${now.name} is done, and your "
-                  "queue waits for it. Choosing ${now.name} again undoes this.",
-            true =>
-              "Takes effect once ${now.name} is done, and your queue then "
-                  "goes to the new agent.",
-            false => "Takes effect with your next message.",
-          }),
-      ],
-    );
+        ],
+      );
+    }
+    return _Line(switch (state.duringTurn || state.goesOn) {
+      _ when state.nextAgent.isNotEmpty =>
+        "${chosen.name} goes on once $now is done, and your queue waits for "
+            "it. Choosing $now again undoes this.",
+      true =>
+        "Another agent takes effect once $now is done, and your queue then "
+            "goes to it.",
+      false => "Takes effect with your next message.",
+    });
   }
 }
 
-class _Note extends StatelessWidget {
-  const _Note(this.text);
+class _Line extends StatelessWidget {
+  const _Line(this.text, {this.command = false});
 
   final String text;
+  final bool command;
 
-  @override
-  Widget build(BuildContext context) => _Narrow(
-    child: Text(
-      text,
-      style: TextStyle(fontSize: 11, height: 1.4, color: Tone.quiet.color),
-    ),
-  );
-}
-
-class _Run extends StatelessWidget {
-  const _Run(this.command);
-
-  final String command;
-
-  @override
-  Widget build(BuildContext context) => _Narrow(
-    child: Text(
-      command,
-      maxLines: 1,
-      overflow: TextOverflow.ellipsis,
-      style: TextStyle(
-        fontFamily: Family.mono.name,
-        fontSize: 11,
-        color: Tone.soft.color,
-      ),
-    ),
-  );
-}
-
-class _Narrow extends StatelessWidget {
-  const _Narrow({required this.child});
-
-  final Widget child;
+  /// What the popup is made as wide as for a line: it takes the width that the
+  /// columns have.
+  static const _asks = 330.0;
 
   @override
   Widget build(BuildContext context) => Container(
-    constraints: const BoxConstraints(maxWidth: 170),
+    constraints: const BoxConstraints(maxWidth: _asks),
     padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
-    child: child,
+    child: Text(
+      text,
+      maxLines: command ? 1 : null,
+      overflow: command ? TextOverflow.ellipsis : null,
+      style: TextStyle(
+        fontFamily: command ? Family.mono.name : null,
+        fontSize: 11,
+        height: 1.4,
+        color: command ? Tone.soft.color : Tone.quiet.color,
+      ),
+    ),
   );
 }
