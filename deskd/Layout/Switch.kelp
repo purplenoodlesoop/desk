@@ -8,6 +8,9 @@ import Std.Map (Map)
 /// The id of Claude Code among the agents.
 String claude = "claude"
 
+/// How a Claude tab is called before anything was said in it.
+String nameless = "Claude"
+
 /// The agent of the tab, None in a shell.
 Option<String> agentOf(Tab tab) {
   match tab.kind {

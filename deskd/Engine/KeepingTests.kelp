@@ -1,0 +1,429 @@
+// Conversations with agents that go from one to another, fork, go back and outlive deskd, in any order.
+
+import Agents.Judge (Judges)
+import Agents.Registry (Known, Spec)
+import Agents.Starting (Before, Begun, Previous)
+import Border.Agents (
+  Agent,
+  Agents,
+  AgentSaid,
+  AgentSession,
+  AgentSessionId,
+  Chunk,
+  StopReason,
+  Update
+)
+import Border.Claude (Claude)
+import Border.Conversations (Conversations)
+import Border.Tab (TabId)
+import Border.Terminals (Terminals)
+import Desk.V1.Claude as Wire (Content, Item)
+import Engine.AgentTabs
+import Engine.Asks
+import Engine.Desk (Deciding, Desk, Given, Work)
+import Engine.Forking
+import Engine.Order (Outside)
+import Engine.Rest
+import Engine.Switching
+import Events.Bus (Bus)
+import Events.Ring
+import Host.Machine (Machine)
+import Host.Pictures (Pictures)
+import Journal (Journal)
+import Layout.Switch
+import Layout.Workspace (Kind, Placement, Project, ProjectId, Tab, Workspace)
+import Refusal (Refusal)
+import State.Store (Placed, Store, Stored)
+import Std.Chan
+import Std.Json (Json)
+import Std.Map (Map)
+import Std.Random
+import Std.Set
+import Std.Test (Arbitrary)
+import Std.Time (Clock)
+import Tabs.AgentTab (Input, Outcome, Wish)
+import Tabs.AgentTabWorld as Worlds
+import Tabs.Asked (Answer, Request)
+import Tabs.ClaudeTab (Defaults)
+
+type _Op =
+  | _Says
+  | _Switches
+  /// Before the owner's message of this number, counted from the last.
+  | _GoesBack(Int message)
+  | _Forks(Int message)
+  | _Restarts
+
+/// In the tab of this number, of those that are there.
+type _Ops(Array<(Int, _Op)> all)
+
+instance Arbitrary<_Ops> {
+  generator() {
+    op = Test.between(0, 8).flatMap((kind) -> Test.between(0, 4).map((number) -> match kind {
+      0 -> _Switches,
+      1 -> _GoesBack(message = number),
+      2 -> _Forks(message = number),
+      3 -> _Restarts,
+      else -> _Says
+    }))
+    one = op.flatMap((what) -> Test.between(0, 3).map((tab) -> (tab, what)))
+    one.arrayOf().map((all) -> _Ops(all = all.slice(0, 14)))
+  }
+}
+
+// What each tab has to have, the owner's words and the answers.
+type _World(
+  Map<TabId, Array<String>> told,
+  Map<TabId, Array<Item>> kept,
+  Map<(TabId, String), (String, String)> points,
+  Array<(TabId, Wish)> late
+)
+
+type _Living = [Deciding, Outside, Terminals, Fail<Refusal>, State<_World>]
+
+TabId _first = TabId("first")
+
+Array<Known> _agents = ["one", "two"].map(
+  (id) ->
+    Known(spec = Spec(...Worlds.spec, id, name = id, steering = None), path = Some("/bin/${id}"))
+  // The second can neither load a session nor fork one.
+)
+
+Desk _desk[Async]() {
+  tab = Tab(
+    id = _first,
+    name = "first",
+    ownName = None,
+    kind = Workspace.Agent(agent = "one", session = Workspace.fresh),
+    labels = Empty.empty(),
+    instructions = None,
+    folder = None,
+    shared = None
+  )
+  project = Project(
+    id = ProjectId("p"),
+    folder = "/p",
+    name = "p",
+    tabs = [tab],
+    focused = None,
+    folding = Workspace.Auto
+  )
+  Workspace none = Empty.empty()
+  _begun(
+    Stored(
+      workspace = Workspace(...none, projects = [project]),
+      drafts = Empty.empty(),
+      queues = Empty.empty(),
+      spends = Empty.empty()
+    ),
+    []
+  )
+}
+
+Desk _begun[Async](Stored stored, Array<TabId> kept) {
+  given = Given(
+    home = "/desk",
+    owner = "/home",
+    shell = "/bin/sh",
+    environment = Empty.empty(),
+    defaults = Defaults(model = None, effort = None),
+    patience = Rest.owners,
+    package = "/deskd",
+    checkAfter = Time.minutes(3)
+  )
+  desk = Desk.new(given, stored, Set.fromArray(kept), [], Empty.empty(), Empty.empty())
+  Desk(...desk, agents = _agents)
+}
+
+_adds[_Living]() {
+  Desk.workspace().projects.forEach((project) ->
+    project.tabs.forEach((tab) -> AgentTabs.add(tab, project, None))
+  )
+}
+
+// Does all that the tabs want done, as agents would. What a tab wants later comes with the next step.
+_works[_Living]() {
+  work = Chan.select(
+    [Desk.now().works.onReceive((one) -> one), Chan.onTimeout(Time.seconds(0), () -> None)]
+  )
+  work.forEach((one) -> {
+    match one {
+      ForAgent(tab, wish) -> _does(tab, wish),
+      Desk.Settle(tab) -> Switching.settle(tab),
+      else -> ()
+    }
+    _works()
+  })
+}
+
+_does[_Living](TabId tab, Wish wish) {
+  step = (Input input) -> Desk.alone(() -> AgentTabs.step(tab, input))
+  match wish {
+    Prepare -> step(ReadyTo(environment = Empty.empty())),
+    Begin(number, plan) -> {
+      Desk.alone(() ->
+        State.update((desk) -> Desk(...desk, sessions = desk.sessions.insert(tab, number)))
+      )
+      canGoOn = plan.launch.program == "/bin/one"
+      before = match plan.previous {
+        None -> WasNone,
+        Some(Loads(...)) -> if canGoOn { IsLoaded } else { CannotLoad },
+        Some(Forks(...)) -> if canGoOn { IsForked } else { IsNoFork(why = "it cannot") }
+      }
+      TabId(name) = tab
+      begun = Begun(
+        agent = plan.agent,
+        facts = Agents.Agent(process = 7, canLoad = canGoOn, canFork = canGoOn, takesImages = True),
+        session =
+          AgentSession(id = AgentSessionId("${name} ${number}"), choices = [], whole = JsonNull),
+        before
+      )
+      step(Of(number, outcome = Begins(Ok(begun))))
+    },
+    Prompt(request, session, text, ...) -> {
+      number = Desk.now().sessions.get(tab).getOr(0)
+      of = (Outcome outcome) -> step(Of(number, outcome))
+      chunk = Chunk(message = None, text = "answer to ${text}")
+      line = request * 3 + 1
+      of(IsSent(request, result = Ok(())))
+      of(Hears(line, said = Updated(session, update = ReplyChunk(chunk))))
+      of(Hears(line = line + 1, said = Updated(session, update = CursorAt(cursor = "c${line}"))))
+      of(Hears(line = line + 2, said = TurnOver(request, result = Ok(Agents.EndTurn))))
+    },
+    After(...) -> State.update((world) -> _World(...world, late = world.late ++ [(tab, wish)])),
+    else -> ()
+  }
+}
+
+_comesLate[_Living]() {
+  late = State.modify((_World world) -> (world.late, _World(...world, late = [])))
+  late.forEach(((tab, wish)) -> match wish {
+    After(input, ...) -> Desk.alone(() -> AgentTabs.step(tab, input)),
+    else -> ()
+  })
+  _works()
+}
+
+Array<String> _words(Array<Item> items) {
+  items.filterMap((item) -> match item.content {
+    Some(UserText(userText = text) | AssistantText(assistantText = text)) -> Some(text),
+    else -> None
+  })
+}
+
+_lives[_Living](Int number, (Int, _Op) step) {
+  (place, op) = step
+  tabs = Desk.workspace().tabs()
+  tab = tabs.get(place % tabs.length()).map((one) -> one.id).getOr(_first)
+  _World world = State.get()
+  own = world.told.get(tab).getOr([])
+  tells = (TabId of, Array<String> words) ->
+    State.update((_World one) -> _World(...one, told = one.told.insert(of, words)))
+  // The item of the owner's message, and what stood before it.
+  before = (Int message) -> {
+    items = match Asks.ask(tab, Read(None)) {
+      (Conversation(items, ...), _) -> items,
+      else -> []
+    }
+    owners = items.filter((item) -> match item.content {
+      Some(UserText(...)) -> True,
+      else -> False
+    })
+    owners
+      .get(owners.length() - 1 - message)
+      .map((item) -> (item.id, own.slice(0, own.length() - 2 * (message + 1))))
+  }
+  match op {
+    _Says -> {
+      Desk.alone(() -> Asks.order(tab, Send(text = "${number}", images = [], isIntoTurn = False)))
+      tells(tab, own ++ ["${number}", "answer to ${number}"])
+    },
+    _Switches -> {
+      agent = Desk.workspace().tab(tab).flatMap(Switch.agentOf)
+      _ = Switching.setAgent(tab, if agent == Some("one") { "two" } else { "one" }, True)
+    },
+    _GoesBack(message) -> before(message).forEach(((item, words)) -> {
+      Forking.goBack(tab, item)
+      tells(tab, words)
+    }),
+    _Forks(message) -> before(message).forEach(((item, words)) -> {
+      new = Forking.fork(tab, item, OffScreen)
+      tells(new, words)
+    }),
+    _Restarts -> {
+      Desk.now().agentTabs.keys().forEach((id) -> Desk.alone(() -> AgentTabs.step(id, KeepIsDue)))
+      next = _begun(Desk.now().stored, world.kept.keys())
+      State.update((_) -> next)
+      State.update((_World one) -> _World(...one, late = []))
+      _adds()
+    }
+  }
+  _works()
+}
+
+nothingThatWasSaidIsLostOrChanged[Test, Async]() {
+  Test.forAll((_Ops(all)) -> {
+    done = try(() -> _alive(() -> {
+      _adds()
+      all
+        .indexed()
+        .forEach(((number, step)) -> {
+          _lives(number, step)
+          // A tab keeps what is new a moment later, and the next step may come before that.
+          isSettled = number % 3 == 2
+          if isSettled { _comesLate() }
+          _World world = State.get()
+          // Both what is shown and what the next deskd reads.
+          world.told
+            .toArray()
+            .forEach(((tab, words)) -> {
+              shown = match Asks.ask(tab, Read(None)) {
+                (Conversation(items, ...), _) -> _words(items),
+                else -> []
+              }
+              _works()
+              Test.assertEqual((tab, words), (tab, shown))
+              if isSettled {
+                Test.assertEqual((tab, words), (tab, _words(world.kept.get(tab).getOr([]))))
+              }
+            })
+        })
+    }))
+    Test.assertEqual(Ok(()), done)
+  })
+}
+
+// Around it
+
+a _alive[Test, Async, Fail<Refusal>, r](a fn[_Living, Test, r]() action) {
+  none = _World(told = Empty.empty(), kept = Empty.empty(), points = Empty.empty(), late = [])
+  (result, _) = runState(none, () -> {
+    (result, _) = runState(_desk(), () -> Time.fromUnix(1_797_206_400).runClockFrom(() ->
+      Random.runSeeded(1, () ->
+        Bus.run(Ring.new(0, Ring.usual), () -> _stored(() -> _outside(action)))
+      )
+    ))
+    result
+  })
+  result
+}
+
+a _stored[State<_World>, r](a fn[Store, Journal, State<_World>, r]() action) {
+  put = (TabId tab, Array<Item> fn(Array<Item>) change) -> State.update((_World world) ->
+    _World(...world, kept = world.kept.insert(tab, change(world.kept.get(tab).getOr([]))))
+  )
+  match action() {
+    Store.load() -> unreachable("it is loaded"),
+    Store.memories() -> Ok(Empty.empty()),
+    Store.marks() -> Ok(Empty.empty()),
+    Store.mark(_, _) -> Ok(()),
+    Store.remember(_, _) -> Ok(()),
+    Store.save(_) -> Ok(()),
+    Store.conversations() -> Ok(Empty.empty()),
+    Store.conversation(tab) -> {
+      _World world = State.get()
+      Ok(world.kept.get(tab).getOr([]))
+    },
+    // As `State.Store` has it.
+    Store.keep(tab, items) -> {
+      put(tab, (kept) -> items.fold(kept, (all, Placed(item, ...)) ->
+        match all.findIndex((one) -> one.id == item.id) {
+          Some(place) -> all.set(place, item).getOr(all),
+          None -> all ++ [item]
+        }
+      ))
+      Ok(())
+    },
+    Store.replace(tab, items) -> {
+      put(tab, (_) -> items)
+      Ok(())
+    },
+    Store.point(tab, item) -> {
+      _World world = State.get()
+      Ok(world.points.get((tab, item)))
+    },
+    Store.keepPoint(tab, item, session, cursor) -> {
+      State.update((_World world) ->
+        _World(...world, points = world.points.insert((tab, item), (session, cursor)))
+      )
+      Ok(())
+    },
+    Store.keepOnly(_) -> Ok(()),
+    Store.pictures() -> Ok(Empty.empty()),
+    Journal.write(_) -> ()
+  }
+}
+
+// Nobody else is there: these tabs have agents alone, which `_does` stands in for.
+a _outside[r](
+  a fn[Claude, Conversations, Agents, Judges, Pictures, Machine, Terminals, r]() action
+) {
+  nobody = (String what) -> "nobody is asked to ${what}"
+  match action() {
+    Pictures.keep(_) -> unreachable(nobody("keep a picture")),
+    Pictures.isKept(_) -> False,
+    Pictures.read(_) -> None,
+    Pictures.keepOnly(_) -> (),
+    Machine.claude() -> None,
+    Machine.claudeVersion() -> None,
+    Machine.signIn() -> unreachable(nobody("sign in")),
+    Machine.agents() -> _agents,
+    Machine.forAgents() -> Empty.empty(),
+    Machine.processes() -> Ok([]),
+    Machine.end(_) -> (),
+    Machine.isFolder(_) -> True,
+    Machine.endOf(_) -> unreachable(nobody("read a file")),
+    Machine.keepRecord(_, _, _) -> Ok(()),
+    Machine.dropRecords(_) -> (),
+    Machine.keepTies(_) -> Ok(()),
+    Machine.keepModels(_) -> Ok(()),
+    Machine.keepChecks(_) -> Ok(()),
+    Terminals.held() -> Ok([]),
+    Terminals.attach(_, _) -> (),
+    Terminals.write(_, _) -> (),
+    Terminals.resize(_, _) -> (),
+    Terminals.close(_) -> (),
+    Judges.decide(_, _) -> unreachable(nobody("judge")),
+    Judges.rest() -> (),
+    Conversations.list(_) -> Ok([]),
+    Conversations.find(_, _) -> Ok(None),
+    Conversations.messages(_, _, _) -> Ok([]),
+    Conversations.below(_, _, _) -> Ok([]),
+    Conversations.create(_, _, _, _) -> Ok(()),
+    Claude.held() -> Ok([]),
+    Claude.open(_, _) -> unreachable(nobody("open a session")),
+    Claude.say(_, _) -> Ok(()),
+    Claude.tell(_, _, _) -> Ok(()),
+    Claude.answer(_, _, _) -> Ok(()),
+    Claude.interrupt(_) -> Ok(()),
+    Claude.setModel(_, _) -> Ok(()),
+    Claude.setMode(_, _) -> unreachable(nobody("set a mode")),
+    Claude.setEffort(_, _) -> Ok(()),
+    Claude.contextUse(_) -> unreachable(nobody("tell the context")),
+    Claude.servers(_) -> Ok([]),
+    Claude.reconnect(_, _) -> Ok(()),
+    Claude.toggle(_, _, _) -> Ok(()),
+    Claude.stopTask(_, _) -> Ok(()),
+    Claude.limits(_) -> Ok(None),
+    Claude.done(_, _) -> (),
+    Claude.close(_) -> (),
+    Agents.start(_, _) -> unreachable(nobody("start")),
+    Agents.open(_, _) -> unreachable(nobody("open")),
+    Agents.load(_, _, _) -> unreachable(nobody("load")),
+    Agents.fork(_, _, _, _) -> unreachable(nobody("fork")),
+    Agents.prompt(_, _, _) -> unreachable(nobody("prompt")),
+    Agents.begin(_, _, _, _) -> Ok(()),
+    Agents.held() -> [],
+    Agents.takeUp(_, _) -> (),
+    Agents.done(_, _) -> (),
+    Agents.steer(_, _, _) -> Ok(()),
+    Agents.takeBack(_, _) -> Ok(()),
+    Agents.join(_, _, _) -> Ok(()),
+    Agents.limits(_) -> unreachable(nobody("tell limits")),
+    Agents.cancel(_, _) -> Ok(()),
+    Agents.choose(_, _, _, _) -> Ok([]),
+    Agents.delete(_, _) -> Ok(()),
+    Agents.answer(_, _, _) -> Ok(()),
+    Agents.stop(_) -> ()
+  }
+}

@@ -33,7 +33,6 @@ put[State<Desk>](Tab tab, Project project, Option<Memory> memory, Taken taken) {
         folder = tab.folder.getOr(project.folder),
         instructions = tab.instructions,
         agent,
-        isKept = desk.kept.contains(tab.id),
         taken
       )
       queue = desk.stored.queues.get(tab.id).getOr([])

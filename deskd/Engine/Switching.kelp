@@ -14,7 +14,6 @@ import Ids
 import Layout.Shared (Next)
 import Layout.Switch (Left)
 import Refusal (Refusal)
-import State.Store (Store)
 import Std.String
 import Std.Time (Clock)
 import Tabs.Asked (Request)
@@ -39,9 +38,6 @@ Array<String> setAgent[Deciding, Outside, Fail<Refusal>](TabId id, String agent,
       }
     })
     settle(id)
-    if Front.successor(id) != None && Offers.of(agent).models.isEmpty() {
-      Desk.do(Desk.AskOffer(agent))
-    }
   }
   ends
 }
@@ -75,6 +71,10 @@ settle[Deciding, Outside](TabId id) {
     // The owner may have thought again meanwhile.
     Desk.alone(() -> _next(id).forEach((next) -> Desk.quietly(() -> _switch(id, next, file))))
   }
+  // The owner may choose a model for it while it waits.
+  Front.successor(id).forEach((next) ->
+    if Offers.of(next.agent).models.isEmpty() { Desk.do(Desk.AskOffer(agent = next.agent)) }
+  )
 }
 
 Item _line[Deciding](String notice) {
@@ -91,18 +91,12 @@ Item _line[Deciding](String notice) {
 _switch[Deciding, Fail<Refusal>](TabId id, Next chosen, File file) {
   session = Front.of(id).orFail(NotFound("tab"))
   _keepOffer(id)
-  project = Desk.workspace().projectOf(id).orFail(NotFound("tab"))
   name = Front.nameOf(Switch.agentOf(Desk.tab(id)).getOr(""))
   said = session.said(file) ++ _list(name, session.tasks).map(_line)
   ended = session.left.map((what) -> _line("Ended with ${name}: ${what}"))
   whole = said ++ ended
-  Desk.orBroken(Store.replace(id, whole))
-  Asks.endSession(id)
   left = Left(count = whole.length(), known = said.length(), last = session.last, name)
-  next = Switch.to(Desk.tab(id), chosen, left)
-  Desk.change((workspace) -> workspace.changeTab(id, (_) -> next))
-  State.update((desk) -> Desk(...desk, kept = desk.kept.insert(id)))
-  Front.begin(next, project, session.taken(next))
+  Front.goOn(id, session, whole, (tab) -> Switch.to(tab, chosen, left))
 }
 
 // The agent's list, when something on it is still to be done.

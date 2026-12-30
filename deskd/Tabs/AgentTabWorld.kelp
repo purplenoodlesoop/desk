@@ -149,7 +149,6 @@ Setup setup = Setup(
   folder = "/work",
   instructions = None,
   agent = "fake",
-  isKept = False,
   taken = Talk.nothing
 )
 

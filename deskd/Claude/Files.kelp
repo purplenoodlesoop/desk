@@ -311,7 +311,10 @@ Option<_Found> _listed[Go](String path, ConversationId id) {
     .flatMap(((head, tail, changedAt)) -> {
       ends = Ends(head, tail)
       own = _titleBeside(path)
-      Listing.title(ends, own).map((title) -> _Found(listed = Listed(id, title, changedAt), ends))
+      isGiven = Listing.given(ends, own) != None
+      Listing.title(ends, own).map((title) ->
+        _Found(listed = Listed(id, title, isGiven, changedAt), ends)
+      )
     })
 }
 

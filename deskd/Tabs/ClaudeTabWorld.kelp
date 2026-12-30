@@ -213,8 +213,9 @@ a _answering[State<World>, r](a fn[Claude, Conversations, r]() action) {
         FromUser(prompt) -> uses.contains(prompt.parent)
       }))
     },
-    Conversations.find(_, id) ->
-      Ok(Some(Listed(id, title = "about ${_nameOf(id)}", changedAt = State.get().now))),
+    Conversations.find(_, id) -> Ok(
+      Some(Listed(id, title = "about ${_nameOf(id)}", isGiven = True, changedAt = State.get().now))
+    ),
     Conversations.messages(_, id, until) -> {
       all = State.get().saved.get(id).getOr([])
       match until.map((last) -> (last, all.findIndex((one) -> one.uuid == last))) {

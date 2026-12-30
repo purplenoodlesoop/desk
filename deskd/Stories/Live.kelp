@@ -351,7 +351,7 @@ Array<String> _does[_Living, Go](Stage stage, Step step) {
   } else {
     _beside(stage, step, input)
   }
-  isCall = step.call.contains("/") || step.call == "back"
+  isCall = step.call.contains("/") || step.call == "back" || step.call == "fork"
   if isCall { step.choices.forEach((choice) -> _keeps(choice.name, _at(answer, choice.value))) }
   step.until.forEach((until) -> {
     _Now now = State.get()
@@ -362,7 +362,7 @@ Array<String> _does[_Living, Go](Stage stage, Step step) {
   done = Clock.now()
   State.update((_Now now) -> _Now(...now, heard = done))
   _quiet()
-  if step.call == "Tabs/Open" && _at(answer, "tabId") != "" {
+  if ["Tabs/Open", "fork"].contains(step.call) && _at(answer, "tabId") != "" {
     _looksAt(stage, _at(answer, "tabId"), False)
   }
   _keepsQuestion()
@@ -406,7 +406,8 @@ _keepsQuestion[State<_Now>]() {
 (Json, Array<String>) _beside[_Living, Go](Stage stage, Step step, Json input) {
   milliseconds = step.choices.get(0).flatMap((choice) -> Int.parse(choice.value)).getOr(0)
   match step.call {
-    "back" -> (_back(stage, input), []),
+    "back" -> (_asks(stage, "Claude/Rewind", _before(stage, input)), []),
+    "fork" -> (_asks(stage, "Tabs/Fork", _before(stage, input)), []),
     "running" -> (_nothing, ["= ${_running(stage)}"]),
     "catch-up" -> {
       _Now now = State.get()
@@ -471,8 +472,8 @@ String _running[Go, State<_Now>](Stage stage) {
   tabs.map(((name, _)) -> name).show()
 }
 
-// Back to before the last message with this text.
-Json _back[Go, Async](Stage stage, Json input) {
+// The last message in the tab with this text, if there is a text.
+Json _before[Go, Async](Stage stage, Json input) {
   tab = Fields.field(input, "tabId").getOr(JsonNull)
   history = _asks(stage, "Claude/History", Fields.object([("tabId", tab)]))
   item = Fields.items(history, "items")
@@ -480,5 +481,6 @@ Json _back[Go, Async](Stage stage, Json input) {
     .last()
     .flatMap((item) -> Fields.field(item, "id"))
     .getOr(JsonString("none"))
-  _asks(stage, "Claude/Rewind", Fields.object([("tabId", tab), ("itemId", item)]))
+  of = [("tabId", tab)]
+  Fields.object(if Fields.field(input, "text") == None { of } else { of ++ [("itemId", item)] })
 }

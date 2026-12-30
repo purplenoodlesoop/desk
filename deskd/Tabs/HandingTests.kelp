@@ -137,8 +137,7 @@ Others.World _agent(Shared shared, Session session) {
   start = Others.world(Others.spec, Plain("some/model"), Workspace.fresh, (_, _) ->
     [Tells(Others.says("done"))]
   )
-  taken =
-    start.with(session, (setup) -> AgentTab.Setup(...setup, isKept = True, taken = _taken(shared)))
+  taken = start.with(session, (setup) -> AgentTab.Setup(...setup, taken = _taken(shared)))
   Others.World(...taken, kept = _said)
 }
 

@@ -6,9 +6,11 @@ import Desk.V1.Events as Events
 import Engine.Claudes
 import Engine.Desk (Deciding, Desk, Given, Work)
 import Engine.Rest
+import Engine.Telling
 import Events.Bus (Bus)
 import Events.Ring
 import Journal (Journal)
+import Layout.Shared (Shared)
 import Layout.Workspace (Project, ProjectId, Tab, Workspace)
 import State.Store (Store, Stored)
 import Status.Spend
@@ -16,6 +18,7 @@ import Std.Chan
 import Std.Map
 import Std.Random
 import Std.Time (Clock, Duration, Instant)
+import Tabs.Asked (News)
 import Tabs.ClaudeTab (Defaults, Host)
 import Tabs.ClaudeTabWorld as Worlds
 
@@ -255,4 +258,21 @@ aStateThatIsAsItWasIsNotToldAgain[Test, Async]() {
   })
   Test.assert(once > 0)
   Test.assertEqual(once, again)
+}
+
+aConversationKeepsTheNameThatItGotFirstUnlessItIsGivenOne[Test, Async]() {
+  names = _deciding(() -> {
+    called = (String name, Bool isGiven) -> {
+      Telling.tell(_hearer, NameIs(name, isGiven))
+      Desk.workspace().tab(_hearer).fold("", (_, tab) -> tab.name)
+    }
+    first = called("the first words", False)
+    then = called("other words", False)
+    given = called("A title", True)
+    // Another agent has it now, which was told of the beginning.
+    told = Shared(...Shared.none, isTold = True)
+    Desk.keepShared(_hearer, Some(told))
+    [first, then, given, called("The record of a title", True)]
+  })
+  Test.assertEqual(["the first words", "the first words", "A title", "A title"], names)
 }

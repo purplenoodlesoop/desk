@@ -19,6 +19,7 @@ import Engine.Shells
 import Events.Bus (Bus)
 import Host.Machine (Machine)
 import Ids
+import Layout.Switch
 import Layout.Tree (BranchId)
 import Layout.Workspace (Kind, Placement, Project, ProjectId, Session, Tab, Workspace)
 import Refusal (Refusal)
@@ -161,7 +162,7 @@ TabId openTab[Asking](ProjectId id, What what, Placement placement, Options opti
     permissionMode = options.mode
   )
   (name, kind) = match what {
-    NewClaude -> ("Claude", Claude(chosen)),
+    NewClaude -> (Switch.nameless, Claude(chosen)),
     AttachClaude(conversation) -> {
       ConversationId(session) = conversation
       (_titleOf(project, conversation), Claude(Session(...chosen, id = Some(session))))

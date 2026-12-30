@@ -159,6 +159,9 @@ take longer
   {"awaits":"longer"}
   {"reply":"m33","content":["At last."]}
 
+what do you know
+  {"reply":"m43","content":["I heard: $heard"]}
+
 else
   {"reply":"m0","content":["Yes."]}
 
