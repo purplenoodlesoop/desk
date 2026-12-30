@@ -166,7 +166,8 @@ void main() {
           effort: "high",
           permissionMode: "default",
           models: [
-            Model(value: "astra", efforts: ["high"]),
+            Model(value: "usual", efforts: ["high"]),
+            Model(value: "astra"),
           ],
         ),
       ),

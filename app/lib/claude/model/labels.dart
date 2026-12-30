@@ -47,6 +47,15 @@ extension StateLabels on ClaudeTabState {
           .where((m) => m.value.isNotEmpty && model.contains(m.value))
           .firstOrNull;
 
+  /// The efforts to choose from. Before it runs, Codex tells them for its usual
+  /// model alone and takes them for its others: those are the [usual] ones.
+  List<String> efforts(IList<Model> models, {bool usual = false}) =>
+      [?currentModel(models), if (usual) ...models]
+          .map((model) => model.efforts)
+          .where((efforts) => efforts.isNotEmpty)
+          .firstOrNull ??
+      const [];
+
   String modelLabel(IList<Model> models) {
     final known = currentModel(models);
     return known == null || known.displayName.isEmpty

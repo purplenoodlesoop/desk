@@ -50,15 +50,14 @@ class SettingsMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final chosen = state.nextAgent.isEmpty
-        ? tab.agent
-        : agents.named(state.nextAgent);
+    final waits = state.nextAgent.isNotEmpty;
+    final chosen = waits ? agents.named(state.nextAgent) : tab.agent;
+    // One that waits takes the models that it told of, and none by its id.
+    final told = waits && chosen.id != "claude";
     final ahead = state.ahead;
-    final offered = state.nextAgent.isEmpty
-        ? models
-        : state.nextSettings.models.toIList();
+    final offered = waits ? state.nextSettings.models.toIList() : models;
     final current = ahead.currentModel(offered);
-    final efforts = current?.efforts ?? const <String>[];
+    final efforts = ahead.efforts(offered, usual: told);
     final modes = Mode.of(chosen.id, ahead.permissionMode);
     return MenuAnchor(
       menuChildren: [
@@ -66,7 +65,7 @@ class SettingsMenu extends StatelessWidget {
           children: [
             if (agents.length > 1)
               AgentColumn(tab: tab.id, agents: agents, chosen: chosen),
-            if (state.nextAgent.isEmpty || offered.isNotEmpty)
+            if (!waits || offered.isNotEmpty)
               MenuColumn(
                 title: "Model",
                 children: [
@@ -81,24 +80,25 @@ class SettingsMenu extends StatelessWidget {
                         SetModelRequest(tabId: tab.id, model: model.value),
                       ),
                     ),
-                  MenuEntry(
-                    onPressed: () => unawaited(() async {
-                      final id = await askModelId(context);
-                      if (id != null && context.mounted) {
-                        await context
-                            .fire(
-                              modelSet,
-                              SetModelRequest(tabId: tab.id, model: id),
-                            )
-                            .settled;
-                      }
-                    }()),
-                    child: Text(
-                      "Other model…",
-                      style: TextStyle(color: Tone.muted.color),
+                  if (!told)
+                    MenuEntry(
+                      onPressed: () => unawaited(() async {
+                        final id = await askModelId(context);
+                        if (id != null && context.mounted) {
+                          await context
+                              .fire(
+                                modelSet,
+                                SetModelRequest(tabId: tab.id, model: id),
+                              )
+                              .settled;
+                        }
+                      }()),
+                      child: Text(
+                        "Other model…",
+                        style: TextStyle(color: Tone.muted.color),
+                      ),
                     ),
-                  ),
-                  if (onSignIn case final signIn? when state.nextAgent.isEmpty)
+                  if (onSignIn case final signIn? when !waits)
                     MenuEntry(
                       onPressed: signIn,
                       child: Text(

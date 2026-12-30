@@ -415,6 +415,27 @@ void main() {
       ["turn", "claude"],
     );
 
+    // While Claude works, the other waits, and what is chosen is for it.
+    await smoke.send(three, "take long");
+    await smoke.until(
+      "the turn",
+      () => smoke.said(three, "This takes a while."),
+    );
+    await agentSet(scope, other).settled;
+    NextSettings next() => smoke.state(three)!.nextSettings;
+    await smoke.until("what it offers", () => next().models.isNotEmpty);
+    expect(smoke.space.tab(three)?.kind, TabKind.TAB_KIND_CLAUDE);
+    await modelSet(
+      scope,
+      SetModelRequest(tabId: three, model: "other/model"),
+    ).settled;
+    await smoke.until("its model", () => next().model == "other/model");
+    await interrupted(scope, three).settled;
+    await smoke.until(
+      "its turn to come",
+      () => smoke.space.tab(three)?.agentId == "turn",
+    );
+
     // deskd starts again in the middle of a turn.
     await tabFocused(scope, one).settled;
     await smoke.send(one, "take longer");
