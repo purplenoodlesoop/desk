@@ -405,14 +405,15 @@ goOn[State<Desk>, Store, Bus, Fail<Refusal>](
   _withConversation(id, change, (stored) -> Store.goOn(stored, id, items))
 }
 
-/// The same with a conversation that has these items only. The others are laid aside until something new
-/// has been said.
+/// The same with a conversation that has these items only. What is left of it is laid aside until something
+/// new has been said.
 goBack[State<Desk>, Store, Bus, Fail<Refusal>](
   TabId id,
   Array<Item> items,
+  Array<Item> left,
   Workspace fn[Fail<Refusal>](Workspace) change
 ) {
-  hasAside = _withConversation(id, change, (stored) -> Store.goBack(stored, id, items))
+  hasAside = _withConversation(id, change, (stored) -> Store.goBack(stored, id, items, left))
   _hasAside(id, hasAside)
 }
 

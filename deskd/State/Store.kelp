@@ -54,9 +54,10 @@ effect Store {
   Result<SqliteError, ()> keep(TabId tab, Array<Placed> items),
   /// Saves everything, and keeps the items as `keep` does, both or neither.
   Result<SqliteError, ()> goOn(Stored stored, TabId tab, Array<Item> items),
-  /// Saves everything, and these are all the items of the tab now, both or neither. The others that it had
-  /// are laid aside. Gives whether there are any.
-  Result<SqliteError, Bool> goBack(Stored stored, TabId tab, Array<Item> items),
+  /// Saves everything, and these are all the items of the tab now, both or neither. What is left of its
+  /// conversation is laid aside, which need not have been kept until now, and so is whatever else was kept.
+  /// Gives whether there is any.
+  Result<SqliteError, Bool> goBack(Stored stored, TabId tab, Array<Item> items, Array<Item> left),
   /// Saves everything, and lets go of all that is kept of the tab's conversation, both or neither.
   Result<SqliteError, ()> forget(Stored stored, TabId tab),
   /// The tabs that have something laid aside.
@@ -91,7 +92,7 @@ a run[Go, Async, Fail<SqliteError>, r](String path, a fn[Store, Fail<SqliteError
     Store.conversation(tab) -> try(() -> _items(_rows(Rows.items, tab))),
     Store.keep(tab, items) -> try(() -> Sqlite.transaction(() -> _keep(tab, items))),
     Store.goOn(stored, tab, items) -> _saves(stored, () -> _keep(tab, _inOrder(items))),
-    Store.goBack(stored, tab, items) -> _saves(stored, () -> _goBack(tab, items)),
+    Store.goBack(stored, tab, items, left) -> _saves(stored, () -> _goBack(tab, items, left)),
     Store.forget(stored, tab) -> _saves(stored, () -> {
       _empty(Rows.items, tab)
       _empty(Rows.cut, tab)
@@ -174,11 +175,11 @@ _keep[Sqlite, Fail<SqliteError>](TabId tab, Array<Placed> items) {
   _placed(tab, items).forEach((item) -> Rows.items.put(_itemRow(tab, item)))
 }
 
-// What it had last is laid aside before what was laid aside earlier, since that came behind it.
-Bool _goBack[Sqlite, Fail<SqliteError>](TabId tab, Array<Item> items) {
-  left = Set.fromArray(items.map((item) -> item.id))
-  aside =
-    (_rows(Rows.items, tab) ++ _rows(Rows.cut, tab)).filter((row) -> !left.contains(row.itemId))
+Bool _goBack[Sqlite, Fail<SqliteError>](TabId tab, Array<Item> items, Array<Item> left) {
+  known = Set.fromArray((items ++ left).map((item) -> item.id))
+  others =
+    (_rows(Rows.items, tab) ++ _rows(Rows.cut, tab)).filter((row) -> !known.contains(row.itemId))
+  aside = _inOrder(left).map((item) -> _itemRow(tab, item)) ++ others
   _empty(Rows.items, tab)
   _empty(Rows.cut, tab)
   _inOrder(items).forEach((item) -> Rows.items.put(_itemRow(tab, item)))

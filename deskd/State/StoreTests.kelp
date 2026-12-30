@@ -223,9 +223,12 @@ whatATabWentBackBehindIsLaidAsideUntilItIsDropped[Test, Go, Async]() {
   with _opened("${folder}/desk.sqlite")
   a = TabId("a")
   all = ["1", "2", "3"].map((id) -> _said(id, "said ${id}", [id]))
-  back = (Int count) -> { _ = _done(Store.goBack(Store.load(), a, all.slice(0, count))) }
+  back = (Int count) -> {
+    _ = _done(Store.goBack(Store.load(), a, all.slice(0, count), all.slice(count, 3)))
+  }
   stands = () -> (_done(Store.conversation(a)), _done(Store.aside(a)))
-  _done(Store.goOn(Store.load(), a, all))
+  // The last of it stood elsewhere until now.
+  _done(Store.goOn(Store.load(), a, all.slice(0, 2)))
   back(2)
   back(1)
   Test.assertEqual((all.slice(0, 1), all.slice(1, 3)), stands())
@@ -326,7 +329,7 @@ nothingThatIsKeptIsEverLost[Test, Go, Async]() {
             with(own ++ new)
           },
           _GoesBack(left) -> {
-            _ = _done(Store.goBack(Store.load(), tab, own.slice(0, left)))
+            _ = _done(Store.goBack(Store.load(), tab, own.slice(0, left), []))
             with(own.slice(0, left))
           },
           _Forks(left) -> {
