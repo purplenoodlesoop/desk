@@ -133,7 +133,7 @@ _takeUp[Living]() {
   }
   workspace = Desk.workspace()
   there = Set.fromArray(workspace.tabs().map((tab) -> tab.id))
-  held.difference(there).toArray().forEach((id) -> Claude.close(Claude.OfTab(id)))
+  Rest.leftOver(held, workspace.tabs()).forEach((id) -> Claude.close(Claude.OfTab(id)))
   memories = _heldAgents(workspace)
   cut = Rest.cut(workspace.tabs()).filter((id) -> !memories.contains(id))
   marks = _marks((id) -> held.contains(id) || memories.contains(id))
