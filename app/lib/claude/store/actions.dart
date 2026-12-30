@@ -135,6 +135,8 @@ final claudeActions = Store<bool>.accum((ctx) {
     )
     ..on(draftTyped).restart((request) async* {
       await Future<void>.delayed(const Duration(milliseconds: 600));
+      // One that was typed over, or whose machine is gone, ends here.
+      yield (now) => now;
       send(
         "save the draft",
         (d) => d.claude.saveDraft(request),

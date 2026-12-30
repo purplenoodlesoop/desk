@@ -81,6 +81,7 @@ void main() {
     addTearDown(scope.dispose);
     scope
       ..read(fault)
+      ..read(underway)
       ..read(commands)
       ..read(closingTab);
     return (scope, tabs, window);
@@ -102,6 +103,7 @@ void main() {
     await until(() => tabs.forks.length == 1);
     scope.fire(tabForked, ("away", "m"));
     await until(() => tabs.forks.length == 2);
+    await until(() => scope.read(underway) == 0);
     expect(tabs.forks, [
       ForkRequest(
         tabId: "shown",
@@ -121,7 +123,7 @@ void main() {
   test("another machine's fork takes its place in this Mac's window", () async {
     final (scope, tabs, window) = await machine(remote: true);
     scope.fire(tabForked, ("shown", ""));
-    await until(() => window.isNotEmpty);
+    await until(() => window.isNotEmpty && scope.read(underway) == 0);
     expect(tabs.forks.single.placement.where, isA<PlacementWhereOffscreen>());
     expect(window, [
       ("@forge/p/fork", "@forge/p/shown", layout.Edge.EDGE_RIGHT),
