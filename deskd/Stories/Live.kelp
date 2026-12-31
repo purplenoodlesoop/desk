@@ -140,15 +140,19 @@ String _socket(Stage stage) {
 _begins[_Living, Go](Stage stage) {
   _Now before = State.get()
   Result<FileError, ()> _gone = try(() -> File.remove(_socket(stage)))
-  deskd = stage.starts("${_installed()}/bin/deskd", [], before.variables)
+  deskd = stage.runs(before.variables)
+  State.update((_Now now) -> _Now(...now, deskd = Some(deskd)))
+  _joins(stage)
+}
+
+_joins[_Living, Go](Stage stage) {
+  _Now before = State.get()
   _awaits(Time.minutes(4), "deskd", () -> _isThere(_socket(stage)))
   // As the app does: it reads the state, and hears from there on, and also what was told only once since
   // the last that it has heard. So nothing depends on when it comes.
   (workspace, one) = _reads(stage, "Workspace/Get", "workspace")
   (status, other) = _reads(stage, "Status/GetStatus", "status")
-  State.update((_Now now) ->
-    _Now(...now, deskd = Some(deskd), news = [workspace, status], turns = Empty.empty())
-  )
+  State.update((_Now now) -> _Now(...now, news = [workspace, status], turns = Empty.empty()))
   Task.start(() -> _listens(stage, one.min(other), before.sequence, _hears))
   _awaits(Time.minutes(4), "the limits and the agents", _hasLookedAround)
   _quiet()
@@ -216,6 +220,41 @@ _installsNext[_Living, Go](Stage stage) {
   }
   _stops()
   _begins(stage)
+}
+
+// The next package brings its deskd, as the app does and home-manager, and has so many seconds to come up.
+// The host starts what the link leads to whenever none runs. Tells what was said, and which runs then.
+Array<String> _brings[_Living, Go](Stage stage, Int seconds) {
+  State.update((_Now now) -> _Now(...now, packages = now.packages.slice(1, now.packages.length())))
+  isOver = Chan.make(1)
+  brought = Task.spawn(() -> {
+    said = stage.brings(_installed(), seconds)
+    isOver.close()
+    said
+  })
+  isAnother = _keepsUp(stage, isOver, False)
+  said = brought.await()
+  if isAnother { _joins(stage) }
+  build = Fields.text(_asks(stage, "Status/GetStatus", _nothing), "build").getOr("0")
+  ["= ${said.show()}, and ${build} runs"]
+}
+
+// Until it is over. Gives whether another one was started.
+Bool _keepsUp[_Living, Go](Stage stage, Chan<()> isOver, Bool isAnother) {
+  _Now now = State.get()
+  if Chan.select(
+    [isOver.onReceive((Option<()> _) -> True), Chan.onTimeout(Time.milliseconds(50), () -> False)]
+  ) {
+    isAnother
+  } else if now.deskd.any((deskd) -> deskd.hasEnded(Time.milliseconds(50))) {
+    Clock.sleep(Time.milliseconds(200))
+    Result<FileError, ()> _gone = try(() -> File.remove(_socket(stage)))
+    deskd = stage.runs(now.variables)
+    State.update((_Now one) -> _Now(...one, deskd = Some(deskd)))
+    _keepsUp(stage, isOver, True)
+  } else {
+    _keepsUp(stage, isOver, isAnother)
+  }
 }
 
 // Talking with it
@@ -404,7 +443,7 @@ _keepsQuestion[State<_Now>]() {
 
 // What happens beside the calls: an answer, or lines of its own.
 (Json, Array<String>) _beside[_Living, Go](Stage stage, Step step, Json input) {
-  milliseconds = step.choices.get(0).flatMap((choice) -> Int.parse(choice.value)).getOr(0)
+  number = step.choices.get(0).flatMap((choice) -> Int.parse(choice.value)).getOr(0)
   match step.call {
     "back" -> (_asks(stage, "Claude/Rewind", _before(stage, input)), []),
     "fork" -> (_asks(stage, "Tabs/Fork", _before(stage, input)), []),
@@ -415,6 +454,7 @@ _keepsQuestion[State<_Now>]() {
       isAll = now.mark != 0 && heard == now.sinceMark
       (_nothing, [if isAll { "all since the mark, as it was told" } else { _kinds(heard) }])
     },
+    "bring" -> (_nothing, _brings(stage, number)),
     "forget" -> (_nothing, [_kinds(_heardAfter(stage, 17, 1))]),
     else -> {
       match step.call {
@@ -426,10 +466,9 @@ _keepsQuestion[State<_Now>]() {
           _sure(() -> File.write(word, ""))
           _awaits(Time.minutes(4), step.written, () -> !_isThere(word))
         },
-        "rest" -> Clock.sleep(Time.milliseconds(milliseconds)),
+        "rest" -> Clock.sleep(Time.milliseconds(number)),
         "mark" -> State.update((_Now now) -> _Now(...now, mark = now.sequence, sinceMark = [])),
-        "silence" ->
-          State.update((_Now now) -> _Now(...now, silence = Time.milliseconds(milliseconds))),
+        "silence" -> State.update((_Now now) -> _Now(...now, silence = Time.milliseconds(number))),
         "set" -> State.update((_Now now) ->
           _Now(...now, variables = Map.fromArray(step.choices.map((one) -> (one.name, one.value))))
         ),

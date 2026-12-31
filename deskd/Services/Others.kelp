@@ -17,41 +17,46 @@ import Services.Refusals
 import Std.Int
 import Std.Int32
 
-Array<Route<[Living, r]>> routes = [
-  Refusals.does(Shells.shellWrite, (request) -> Asks.write(TabId(request.tabId), request.data)),
-  Refusals.does(Shells.shellResizeTerminal, (request) -> {
-    size = Size(columns = Int.fromUInt32(request.columns), rows = Int.fromUInt32(request.rows))
-    Asks.resize(TabId(request.tabId), size)
-  }),
-  Refusals.answers(Shells.shellRead, (request) -> {
-    (data, status, last) = Asks.readShell(TabId(request.tabId))
-    Shells.ReadResponse(
-      data,
-      sequence = Counts.large(last),
-      exited = status != None,
-      exitCode = status.flatMap(Int32.fromInt).getOr(0)
-    )
-  }),
-  Server.unary(Status.statusGetStatus, (_, _) -> Desk.alone(() ->
-    Status.GetStatusResponse(status = Some(Claudes.status()), sequence = Counts.large(Bus.last()))
-  )),
-  Server.unary(Status.statusDismissClaudeNews, (_, request) -> {
-    Checking.dismiss(request.id)
-    Status.DismissClaudeNewsResponse
-  }),
-  Server.unary(Status.statusTryClaudeNews, (_, _) -> {
-    Checking.exemplify()
-    Status.TryClaudeNewsResponse
-  }),
-  Server.unary(Status.statusNoteInstalled, (_, _) -> {
-    Desk.alone(() -> State.update((desk) -> Desk(...desk, installs = desk.installs + 1)))
-    Status.NoteInstalledResponse
-  }),
-  Server.streaming(Events.eventsSubscribe, (_, request, send) -> {
-    after = Int.fromUInt64(request.afterSequence).getOr(Bounded.maximum())
-    seen = Int.fromUInt64(request.seenSequence).getOr(0)
-    missed = if seen == 0 { [] } else { Bus.notices(seen, after) }
-    missed.forEach((event) -> send(Events.SubscribeResponse(event = Some(event))))
-    Bus.follow(after, (event) -> send(Events.SubscribeResponse(event = Some(event))))
-  })
-]
+/// `build` is that of the deskd that runs.
+Array<Route<[Living, r]>> routes(Int build) {
+  [
+    Refusals.does(Shells.shellWrite, (request) -> Asks.write(TabId(request.tabId), request.data)),
+    Refusals.does(Shells.shellResizeTerminal, (request) -> {
+      size = Size(columns = Int.fromUInt32(request.columns), rows = Int.fromUInt32(request.rows))
+      Asks.resize(TabId(request.tabId), size)
+    }),
+    Refusals.answers(Shells.shellRead, (request) -> {
+      (data, status, last) = Asks.readShell(TabId(request.tabId))
+      Shells.ReadResponse(
+        data,
+        sequence = Counts.large(last),
+        exited = status != None,
+        exitCode = status.flatMap(Int32.fromInt).getOr(0)
+      )
+    }),
+    Server.unary(Status.statusGetStatus, (_, _) -> Desk.alone(() -> Status.GetStatusResponse(
+      status = Some(Claudes.status()),
+      sequence = Counts.large(Bus.last()),
+      build = Counts.large(build)
+    ))),
+    Server.unary(Status.statusDismissClaudeNews, (_, request) -> {
+      Checking.dismiss(request.id)
+      Status.DismissClaudeNewsResponse
+    }),
+    Server.unary(Status.statusTryClaudeNews, (_, _) -> {
+      Checking.exemplify()
+      Status.TryClaudeNewsResponse
+    }),
+    Server.unary(Status.statusNoteInstalled, (_, _) -> {
+      Desk.alone(() -> State.update((desk) -> Desk(...desk, installs = desk.installs + 1)))
+      Status.NoteInstalledResponse
+    }),
+    Server.streaming(Events.eventsSubscribe, (_, request, send) -> {
+      after = Int.fromUInt64(request.afterSequence).getOr(Bounded.maximum())
+      seen = Int.fromUInt64(request.seenSequence).getOr(0)
+      missed = if seen == 0 { [] } else { Bus.notices(seen, after) }
+      missed.forEach((event) -> send(Events.SubscribeResponse(event = Some(event))))
+      Bus.follow(after, (event) -> send(Events.SubscribeResponse(event = Some(event))))
+    })
+  ]
+}
