@@ -6,7 +6,7 @@ import Agents.Registry (Known)
 import Border.Agents (AgentId, PermissionId)
 import Border.Claude as Border (Heard, Model)
 import Border.Tab (TabId)
-import Desk.V1.Claude as WireClaude (ClaudeTabState)
+import Desk.V1.Claude as WireClaude (ClaudeTabState, Item)
 import Desk.V1.Events as Events (Kind)
 import Desk.V1.Workspace as WireWorkspace (Activity, WorkspaceSnapshot)
 import Engine.Attention (Mark, Signals, View)
@@ -15,6 +15,7 @@ import Events.Bus (Bus)
 import Gate.Environment (Environment)
 import Gate.SignIn (SignIn)
 import Journal (Journal)
+import Layout.Shared (Shared)
 import Layout.Workspace (Project, Session, Tab, Workspace)
 import Lib.Sqlite
 import Refusal (Refusal)
@@ -66,6 +67,8 @@ type Desk(
   Array<String> typed,
   /// The agents' tabs whose conversations deskd keeps.
   Set<TabId> kept,
+  /// The tabs that have gone back and have something laid aside.
+  Set<TabId> asides,
   Map<TabId, Signals> signals,
   Map<TabId, Activity> activities,
   /// What may call the sessions of Claude tabs, as it is kept for the next deskd.
@@ -83,6 +86,8 @@ type Desk(
   SignIn signIn,
   /// Stays when a later look does not tell it.
   Option<String> plan,
+  /// The models that the other agents told last, by their ids.
+  Map<String, Array<Model>> offers,
   /// The models that Claude Code listed last.
   Option<Array<Model>> listed,
   /// The reset of a limit that is waited for.
@@ -124,6 +129,10 @@ type Caller(TabId tab, Chan<(Result<Refusal, Answer>, Int)> answers)
 type Work =
   | ForClaude(TabId tab, ClaudeTab.Wish wish)
   | ForAgent(TabId tab, AgentTab.Wish wish)
+  /// Another agent goes on with the tab, if that may be now.
+  | Settle(TabId tab)
+  /// Asks the agent for its models, which is to go on somewhere.
+  | AskOffer(String agent)
   /// Keeps what may call the sessions, as it is now.
   | KeepTies
   /// Keeps what is known of the checks, as it is now.
@@ -143,6 +152,7 @@ Desk new[Async](
   Given given,
   Stored stored,
   Set<TabId> kept,
+  Set<TabId> asides,
   Array<String> typed,
   Map<TabId, Remembered> ties,
   Checks checks
@@ -160,6 +170,7 @@ Desk new[Async](
     agents = [],
     typed,
     kept,
+    asides,
     signals = Empty.empty(),
     activities = Empty.empty(),
     ties,
@@ -171,6 +182,7 @@ Desk new[Async](
     plans = Empty.empty(),
     signIn = SignIn.unknown,
     plan = None,
+    offers = Empty.empty(),
     listed = None,
     reset = None,
     areLimitsAsked = False,
@@ -372,6 +384,80 @@ setName[State<Desk>, Store, Bus, Journal](TabId id, String name) {
   if workspace().tab(id).any((tab) -> tab.name != name) {
     changeTab(id, (tab) -> Tab(...tab, name))
     tellWorkspace()
+  }
+}
+
+/// What deskd itself keeps of the tab's conversation, or why that cannot be read.
+Result<String, Array<Item>> kept[Store](TabId id) {
+  match Store.conversation(id) {
+    Ok(items) -> Ok(items),
+    Err(why) -> Err(Sqlite.errorMessage(why))
+  }
+}
+
+/// The workspace changes and the tab's conversation goes on, both or neither: what is kept of it stays,
+/// and what is new comes behind.
+goOn[State<Desk>, Store, Bus, Fail<Refusal>](
+  TabId id,
+  Array<Item> items,
+  Workspace fn[Fail<Refusal>](Workspace) change
+) {
+  _withConversation(id, change, (stored) -> Store.goOn(stored, id, items))
+}
+
+/// The same with a conversation that has these items only. What is left of it is laid aside until something
+/// new has been said.
+goBack[State<Desk>, Store, Bus, Fail<Refusal>](
+  TabId id,
+  Array<Item> items,
+  Array<Item> left,
+  Workspace fn[Fail<Refusal>](Workspace) change
+) {
+  hasAside = _withConversation(id, change, (stored) -> Store.goBack(stored, id, items, left))
+  _hasAside(id, hasAside)
+}
+
+_hasAside[State<Desk>](TabId id, Bool isSo) {
+  State.update((desk) ->
+    Desk(...desk, asides = if isSo { desk.asides.insert(id) } else { desk.asides.remove(id) })
+  )
+}
+
+/// Something new has been said in the tab, and what it went back behind goes.
+dropAside[State<Desk>, Store, Fail<Refusal>](TabId id) {
+  orBroken(Store.dropAside(id))
+  _hasAside(id, False)
+}
+
+a _withConversation[State<Desk>, Store, Bus, Fail<Refusal>](
+  TabId id,
+  Workspace fn[Fail<Refusal>](Workspace) change,
+  Result<Sqlite.SqliteError, a> fn[Store](Stored) write
+) {
+  stored = Stored(...now().stored, workspace = change(workspace()))
+  result = orBroken(write(stored))
+  State.update((desk) -> Desk(...desk, stored, kept = desk.kept.insert(id)))
+  tellWorkspace()
+  result
+}
+
+/// Keeps what other agents have had in the conversation. With None it has begun anew, without them.
+keepShared[State<Desk>, Store, Bus, Journal](TabId id, Option<Shared> shared) {
+  change = (Tab tab) -> Tab(...tab, shared)
+  hadOthers = workspace().tab(id).any((tab) -> tab.shared != None)
+  if now().isStopping {
+    ()
+  } else if shared == None && hadOthers {
+    quietly(() -> {
+      _withConversation(
+        id,
+        (workspace) -> workspace.changeTab(id, change),
+        (stored) -> Store.forget(stored, id)
+      )
+      _hasAside(id, False)
+    })
+  } else {
+    changeTab(id, change)
   }
 }
 

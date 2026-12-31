@@ -1,6 +1,5 @@
 import "package:caffeine/caffeine.dart";
 import "package:desk/app/theme.dart";
-import "package:desk/claude/model/labels.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/widget/mcp_menu.dart";
 import "package:desk/claude/widget/settings_menu.dart";
@@ -11,7 +10,7 @@ import "package:flutter/gestures.dart";
 import "package:flutter/services.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:flutter_test/flutter_test.dart";
-import "package:material_ui/material_ui.dart";
+import "package:material_ui/material_ui.dart" hide Tab;
 
 final _models = IList([
   Model(value: "opus", displayName: "Opus 5.5", efforts: ["low", "high"]),
@@ -79,7 +78,7 @@ void main() {
       await _pump(
         tester,
         SettingsMenu(
-          tab: "t",
+          tab: Tab(id: "t"),
           state: ClaudeTabState(
             model: "claude-opus-5-5",
             effort: "high",
@@ -115,15 +114,15 @@ void main() {
     tester,
   ) async {
     final ran = <Object>[];
-    for (final (mode, modes) in [
-      ("default", Mode.agents),
-      ("bypassPermissions", const <Mode>[]),
+    for (final (mode, choice) in [
+      ("default", true),
+      ("bypassPermissions", false),
     ]) {
       await _pump(
         tester,
         SettingsMenu(
           key: ValueKey(mode),
-          tab: "t",
+          tab: Tab(id: "t", kind: TabKind.TAB_KIND_AGENT, agentId: "kiro"),
           state: ClaudeTabState(
             model: "opus",
             effort: "high",
@@ -131,20 +130,36 @@ void main() {
           ),
           models: _models,
           compact: false,
-          modes: modes,
         ),
         ran,
       );
       await tester.tap(find.textContaining("Opus 5.5 · high"));
       await tester.pumpAndSettle();
       expect(find.text("plan"), findsNothing);
-      expect(find.text("Mode"), modes.isEmpty ? findsNothing : findsOneWidget);
-      if (modes.isNotEmpty) {
+      expect(find.text("Mode"), choice ? findsOneWidget : findsNothing);
+      if (choice) {
         await tester.tap(find.text("auto"));
         await tester.pumpAndSettle();
       }
     }
     expect(ran, ["auto"]);
+  });
+
+  testWidgets("a model is not shown by its id while its name is on the way", (
+    tester,
+  ) async {
+    await _pump(
+      tester,
+      SettingsMenu(
+        tab: Tab(id: "t"),
+        state: ClaudeTabState(model: "claude-opus-5-5"),
+        models: null,
+        compact: false,
+      ),
+      [],
+    );
+    expect(find.text("Claude"), findsOneWidget);
+    expect(find.textContaining("claude-opus"), findsNothing);
   });
 
   testWidgets(
@@ -154,7 +169,7 @@ void main() {
       await _pump(
         tester,
         SettingsMenu(
-          tab: "t",
+          tab: Tab(id: "t"),
           state: ClaudeTabState(model: "claude-opus-5-5", effort: "high"),
           models: _models,
           compact: false,
@@ -177,7 +192,7 @@ void main() {
       await _pump(
         tester,
         SettingsMenu(
-          tab: "t",
+          tab: Tab(id: "t"),
           state: ClaudeTabState(model: "claude-opus-5-5", effort: "high"),
           models: _models,
           compact: false,

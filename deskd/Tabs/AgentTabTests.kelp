@@ -569,7 +569,7 @@ aKeptConversationIsReadWithoutTheAgent[Test]() {
   Test.assertEqual(said, first.kept)
   // As after a restart: the same tab, and its agent does not run.
   session = Session(...Workspace.fresh, id = Some("earlier"))
-  again = World(..._kiro().with(session, (setup) -> Setup(...setup, isKept = True)), kept = said)
+  again = World(..._kiro().with(session, (setup) -> setup), kept = said)
   read = again.asks(Read(None))
   Test.assertEqual((said, []), (read.items(), read.starts))
   // The next message starts it, and nothing is there twice.
@@ -634,7 +634,7 @@ whatTheAgentTellsBesideItsWordsIsShown[Test]() {
   Test.assertEqual(
     ["The fold"],
     world.news.filterMap((news) -> match news {
-      NameIs(name) -> Some(name),
+      NameIs(name, ...) -> Some(name),
       else -> None
     })
   )

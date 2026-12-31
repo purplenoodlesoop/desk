@@ -232,3 +232,14 @@ aRatioKeepsBothSidesInSight[Test]() {
     [0.3, -4.0, 1.0, Float.nan, Float.infinity].map(ratioAfter)
   )
 }
+
+aTabComesRightBehindAnother[Test]() {
+  names = ["a", "b", "c"]
+  all =
+    names.fold(_projects(), (before, name) -> _changed(() -> _open(before, "a", name, OffScreen)))
+  tabs = (Workspace workspace) -> workspace.tabs().map((tab) -> tab.id)
+  Test.assertEqual(
+    ["a", "c", "b"].map(TabId),
+    tabs(_changed(() -> all.putBehind(TabId("c"), TabId("a"))))
+  )
+}

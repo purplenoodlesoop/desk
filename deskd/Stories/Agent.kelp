@@ -12,14 +12,18 @@
 
 import Lib.Command (CommandError)
 import Conversation.Fields
+import Ids
 import Std.Bytes (Bytes)
 import Std.Chan (Chan)
 import Std.File (FileError)
-import Std.Json (Json)
+import Std.Int
+import Std.Json (Json, JsonError)
 import Std.Process
+import Std.Random (Random)
 import Std.String
 import Std.Task
 import Std.Time
+import Stories.Heard
 import Stories.Turns (Turns)
 
 type _Who(
@@ -31,9 +35,15 @@ type _Who(
   Chan<String> handed
 )
 
-type _Now(String model, String effort)
+type _Now(
+  String model,
+  String effort,
+  /// The session, and all that was said in it. Only a mate keeps that when it ends.
+  String session,
+  Array<String> heard
+)
 
-type _Living = [State<_Now>, Go, Async]
+type _Living = [State<_Now>, Random, Go, Async]
 
 stand[Go, Async](String turns, Array<String> arguments) {
   Result<FileError, String> written = try(() -> File.read(turns))
@@ -46,7 +56,9 @@ stand[Go, Async](String turns, Array<String> arguments) {
     handed = Chan.make(8)
   )
   effort = if who.kind == "kiro" { who._given("--effort").getOr("") } else { "medium" }
-  _ = runState(_Now(model = "auto", effort), () -> Task.scope(() -> {
+  now = _Now(model = "auto", effort, session = _id, heard = [])
+  with Random.run()
+  _ = runState(now, () -> Task.scope(() -> {
     who._hears()
     Process.exit(0)
   }))
@@ -90,20 +102,39 @@ _answers[Go](Json id, (String, Json) answer) {
 (String, Json) _answer[_Living](_Who who, String method, Json params) {
   match (method, who.kind) {
     ("initialize", kind) -> {
-      canLoad = JsonBool(["kiro", "lost", "live"].contains(kind))
+      canLoad = JsonBool(["kiro", "lost", "live", "mate"].contains(kind))
       can = Turns.json("{\"promptCapabilities\":{\"image\":true}}")
-      able = Fields.object([
-        ("loadSession", canLoad),
-        ("promptCapabilities", Fields.field(can, "promptCapabilities").getOr(JsonNull))
-      ])
+      able = Fields.object(
+        [
+          ("loadSession", canLoad),
+          ("promptCapabilities", Fields.field(can, "promptCapabilities").getOr(JsonNull))
+        ] ++
+          if kind == "mate" { [("sessionCapabilities", Turns.json("{\"fork\":{}}"))] } else { [] }
+      )
       ways = Turns.json("[{\"id\":\"login\",\"name\":\"Log in\"}]")
       result = [("protocolVersion", JsonInt(1)), ("agentCapabilities", able), ("authMethods", ways)]
       ("result", Fields.object(result))
     },
     ("session/new", "auth") ->
       ("error", Turns.json("{\"code\":-32000,\"message\":\"Authentication required\"}")),
+    ("session/new", "mate") -> who._is(Ids.uuid(), []),
     ("session/new", _) ->
       ("result", Fields.object([("sessionId", JsonString(_id))] ++ who._choices())),
+    ("session/load", "mate") -> {
+      session = Fields.text(params, "sessionId").getOr("")
+      answer = who._is(session, _saidIn(session))
+      _tellsPlace()
+      answer
+    },
+    // The place is after so many messages.
+    ("session/fork", "mate") -> {
+      heard = _saidIn(Fields.text(params, "sessionId").getOr(""))
+      count = Fields.text(params, "cursorId")
+        .flatMap((cursor) -> cursor.stripPrefix("after:"))
+        .flatMap(Int.parse)
+        .getOr(heard.length())
+      who._is(Ids.uuid(), heard.slice(0, count))
+    },
     ("session/load", "lost") -> (
       "error",
       Turns.json("""
@@ -115,7 +146,11 @@ _answers[Go](Json id, (String, Json) answer) {
       value = Fields.text(params, "value").getOr("")
       isModel = Fields.text(params, "configId") == Some("model")
       State.update((now) ->
-        if isModel { _Now(model = value, effort = "medium") } else { _Now(...now, effort = value) }
+        if isModel {
+          _Now(...now, model = value, effort = "medium")
+        } else {
+          _Now(...now, effort = value)
+        }
       )
       ("result", Fields.object(who._choices()))
     },
@@ -124,6 +159,33 @@ _answers[Go](Json id, (String, Json) answer) {
 }
 
 String _id = "fake-session"
+
+(String, Json) _is[_Living](_Who who, String session, Array<String> heard) {
+  State.update((now) -> _Now(...now, session, heard))
+  _keeps()
+  ("result", Fields.object([("sessionId", JsonString(session))] ++ who._choices()))
+}
+
+String _file[Go](String session) {
+  "${Process.variable("HOME").getOr("")}/${session}.json"
+}
+
+_keeps[_Living]() {
+  now = State.get()
+  if now.session != _id {
+    text = Json.encode(now.heard)
+    match try(() -> File.write(_file(now.session), text)) {
+      Ok(_) -> (),
+      Err(why) -> unreachable(File.errorMessage(why))
+    }
+  }
+}
+
+Array<String> _saidIn[Go](String session) {
+  Result<FileError, String> text = try(() -> File.read(_file(session)))
+  Result<JsonError, Array<String>> heard = try(() -> Json.decode(text.toOption().getOr("[]")))
+  heard.toOption().getOr([])
+}
 
 // Which models and efforts there are.
 Array<(String, Json)> _choices[_Living](_Who who) {
@@ -190,9 +252,22 @@ String _ofClaude[Go, Async]() {
 String _plays[_Living](_Who who, Json params) {
   asked =
     String.join(Fields.items(params, "prompt").filterMap((block) -> Fields.text(block, "text")), "")
-  steps = Turns.of(who.turns, who._sceneFor(asked)).map((step) -> who._filled(step))
+  parts = Fields.items(params, "prompt").filterMap((block) -> Fields.text(block, "text"))
+  State.update((now) -> _Now(...now, heard = now.heard ++ [String.join(parts, "\n")]))
+  _keeps()
+  heard = State.get().heard
+  steps =
+    Turns.of(who.turns, who._sceneFor(asked)).map((step) -> Heard.filled(who._filled(step), heard))
   steps.forEach((step) -> who._does(step))
+  if who.kind == "mate" { _tellsPlace() }
   if who.kind == "cancel" { "cancelled" } else { "end_turn" }
+}
+
+// Where the session can be forked with all that was said in it.
+_tellsPlace[_Living]() {
+  _tells(Turns.json("""
+    {"sessionUpdate": "cursor_update", "cursorId": "after:${State.get().heard.length()}", "capabilities": {"fork": {}}, "anchor": {"type": "agent_message", "messageId": "m", "position": "after"}}
+    """))
 }
 
 // A judge reads the action of another agent, and Kiro takes its time when it is told to.
@@ -201,6 +276,8 @@ String _sceneFor(_Who who, String asked) {
     ("judge", Some((_, action))) -> ["date", "stops the process"]
       .find((start) -> action.startsWith(start))
       .fold("judge", (_, start) -> "judge ${start}"),
+    ("mate", _) if asked.endsWith("what do you know") -> "mate knows",
+    ("mate", _) if asked.endsWith("take a moment") -> "mate waits",
     ("kiro", _) if asked.contains("take your time") -> "kiro slowly",
     ("kiro", _) if asked.contains("wait for my word") -> "kiro reads",
     else -> who.kind
@@ -224,7 +301,7 @@ _does[_Living](_Who who, Json step) {
     content = who.handed.receive().getOr("")
     kind = JsonString("AgentExecutionSteeringInjected")
     update = Fields.object([("sessionUpdate", kind), ("content", JsonString(content))])
-    news = Fields.object([("sessionId", JsonString(_id)), ("update", update)])
+    news = Fields.object([("sessionId", JsonString(State.get().session)), ("update", update)])
     _writes([("method", JsonString("_kiro.dev/session/update")), ("params", news)])
   }
   Fields.number(step, "rest").forEach((rest) -> Task.sleep(Time.milliseconds(rest)))
@@ -232,12 +309,12 @@ _does[_Living](_Who who, Json step) {
   Fields.number(step, "exit").forEach((status) -> Process.exit(status))
 }
 
-_tells[Go](Json update) {
-  news = Fields.object([("sessionId", JsonString(_id)), ("update", update)])
+_tells[_Living](Json update) {
+  news = Fields.object([("sessionId", JsonString(State.get().session)), ("update", update)])
   _writes([("method", JsonString("session/update")), ("params", news)])
 }
 
-_says[Go](String words) {
+_says[_Living](String words) {
   content = Fields.object([("type", JsonString("text")), ("text", JsonString(words))])
   _tells(
     Fields.object([("sessionUpdate", JsonString("agent_message_chunk")), ("content", content)])

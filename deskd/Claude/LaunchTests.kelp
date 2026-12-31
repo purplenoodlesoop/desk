@@ -17,7 +17,8 @@ Opening _plain = Opening(
   mode = None,
   model = None,
   effort = None,
-  instructions = None
+  instructions = None,
+  reads = None
 )
 
 String _arguments(Session session, Opening opening) {
@@ -30,14 +31,15 @@ everyChoiceIsAnArgument[Test]() {
     resume = Some(ConversationId("00000000-0000-4000-8000-000000000000")),
     mode = Some(Auto),
     model = Some("opus"),
-    effort = Some(High)
+    effort = Some(High),
+    reads = Some("/desk/my records")
   )
   Test.assertEqual(
     "--output-format stream-json --verbose --input-format stream-json --thinking=adaptive " ++
       "--thinking-display=summarized --effort=high --model=opus --permission-prompt-tool=stdio " ++
       "--resume=00000000-0000-4000-8000-000000000000 --setting-sources=user,project,local " ++
-      "--permission-mode=auto --allow-dangerously-skip-permissions --include-partial-messages " ++
-      "--await-initialize --initialize-fields=settings",
+      "--permission-mode=auto --allowedTools=Read(//desk/my records/**) " ++
+      "--allow-dangerously-skip-permissions --include-partial-messages --await-initialize --initialize-fields=settings",
     _arguments(OfTab(TabId("a")), opening)
   )
 }

@@ -8,6 +8,7 @@ import Conversation.Queue (Attachment, Draft, MessageId, Queue, Queued)
 import Conversation.Transcript (Transcript)
 import Desk.V1.Claude as Wire (Item, TurnState)
 import Ids
+import Layout.Shared (Due, Next, Shared)
 import Layout.Workspace as Layout
 import Refusal (Refusal)
 import Std.Random (Random)
@@ -25,10 +26,25 @@ type Talk(
   /// While a turn runs.
   Option<Liveness> liveness,
   /// The owner has ended a turn, and what is queued waits for their next message.
-  Bool isHeld
+  Bool isHeld,
+  /// The part of other agents in the conversation.
+  Option<Shared> shared,
+  /// The tab has gone back, and nothing new has come to the agent since.
+  Bool hasAside
 )
 
-Talk new(TabId id, Layout.Session session, Queue queue, Draft draft, Bool isHeld) {
+/// What the tab has from the agent that had it before.
+type Taken(
+  Option<Shared> shared,
+  /// How many sessions the tab has had since deskd began.
+  Int number,
+  Bool isHeld,
+  Bool hasAside
+)
+
+Taken nothing = Taken(shared = None, number = 0, isHeld = False, hasAside = False)
+
+Talk new(TabId id, Layout.Session session, Queue queue, Draft draft, Taken taken) {
   Talk(
     id,
     session,
@@ -37,7 +53,9 @@ Talk new(TabId id, Layout.Session session, Queue queue, Draft draft, Bool isHeld
     transcript = Empty.empty(),
     isWorking = False,
     liveness = None,
-    isHeld
+    isHeld = taken.isHeld,
+    shared = taken.shared,
+    hasAside = taken.hasAside
   )
 }
 
@@ -70,7 +88,8 @@ Array<News> changes(Talk before, Talk after) {
   [
     (before.session != after.session, SessionIs(after.session)),
     (before.queue != after.queue, QueueIs(after.queue)),
-    (before.draft != after.draft, DraftIs(after.draft))
+    (before.draft != after.draft, DraftIs(after.draft)),
+    (before.shared != after.shared, SharedIs(after.shared))
   ].filterMap(((isOther, news)) -> if isOther { Some(news) } else { None })
 }
 
@@ -102,6 +121,49 @@ TurnState turn(Talk talk, Bool isAsking) {
   }
 }
 
+// Other agents
+
+_share[Talking](Shared fn(Shared) change) {
+  Talking.change((talk) -> Talk(...talk, shared = Some(change(talk.shared.getOr(Shared.none)))))
+}
+
+/// The agent that goes on when what runs now is over. None is the one of now.
+leavesTo[Talking](Option<Next> next) {
+  if next != None || Talking.now().shared != None { _share((shared) -> Shared(...shared, next)) }
+}
+
+/// Who goes on after what runs now, if another agent is to.
+Option<Next> successor(Talk talk) {
+  talk.shared.flatMap((shared) -> shared.next)
+}
+
+Bool isLeaving(Talk talk) {
+  talk.successor() != None
+}
+
+/// What is due before the next message, if anything is.
+Option<Due> due(Talk talk) {
+  talk.shared.flatMap((shared) -> shared.due)
+}
+
+/// The agent has it all now, or has to be told this.
+dueIs[Talking](Option<Due> due) {
+  if Talking.now().due() != due { _share((shared) -> Shared(...shared, due)) }
+}
+
+/// All up to this message of its session stands in desk's own part of the conversation.
+goesFrom[Talking](String message) {
+  _share((shared) -> Shared(...shared, from = Some(message)))
+}
+
+/// Something new has come to the agent.
+isHeard[Talking]() {
+  if Talking.now().hasAside {
+    Talking.change((talk) -> Talk(...talk, hasAside = False))
+    Talking.tell(AsideIsOver)
+  }
+}
+
 // What waits to be sent
 
 /// A new message of the owner's: the name under which it waits, or None when it is to go out at once. With
@@ -109,7 +171,7 @@ TurnState turn(Talk talk, Bool isAsking) {
 Option<MessageId> takes[Talking, Random](String text, Array<Attachment> images) {
   talk = Talking.now()
   Talking.change((one) -> Talk(...one, isHeld = False))
-  if talk.isWorking || (talk.isHeld && !talk.queue.isEmpty()) {
+  if talk.isWorking || talk.isLeaving() || (talk.isHeld && !talk.queue.isEmpty()) {
     id = MessageId(Ids.uuid())
     _queueIs(talk.queue ++ [Queued(id, text, images)])
     Some(id)
@@ -118,11 +180,16 @@ Option<MessageId> takes[Talking, Random](String text, Array<Attachment> images) 
   }
 }
 
+/// The message that may go out now, which stays in the queue.
+Option<Queued> first(Talk talk) {
+  if talk.isHeld || talk.isWorking || talk.isLeaving() { None } else { talk.queue.get(0) }
+}
+
 /// The message that goes out next, when nothing holds it up.
 Option<Queued> next[Talking]() {
   talk = Talking.now()
-  match talk.queue {
-    [head, ...rest] if !talk.isHeld && !talk.isWorking -> {
+  match (talk.first(), talk.queue) {
+    (Some(head), [_, ...rest]) -> {
       _queueIs(rest)
       Some(Queued(...head, images = Queue.sendable(head.images)))
     },

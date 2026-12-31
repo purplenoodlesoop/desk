@@ -1,0 +1,311 @@
+// How a tab goes on with a conversation that other agents had a part in, and leaves it to them.
+
+import Agents.Commands
+import Agents.Starting (Previous)
+import Border.Agents (AgentSaid, AgentSessionId, Update)
+import Border.Claude (ConversationId, Said, TurnEnd, TurnResult)
+import Border.Conversations (Kept)
+import Border.Message (Block, Message)
+import Conversation.Handover (Told)
+import Conversation.Queue (Attachment, MessageId, PictureKey, Queued)
+import Conversation.Samples
+import Desk.V1.Claude as Wire (Content, Item, TurnState)
+import Layout.Shared (Due, Next, Shared)
+import Layout.Workspace (Session)
+import Std.Map (Map)
+import Std.Time
+import Tabs.AgentTab
+import Tabs.AgentTabWorld as Others (Deed, Models)
+import Tabs.Asked (News, Request)
+import Tabs.ClaudeTab
+import Tabs.ClaudeTabWorld as Claudes
+import Tabs.Talk (Taken)
+
+Array<Item> _said = [
+  Samples.item("a", "", UserText(userText = "Hello")),
+  Samples.item("b", "", AssistantText(assistantText = "Hi"))
+]
+
+// Told of all, after Codex.
+Shared _new =
+  Shared(...Shared.none, due = Some(Due(heard = 0, former = Some("Codex"), isBehind = False)))
+
+Next _next(String agent) {
+  Next(agent, model = None, effort = None, mode = "auto")
+}
+
+Taken _taken(Shared shared) {
+  Taken(...Talk.nothing, shared = Some(shared))
+}
+
+// What was stored last of others' parts.
+Option<Due> _due(Array<News> news) {
+  news
+    .filterMap((one) -> match one {
+      SharedIs(shared) -> Some(shared.flatMap((known) -> known.due)),
+      else -> None
+    })
+    .last()
+    .flatMap((due) -> due)
+}
+
+// Claude
+
+Claudes.World _claude(Shared shared, Session session) {
+  setup = ClaudeTab.Setup(...Claudes.setup, taken = _taken(shared))
+  start = Claudes.world(setup, session, [], False)
+  Claudes.World(...start, before = _said)
+}
+
+claudeIsToldTheConversationBeforeTheMessageAndOnce[Test]() {
+  world = _claude(_new, Workspace.fresh).sends("go on")
+  Test.assertEqual(
+    [Told(items = _said, speaker = "Codex", isBack = False, isBehind = False)],
+    world.records.map(((_, told)) -> told)
+  )
+  Test.assertEqual(
+    ["owner: Hello", "Claude: Hi", "from here on: Claude", "owner: go on"],
+    world.inShort()
+  )
+  Test.assertEqual(None, _due(world.news))
+  again = world.hears([Claudes.ended(Claude.Done)]).sends("more")
+  Test.assertEqual((1, ["go on", "more"]), (again.records.length(), again.texts()))
+}
+
+nobodySeesWhatClaudeWasTold[Test]() {
+  world = _claude(_new, Workspace.fresh).sends("go on")
+  uuid = world.records.get(0).map(((name, _)) -> name)
+  echo = Message.Prompt(...Samples.prompt([Text("record")], Message.owner), uuid)
+  end = TurnEnd(result = Claude.Done, took = Time.seconds(0), cost = None, queued = 0, of = uuid)
+  told = world.hears([Prompted(echo), TurnEnded(end)])
+  // Its turn has not ended with that.
+  Test.assertEqual((world.inShort(), TurnStateWorking), (told.inShort(), told.state().turn))
+  Test.assertEqual(TurnStateIdle, told.hears([Claudes.ended(Claude.Done)]).state().turn)
+}
+
+ofClaudesFileOnlyWhatFollowsIsShown[Test]() {
+  row = (String uuid) ->
+    Kept(uuid, at = None, message = FromUser(Samples.prompt([Text(uuid)], Message.owner)))
+  shown = (Option<String> from, Option<Due> due) -> {
+    session = Session(...Workspace.fresh, id = Some("s"))
+    world = _claude(Shared(...Shared.none, from, due), session)
+    file = ["one", "record", "two"].map(row)
+    all = Claudes.World(...world, saved = Map.fromArray([(ConversationId("s"), file)])).inShort()
+    all.slice(2, all.length())
+  }
+  Test.assertEqual(["owner: two"], shown(Some("record"), None))
+  // It is still to be told.
+  Test.assertEqual([], shown(Some("later"), _new.due))
+  // A compaction has begun the file anew.
+  Test.assertEqual(["owner: one", "owner: record", "owner: two"], shown(Some("lost"), None))
+}
+
+whileAPartCannotBeReadTheOtherIsShownAndNobodyGoesOn[Test]() {
+  row =
+    Kept(uuid = "two", at = None, message = FromUser(Samples.prompt([Text("two")], Message.owner)))
+  world = _claude(Shared.none, Session(...Workspace.fresh, id = Some("s")))
+  file = Map.fromArray([(ConversationId("s"), [row])])
+  broken = Claudes.World(...world, saved = file, isUnreadable = True).asks(Read(None))
+  Test.assertEqual(["owner: Hello", "Claude: Hi"], broken.inShort())
+  Test.assert(!broken.tab.mayLeave())
+  Test.assertEqual([], broken.sends("go on").texts())
+  // It is read as soon as that can be done.
+  well = Claudes.World(...broken, isUnreadable = False).asks(Read(None))
+  Test.assertEqual(["owner: Hello", "Claude: Hi", "owner: two"], well.inShort())
+  Test.assert(well.tab.mayLeave())
+}
+
+aTabThatIsToBeLeftSaysNothingMoreAndEndsItsTurn[Test]() {
+  leaving = (Option<String> agent) -> LeaveTo(next = agent.map(_next))
+  world = Claudes.fresh().working().asks(leaving(Some("codex"))).sends("for Codex")
+  Test.assertEqual((TurnStateWorking, "codex"), (world.state().turn, world.state().nextAgent))
+  Test.assert(!world.news.contains(MayLeave))
+  ended = world.hears([Claudes.ended(Claude.Done)])
+  Test.assertEqual((True, ["go"]), (ended.news.contains(MayLeave), ended.texts()))
+  // The owner may think again.
+  stays = ended.asks(leaving(None))
+  Test.assertEqual((["go", "for Codex"], ""), (stays.texts(), stays.state().nextAgent))
+}
+
+claudeWaitsForItsAgentsAndLeavesCommands[Test]() {
+  start = (String id, String kind, Bool isInBackground) -> TaskStarted(Claude.TaskStart(
+    id = Claude.TaskId(id),
+    toolUse = None,
+    kind = Some(kind),
+    description = id,
+    agent = None,
+    parent = None,
+    isInBackground = Some(isInBackground),
+    isAmbient = False
+  ))
+  after = (String kind) ->
+    Claudes.fresh().working().hears([start("server", kind, True), Claudes.ended(Claude.Done)]).tab
+  Test.assertEqual((True, ["server"]), (after("local_bash").mayLeave(), after("local_bash").left()))
+  Test.assertEqual((False, []), (after("local_agent").mayLeave(), after("local_agent").left()))
+  // The turn itself waits for this one.
+  own = Claudes.fresh().working().hears([start("test", "local_bash", False)])
+  Test.assertEqual([], own.tab.left())
+}
+
+// Other agents
+
+Others.World _agent(Shared shared, Session session) {
+  start = Others.world(Others.spec, Plain("some/model"), Workspace.fresh, (_, _) ->
+    [Tells(Others.says("done"))]
+  )
+  taken = start.with(session, (setup) -> AgentTab.Setup(...setup, taken = _taken(shared)))
+  Others.World(...taken, kept = _said)
+}
+
+anAgentIsToldTheConversationWithTheMessageAndOnce[Test]() {
+  world = _agent(_new, Workspace.fresh).sends("go on")
+  Test.assertEqual(
+    [Some(Told(items = _said, speaker = "Codex", isBack = False, isBehind = False))],
+    world.records
+  )
+  Test.assertEqual(
+    ["owner: Hello", "Claude: Hi", "from here on: Fake", "owner: go on", "Claude: done"],
+    world.inShort()
+  )
+  Test.assertEqual(None, _due(world.news))
+  Test.assertEqual(Some(None), world.sends("more").records.last())
+}
+
+whatAnAgentRefusedWithTheMessageIsToldAgain[Test]() {
+  start = Others.world(Others.spec, Plain("some/model"), Workspace.fresh, (_, text) ->
+    if text == "one" {
+      [Others.Fails(Agents.AgentRefused(code = 1, message = "not now", data = None))]
+    } else {
+      [Tells(Others.says("done"))]
+    }
+  )
+  taken = start.with(Workspace.fresh, (setup) -> AgentTab.Setup(...setup, taken = _taken(_new)))
+  world = ["one", "two", "three"].fold(Others.World(...taken, kept = _said), (before, text) ->
+    before.sends(text)
+  )
+  Test.assertEqual([True, True, False], world.records.map((told) -> told != None))
+}
+
+aMessageWithAPictureWaitsWhereNoneIsTaken[Test]() {
+  queued = (String id, Array<Attachment> images) -> Queued(id = MessageId(id), text = id, images)
+  picture = Attachment(mediaType = "image/png", key = PictureKey("a"))
+  start = _agent(_new, Workspace.fresh)
+  tab = AgentTab.new(
+    AgentTab.Setup(...Others.setup, taken = _taken(_new)),
+    Workspace.fresh,
+    [queued("look", [picture]), queued("then", [])],
+    Queue.noDraft,
+    None
+  )
+  goes = (Bool takesImages) ->
+    Others.World(...start, tab, takesImages).through([AgentTab.GoNext, AgentTab.GoNext])
+  waits = goes(False)
+  notices = waits
+    .items()
+    .filter((item) -> match item.content {
+      Some(Notice(...)) -> True,
+      else -> False
+    })
+  Test.assertEqual(([], 1), (waits.prompts, notices.length()))
+  Test.assertEqual(["look", "then"], waits.state().queue.map((message) -> message.text))
+  // The owner decides.
+  dropped = waits.asks(AtOnce(request = Asked.DropQueued(MessageId("look"))))
+  Test.assertEqual([["then"]], dropped.prompts)
+  Test.assertEqual([["look"], ["then"]], goes(True).prompts)
+}
+
+aCommandOfTheAgentsStandsAlone[Test]() {
+  known = _agent(_new, Workspace.fresh)
+    .through([AgentTab.Shown])
+    .tells(Updated(
+      session = AgentSessionId("fake-session"),
+      update = AgentCommands(names = ["compact"])
+    ))
+  compacted = known.sends("/compact")
+  Test.assertEqual(([None], True), (compacted.records, _due(compacted.news) != None))
+  Test.assertEqual(
+    [None, Some(5)],
+    compacted.sends("/home is full").records.map((told) -> told.map((one) -> one.items.length()))
+  )
+}
+
+anAgentThatLostItsSessionIsToldAll[Test]() {
+  shared = Shared(...Shared.none, due = Some(Due(heard = 1, former = None, isBehind = False)))
+  session = Session(...Workspace.fresh, id = Some("old"))
+  heard = (Bool losesSessions) -> Others.World(..._agent(shared, session), losesSessions)
+    .sends("go on").records
+    .filterMap((told) -> told.map((one) -> (one.items.length() > 1, one.isBack)))
+  Test.assertEqual([(False, True)], heard(False))
+  Test.assertEqual([(True, False)], heard(True))
+}
+
+theCommandOfTheTurnItselfIsNotLeftBehind[Test]() {
+  process = (Int id, Int age, String command) ->
+    Commands.Process(id, parent = 7, age = Time.seconds(age), command)
+  waits = Others.world(Others.spec, Plain("some/model"), Workspace.fresh, (_, _) -> [Others.Waits])
+  server = process(20, 3, "sh -c a server")
+  world = waits.sends("one").looks([server, process(21, 0, "sh -c a test")])
+  Test.assertEqual(["a server"], world.tab.left())
+  // What runs when the turn is over is seen a moment later.
+  ended = world.asks(LeaveTo(next = Some(_next("claude")))).over(Ok(Agents.EndTurn))
+  Test.assertEqual(False, ended.tab.mayLeave())
+  seen = ended.looks([server])
+  Test.assertEqual((True, ["a server"]), (seen.news.contains(MayLeave), seen.tab.left()))
+}
+
+anAgentsTabIsLeftWhenItsTurnIsOver[Test]() {
+  waits = Others.world(Others.spec, Plain("some/model"), Workspace.fresh, (_, _) -> [Others.Waits])
+  world = waits.sends("one").asks(LeaveTo(next = Some(_next("claude")))).sends("for Claude")
+  Test.assertEqual("claude", world.state().nextAgent)
+  ended = world.over(Ok(Agents.EndTurn))
+  Test.assertEqual((True, [["one"]]), (ended.news.contains(MayLeave), ended.prompts))
+  stays = ended.asks(LeaveTo(next = None))
+  Test.assertEqual([["one"], ["for Claude"]], stays.prompts)
+}
+
+// Forks of agents' sessions
+
+Deed _cursor(String cursor) {
+  Tells(CursorAt(cursor))
+}
+
+aSessionIsForkedBeforeAMessageWhereItsLastTurnEnded[Test]() {
+  start = Others.world(Others.spec, Plain("some/model"), Workspace.fresh, (_, text) ->
+    if text == "two" {
+      [Tells(Others.says("no place"))]
+    } else {
+      [Tells(Others.says("done")), _cursor("after ${text}")]
+    }
+  )
+  world = ["one", "two", "three", "four"].fold(start, (before, text) -> before.sends(text))
+  ids = world
+    .items()
+    .filterMap((item) -> match item.content {
+      Some(UserText(userText = text)) -> Some((item.id, text)),
+      else -> None
+    })
+  Test.assertEqual(
+    [("two", "after one"), ("four", "after three")],
+    world.points.map(((id, cursor)) ->
+      (ids.find(((item, _)) -> item == id).fold("", (_, (_, text)) -> text), cursor)
+    )
+  )
+  Test.assertEqual(Some("after four"), world.tab.cursor())
+}
+
+aForkKnowsAllOrIsToldAll[Test]() {
+  shared = Shared(...Shared.none, due = Some(Due(heard = 2, former = None, isBehind = True)))
+  session = Session(...Workspace.fresh, id = Some("theirs"), until = Some("after one"))
+  forked = (Bool canFork) -> Others.World(..._agent(shared, session), canFork).sends("go on")
+  Test.assertEqual(
+    [Some(Forks(session = AgentSessionId("theirs"), cursor = Some("after one")))],
+    forked(True).previous
+  )
+  told = (Bool canFork) -> forked(canFork).records.filterMap((one) ->
+    one.map((record) -> (record.items.length(), record.isBehind))
+  )
+  Test.assertEqual([(0, True)], told(True))
+  Test.assertEqual([(2, True)], told(False))
+  // The owner need not know which of the two it was.
+  Test.assertEqual(forked(True).inShort(), forked(False).inShort())
+}

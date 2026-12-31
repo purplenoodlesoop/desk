@@ -5,6 +5,7 @@ import Border.Tab (TabId)
 import Desk.V1.Layout as WireLayout
 import Desk.V1.Tabs as Wire
 import Engine.Asks (Options, What)
+import Engine.Forking
 import Engine.Life (Living)
 import Layout.Tree (Edge)
 import Layout.Workspace (Placement, ProjectId)
@@ -28,6 +29,15 @@ Array<Route<[Living, r]>> routes = [
     )
     TabId(tabId) = Asks.openTab(ProjectId(request.projectId), what, placement, options)
     Wire.OpenResponse(tabId)
+  }),
+  Refusals.answers(Wire.tabsFork, (request) -> {
+    source = TabId(request.tabId)
+    placement = match request.placement {
+      None -> Beside(tab = source, edge = Right),
+      else given -> _placement(given)
+    }
+    TabId(tabId) = Forking.fork(source, request.itemId, placement)
+    Wire.ForkResponse(tabId)
   }),
   Refusals.does(Wire.tabsSetLabels, (request) ->
     Asks.setLabels(TabId(request.tabId), request.labels)

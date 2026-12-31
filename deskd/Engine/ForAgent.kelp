@@ -2,7 +2,8 @@
 
 import Agents.Judge as Judging (Judges)
 import Agents.Plans
-import Agents.Registry (Spec)
+import Agents.Registry (Known, Spec)
+import Agents.Reported
 import Agents.Starting
 import Border.Agents (AgentError, AgentId, Agents, Launch, Part)
 import Border.Claude (Picture)
@@ -11,6 +12,7 @@ import Conversation.Queue (Attachment)
 import Engine.AgentTabs
 import Engine.Desk (Deciding, Desk)
 import Engine.ForClaude
+import Engine.Handing
 import Engine.Order (Doing, Order, Outside)
 import Host.Machine (Machine)
 import Host.Pictures (Pictures)
@@ -19,6 +21,8 @@ import Journal (Journal)
 import Std.Time (Clock, Instant)
 import Tabs.AgentTab (Input, Outcome, Wish)
 import Tabs.Asked as Asking
+import Tabs.Memory (Memory)
+import Tabs.Wanted (Wanted)
 
 _tell[Deciding](TabId id, Input input) {
   Desk.alone(() -> AgentTabs.step(id, input))
@@ -48,9 +52,10 @@ perform[Doing](TabId id, Wish wish) {
       Agents.takeUp(agent, after)
     },
     Forget(line) -> { _ = _withAgent(id, (agent) -> Ok(Agents.done(agent, line))) },
-    Prompt(request, session, takesBack, instructions, text, images) -> {
+    Prompt(request, session, takesBack, instructions, told, text, images, takesPictures) -> {
       say = () -> {
-        parts = _parts(instructions, text, images)
+        record = told.fold([], (_, one) -> Handing.write(id, one, takesPictures))
+        parts = _parts(instructions, record, text, images)
         // What an agent does not take back it reads twice, which is better than never.
         if takesBack { _ = _withAgent(id, (agent) -> Agents.takeBack(agent, session)) }
         sent = _withAgent(id, (agent) -> Agents.begin(agent, request, session, parts))
@@ -102,7 +107,7 @@ perform[Doing](TabId id, Wish wish) {
       tell(input)
     }),
     // `Engine.AgentTabs` has done these.
-    Tell(_) | Keep(_) | Remember(_) -> ()
+    Tell(_) | Keep(_) | Remember(_) | Point(...) -> ()
   }
 }
 
@@ -125,7 +130,12 @@ Result<AgentError, a> _withAgent[Agents, State<Order>](
 }
 
 // An agent takes no instructions of its own: they lead the first message of a session.
-Array<Part> _parts[Pictures](Option<String> instructions, String text, Array<Attachment> images) {
+Array<Part> _parts[Pictures](
+  Option<String> instructions,
+  Array<Claude.Told> record,
+  String text,
+  Array<Attachment> images
+) {
   first = instructions.map((given) ->
     PartText("Instructions for this whole session, from the program that opened it:\n\n${given}")
   )
@@ -133,7 +143,14 @@ Array<Part> _parts[Pictures](Option<String> instructions, String text, Array<Att
     Picture(mediaType, bytes) = ForClaude.picture(image)
     PartImage(mediaType, bytes)
   })
-  first.fold([], (_, part) -> [part]) ++ shown ++ (if text == "" { [] } else { [PartText(text)] })
+  before = record.map((part) -> match part {
+    Claude.Words(words) -> PartText(words),
+    Claude.Shown(Picture(mediaType, bytes)) -> PartImage(mediaType, bytes)
+  })
+  first.fold([], (_, part) -> [part]) ++
+    before ++
+    shown ++
+    (if text == "" { [] } else { [PartText(text)] })
 }
 
 // The commands that run under the agent, as long as it is there.
@@ -180,6 +197,53 @@ _askPlan[Deciding, Outside](Spec spec, String program) {
   match told {
     Ok(limits) -> Desk.alone(() -> AgentTabs.planTold(spec.id, Plans.Used(Plans.limits(limits)))),
     Err(error) -> Journal.write("${spec.name}'s limits unavailable: ${error.errorMessage()}")
+  }
+}
+
+/// The models that the agent offers, by a session of its own that says nothing and leaves nothing.
+Array<Claude.Model> askModels[Deciding, Outside](Known known) {
+  spec = known.spec
+  agent = AgentId("models ${spec.id} ${Ids.uuid()}")
+  folder = Desk.now().given.home
+  launch = Launch(
+    program = known.path.getOr(""),
+    arguments = Registry.arguments(spec, None, None, None),
+    folder,
+    environment = Registry.variables(spec, Machine.forAgents()),
+    isHeld = False
+  )
+  told = {
+    with finally(() -> Agents.stop(agent))
+    try(() -> {
+      _ = Agents.start(agent, launch).orRaise()
+      session = Agents.open(agent, folder).orRaise()
+      first = match Reported.byChoices(session.choices) {
+        None -> Reported.byModels(session.whole),
+        else found -> found
+      }
+      // Some tell only the efforts of the model that is chosen.
+      usual = match (first.flatMap((one) -> one.choice), spec.model) {
+        (Some(choice), Some(model)) ->
+          Reported.byChoices(Agents.choose(agent, session.id, choice, model).toOption().getOr([])),
+        else -> None
+      }
+      _ = Agents.delete(agent, session.id)
+      match usual {
+        None -> first,
+        else better -> better
+      }
+    })
+  }
+  match told {
+    Ok(reported) -> {
+      Memory none = Empty.empty()
+      nobodys = Wanted(isTrusting = False, model = None, effort = None)
+      nobodys.offered(Some(known), Memory(...none, reported))
+    },
+    Err(error) -> {
+      Journal.write("${spec.name}'s models unavailable: ${error.errorMessage()}")
+      []
+    }
   }
 }
 

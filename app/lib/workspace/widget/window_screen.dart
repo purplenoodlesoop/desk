@@ -8,6 +8,7 @@ import "package:desk/keyboard/store/overlays.dart";
 import "package:desk/keyboard/widget/shortcut_sheet.dart";
 import "package:desk/link/model/link.dart";
 import "package:desk/link/store/link.dart";
+import "package:desk/link/widget/call_note.dart";
 import "package:desk/link/widget/disconnected.dart";
 import "package:desk/machine/model/remote_tab.dart";
 import "package:desk/machine/store/background.dart";
@@ -76,6 +77,12 @@ class _Main extends StatelessWidget {
             bottom: 10,
           ),
         ),
+        // The sidebar tells it where it is in sight.
+        if (!pinned)
+          const Padding(
+            padding: EdgeInsets.only(left: _Shown.besideButtons),
+            child: OnActive(child: CallNote()),
+          ),
         Expanded(child: _Shown(pinned: pinned)),
       ],
     );

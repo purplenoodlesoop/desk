@@ -7,8 +7,11 @@ import Conversation.Counts
 import Conversation.Queue (Attachment, Draft, MessageId, PictureKey)
 import Desk.V1.Claude as Wire
 import Engine.Asks
+import Engine.Choosing
 import Engine.Desk (Deciding)
+import Engine.Forking
 import Engine.Life (Living)
+import Engine.Switching
 import Host.Growing
 import Host.Files (Sending)
 import Host.Pictures (Pictures)
@@ -126,19 +129,20 @@ Attachment _toSend[Pictures, Fail<Refusal>](Wire.Image image) {
 
 Array<Route<[Living, r]>> _chosen = [
   Refusals.does(Wire.claudeSetPermissionMode, (request) ->
-    _do(request.tabId, SetMode(request.mode))
+    Choosing.setMode(TabId(request.tabId), request.mode)
   ),
   Refusals.does(Wire.claudeSetModel, (request) ->
-    Asks.setModel(TabId(request.tabId), request.model)
+    Choosing.setModel(TabId(request.tabId), request.model)
   ),
-  Refusals.does(Wire.claudeSetEffort, (request) -> _do(request.tabId, SetEffort(request.effort))),
-  Refusals.answers(Wire.claudeListModels, (request) -> Wire.ListModelsResponse(models = Asks.models(
-    TabId(request.tabId)
-  ).map((model) -> Wire.Model(
-    value = model.value,
-    displayName = model.name,
-    efforts = model.efforts.map(Textual.toText)
-  )))),
+  Refusals.does(Wire.claudeSetEffort, (request) ->
+    Choosing.setEffort(TabId(request.tabId), request.effort)
+  ),
+  Refusals.answers(Wire.claudeSetAgent, (request) -> Wire.SetAgentResponse(
+    wouldEnd = Switching.setAgent(TabId(request.tabId), request.agentId, request.endingConfirmed)
+  )),
+  Refusals.answers(Wire.claudeListModels, (request) ->
+    Wire.ListModelsResponse(models = Asks.models(TabId(request.tabId)).map(Snapshot.model))
+  ),
   Refusals.does(Wire.claudeReconnectMcp, (request) ->
     _do(request.tabId, ReconnectServer(request.name))
   ),
@@ -195,7 +199,9 @@ Array<Route<[Living, Go, r]>> _read = [
       if State.modify((last) -> (last != now, now)) { tell(now) }
     }))
   }),
-  Refusals.does(Wire.claudeRewind, (request) -> _do(request.tabId, GoBack(request.itemId))),
+  Refusals.does(Wire.claudeRewind, (request) ->
+    Forking.goBack(TabId(request.tabId), request.itemId)
+  ),
   Refusals.answers(Wire.claudeSearch, (request) ->
     Wire.SearchResponse(hits = Asks.search(request.query))
   ),

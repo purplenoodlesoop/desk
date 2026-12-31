@@ -77,7 +77,12 @@ final composers = Store<IMap<String, Composer>>.accum((ctx) {
     ..on(messageKept).parallel((message) async* {
       final composer = ctx.current[message.tabId];
       if (composer != null) {
-        yield (now) => now.add(message.tabId, composer.holding(message));
+        final held = composer.holding(message);
+        draftTyped(
+          ctx,
+          pb.SaveDraftRequest(tabId: message.tabId, draft: held.draft),
+        );
+        yield (now) => now.add(message.tabId, held);
       }
     })
     ..on(promptsWanted).drop((tab) async* {

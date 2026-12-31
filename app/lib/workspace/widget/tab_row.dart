@@ -13,6 +13,7 @@ import "package:desk/keyboard/widget/command_entry.dart";
 import "package:desk/machine/store/screen.dart";
 import "package:desk/machine/widget/machine_set.dart";
 import "package:desk/workspace/model/drop_spot.dart";
+import "package:desk/workspace/model/kind.dart";
 import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/model/tab_drag.dart";
 import "package:desk/workspace/model/tab_move.dart";
@@ -119,6 +120,8 @@ class TabRow extends StatelessWidget {
               )),
               child: const Text("Rename"),
             ),
+            if (tab.kind.converses)
+              CommandEntry(command: Command.fork, aim: Aim.tab(tab.id)),
             if (onScreen)
               CommandEntry(command: Command.hideTab, aim: Aim.tab(tab.id)),
             CommandEntry(command: Command.closeTab, aim: Aim.tab(tab.id)),

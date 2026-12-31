@@ -17,6 +17,7 @@ import Border.Claude (
   Retry,
   Said,
   Saying,
+  Told,
   TaskChange,
   TaskEnd,
   TaskId,
@@ -376,7 +377,8 @@ TurnEnd _turnEnd(Json json) {
     },
     took = Time.milliseconds(Fields.number(json, "duration_ms").getOr(0)),
     cost = fraction(json, "total_cost_usd"),
-    queued = if isWhole { Fields.number(json, "queued_turn_count").getOr(0) } else { 0 }
+    queued = if isWhole { Fields.number(json, "queued_turn_count").getOr(0) } else { 0 },
+    of = Fields.text(json, "user_message_uuid")
   )
 }
 
@@ -454,23 +456,40 @@ Json answer(QuestionId question, ToolUseId toolUse, Answer answer) {
   response(RequestId(id), Fields.object(decision ++ [("toolUseID", JsonString(use))]))
 }
 
-Json message(Saying saying) {
-  pictures = saying.pictures.map((picture) -> Fields.object([
-    ("type", JsonString("image")),
-    (
-      "source",
-      Fields.object([
-        ("type", JsonString("base64")),
-        ("media_type", JsonString(picture.mediaType)),
-        ("data", JsonString(Base64.encode(picture.bytes)))
-      ])
-    )
-  ]))
-  texts = if saying.text == "" {
-    []
-  } else {
-    [Fields.object([("type", JsonString("text")), ("text", JsonString(saying.text))])]
+Json _block(Told part) {
+  match part {
+    Words(text) -> Fields.object([("type", JsonString("text")), ("text", JsonString(text))]),
+    Shown(picture) -> Fields.object([
+      ("type", JsonString("image")),
+      (
+        "source",
+        Fields.object([
+          ("type", JsonString("base64")),
+          ("media_type", JsonString(picture.mediaType)),
+          ("data", JsonString(Base64.encode(picture.bytes)))
+        ])
+      )
+    ])
   }
+}
+
+Json _user(Array<Told> parts) {
+  Fields.object([("role", JsonString("user")), ("content", JsonArray(parts.map(_block)))])
+}
+
+/// Something that asks nothing.
+Json told(String uuid, Array<Told> parts) {
+  Fields.object([
+    ("type", JsonString("user")),
+    ("uuid", JsonString(uuid)),
+    ("shouldQuery", JsonBool(False)),
+    ("parent_tool_use_id", JsonNull),
+    ("message", _user(parts))
+  ])
+}
+
+Json message(Saying saying) {
+  texts = if saying.text == "" { [] } else { [Words(saying.text)] }
   Fields.object([
     ("type", JsonString("user")),
     ("uuid", JsonString(saying.uuid)),
@@ -483,9 +502,6 @@ Json message(Saying saying) {
     ),
     ("origin", Fields.object([("kind", JsonString("human"))])),
     ("parent_tool_use_id", JsonNull),
-    (
-      "message",
-      Fields.object([("role", JsonString("user")), ("content", JsonArray(pictures ++ texts))])
-    )
+    ("message", _user(saying.pictures.map(Shown) ++ texts))
   ])
 }

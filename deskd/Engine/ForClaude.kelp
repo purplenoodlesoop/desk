@@ -15,6 +15,7 @@ import Border.Tab (TabId)
 import Conversation.Queue (Attachment)
 import Engine.Claudes
 import Engine.Desk (Deciding, Desk)
+import Engine.Handing
 import Engine.Order (Doing, Outside)
 import Gate.Account
 import Gate.Verdict (Verdict)
@@ -48,7 +49,13 @@ perform[Doing](TabId id, Wish wish) {
     }),
     Open(number, opening) -> Order.inLine(id, () -> {
       Order.numberIs(id, number)
-      of(number, Opens(Claude.open(session, opening)))
+      isShared = Desk.workspace().tab(id).any((tab) -> tab.shared != None)
+      reads = if isShared { Some(Handing.folder(id)) } else { None }
+      of(number, Opens(Claude.open(session, Opening(...opening, reads))))
+    }),
+    HandOver(uuid, told) -> Order.inLine(id, () -> {
+      parts = Handing.write(id, told, True)
+      of(Order.number(id), IsTold(Claude.tell(session, uuid, parts)))
     }),
     Say(uuid, text, images, turn) -> Order.inLine(id, () -> of(
       Order.number(id),
@@ -128,6 +135,8 @@ askLimits[Deciding, Outside]() {
 /// The models that Claude Code lists, by what it told last, or else by a session of its own. Whoever
 /// asks meanwhile waits for the same one.
 Array<Model> askModels[Deciding, Outside]() {
+  // Before that no session is admitted.
+  _ = Desk.now().signInKnown.receive()
   listing = Desk.now().listing
   with _ = using(() -> { _ = listing.receive() }, (_) -> listing.send(()))
   match Desk.now().listed {
@@ -159,7 +168,8 @@ Option<a> _probe[Deciding, Outside](
         mode = None,
         model = None,
         effort = None,
-        instructions = None
+        instructions = None,
+        reads = None
       )
       answer = match Claude.open(session, opening) {
         Err(error) -> Err(error),

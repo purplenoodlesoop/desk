@@ -180,6 +180,16 @@ Update _known[Fail<JsonError>](String kind, Json update) {
     )),
     "session_info_update" if Fields.maybe(update, "title") != Some("") ->
       Titled(Fields.given(update, "title")),
+    "cursor_update" -> {
+      able = Fields.field(update, "capabilities").getOr(JsonNull)
+      place = Fields.field(update, "anchor").getOr(JsonNull)
+      isHere = Fields.maybe(place, "position") == Some("after")
+      if isHere && Fields.field(able, "fork").any((one) -> one != JsonNull) {
+        CursorAt(cursor = Fields.given(update, "cursorId"))
+      } else {
+        OtherUpdate(kind)
+      }
+    },
     "notice" -> Noticed(
       title = Fields.given(update, "title"),
       description = Fields.maybe(update, "description")
@@ -335,10 +345,15 @@ Json answer(PermissionId question, PermissionAnswer answer) {
   _message([("id", id), ("result", result)])
 }
 
-/// Who asks, and that it does nothing for the agent: no files and no terminals.
+/// Who asks, and that it does nothing for the agent: no files and no terminals. It takes the places at
+/// which a session can be forked.
 Json hello = _json((
   protocolVersion = 1,
-  clientCapabilities = (fs = (readTextFile = False, writeTextFile = False), terminal = False),
+  clientCapabilities = (
+    fs = (readTextFile = False, writeTextFile = False),
+    terminal = False,
+    session = (cursors = JsonObject(Empty.empty()))
+  ),
   clientInfo = (name = "desk", version = "0.1.0")
 ))
 

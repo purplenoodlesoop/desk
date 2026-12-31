@@ -17,19 +17,22 @@ import "package:desk/claude/widget/status_line.dart";
 import "package:desk/claude/widget/suggestions.dart";
 import "package:desk/claude/widget/tab_watch.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
+import "package:desk/gen/desk/v1/workspace.pb.dart";
 import "package:desk/keyboard/model/hint.dart";
 import "package:desk/keyboard/model/key_hints.dart";
 import "package:desk/link/store/calls.dart";
+import "package:desk/workspace/model/agents.dart";
+import "package:desk/workspace/store/workspace.dart";
 import "package:desktop_drop/desktop_drop.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 import "package:flutter/services.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
-import "package:material_ui/material_ui.dart";
+import "package:material_ui/material_ui.dart" hide Tab;
 
 class ComposerBox extends SteadyWatch {
-  const ComposerBox({required super.tab, this.steers = true, super.key});
+  ComposerBox({required this.entry, super.key}) : super(tab: entry.id);
 
-  final bool steers;
+  final Tab entry;
 
   @override
   Widget show(BuildContext context, ClaudeTabState? state) {
@@ -38,6 +41,11 @@ class ComposerBox extends SteadyWatch {
       return const SizedBox.shrink();
     }
     final queue = state?.queue ?? const <QueuedMessage>[];
+    final steers = entry.kind != TabKind.TAB_KIND_AGENT;
+    final next = state?.nextAgent ?? "";
+    final to = next.isEmpty
+        ? entry.agent
+        : context.state(workspace).agentsFor(entry).named(next);
     return Padding(
       padding: const EdgeInsets.fromLTRB(10, 0, 10, 10),
       child: Column(
@@ -69,6 +77,7 @@ class ComposerBox extends SteadyWatch {
             tab: tab,
             composer: composer,
             during: state?.duringTurn ?? false,
+            to: to.name,
             steers: steers,
             commands: state?.slashCommands ?? const [],
             suggestion: state?.suggestion ?? "",
@@ -102,6 +111,7 @@ class _Field extends StatelessWidget {
     required this.tab,
     required this.composer,
     required this.during,
+    required this.to,
     required this.steers,
     required this.commands,
     required this.suggestion,
@@ -110,6 +120,9 @@ class _Field extends StatelessWidget {
   final String tab;
   final Composer composer;
   final bool during;
+
+  /// Who hears what is sent now.
+  final String to;
   final bool steers;
   final List<String> commands;
 
@@ -222,11 +235,11 @@ class _Field extends StatelessWidget {
                 hintText: switch ((during, steers)) {
                   _ when _suggesting && KeyHints.shown => "$suggestion  ⇥",
                   _ when _suggesting => suggestion,
-                  _ when !KeyHints.shown => "Message",
-                  (true, true) =>
-                    "Message · ↩ queue · ⌥↩ steer · Esc interrupts",
-                  (true, false) => "Message · ↩ queue · Esc interrupts",
-                  _ => "Message",
+                  (true, true) when KeyHints.shown =>
+                    "Message $to · ↩ queue · ⌥↩ steer · Esc interrupts",
+                  (true, false) when KeyHints.shown =>
+                    "Message $to · ↩ queue · Esc interrupts",
+                  _ => "Message $to",
                 },
                 hintStyle: TextStyle(fontSize: 12.5, color: Tone.quiet.color),
               ),

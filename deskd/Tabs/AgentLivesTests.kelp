@@ -15,6 +15,7 @@ import Tabs.AgentTab (AgentTab, Around, Input, Outcome, Setup, Wish)
 import Tabs.AgentTabWorld as Worlds (Deed, Models, Moment, World)
 import Tabs.Asked (Decision, News, Request)
 import Tabs.Memory (Memory)
+import Tabs.Snapshot
 
 // What the agent does in its turns, and what the owner does meanwhile.
 type _Does = _Speaks | _UsesTool | _Asks | _Plans | _WaitsLong | _Reads
@@ -96,8 +97,9 @@ World _on[Test](World world, _Owner owner) {
 (Array<Wish>, AgentTab) _step[Test](World world, AgentTab tab, Input input) {
   Random.runSeeded(99, () -> Time.fromUnix(0).runClockFrom(() -> match tab.step(input) {
     Around.agent() -> Some(world.agent),
+    Around.offer(_) -> Snapshot.noOffer,
     Around.home() -> "/home/me",
-    Around.kept() -> world.kept
+    Around.kept() -> Ok(world.kept)
   }))
 }
 
@@ -133,8 +135,7 @@ Queue.Queue _queue(World world) {
   left = _follows(then, _step(then, then.tab, KeepIsDue))
   memory = remembered(left)
   mark = memory.fold(0, (_, one) -> one.mark)
-  setup = Setup(...Worlds.setup, isKept = left.kept != [])
-  tab = AgentTab.new(setup, _stored(left), _queue(left), Queue.noDraft, memory)
+  tab = AgentTab.new(Worlds.setup, _stored(left), _queue(left), Queue.noDraft, memory)
   returns = _follows(left, _step(left, tab, Return))
   behind = said.filter(((line, _)) -> line > mark)
   heard =
@@ -184,6 +185,8 @@ _isAsIfItHadStayed[Test](World whole, World then) {
     Test.assertEqual(_shown(world), _shown(again))
     (one, other) = (world.state(), again.state())
     Test.assertEqual((one.turn, one.queue, one.tasks), (other.turn, other.queue, other.tasks))
+    written = (Wire.ClaudeTabState state) -> state.liveness.map((live) -> live.outputTokens)
+    Test.assertEqual(written(one), written(other))
   })
   // Nothing is answered twice, and nothing is sent but what is queued.
   (answered, sent) = _toAgent(wishes)

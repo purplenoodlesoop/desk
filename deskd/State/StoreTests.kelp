@@ -1,12 +1,14 @@
+import Std.Array
 import Std.UInt32
 import Border.Tab (TabId)
 import Conversation.Queue (Attachment, Draft, MessageId, PictureKey, Queue, Queued)
 import Desk.V1.Claude as Wire (Content, Item)
 import Engine.Attention (Signals)
 import Layout.Samples
+import Layout.Shared (Due, Next, Past, Shared)
 import Lib.Sqlite (SqliteError)
 import Recorded
-import Layout.Workspace (Workspace)
+import Layout.Workspace (Project, Tab, Workspace)
 import State.Store (Placed, Store, Stored)
 import Status.Spend (Owner, Spend)
 import Std.File (FileError)
@@ -129,7 +131,7 @@ whateverIsSavedIsLoadedAgain[Test, Go, Async]() {
 }
 
 Stored _decorated(Array<Samples.Op> ops, Int shift) {
-  workspace = Samples.after(ops)
+  workspace = _shared(Samples.after(ops), shift)
   tabs = workspace.tabs().map((tab) -> tab.id).indexed()
   images = [
     Attachment(mediaType = "image/png", key = PictureKey("a")),
@@ -151,6 +153,45 @@ Stored _decorated(Array<Samples.Op> ops, Int shift) {
       Spend(week = "w", spent = 0.5, seen = if index % 2 == 0 { None } else { Some(1.25) })
     )))
   )
+}
+
+// Some of the tabs have had other agents.
+Workspace _shared(Workspace workspace, Int shift) {
+  past = (Int index) -> Past(
+    session = Some("s${index}"),
+    until = if index % 2 == 0 { None } else { Some("u") },
+    from = None,
+    heard = index,
+    isBehind = index % 2 == 0,
+    isTold = True,
+    model = Some("m"),
+    effort = None
+  )
+  shared = (Int index) -> Shared(
+    origin = if index % 2 == 0 { Some(TabId("gone")) } else { None },
+    isTold = index % 2 == 0,
+    from = Some("f"),
+    due = if index % 2 == 0 {
+      None
+    } else {
+      Some(Due(heard = index, former = Some("Codex"), isBehind = True))
+    },
+    next = if index % 4 == 0 {
+      Some(Next(agent = "codex", model = Some("m"), effort = None, mode = "auto"))
+    } else {
+      None
+    },
+    others = Map.fromArray([("codex", past(index)), ("kiro", past(index + 1))])
+  )
+  projects = workspace.projects.map((project) -> Project(
+    ...project,
+    tabs = project.tabs
+      .indexed()
+      .map(((index, tab)) ->
+        if (index + shift) % 3 == 0 { Tab(...tab, shared = Some(shared(index))) } else { tab }
+      )
+  ))
+  Workspace(...workspace, projects)
 }
 
 anAgentsConversationIsKeptItemByItemUntilItsTabGoes[Test, Go, Async]() {
@@ -175,6 +216,36 @@ anAgentsConversationIsKeptItemByItemUntilItsTabGoes[Test, Go, Async]() {
   Test.assertEqual(Set.fromArray([b]), _done(Store.conversations()))
   _done(Store.keepOnly(Empty.empty()))
   Test.assertEqual(Empty.empty(), _done(Store.conversations()))
+}
+
+whatATabWentBackBehindIsLaidAsideUntilItIsDropped[Test, Go, Async]() {
+  with folder = _inFolder()
+  with _opened("${folder}/desk.sqlite")
+  a = TabId("a")
+  all = ["1", "2", "3"].map((id) -> _said(id, "said ${id}", [id]))
+  back = (Int count) -> {
+    _ = _done(Store.goBack(Store.load(), a, all.slice(0, count), all.slice(count, 3)))
+  }
+  stands = () -> (_done(Store.conversation(a)), _done(Store.aside(a)))
+  // The last of it stood elsewhere until now.
+  _done(Store.goOn(Store.load(), a, all.slice(0, 2)))
+  back(2)
+  back(1)
+  Test.assertEqual((all.slice(0, 1), all.slice(1, 3)), stands())
+  // Its pictures are needed still.
+  Test.assertEqual(3, _done(Store.pictures()).length())
+  back(3)
+  Test.assertEqual((all, []), stands())
+  back(0)
+  _done(Store.dropAside(a))
+  Test.assertEqual(([], []), stands())
+  [() -> Store.forget(Store.load(), a), () -> Store.keepOnly(Empty.empty())].forEach((goes) -> {
+    _done(Store.goOn(Store.load(), a, all))
+    back(1)
+    Test.assertEqual(Set.fromArray([a]), _done(Store.asides()))
+    _done(goes())
+    Test.assertEqual(([], []), stands())
+  })
 }
 
 Item _said(String id, String text, Array<String> pictures) {
@@ -211,4 +282,77 @@ a _well[r](a fn[Fail<FileError>, r]() action) {
 
 a _inFolder[Go, r](a fn[Go, r](String) action) {
   _well(() -> File.temporary(action))
+}
+
+type _Op =
+  /// So many new items. Who is blind has not read what is kept, and begins at the first place.
+  | _Says(Int count, Bool isBlind)
+  | _GoesBack(Int left)
+  /// The conversation goes on in another tab too.
+  | _Forks(Int left)
+  /// An item that is kept turns out to be longer.
+  | _Changes(Int which)
+
+type _Ops(Array<_Op> all)
+
+instance Arbitrary<_Ops> {
+  generator() {
+    op = Test.between(0, 8).flatMap((kind) -> Test.between(0, 6).map((count) -> match kind {
+      0 -> _GoesBack(left = count),
+      1 -> _Forks(left = count),
+      2 -> _Changes(which = count),
+      else -> _Says(count, isBlind = kind % 2 == 0)
+    }))
+    op.arrayOf().map((all) -> _Ops(all = all.slice(0, 12)))
+  }
+}
+
+// Each step is in a deskd of its own. The tab that a conversation goes on in is the last.
+nothingThatIsKeptIsEverLost[Test, Go, Async]() {
+  Test.forAllWith(25, (_Ops(all)) -> _inFolder((folder) -> {
+    path = "${folder}/desk.sqlite"
+    Array<Array<Item>> none = [[]]
+    _ = all
+      .indexed()
+      .fold(none, (tabs, (number, op)) -> {
+        at = tabs.length() - 1
+        (tab, own) = (TabId("${at}"), tabs.get(at).getOr([]))
+        with = (Array<Item> items) -> tabs.set(at, items).getOr(tabs)
+        after = _opened(path, () -> match op {
+          _Says(count, isBlind) -> {
+            new = Array.range(0, count).map((one) -> _said("${number}.${one}", "said", []))
+            start = if isBlind { 0 } else { own.length() }
+            _done(Store.keep(
+              tab,
+              new.indexed().map(((place, item)) -> Placed(position = start + place, item))
+            ))
+            with(own ++ new)
+          },
+          _GoesBack(left) -> {
+            _ = _done(Store.goBack(Store.load(), tab, own.slice(0, left), []))
+            with(own.slice(0, left))
+          },
+          _Forks(left) -> {
+            _done(Store.goOn(Store.load(), TabId("${at + 1}"), own.slice(0, left)))
+            tabs ++ [own.slice(0, left)]
+          },
+          _Changes(which) -> match own.get(which) {
+            None -> tabs,
+            Some(item) -> {
+              longer = Item(...item, content = Some(UserText(userText = "said ${number}")))
+              _done(Store.keep(tab, [Placed(position = which, item = longer)]))
+              with(own.set(which, longer).getOr(own))
+            }
+          }
+        })
+        _opened(path, () ->
+          after
+            .indexed()
+            .forEach(((name, items)) ->
+              Test.assertEqual(items, _done(Store.conversation(TabId("${name}"))))
+            )
+        )
+        after
+      })
+  }))
 }

@@ -2,11 +2,14 @@ import "dart:async";
 
 import "package:caffeine/caffeine.dart";
 import "package:desk/claude/model/transcript.dart";
+import "package:desk/claude/store/endings.dart";
 import "package:desk/claude/store/transcripts.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:desk/link/model/call.dart";
 import "package:desk/link/store/calls.dart";
 import "package:desk/link/store/desk.dart";
+import "package:desk/workspace/model/agents.dart";
+import "package:desk/workspace/model/shown.dart";
 import "package:desk/workspace/store/workspace.dart";
 import "package:fast_immutable_collections/fast_immutable_collections.dart";
 
@@ -20,12 +23,14 @@ final queuedDropped = Event<DropQueuedRequest>();
 final queuedSteered = Event<(String, QueuedMessage)>();
 final interrupted = Event<String>();
 
-/// The owner goes back to before one of their messages. (tab, item)
+/// The owner goes back to before one of their messages, or with none named has
+/// again what they went back behind. (tab, item)
 final rewound = Event<(String, String)>();
 final answered = Event<AnswerRequest>();
 final modeSet = Event<SetPermissionModeRequest>();
 final modelSet = Event<SetModelRequest>();
 final effortSet = Event<SetEffortRequest>();
+final agentSet = Event<SetAgentRequest>();
 final mcpReconnected = Event<ReconnectMcpRequest>();
 final mcpToggled = Event<ToggleMcpRequest>();
 final draftTyped = Event<SaveDraftRequest>();
@@ -85,7 +90,7 @@ final claudeActions = Store<bool>.accum((ctx) {
     )
     ..on(rewound).run(
       (where) => send(
-        "go back",
+        where.$2.isEmpty ? "bring it back" : "go back",
         (d) =>
             d.claude.rewind(RewindRequest(tabId: where.$1, itemId: where.$2)),
       ),
@@ -110,6 +115,13 @@ final claudeActions = Store<bool>.accum((ctx) {
       (request) =>
           send("switch the effort", (d) => d.claude.setEffort(request)),
     )
+    ..on(agentSet).run(
+      (request) => send("switch the agent", (d) async {
+        final answer = await d.claude.setAgent(request);
+        endingTold(ctx, (request, answer.wouldEnd.toIList()));
+        return answer;
+      }),
+    )
     ..on(mcpReconnected).run(
       (request) => send(
         "reconnect the MCP server",
@@ -124,6 +136,8 @@ final claudeActions = Store<bool>.accum((ctx) {
     )
     ..on(draftTyped).restart((request) async* {
       await Future<void>.delayed(const Duration(milliseconds: 600));
+      // One that was typed over, or whose machine is gone, ends here.
+      yield (now) => now;
       send(
         "save the draft",
         (d) => d.claude.saveDraft(request),
@@ -135,18 +149,23 @@ final claudeActions = Store<bool>.accum((ctx) {
 
 /// Each opened tab's models, asked for once its conversation is loaded and it
 /// is on screen: asking an agent starts it, which only opening its tab may do.
+/// Another agent in the tab has models of its own. A tab is not among them
+/// until its agent has answered.
 final models = Store<IMap<String, IList<Model>>>.accum((ctx) {
+  final asked = <String, String>{};
+  String agentOf(String tab) => workspace(ctx).tab(tab)?.agent.id ?? "";
+
   Stream<Edit<IMap<String, IList<Model>>>> want() async* {
     final loaded = transcripts(ctx);
     final wanted = {...shownTabs(ctx), ?reading(ctx)}
-        .where((tab) => loaded[tab] is Loaded && !ctx.current.containsKey(tab))
+        .where((tab) => loaded[tab] is Loaded && asked[tab] != agentOf(tab))
         .toIList();
     if (wanted.isEmpty) {
       return;
     }
-    yield (now) =>
-        wanted.fold(now, (known, tab) => known.add(tab, const IListConst([])));
+    yield (now) => now.removeWhere((tab, _) => wanted.contains(tab));
     for (final tab in wanted) {
+      asked[tab] = agentOf(tab);
       modelsWanted(ctx, tab);
     }
   }
@@ -154,6 +173,7 @@ final models = Store<IMap<String, IList<Model>>>.accum((ctx) {
   ctx
     ..on(transcripts).parallel((_) => want())
     ..on(shownTabs).parallel((_) => want())
+    ..on(workspace).parallel((_) => want())
     ..on(reading).parallel((_) => want())
     ..on(modelsWanted).parallel((tab) async* {
       try {
@@ -161,7 +181,7 @@ final models = Store<IMap<String, IList<Model>>>.accum((ctx) {
             .listModels(ListModelsRequest(tabId: tab));
         yield (now) => now.add(tab, answer.models.toIList());
       } on Object catch (_) {
-        return;
+        yield (now) => now.putIfAbsent(tab, () => const IListConst([]));
       }
     });
   return const IMapConst({});

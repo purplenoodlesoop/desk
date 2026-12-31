@@ -204,6 +204,23 @@ instance Described<SetLabelsResponse> {
   schema() { Schema(name = "desk.v1.SetLabelsResponse", file = protoFile) }
 }
 
+type ForkRequest(
+  String tabId as "1",
+  /// The message, by its item's id. Empty for all of the conversation.
+  String itemId as "2",
+  Option<Placement> placement as "3"
+)
+
+instance Described<ForkRequest> {
+  schema() { Schema(name = "desk.v1.ForkRequest", file = protoFile) }
+}
+
+type ForkResponse(String tabId as "1")
+
+instance Described<ForkResponse> {
+  schema() { Schema(name = "desk.v1.ForkResponse", file = protoFile) }
+}
+
 Unary<OpenRequest, OpenResponse> tabsOpen = Unary(path = "/desk.v1.Tabs/Open")
 
 Unary<CloseRequest, CloseResponse> tabsClose = Unary(path = "/desk.v1.Tabs/Close")
@@ -225,6 +242,11 @@ Unary<ZoomRequest, ZoomResponse> tabsZoom = Unary(path = "/desk.v1.Tabs/Zoom")
 
 /// Sets a tab's labels: a key with an empty value is removed.
 Unary<SetLabelsRequest, SetLabelsResponse> tabsSetLabels = Unary(path = "/desk.v1.Tabs/SetLabels")
+
+/// Opens a tab whose conversation is that of another up to one of the owner's
+/// messages, which is in its input box, or up to the last turn that is over.
+/// The other goes on as it is. Both work in the same folder.
+Unary<ForkRequest, ForkResponse> tabsFork = Unary(path = "/desk.v1.Tabs/Fork")
 
 /// `desk/v1/tabs.proto` as protoc compiled it, for the JSON form.
 ProtoFile protoFile = ProtoFile(
@@ -257,7 +279,9 @@ ProtoFile protoFile = ProtoFile(
     CgZ0YWJfaWQYASABKAlSBXRhYklkIg4KDFpvb21SZXNwb25zZSKjAQoQU2V0TGFiZWxzUmVxdWVzdBIVCgZ0YWJfaWQY
     ASABKAlSBXRhYklkEj0KBmxhYmVscxgCIAMoCzIlLmRlc2sudjEuU2V0TGFiZWxzUmVxdWVzdC5MYWJlbHNFbnRyeVIG
     bGFiZWxzGjkKC0xhYmVsc0VudHJ5EhAKA2tleRgBIAEoCVIDa2V5EhQKBXZhbHVlGAIgASgJUgV2YWx1ZToCOAEiEwoR
-    U2V0TGFiZWxzUmVzcG9uc2ViBnByb3RvMw==
+    U2V0TGFiZWxzUmVzcG9uc2UibwoLRm9ya1JlcXVlc3QSFQoGdGFiX2lkGAEgASgJUgV0YWJJZBIXCgdpdGVtX2lkGAIg
+    ASgJUgZpdGVtSWQSMAoJcGxhY2VtZW50GAMgASgLMhIuZGVzay52MS5QbGFjZW1lbnRSCXBsYWNlbWVudCIlCgxGb3Jr
+    UmVzcG9uc2USFQoGdGFiX2lkGAEgASgJUgV0YWJJZGIGcHJvdG8z
     """,
   imports = [Layout.protoFile]
 )

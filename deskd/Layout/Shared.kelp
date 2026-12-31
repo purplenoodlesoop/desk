@@ -1,0 +1,56 @@
+/// What a tab knows of a conversation that did not all happen in the session it has now: other agents
+/// have had a part in it, or it was forked from another tab. All that was said before the agent of now
+/// went on stands in desk's own part of it, whose items are counted from the first.
+
+import Border.Tab (TabId)
+import Std.Map (Map)
+
+type Shared(
+  /// The tab that the conversation was forked from, which may be gone.
+  Option<TabId> origin,
+  /// The agent of now was told of the beginning, and had no part in it. Its session takes its name from
+  /// that.
+  Bool isTold,
+  /// The last message of Claude Code's own file that stands in desk's part too. Only what follows it
+  /// there is to be shown.
+  Option<String> from,
+  /// What the agent of now is to be told before the next message.
+  Option<Due> due,
+  /// Who goes on when what runs now is over.
+  Option<Next> next,
+  /// How it stands with the agents that do not speak now, by their ids.
+  Map<String, Past> others
+)
+
+/// The agent that is to go on, and what was chosen for it. What nobody chose is `None`.
+type Next(String agent, Option<String> model, Option<String> effort, String mode)
+
+type Due(
+  /// How many items the agent has heard.
+  Int heard,
+  /// The agent that spoke last, by its name, when that was another one.
+  Option<String> former,
+  /// The files may have changed since the last of what it has heard.
+  Bool isBehind
+)
+
+type Past(
+  Option<String> session,
+  /// As in the session of a tab.
+  Option<String> until,
+  Option<String> from,
+  Int heard,
+  Bool isBehind,
+  Bool isTold,
+  Option<String> model,
+  Option<String> effort
+)
+
+Shared none = Shared(
+  origin = None,
+  isTold = False,
+  from = None,
+  due = None,
+  next = None,
+  others = Empty.empty()
+)

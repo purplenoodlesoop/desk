@@ -194,7 +194,9 @@ extension Items on IList<Item> {
       ItemContentNotice() ||
       ItemContentInterrupted() ||
       ItemContentClaudeNotice() ||
-      ItemContentWorkedMs() => item,
+      ItemContentWorkedMs() ||
+      ItemContentAgentChange() ||
+      ItemContentForkOrigin() => item,
     });
   }
 }

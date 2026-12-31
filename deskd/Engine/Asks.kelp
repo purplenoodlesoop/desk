@@ -12,11 +12,14 @@ import Engine.Attention (View)
 import Engine.Claudes
 import Engine.Desk (Caller, Deciding, Desk)
 import Engine.ForClaude
+import Engine.Handing
+import Engine.Offers
 import Engine.Order (Outside)
 import Engine.Shells
 import Events.Bus (Bus)
 import Host.Machine (Machine)
 import Ids
+import Layout.Switch
 import Layout.Tree (BranchId)
 import Layout.Workspace (Kind, Placement, Project, ProjectId, Session, Tab, Workspace)
 import Refusal (Refusal)
@@ -47,6 +50,14 @@ type Asking = [Deciding, Outside, Terminals, Fail<Refusal>]
   with finally(() -> Desk.leave(call))
   (answer, number) = answers.receive().getOr((Err(Broken("nobody answered")), 0))
   (answer.orRaise(), number)
+}
+
+/// Has the tab do something that needs no answer, in a decision that is being made.
+order[Deciding](TabId id, Request request) {
+  (call, _) = Desk.enter(id)
+  Claudes.step(id, ClaudeTab.Asked(call, request))
+  AgentTabs.step(id, AgentTab.Asked(call, request))
+  Desk.leave(call)
 }
 
 /// Refuses unless the tab is one of Claude's or of another agent's.
@@ -106,11 +117,17 @@ String _lastOf(String path) {
 }
 
 removeProject[Asking](ProjectId id) {
-  Desk.alone(() -> {
+  tabs = Desk.alone(() -> {
     tabs = _project(id).tabs.map((tab) -> tab.id)
     tabs.forEach(_end)
     _without(tabs, (workspace) -> workspace.removeProject(id))
+    tabs
   })
+  tabs.forEach(_dropRecords)
+}
+
+_dropRecords[Asking](TabId id) {
+  Machine.dropRecords(Handing.folder(id))
 }
 
 // Tabs
@@ -145,7 +162,7 @@ TabId openTab[Asking](ProjectId id, What what, Placement placement, Options opti
     permissionMode = options.mode
   )
   (name, kind) = match what {
-    NewClaude -> ("Claude", Claude(chosen)),
+    NewClaude -> (Switch.nameless, Claude(chosen)),
     AttachClaude(conversation) -> {
       ConversationId(session) = conversation
       (_titleOf(project, conversation), Claude(Session(...chosen, id = Some(session))))
@@ -153,7 +170,7 @@ TabId openTab[Asking](ProjectId id, What what, Placement placement, Options opti
     NewShell(command) -> (command.getOr(_lastOf(Desk.now().given.shell)), Shell(command)),
     NewAgent(id = agent) -> {
       findAgents()
-      known = _agentHere(agent)
+      known = agentHere(agent)
       usual = match options.mode {
         None -> known.spec.mode,
         else mode -> mode
@@ -171,7 +188,8 @@ TabId openTab[Asking](ProjectId id, What what, Placement placement, Options opti
     kind,
     labels = Workspace.withoutEmpty(_plain(options.labels)),
     instructions = options.instructions,
-    folder = options.folder
+    folder = options.folder,
+    shared = None
   )
   Desk.alone(() -> {
     branch = _branch()
@@ -199,7 +217,8 @@ a _read[Fail<Refusal>](Result<Conversations.Unreadable, a> result) {
   }
 }
 
-Known _agentHere[State<Desk>, Fail<Refusal>](String id) {
+/// The agent, which has to be on this machine.
+Known agentHere[State<Desk>, Fail<Refusal>](String id) {
   agent = AgentTabs.known(id).orFail(NotFound("agent"))
   if agent.path == None {
     fail(NotNow("${agent.spec.name} (${agent.spec.command}) was not found on deskd's PATH"))
@@ -239,7 +258,7 @@ setLabels[Deciding, Fail<Refusal>](TabId id, Map<String, String> labels) {
 
 /// Whether the owner has to confirm it first, since a turn runs. Then nothing is closed.
 Bool closeTab[Asking](TabId id, Bool isConfirmed) {
-  Desk.alone(() -> {
+  needsWord = Desk.alone(() -> {
     _ = Desk.tab(id)
     desk = Desk.now()
     isWorking =
@@ -253,21 +272,29 @@ Bool closeTab[Asking](TabId id, Bool isConfirmed) {
       False
     }
   })
+  if !needsWord { _dropRecords(id) }
+  needsWord
 }
 
 // Ends all that runs in the tab.
 _end[Deciding, Terminals](TabId id) {
+  endSession(id)
+  if Desk.now().shells.contains(id) { Terminals.close(id) }
+  State.update((desk) ->
+    Desk(...desk, shells = desk.shells.remove(id), signals = desk.signals.remove(id))
+  )
+}
+
+/// Ends the session of the tab, which has none then.
+endSession[Deciding](TabId id) {
   Claudes.step(id, ClaudeTab.Rest)
   AgentTabs.step(id, AgentTab.Rest)
-  if Desk.now().shells.contains(id) { Terminals.close(id) }
   Desk.refuseAll(id)
   State.update((desk) -> Desk(
     ...desk,
     claudes = desk.claudes.remove(id),
     shown = desk.shown.remove(id),
     agentTabs = desk.agentTabs.remove(id),
-    shells = desk.shells.remove(id),
-    signals = desk.signals.remove(id),
     activities = desk.activities.remove(id),
     ties = desk.ties.remove(id)
   ))
@@ -288,7 +315,9 @@ _without[Deciding, Fail<Refusal>](
   ))
   Desk.tellWorkspace()
   Desk.orBroken(Store.keepOnly(left))
-  State.update((desk) -> Desk(...desk, kept = desk.kept.intersection(left)))
+  State.update((desk) ->
+    Desk(...desk, kept = desk.kept.intersection(left), asides = desk.asides.intersection(left))
+  )
 }
 
 /// The owner has this in front of them. A tab of another machine is for that one to know.
@@ -330,7 +359,7 @@ Array<Model> models[Asking](TabId id) {
       },
       None -> ForClaude.askModels()
     }
-    Claudes.offered(listed)
+    Offers.ofClaude(listed)
   } else {
     running.getOr([])
   }

@@ -6,9 +6,11 @@ import Desk.V1.Events as Events
 import Engine.Claudes
 import Engine.Desk (Deciding, Desk, Given, Work)
 import Engine.Rest
+import Engine.Telling
 import Events.Bus (Bus)
 import Events.Ring
 import Journal (Journal)
+import Layout.Shared (Shared)
 import Layout.Workspace (Project, ProjectId, Tab, Workspace)
 import State.Store (Store, Stored)
 import Status.Spend
@@ -16,6 +18,7 @@ import Std.Chan
 import Std.Map
 import Std.Random
 import Std.Time (Clock, Duration, Instant)
+import Tabs.Asked (News)
 import Tabs.ClaudeTab (Defaults, Host)
 import Tabs.ClaudeTabWorld as Worlds
 
@@ -34,7 +37,8 @@ Desk _desk[Async]() {
     kind = Workspace.Claude(Workspace.fresh),
     labels = Empty.empty(),
     instructions = None,
-    folder = None
+    folder = None,
+    shared = None
   )
   project = Project(
     id = ProjectId("p"),
@@ -62,7 +66,7 @@ Desk _desk[Async]() {
     package = "/deskd",
     checkAfter = Time.minutes(3)
   )
-  Desk.new(given, stored, Empty.empty(), [], Empty.empty(), Empty.empty())
+  Desk.new(given, stored, Empty.empty(), Empty.empty(), [], Empty.empty(), Empty.empty())
 }
 
 a _deciding[Test, Async, r](a fn[Deciding, Test, r]() action) {
@@ -83,6 +87,14 @@ a _stored[r](a fn[Store, Journal, r]() action) {
     Store.conversations() -> Ok(Empty.empty()),
     Store.conversation(_) -> Ok([]),
     Store.keep(_, _) -> Ok(()),
+    Store.goOn(_, _, _) -> Ok(()),
+    Store.goBack(_, _, _, _) -> Ok(False),
+    Store.forget(_, _) -> Ok(()),
+    Store.asides() -> Ok(Empty.empty()),
+    Store.aside(_) -> Ok([]),
+    Store.dropAside(_) -> Ok(()),
+    Store.point(_, _) -> Ok(None),
+    Store.keepPoint(_, _, _, _) -> Ok(()),
     Store.keepOnly(_) -> Ok(()),
     Store.pictures() -> Ok(Empty.empty()),
     Journal.write(_) -> ()
@@ -184,7 +196,8 @@ aCostThatIsToldBeforeTheLimitsAreKnownIsOfTheWeekThatWasCounted[Test, Async]() {
       project.tabs.forEach((tab) -> Claudes.add(tab, project, False))
     )
     _opens(_hearer)
-    end = TurnEnd(result = Border.Done, took = Time.seconds(1), cost = Some(1.0), queued = 0)
+    end =
+      TurnEnd(result = Border.Done, took = Time.seconds(1), cost = Some(1.0), queued = 0, of = None)
     heard = Heard(mark = Mark(1), conversation = None, said = Border.TurnEnded(end))
     Claudes.step(_hearer, ClaudeTab.Of(number = 1, outcome = ClaudeTab.Hears(heard)))
     Desk.now().stored.spends
@@ -228,9 +241,13 @@ theStateThatIsToldLastHasTheShareOfNow[Test, Async]() {
       used = Some(0.4),
       isOverage = False
     )))
-    _hears(Border.TurnEnded(
-      TurnEnd(result = Border.Done, took = Time.seconds(1), cost = Some(1.0), queued = 0)
-    ))
+    _hears(Border.TurnEnded(TurnEnd(
+      result = Border.Done,
+      took = Time.seconds(1),
+      cost = Some(1.0),
+      queued = 0,
+      of = None
+    )))
     _told(_hearer).last().map((state) -> state.weekShare)
   })
   Test.assertEqual(Some(0.4), last)
@@ -246,4 +263,21 @@ aStateThatIsAsItWasIsNotToldAgain[Test, Async]() {
   })
   Test.assert(once > 0)
   Test.assertEqual(once, again)
+}
+
+aConversationKeepsTheNameThatItGotFirstUnlessItIsGivenOne[Test, Async]() {
+  names = _deciding(() -> {
+    called = (String name, Bool isGiven) -> {
+      Telling.tell(_hearer, NameIs(name, isGiven))
+      Desk.workspace().tab(_hearer).fold("", (_, tab) -> tab.name)
+    }
+    first = called("the first words", False)
+    then = called("other words", False)
+    given = called("A title", True)
+    // Another agent has it now, which was told of the beginning.
+    told = Shared(...Shared.none, isTold = True)
+    Desk.keepShared(_hearer, Some(told))
+    [first, then, given, called("The record of a title", True)]
+  })
+  Test.assertEqual(["the first words", "the first words", "A title", "A title"], names)
 }

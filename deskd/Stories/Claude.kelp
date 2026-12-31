@@ -26,6 +26,7 @@ import Std.Random (Random)
 import Std.String
 import Std.Task
 import Std.Time (Clock, Instant)
+import Stories.Heard
 import Stories.Turns (Turns)
 
 type _Session(
@@ -413,13 +414,40 @@ _plays[_Living, Go](_Session session, Json line) {
   }
   message = Fields.object([("role", JsonString("user")), ("content", content)])
   session._forks()
-  session._keeps("user", Fields.text(line, "uuid").getOr(Ids.uuid()), [("message", message)])
+  uuid = Fields.text(line, "uuid").getOr(Ids.uuid())
+  session._keeps("user", uuid, [("message", message)])
+  // It is only told, and not asked anything.
+  if Fields.field(line, "shouldQuery") == Some(JsonBool(False)) {
+    session._begins()
+    session._ends("success", [
+      ("num_turns", JsonInt(0)),
+      ("result", JsonString("")),
+      ("user_message_uuid", JsonString(uuid))
+    ])
+  } else {
+    session._turns(words)
+  }
+}
+
+// All that it was told as far as its file has it.
+Array<String> _heard[Go](_Session session) {
+  rows = _sure(() -> File.read(session.file)).lines().filter((line) -> !line.isEmpty())
+  rows
+    .map(Turns.json)
+    .filter((row) -> Fields.text(row, "type") == Some("user"))
+    .flatMap((row) ->
+      Fields.items(_in(row, "message"), "content").filterMap((block) -> Fields.text(block, "text"))
+    )
+}
+
+_turns[_Living, Go](_Session session, String words) {
   State.update((now) -> _Now(...now, isInterrupted = False))
   session._begins()
   // No turn takes less than a millisecond: whether it took any time decides whether a line says how
   // long.
   Task.sleep(Time.milliseconds(5))
-  steps = Turns.of(session.turns, words)
+  heard = session._heard()
+  steps = Turns.of(session.turns, words).map((step) -> Heard.filled(step, heard))
   _ = steps.all((step) -> !State.get().isInterrupted && session._goesOn(step, steps))
   if State.get().isInterrupted {
     said = _fromUser([_text("[Request interrupted by user]")])

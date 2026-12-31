@@ -3,8 +3,10 @@
 
 import Std.Test
 import Border.Tab (TabId)
+import Layout.Switch
 import Layout.Workspace (Kind, Session, Tab)
 import Std.Map (Map)
+import Std.Set (Set)
 import Std.Time (Duration, Instant)
 
 /// A program opened the tab.
@@ -73,6 +75,12 @@ Array<TabId> cut(Array<Tab> tabs) {
   tabs
     .filter((tab) -> tab.session().any((session) -> session.isRunning) && !isHidden(tab))
     .map((tab) -> tab.id)
+}
+
+/// The held sessions of Claude's that no tab has: it is gone, or another agent has it now.
+Array<TabId> leftOver(Set<TabId> held, Array<Tab> tabs) {
+  claudes = tabs.filter((tab) -> Switch.agentOf(tab) == Some(Switch.claude)).map((tab) -> tab.id)
+  held.difference(Set.fromArray(claudes)).toArray()
 }
 
 /// What would be cut in a tab if its session ended.
@@ -150,7 +158,8 @@ whatAStopCutCarriesOnButNoFinishedTicket[Test]() {
     kind,
     labels = Map.fromArray(labels),
     instructions = None,
-    folder = None
+    folder = None,
+    shared = None
   )
   running = Session(...Workspace.fresh, isRunning = True)
   tabs = [
@@ -162,4 +171,26 @@ whatAStopCutCarriesOnButNoFinishedTicket[Test]() {
     tab("shell", Shell(command = None), [])
   ]
   Test.assertEqual(["owner's", "agent's", "program's"], cut(tabs).map((TabId(id)) -> id))
+}
+
+aSessionOfClaudesIsLeftOverWhereNoClaudeTabHasIt[Test]() {
+  tab = (String id, Kind kind) -> Tab(
+    id = TabId(id),
+    name = id,
+    ownName = None,
+    kind,
+    labels = Empty.empty(),
+    instructions = None,
+    folder = None,
+    shared = None
+  )
+  tabs = [
+    tab("claude's", Claude(Workspace.fresh)),
+    tab("another's", Agent(agent = "kiro", session = Workspace.fresh))
+  ]
+  held = Set.fromArray(["claude's", "another's", "gone"].map(TabId))
+  Test.assertEqual(
+    Set.fromArray(["another's", "gone"].map(TabId)),
+    Set.fromArray(leftOver(held, tabs))
+  )
 }

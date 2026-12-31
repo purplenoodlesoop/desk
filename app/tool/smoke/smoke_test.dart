@@ -8,6 +8,7 @@ import "package:desk/claude/model/transcript.dart";
 import "package:desk/claude/store/actions.dart";
 import "package:desk/claude/store/composers.dart";
 import "package:desk/claude/store/composing.dart";
+import "package:desk/claude/store/endings.dart";
 import "package:desk/claude/store/runs.dart";
 import "package:desk/claude/store/transcripts.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
@@ -364,6 +365,117 @@ void main() {
     await smoke.until(
       "the sessions of before",
       () => scope.read(sessions)[smoke.project.id]?.isNotEmpty ?? false,
+    );
+
+    // Another agent goes on with a conversation, and Claude after it.
+    final three = await smoke.claude();
+    scope.read(endings);
+    await smoke.asks(three, "hello", "Good morning");
+    await smoke.send(three, "run behind");
+    await smoke.until(
+      "what it leaves running",
+      () => smoke.state(three)!.runs.isNotEmpty && smoke.idle(three),
+    );
+    final other = SetAgentRequest(tabId: three, agentId: "turn");
+    await agentSet(scope, other).settled;
+    await smoke.until(
+      "the question of what ends",
+      () => scope.read(endings)[three] != null,
+    );
+    expect(smoke.space.tab(three)?.kind, TabKind.TAB_KIND_CLAUDE);
+    await agentSet(scope, other.deepCopy()..endingConfirmed = true).settled;
+    await smoke.until(
+      "the other agent",
+      () => smoke.space.tab(three)?.agentId == "turn",
+    );
+    await smoke.asks(three, "look", "There is one file.");
+    await smoke.until(
+      "its models",
+      () =>
+          scope
+              .read(models)[three]
+              ?.any((model) => model.value == "other/model") ??
+          false,
+    );
+    await agentSet(
+      scope,
+      SetAgentRequest(tabId: three, agentId: "claude"),
+    ).settled;
+    await smoke.until(
+      "Claude again",
+      () => smoke.space.tab(three)?.kind == TabKind.TAB_KIND_CLAUDE,
+    );
+    await smoke.asks(three, "and on", "Yes.");
+    expect(
+      smoke
+          .items(three)
+          .map((item) => item.content)
+          .whereType<ItemContentAgentChange>()
+          .map((content) => content.agentChange.agentId),
+      ["turn", "claude"],
+    );
+
+    // Back behind the change of agents, and all of it brought back.
+    final whole = smoke.items(three).map((item) => item.id).toList();
+    await rewound(scope, (
+      three,
+      smoke.asked(three, "run behind")?.id ?? "",
+    )).settled;
+    await smoke.until(
+      "the way to bring it back",
+      () => smoke.state(three)!.canBringBack,
+    );
+    expect(smoke.items(three).length, lessThan(whole.length));
+    await rewound(scope, (three, "")).settled;
+    await smoke.until(
+      "all of it again",
+      () => smoke.items(three).length == whole.length,
+    );
+    expect(smoke.items(three).map((item) => item.id), whole);
+    await smoke.until(
+      "nothing more to bring back",
+      () => !smoke.state(three)!.canBringBack,
+    );
+
+    // While Claude works, the other waits, and what is chosen is for it.
+    await smoke.send(three, "take long");
+    await smoke.until(
+      "the turn",
+      () => smoke.said(three, "This takes a while."),
+    );
+    await agentSet(scope, other).settled;
+    NextSettings next() => smoke.state(three)!.nextSettings;
+    await smoke.until("what it offers", () => next().models.isNotEmpty);
+    expect(smoke.space.tab(three)?.kind, TabKind.TAB_KIND_CLAUDE);
+    await modelSet(
+      scope,
+      SetModelRequest(tabId: three, model: "other/model"),
+    ).settled;
+    await smoke.until("its model", () => next().model == "other/model");
+    await interrupted(scope, three).settled;
+    await smoke.until(
+      "its turn to come",
+      () => smoke.space.tab(three)?.agentId == "turn",
+    );
+
+    // A fork has all that was said, and both go on.
+    final said = smoke.items(three).map((item) => item.id);
+    final before = smoke.project.tabs.map((tab) => tab.id).toISet();
+    await tabForked(scope, (three, "")).settled;
+    Tab? fork() =>
+        smoke.project.tabs.where((tab) => !before.contains(tab.id)).firstOrNull;
+    await smoke.until(
+      "the fork",
+      () => smoke.items(fork()?.id ?? "").length == said.length + 1,
+    );
+    expect(fork()?.forkedFrom, three);
+    expect(
+      smoke.items(fork()?.id ?? "").map((item) => item.id).take(said.length),
+      said,
+    );
+    expect(
+      smoke.items(fork()?.id ?? "").last.content,
+      isA<ItemContentForkOrigin>(),
     );
 
     // deskd starts again in the middle of a turn.

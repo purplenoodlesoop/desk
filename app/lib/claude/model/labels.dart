@@ -13,9 +13,13 @@ enum Mode {
   final String value;
   final String label;
 
-  /// What the owner puts an agent's tab on: it asks, or a model reads each
-  /// action first.
-  static const agents = [ask, auto];
+  /// What the owner puts a tab on: Claude's on any, another agent's on asking
+  /// or on a model that reads each action first, and a program's on nothing.
+  static List<Mode> of(String agent, String mode) => agent == "claude"
+      ? values
+      : mode == bypass.value
+      ? const []
+      : const [ask, auto];
 }
 
 extension ModeLabel on String {
@@ -25,6 +29,16 @@ extension ModeLabel on String {
 }
 
 extension StateLabels on ClaudeTabState {
+  /// The settings that the next message goes out with: those of the agent that
+  /// waits to go on, if one does.
+  ClaudeTabState get ahead => nextAgent.isEmpty
+      ? this
+      : ClaudeTabState(
+          model: nextSettings.model,
+          effort: nextSettings.effort,
+          permissionMode: nextSettings.permissionMode,
+        );
+
   /// The listed model this tab runs: an exact match, else the listed value
   /// the running model's full name contains (`opus` in `claude-opus-5-5`).
   Model? currentModel(IList<Model> models) =>
@@ -32,6 +46,15 @@ extension StateLabels on ClaudeTabState {
       models
           .where((m) => m.value.isNotEmpty && model.contains(m.value))
           .firstOrNull;
+
+  /// The efforts to choose from. Before it runs, Codex tells them for its usual
+  /// model alone and takes them for its others: those are the [usual] ones.
+  List<String> efforts(IList<Model> models, {bool usual = false}) =>
+      [?currentModel(models), if (usual) ...models]
+          .map((model) => model.efforts)
+          .where((efforts) => efforts.isNotEmpty)
+          .firstOrNull ??
+      const [];
 
   String modelLabel(IList<Model> models) {
     final known = currentModel(models);

@@ -46,7 +46,9 @@ type Opening(
   Option<String> model,
   Option<Effort> effort,
   /// Added to Claude Code's own instructions.
-  Option<String> instructions
+  Option<String> instructions,
+  /// A folder besides that it may read unasked, and only read.
+  Option<String> reads
 )
 
 /// What is known of a session before anything is said to it. Nothing may be said until the account is
@@ -80,6 +82,9 @@ type Saying(String uuid, String text, Array<Picture> pictures, Turn turn)
 
 type Picture(String mediaType, Bytes bytes)
 
+/// A part of what a session is told without being asked anything.
+type Told = Words(String) | Shown(Picture)
+
 type Turn =
   /// Into the turn that runs.
   | Now
@@ -100,6 +105,9 @@ effect Claude {
   /// Starts a session, or finds it when it is held.
   Result<ClaudeError, Opened> open(Session session, Opening opening),
   Result<ClaudeError, ()> say(Session session, Saying saying),
+  /// Tells it something that it knows from then on, under the uuid, without an answer. It is heard as
+  /// `Prompted`, and as `TurnEnded` with nothing in it.
+  Result<ClaudeError, ()> tell(Session session, String uuid, Array<Told> parts),
   Result<ClaudeError, ()> answer(Session session, QuestionId question, Answer answer),
   /// Ends the turn that runs.
   Result<ClaudeError, ()> interrupt(Session session),
@@ -237,7 +245,9 @@ type TurnEnd(
   /// What the session has cost so far, in dollars.
   Option<Float> cost,
   /// Turns that wait and follow by themselves.
-  Int queued
+  Int queued,
+  /// The message that it began with, by its uuid, where Claude Code names it.
+  Option<String> of
 )
 
 type TurnResult =

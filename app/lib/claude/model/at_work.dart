@@ -37,7 +37,7 @@ extension StateAtWork on ClaudeTabState {
 
   /// It goes on by itself: Claude hears when its subagents are done. A shell
   /// may run for ever, as a server does, so it holds nothing up.
-  bool get _goesOn =>
+  bool get goesOn =>
       _main ||
       runs.any(
         (run) =>
@@ -63,7 +63,7 @@ extension TabsAtWork on IMap<String, Transcript> {
   bool awaitsOwner(Tab tab) =>
       tab.asks ||
       (tab.attention == Attention.ATTENTION_UNSEEN &&
-          !(this[tab.id]?.known?._goesOn ??
+          !(this[tab.id]?.known?.goesOn ??
               tab.activity == Activity.ACTIVITY_WORKING));
 
   /// Which of the tabs that the sidebar lists wait for the owner. Not those of

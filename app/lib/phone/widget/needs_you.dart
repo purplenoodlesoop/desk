@@ -108,6 +108,7 @@ class _Entry extends StatelessWidget {
                     ? Attention.ATTENTION_NEEDS_YOU
                     : Attention.ATTENTION_UNSEEN,
               ),
+              if (tab.forkedFrom.isNotEmpty) const ForkSign(),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,

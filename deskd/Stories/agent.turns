@@ -14,6 +14,17 @@ folder
   {"ask":"call-6","command":"List Directory","file":"."}
   {"ask":"call-7","command":"List Directory","file":"."}
 
+mate
+  {"say":"All right."}
+
+mate knows
+  {"say":"I heard: $heard"}
+
+mate waits
+  {"say":"I begin. "}
+  {"run":"await-word mate"}
+  {"say":"I am done."}
+
 command
   {"say":"I run it. "}
   {"run":"await-word made"}

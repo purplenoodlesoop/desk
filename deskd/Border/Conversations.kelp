@@ -5,8 +5,9 @@ import Border.Claude (ConversationId, TaskId)
 import Border.Message (Message, ToolUseId)
 import Std.Time (Instant)
 
-/// A conversation in a list.
-type Listed(ConversationId id, String title, Instant changedAt)
+/// A conversation in a list. Without a title that somebody gave it, it is called by words from it, which
+/// may be others the next time.
+type Listed(ConversationId id, String title, Bool isGiven, Instant changedAt)
 
 /// A message in a file. Its uuid is there always.
 type Kept(String uuid, Option<Instant> at, Message message)

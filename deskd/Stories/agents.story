@@ -3,7 +3,7 @@
 silence ms=1300
 start
   status = {"usage":{"windows":[{"kind":"five_hour","label":"5-hour limit","utilization":0.2,"resetsAt":"2099-01-01T05:00:00Z","status":"LIMIT_STATUS_ALLOWED"},{"kind":"seven_day","label":"Weekly limit","utilization":0.4,"resetsAt":"2099-01-05T00:00:00Z","status":"LIMIT_STATUS_ALLOWED"}],"known":true,"plan":"max"},"signIn":{"admitted":true,"expiresAt":"2099-01-10T08:26:25Z"}}
-  workspace = {"window":{},"sidebar":{},"agents":[{"id":"codex","name":"Codex","signIn":"codex login"},{"id":"opencode","name":"OpenCode","signIn":"opencode auth login"},{"id":"omp","name":"oh-my-pi","signIn":"omp login"},{"id":"kiro","name":"Agent kiro","available":true,"signIn":"agent login"},{"id":"turn","name":"Agent turn","available":true,"signIn":"agent login"},{"id":"permission","name":"Agent permission","available":true,"signIn":"agent login"},{"id":"live","name":"Agent live","available":true,"signIn":"agent login"},{"id":"cancel","name":"Agent cancel","available":true,"signIn":"agent login"},{"id":"auth","name":"Agent auth","available":true,"signIn":"agent login"},{"id":"folder","name":"Agent folder","available":true,"signIn":"agent login"},{"id":"env","name":"Agent env","available":true,"signIn":"agent login"},{"id":"command","name":"Agent command","available":true,"signIn":"agent login"}]}
+  workspace = {"window":{},"sidebar":{},"agents":[{"id":"codex","name":"Codex","signIn":"codex login"},{"id":"opencode","name":"OpenCode","signIn":"opencode auth login"},{"id":"omp","name":"oh-my-pi","signIn":"omp login"},{"id":"kiro","name":"Agent kiro","available":true,"signIn":"agent login"},{"id":"turn","name":"Agent turn","available":true,"signIn":"agent login"},{"id":"permission","name":"Agent permission","available":true,"signIn":"agent login"},{"id":"live","name":"Agent live","available":true,"signIn":"agent login"},{"id":"mate","name":"Agent mate","available":true,"signIn":"agent login"},{"id":"cancel","name":"Agent cancel","available":true,"signIn":"agent login"},{"id":"auth","name":"Agent auth","available":true,"signIn":"agent login"},{"id":"folder","name":"Agent folder","available":true,"signIn":"agent login"},{"id":"env","name":"Agent env","available":true,"signIn":"agent login"},{"id":"command","name":"Agent command","available":true,"signIn":"agent login"}]}
 Workspace/AddProject project=projectId {"folder":"$work"}
   = {"projectId":"$project"}
   workspace.projects = [{"id":"$project","folder":"$work","name":"work","attention":"ATTENTION_NONE","folding":"FOLDING_AUTO"}]
@@ -42,7 +42,7 @@ Claude/SetModel {"tabId":"$turn","model":"other/model"}
 Claude/SetEffort {"tabId":"$turn","effort":"high"}
   ! invalid_argument: Agent turn tabs can't change the effort of this model
 Claude/Rewind {"tabId":"$turn","itemId":"none"}
-  ! invalid_argument: Agent turn tabs can't go back to an earlier message
+  ! not_found: That message is not in the conversation any more
 Claude/ReconnectMcp {"tabId":"$turn","name":"x"}
   ! invalid_argument: Agent turn tabs can't manage MCP servers
 Claude/ReadRunOutput {"tabId":"$turn","runId":"x"}
@@ -140,7 +140,7 @@ Claude/Send until=folder:idle {"tabId":"$folder","text":"what day is it","priori
   workspace.projects[$project].tabs[$folder].sessionId = "fake-session"
 Tabs/Open live=tabId {"projectId":"$project","newAgent":{"agentId":"live"},"placement":{"alone":{}}}
   = {"tabId":"$live"}
-  $live = {"tabId":"$live","turn":"TURN_STATE_IDLE","effort":"high","permissionMode":"default","draft":{}}
+  $live = {"tabId":"$live","turn":"TURN_STATE_IDLE","model":"big","effort":"high","permissionMode":"default","draft":{}}
   workspace.projects[$project].focusedTab = "$live"
   workspace.projects[$project].tabs = ["$turn","$permission","$folder","$live"]
   workspace.projects[$project].tabs[$live] = {"id":"$live","projectId":"$project","name":"Agent live","kind":"TAB_KIND_AGENT","attention":"ATTENTION_NONE","activity":"ACTIVITY_IDLE","agentId":"live","agentName":"Agent live"}
@@ -150,7 +150,6 @@ Claude/Send until=live:idle {"tabId":"$live","text":"say","priority":"PRIORITY_N
   $live item id 15 = {"id":"id 15","at":"<time>","userText":"say"}
   $live item id 16 line 1 = {"id":"id 16 line 1","at":"<time>","assistantText":"--live big high;"}
   $live notify {"tabId":"$live","title":"Agent live","body":"Agent live finished in work"}
-  $live.model = "big"
   $live.sessionId = "fake-session"
   workspace.projects[$project].tabs[$live].attention = "ATTENTION_UNSEEN"
   workspace.projects[$project].tabs[$live].attentionSince = "<time>"

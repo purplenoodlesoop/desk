@@ -22,23 +22,38 @@ Option<String> title(Ends ends, Option<String> own) {
   if first.contains("\"isSidechain\":true") || first.contains("\"isSidechain\": true") {
     None
   } else {
-    [
-      () -> _last(tail, "customTitle", Some("custom-title")),
-      // An empty title here says that there is none beside the file either.
-      () -> if _last(tail, "customTitle", Some("custom-title")) == None { own } else { None },
-      () -> _last(head, "customTitle", Some("custom-title")),
-      () -> _last(tail, "aiTitle", Some("ai-title")),
-      () -> _last(head, "aiTitle", Some("ai-title")),
-      () -> _last(tail, "lastPrompt", None),
-      () -> _last(tail, "summary", None),
-      () -> _firstPrompt(head),
-      () -> _attached(head),
-      () -> _fromAnother(head)
-    ].fold(None, (found, next) -> match found {
-      Some(_) -> found,
-      None -> next().flatMap((text) -> if text == "" { None } else { Some(text) })
-    })
+    match given(ends, own) {
+      None -> _firstOf([
+        () -> _last(tail, "lastPrompt", None),
+        () -> _last(tail, "summary", None),
+        () -> _firstPrompt(head),
+        () -> _attached(head),
+        () -> _fromAnother(head)
+      ]),
+      else found -> found
+    }
   }
+}
+
+/// The title that somebody gave it, the owner or Claude Code. Without one it is called by words that were
+/// said in it, which are others after each message.
+Option<String> given(Ends ends, Option<String> own) {
+  Ends(head, tail) = ends
+  _firstOf([
+    () -> _last(tail, "customTitle", Some("custom-title")),
+    // An empty title here says that there is none beside the file either.
+    () -> if _last(tail, "customTitle", Some("custom-title")) == None { own } else { None },
+    () -> _last(head, "customTitle", Some("custom-title")),
+    () -> _last(tail, "aiTitle", Some("ai-title")),
+    () -> _last(head, "aiTitle", Some("ai-title"))
+  ])
+}
+
+Option<String> _firstOf(Array<Option<String> fn()> places) {
+  places.fold(None, (found, next) -> match found {
+    Some(_) -> found,
+    None -> next().flatMap((text) -> if text == "" { None } else { Some(text) })
+  })
 }
 
 /// The folder that the conversation is of: where it went to last, or where it began.

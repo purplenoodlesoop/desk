@@ -3,7 +3,7 @@
 import Agents.Commands (Process)
 import Agents.Judge (Action, Verdict)
 import Agents.Registry (JudgeModel, Known, Spec, Steering)
-import Agents.Starting (Before, Begun, Plan)
+import Agents.Starting (Before, Begun, Plan, Previous)
 import Border.Agents (
   Agent,
   AgentError,
@@ -26,6 +26,7 @@ import Border.Agents (
   Update
 )
 import Border.Tab (TabId)
+import Conversation.Handover
 import Conversation.Queue (MessageId)
 import Conversation.Samples
 import Desk.V1.Claude as Wire (ClaudeTabState, Content, Item)
@@ -39,6 +40,8 @@ import Std.Time (Clock)
 import Tabs.AgentTab (AgentTab, Around, Input, Outcome, Setup, Wish)
 import Tabs.Asked (CallId, News, Request)
 import Tabs.Memory (Memory)
+import Tabs.Snapshot
+import Tabs.Talk
 
 /// What the agent does with a prompt, one after another.
 type Deed =
@@ -67,11 +70,17 @@ type World(
   Array<Deed> fn(World, String) script,
   Option<AgentError> refusal,
   Bool canLoad,
+  Bool canFork,
+  Bool takesImages,
   Bool losesSessions,
   /// The arguments of each start.
   Array<Array<String>> starts,
+  /// The session that each went on with.
+  Array<Option<Previous>> previous,
   /// The parts of each prompt.
   Array<Array<String>> prompts,
+  /// What it was told of the conversation with each of them.
+  Array<Option<Handover.Told>> records,
   String model,
   String effort,
   /// The agent's own mode, when it has any.
@@ -85,6 +94,8 @@ type World(
   Array<Action> judged,
   Array<Item> kept,
   Option<Memory> memory,
+  /// Where its session can be forked, by the message that comes next.
+  Array<(String, String)> points,
   /// What the agent has said, with how often it had been spoken to then.
   Array<(Int, AgentSaid)> lines,
   Array<Int> spokenTo,
@@ -128,14 +139,20 @@ Spec spec = Spec(
   mode = None,
   isOnPlan = False,
   without = [],
+  besides = Empty.empty(),
   update = None
 )
 
 JudgeModel judge =
   JudgeModel(name = "Haiku", model = "small", effort = "low", args = [], notes = [".notes"])
 
-Setup setup =
-  Setup(id = TabId("tab"), folder = "/work", instructions = None, agent = "fake", isKept = False)
+Setup setup = Setup(
+  id = TabId("tab"),
+  folder = "/work",
+  instructions = None,
+  agent = "fake",
+  taken = Talk.nothing
+)
 
 World world(Spec spec, Models models, Session session, Array<Deed> fn(World, String) script) {
   World(
@@ -145,9 +162,13 @@ World world(Spec spec, Models models, Session session, Array<Deed> fn(World, Str
     script,
     refusal = None,
     canLoad = True,
+    canFork = True,
+    takesImages = True,
     losesSessions = False,
     starts = [],
+    previous = [],
     prompts = [],
+    records = [],
     model = "auto",
     effort = "medium",
     mode = "",
@@ -158,6 +179,7 @@ World world(Spec spec, Models models, Session session, Array<Deed> fn(World, Str
     judged = [],
     kept = [],
     memory = None,
+    points = [],
     lines = [],
     spokenTo = [],
     fed = 0,
@@ -216,7 +238,8 @@ a _around[Test, r](World world, a fn[Around, Clock, Random, r]() action) {
   Random.runSeeded(seed, () -> Time.fromUnix(0).runClockFrom(() -> match action() {
     Around.agent() -> Some(world.agent),
     Around.home() -> "/home/me",
-    Around.kept() -> world.kept
+    Around.kept() -> Ok(world.kept),
+    Around.offer(_) -> Snapshot.noOffer
   }))
 }
 
@@ -238,14 +261,16 @@ Input _of(World world, Outcome outcome) {
       (World(...world, kept), [])
     },
     Remember(memory) -> (World(...world, memory), []),
+    Point(item, cursor, ...) -> (World(...world, points = world.points ++ [(item, cursor)]), []),
     Forget(...) | Join(...) -> (world, []),
     Prepare -> (world, [ReadyTo(environment = Empty.empty())]),
     Begin(plan, ...) -> world._begins(plan),
-    AgentTab.Prompt(request, instructions, text, takesBack, ...) -> {
+    AgentTab.Prompt(request, instructions, told = record, text, takesBack, ...) -> {
       parts = instructions.fold([], (_, one) -> [one]) ++ [text]
       told = World(
         ...world,
         prompts = world.prompts ++ [parts],
+        records = world.records ++ [record],
         steers = if takesBack { [] } else { world.steers },
         request,
         fed = world.fed + 1
@@ -312,14 +337,26 @@ AgentSessionId _session = AgentSessionId("fake-session")
 (World, Array<Input>) _begins(World world, Plan plan) {
   begun = (AgentId agent, Before before) -> Begun(
     agent,
-    facts = Agent(process = 7, canLoad = world.canLoad, takesImages = True),
+    facts = Agent(
+      process = 7,
+      canLoad = world.canLoad,
+      canFork = world.canFork,
+      takesImages = world.takesImages
+    ),
     session = AgentSession(id = _session, choices = world._choices(), whole = world._whole(plan)),
     before
   )
-  next =
-    World(...world, starts = world.starts ++ [plan.launch.arguments], lines = [], spokenTo = [])
+  next = World(
+    ...world,
+    starts = world.starts ++ [plan.launch.arguments],
+    previous = world.previous ++ [plan.previous],
+    lines = [],
+    spokenTo = []
+  )
   result = match (world.refusal, plan.previous) {
     (Some(why), _) -> Err(why),
+    (None, Some(Forks(...))) ->
+      Ok(begun(plan.agent, if world.canFork { IsForked } else { IsNoFork(why = "it cannot") })),
     (None, None) -> Ok(begun(plan.agent, WasNone)),
     (None, Some(_)) -> Ok(begun(plan.agent, if !world.canLoad {
       CannotLoad

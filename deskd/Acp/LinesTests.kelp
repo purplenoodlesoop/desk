@@ -79,6 +79,17 @@ updatesAreReadWithWhatIsNotKnown[Test]() {
     Some(ContextUsed(used = 5, most = 10)),
     _update("{\"sessionUpdate\":\"usage_update\",\"used\":5.0,\"size\":10.0}")
   )
+  // Only where a fork can begin, and has heard all of before.
+  cursor = (String capabilities, String position) -> _update(
+    "{\"sessionUpdate\":\"cursor_update\",\"cursorId\":\"c\",\"capabilities\":${capabilities}," ++
+      "\"anchor\":{\"type\":\"agent_message\",\"messageId\":\"m\",\"position\":\"${position}\"}}"
+  )
+  Test.assertEqual(Some(CursorAt(cursor = "c")), cursor("{\"fork\":{}}", "after"))
+  other = Some(OtherUpdate(kind = "cursor_update"))
+  Test.assertEqual(
+    [other, other],
+    [cursor("{\"fork\":{}}", "before"), cursor("{\"fork\":null}", "after")]
+  )
   Test.assertEqual(
     Some(Noticed(title = "Careful", description = None)),
     _update("{\"sessionUpdate\":\"notice\",\"severity\":\"info\",\"title\":\"Careful\"}")

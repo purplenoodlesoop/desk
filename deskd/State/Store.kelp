@@ -19,10 +19,12 @@ import State.Rows (
   KindName,
   MarkRow,
   MemoryRow,
+  PointRow,
   NodeKind,
   NodeRow,
   ProjectRow,
   QueuedRow,
+  SharedRow,
   SpendRow,
   TabRow,
   WindowRow
@@ -46,8 +48,27 @@ effect Store {
   /// The tabs whose conversations are kept.
   Result<SqliteError, Set<TabId>> conversations(),
   Result<SqliteError, Array<Item>> conversation(TabId tab),
-  /// Writes new items, and those that changed.
+  /// Writes new items, and those that changed. One that is kept stays in its place, and a new one comes
+  /// behind all that are kept, whatever place it is given: nobody can put anything over a conversation
+  /// that they do not know of.
   Result<SqliteError, ()> keep(TabId tab, Array<Placed> items),
+  /// Saves everything, and keeps the items as `keep` does, both or neither.
+  Result<SqliteError, ()> goOn(Stored stored, TabId tab, Array<Item> items),
+  /// Saves everything, and these are all the items of the tab now, both or neither. What is left of its
+  /// conversation is laid aside, which need not have been kept until now, and so is whatever else was kept.
+  /// Gives whether there is any.
+  Result<SqliteError, Bool> goBack(Stored stored, TabId tab, Array<Item> items, Array<Item> left),
+  /// Saves everything, and lets go of all that is kept of the tab's conversation, both or neither.
+  Result<SqliteError, ()> forget(Stored stored, TabId tab),
+  /// The tabs that have something laid aside.
+  Result<SqliteError, Set<TabId>> asides(),
+  /// What was laid aside, in its order.
+  Result<SqliteError, Array<Item>> aside(TabId tab),
+  /// Something new has been said, and what was laid aside goes.
+  Result<SqliteError, ()> dropAside(TabId tab),
+  /// The session and the cursor at which it can be forked before this message.
+  Result<SqliteError, Option<(String, String)>> point(TabId tab, String item),
+  Result<SqliteError, ()> keepPoint(TabId tab, String item, String session, String cursor),
   /// Lets go of the conversations and the marks of all other tabs.
   Result<SqliteError, ()> keepOnly(Set<TabId> tabs),
   /// What deskd remembers of the agents that are held.
@@ -57,7 +78,7 @@ effect Store {
   /// Which tabs have something that the owner has not seen or that waits for them, and since when.
   Result<SqliteError, Map<TabId, Signals>> marks(),
   Result<SqliteError, ()> mark(TabId tab, Signals signals),
-  /// The pictures that the conversations show.
+  /// The pictures that the conversations show, and what is laid aside of them.
   Result<SqliteError, Set<PictureKey>> pictures()
 }
 
@@ -66,25 +87,28 @@ a run[Go, Async, Fail<SqliteError>, r](String path, a fn[Store, Fail<SqliteError
   with Sqlite.open(path, Rows.schema)
   (result, _) = runState(_read(), () -> match action() {
     Store.load() -> State.get()._stored(),
-    Store.save(stored) -> try(() -> {
-      after = _tables(stored)
-      Sqlite.transaction(() -> State.get()._become(after))
-      State.update((_) -> after)
+    Store.save(stored) -> _saves(stored, () -> ()),
+    Store.conversations() -> try(() -> Set.fromArray(_tabsIn(Rows.items))),
+    Store.conversation(tab) -> try(() -> _items(_rows(Rows.items, tab))),
+    Store.keep(tab, items) -> try(() -> Sqlite.transaction(() -> _keep(tab, items))),
+    Store.goOn(stored, tab, items) -> _saves(stored, () -> _keep(tab, _inOrder(items))),
+    Store.goBack(stored, tab, items, left) -> _saves(stored, () -> _goBack(tab, items, left)),
+    Store.forget(stored, tab) -> _saves(stored, () -> {
+      _empty(Rows.items, tab)
+      _empty(Rows.cut, tab)
     }),
-    Store.conversations() -> try(() ->
-      Set.fromArray(Rows.items.firstOfEach((row) -> row.tabId).pick((row) -> row.tabId).all())
-    ),
-    Store.conversation(tab) -> try(() -> _conversation(tab)),
-    Store.keep(tab, items) -> try(() ->
-      Sqlite.transaction(() -> items.forEach((item) -> Rows.items.put(_itemRow(tab, item))))
-    ),
+    Store.asides() -> try(() -> Set.fromArray(_tabsIn(Rows.cut))),
+    Store.aside(tab) -> try(() -> _items(_rows(Rows.cut, tab))),
+    Store.dropAside(tab) -> try(() -> _empty(Rows.cut, tab)),
+    Store.point(tab, item) ->
+      try(() -> Rows.points.get((tab, item)).map((row) -> (row.session, row.cursor))),
+    Store.keepPoint(tabId, itemId, session, cursor) ->
+      try(() -> Rows.points.put(PointRow(tabId, itemId, session, cursor))),
     Store.keepOnly(tabs) -> try(() -> {
-      gone = Rows.items
-        .firstOfEach((row) -> row.tabId)
-        .pick((row) -> row.tabId)
-        .all()
-        .filter((tab) -> !tabs.contains(tab))
+      gone = [Rows.items, Rows.cut].flatMap(_tabsIn).filter((tab) -> !tabs.contains(tab))
       _ = Rows.items.where((row) -> row.tabId.isIn(gone)).delete()
+      _ = Rows.cut.where((row) -> row.tabId.isIn(gone)).delete()
+      _ = Rows.points.where((row) -> row.tabId.isIn(gone)).delete()
       marked = Rows.marks.all().map((row) -> row.tabId).filter((tab) -> !tabs.contains(tab))
       _ = Rows.marks.where((row) -> row.tabId.isIn(marked)).delete()
     }),
@@ -113,7 +137,7 @@ a run[Go, Async, Fail<SqliteError>, r](String path, a fn[Store, Fail<SqliteError
       None -> { _ = Rows.memories.where((row) -> row.tabId.is(tab)).delete() }
     }),
     Store.pictures() -> try(() -> {
-      shown = Rows.items.pick((row) -> row.images).all()
+      shown = [Rows.items, Rows.cut].flatMap((table) -> table.pick((row) -> row.images).all())
       Set.fromArray(shown.flatMap((images) -> _content(images, [])))
     })
   })
@@ -122,13 +146,64 @@ a run[Go, Async, Fail<SqliteError>, r](String path, a fn[Store, Fail<SqliteError
 
 // Conversations
 
-Array<Item> _conversation[Sqlite, Fail<SqliteError>](TabId tab) {
-  rows =
-    Rows.items.where((row) -> row.tabId.is(tab)).sortedBy((row) -> [row.position.ascending()]).all()
+type _Items = Table<(TabId, String), ItemRow>
+
+Array<ItemRow> _rows[Sqlite, Fail<SqliteError>](_Items table, TabId tab) {
+  table.where((row) -> row.tabId.is(tab)).sortedBy((row) -> [row.position.ascending()]).all()
+}
+
+Array<TabId> _tabsIn[Sqlite, Fail<SqliteError>](_Items table) {
+  table.firstOfEach((row) -> row.tabId).pick((row) -> row.tabId).all()
+}
+
+_empty[Sqlite, Fail<SqliteError>](_Items table, TabId tab) {
+  _ = table.where((row) -> row.tabId.is(tab)).delete()
+}
+
+Array<Item> _items[Fail<SqliteError>](Array<ItemRow> rows) {
   rows.map((row) -> {
     Result<ProtobufError, Item> read = try(() -> Protobuf.decode(row.item))
     read.toOption().orFail(SqliteUnreadable(table = "conversation", column = "item"))
   })
+}
+
+Array<Placed> _inOrder(Array<Item> items) {
+  items.indexed().map(((position, item)) -> Placed(position, item))
+}
+
+_keep[Sqlite, Fail<SqliteError>](TabId tab, Array<Placed> items) {
+  _placed(tab, items).forEach((item) -> Rows.items.put(_itemRow(tab, item)))
+}
+
+Bool _goBack[Sqlite, Fail<SqliteError>](TabId tab, Array<Item> items, Array<Item> left) {
+  known = Set.fromArray((items ++ left).map((item) -> item.id))
+  others =
+    (_rows(Rows.items, tab) ++ _rows(Rows.cut, tab)).filter((row) -> !known.contains(row.itemId))
+  aside = _inOrder(left).map((item) -> _itemRow(tab, item)) ++ others
+  _empty(Rows.items, tab)
+  _empty(Rows.cut, tab)
+  _inOrder(items).forEach((item) -> Rows.items.put(_itemRow(tab, item)))
+  aside.indexed().forEach(((position, row)) -> Rows.cut.put(ItemRow(...row, position)))
+  aside != []
+}
+
+// Each in the place that it has, or behind the last.
+Array<Placed> _placed[Sqlite, Fail<SqliteError>](TabId tab, Array<Placed> items) {
+  own = Rows.items.where((row) -> row.tabId.is(tab))
+  ids = items.map((one) -> one.item.id)
+  known = Map.fromArray(
+    own.where((row) -> row.itemId.isIn(ids)).all().map((row) -> (row.itemId, row.position))
+  )
+  last = own.sortedBy((row) -> [row.position.descending()]).take(1).all().get(0)
+  end = last.fold(-1, (_, row) -> row.position)
+  (_, placed) = items.fold((end, []), ((before, all), one) -> match known.get(one.item.id) {
+    Some(position) -> (before, all ++ [Placed(...one, position)]),
+    None -> {
+      position = one.position.max(before + 1)
+      (position, all ++ [Placed(...one, position)])
+    }
+  })
+  placed
 }
 
 ItemRow _itemRow(TabId tab, Placed placed) {
@@ -149,10 +224,27 @@ a _content(Option<Document<a>> document, a fallback) {
 
 // All other tables
 
+// With what else is to happen in the same moment.
+Result<SqliteError, a> _saves[State<_Tables>, Sqlite](
+  Stored stored,
+  a fn[Sqlite, Fail<SqliteError>]() besides
+) {
+  try(() -> {
+    after = _tables(stored)
+    result = Sqlite.transaction(() -> {
+      State.get()._become(after)
+      besides()
+    })
+    State.update((_) -> after)
+    result
+  })
+}
+
 type _Tables(
   Map<ProjectId, ProjectRow> projects,
   Map<TabId, TabRow> tabs,
   Map<TabId, EndRow> ends,
+  Map<TabId, SharedRow> shared,
   Map<String, NodeRow> nodes,
   Map<Int, WindowRow> windows,
   Map<TabId, DraftRow> drafts,
@@ -167,6 +259,7 @@ _Tables _read[Sqlite, Fail<SqliteError>]() {
       _by(Rows.projects.sortedBy((row) -> [row.position.ascending()]).all(), (row) -> row.id),
     tabs = _by(Rows.tabs.sortedBy((row) -> [row.position.ascending()]).all(), (row) -> row.id),
     ends = _by(Rows.ends.all(), (row) -> row.tabId),
+    shared = _by(Rows.shared.all(), (row) -> row.tabId),
     nodes = _by(Rows.nodes.sortedBy((row) -> [row.slot.ascending()]).all(), (row) -> row.id),
     windows = _by(Rows.windows.all(), (row) -> row.id),
     drafts = _by(Rows.drafts.all(), (row) -> row.tabId),
@@ -188,6 +281,7 @@ _become[Sqlite, Fail<SqliteError>](_Tables before, _Tables after) {
   _put(Rows.projects, before.projects, after.projects)
   _put(Rows.tabs, before.tabs, after.tabs)
   _put(Rows.ends, before.ends, after.ends)
+  _put(Rows.shared, before.shared, after.shared)
   _put(Rows.nodes, before.nodes, after.nodes)
   _put(Rows.windows, before.windows, after.windows)
   _put(Rows.drafts, before.drafts, after.drafts)
@@ -197,6 +291,7 @@ _become[Sqlite, Fail<SqliteError>](_Tables before, _Tables after) {
   _drop(Rows.projects, before.projects, after.projects)
   _drop(Rows.tabs, before.tabs, after.tabs)
   _drop(Rows.ends, before.ends, after.ends)
+  _drop(Rows.shared, before.shared, after.shared)
   _drop(Rows.nodes, before.nodes, after.nodes)
   _drop(Rows.windows, before.windows, after.windows)
   _drop(Rows.drafts, before.drafts, after.drafts)
@@ -258,6 +353,14 @@ _Tables _tables(Stored stored) {
             Some(EndRow(tabId = tab.id, session, message)),
           else -> None
         }),
+      (row) -> row.tabId
+    ),
+    shared = _by(
+      workspace
+        .tabs()
+        .filterMap((tab) ->
+          tab.shared.map((shared) -> SharedRow(tabId = tab.id, shared = Document(shared)))
+        ),
       (row) -> row.tabId
     ),
     nodes =
@@ -400,7 +503,10 @@ Workspace _workspace(_Tables tables) {
       id = row.id,
       folder = row.folder,
       name = row.name,
-      tabs = tabs.get(row.id).getOr([]).map((tab) -> _tab(tab, tables.ends.get(tab.id))),
+      tabs = tabs
+        .get(row.id)
+        .getOr([])
+        .map((tab) -> _tab(tab, tables.ends.get(tab.id), tables.shared.get(tab.id))),
       focused = row.focusedTab,
       folding = row.folding
     ))
@@ -422,7 +528,7 @@ Workspace _workspace(_Tables tables) {
 }
 
 // The end of another conversation than the one that the tab has now means nothing.
-Tab _tab(TabRow row, Option<EndRow> end) {
+Tab _tab(TabRow row, Option<EndRow> end, Option<SharedRow> shared) {
   session = Session(
     id = row.sessionId,
     until = end.flatMap((one) ->
@@ -444,7 +550,11 @@ Tab _tab(TabRow row, Option<EndRow> end) {
     },
     labels = _content(row.labels, Empty.empty()),
     instructions = row.instructions,
-    folder = row.cwd
+    folder = row.cwd,
+    shared = shared.map((one) -> {
+      Document(content) = one.shared
+      content
+    })
   )
 }
 

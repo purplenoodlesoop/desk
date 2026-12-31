@@ -1,0 +1,233 @@
+/// The session that a tab has now, whoever's it is, and how the tab gets another.
+
+import Border.Claude (ConversationId)
+import Border.Conversations (Conversations, Kept)
+import Border.Message
+import Border.Tab (TabId)
+import Conversation.Tasks (Task)
+import Conversation.Transcript
+import Desk.V1.Claude as Wire (Content, Item)
+import Engine.AgentTabs
+import Engine.Asks
+import Engine.Claudes
+import Engine.Desk (Deciding, Desk)
+import Engine.Order (Outside)
+import Engine.Shown
+import Engine.Telling
+import Host.Pictures (Pictures)
+import Events.Bus (Bus)
+import Layout.Shared (Next, Shared)
+import Layout.Switch
+import Layout.Workspace (Project, Tab)
+import Refusal (Refusal)
+import Std.Map (Map)
+import Tabs.AgentTab
+import State.Store (Store)
+import Tabs.Asked (News)
+import Tabs.ClaudeTab
+import Tabs.Talk (Taken, Talk)
+
+type Front(
+  Talk talk,
+  /// Another agent could go on now.
+  Bool mayLeave,
+  Bool mayGoBack,
+  /// What the tab went back behind can be brought back now, as its state says.
+  Bool canBringBack,
+  /// Why the conversation could not be read.
+  Option<String> unread,
+  Array<Task> tasks,
+  /// What runs by itself and ends with the session.
+  Array<String> left,
+  /// The last message in the file of Claude Code's conversation.
+  Option<String> last,
+  /// Where the session of another agent can be forked with all that was said in it.
+  Option<String> cursor,
+  /// How many sessions the tab has had since deskd began.
+  Int number
+)
+
+/// None in a shell.
+Option<Front> of[State<Desk>](TabId id) {
+  desk = Desk.now()
+  match (desk.claudes.get(id), desk.agentTabs.get(id)) {
+    (Some(tab), _) -> Some(Front(
+      talk = tab.talk(),
+      mayLeave = tab.mayLeave(),
+      mayGoBack = tab.mayGoBack(),
+      canBringBack = tab.canBringBack(),
+      unread = tab.unread(),
+      tasks = tab.talk().transcript.tasks,
+      left = tab.left(),
+      last = tab.last(),
+      cursor = None,
+      number = tab.number()
+    )),
+    (None, Some(tab)) -> Some(Front(
+      talk = tab.talk(),
+      mayLeave = tab.mayLeave(),
+      mayGoBack = tab.mayGoBack(),
+      canBringBack = tab.canBringBack(),
+      unread = tab.unread(),
+      tasks = tab.tasks(),
+      left = tab.left(),
+      last = None,
+      cursor = tab.cursor(),
+      number = tab.number()
+    )),
+    (None, None) -> None
+  }
+}
+
+/// Refuses while a part of the conversation is not known: nobody can go on with it, or write it down anew.
+demandRead[Deciding, Fail<Refusal>](TabId id) {
+  unread = () -> of(id).flatMap((session) -> session.unread)
+  // It is tried once more.
+  if unread() != None { _ = Asks.ask(id, Asked.Read(None)) }
+  unread().forEach((why) -> fail(NotNow(Asked.unread(why))))
+}
+
+/// Who goes on after what runs now, if another agent is to.
+Option<Next> successor[State<Desk>](TabId id) {
+  of(id).flatMap((session) -> session.talk.successor())
+}
+
+/// Tells how the tab stands.
+restate[Deciding](TabId id) {
+  Claudes.step(id, ClaudeTab.Restate)
+  AgentTabs.step(id, AgentTab.Restate)
+}
+
+// Another one
+
+/// What the next session of the tab has from this one.
+Taken taken[State<Desk>](Front front, Tab tab) {
+  Taken(
+    shared = tab.shared,
+    number = front.number.max(Desk.now().sessions.get(tab.id).getOr(0)),
+    isHeld = front.talk.isHeld,
+    // `put` knows.
+    hasAside = False
+  )
+}
+
+/// The tab goes on in another session, after `changes`. What the old one still had to keep is kept before,
+/// and it writes nothing after.
+goOn[Deciding, Fail<Refusal>](
+  TabId id,
+  Front front,
+  fn[State<Desk>, Store, Bus, Fail<Refusal>]() changes
+) {
+  project = Desk.workspace().projectOf(id).orFail(NotFound("tab"))
+  Asks.endSession(id)
+  changed = try(changes)
+  tab = Desk.tab(id)
+  match changed {
+    Ok(_) -> begin(tab, project, front.taken(tab)),
+    Err(why) -> {
+      // It has a session all the same, which nobody follows, and the queue waits for the owner.
+      stays = Tab(...tab, shared = tab.shared.map((shared) -> Shared(...shared, next = None)))
+      begin(stays, project, Taken(...front.taken(stays), isHeld = True))
+      fail(why)
+    }
+  }
+}
+
+/// The tab has a session of its agent, which starts when it is needed.
+begin[Deciding](Tab tab, Project project, Taken taken) {
+  id = tab.id
+  Claudes.put(tab, project, False, taken)
+  AgentTabs.put(tab, project, None, taken)
+  Telling.tell(id, HistoryChanged)
+  restate(id)
+  desk = Desk.now()
+  isWaiting = !taken.isHeld && !desk.stored.queues.get(id).getOr([]).isEmpty()
+  if isWaiting { AgentTabs.step(id, AgentTab.GoNext) }
+  if isWaiting || desk.view.shown.contains(id) {
+    Claudes.step(id, ClaudeTab.Shown)
+    AgentTabs.step(id, AgentTab.Shown)
+  }
+}
+
+// What was said in it
+
+/// What only Claude Code's own file has of the conversation.
+type File(
+  Array<Kept> messages,
+  /// What compactions left in words, by the item that says that there was one.
+  Map<String, String> summaries
+)
+
+/// Reads it, and keeps the pictures that are nowhere else.
+File file[Deciding, Outside, Fail<Refusal>](TabId id) {
+  tab = Desk.workspace().tab(id)
+  session = match tab.map((one) -> one.kind) {
+    Some(Workspace.Claude(one)) -> Some(one),
+    else -> None
+  }
+  folder = tab
+    .flatMap((one) -> one.folder)
+    .getOr(Desk.workspace().projectOf(id).fold("", (_, project) -> project.folder))
+  said = session.fold([], (_, one) -> one.id.fold([], (_, conversation) ->
+    match Conversations.messages(folder, ConversationId(conversation), one.until) {
+      Ok(messages) -> messages,
+      Err(why) -> fail(Broken(Asked.unread(Conversations.errorMessage(why))))
+    }
+  ))
+  prompts = said.filterMap((kept) -> match kept.message {
+    Message.FromUser(prompt) -> Some((kept.uuid, prompt)),
+    Message.FromClaude(_) -> None
+  })
+  prompts.forEach(((_, prompt)) ->
+    Transcript.pictures(prompt.blocks).forEach(((_, _, bytes)) -> { _ = Pictures.keep(bytes) })
+  )
+  summaries = Map.fromArray(
+    prompts
+      .filter(((_, prompt)) -> prompt.voice.isSummary)
+      .map(((uuid, prompt)) -> (uuid, Transcript.textOf(prompt.blocks)))
+  )
+  File(messages = said, summaries)
+}
+
+/// All that was said, with what compactions left: the file has nothing else of what was before one.
+Array<Item> said(Front front, File file) {
+  front.talk.transcript.all().map((item) -> _withSummary(item, file.summaries))
+}
+
+Item _withSummary(Item item, Map<String, String> summaries) {
+  match (item.content, summaries.get(item.id)) {
+    (Some(Compaction(compaction = "")), Some(text)) -> {
+      claudeNotice = Wire.ClaudeNotice(summary = "What the compaction kept", text)
+      Item(...item, content = Some(ContentClaudeNotice(claudeNotice)))
+    },
+    else -> item
+  }
+}
+
+// Its agent
+
+/// The name of the agent.
+String nameOf[State<Desk>](String agent) {
+  if agent == Switch.claude { "Claude" } else { Shown.agentName(Desk.now().agents, agent) }
+}
+
+/// Whether it runs on auto.
+Bool hasAuto[State<Desk>](String agent) {
+  agent == Switch.claude || AgentTabs.known(agent).any((known) -> known.spec.hasAuto())
+}
+
+/// What another agent may do unasked in the tab: never more than the one before, and everything only
+/// where the program that opened the tab has said so.
+String mode[State<Desk>](Tab tab, String agent) {
+  isClaudes = Switch.agentOf(tab) == Some(Switch.claude)
+  usual = if isClaudes { "auto" } else { "default" }
+  mode = tab.session().flatMap((session) -> session.permissionMode).getOr(usual)
+  isAll = mode == "bypassPermissions"
+  if isAll && tab.label("source") != "" {
+    mode
+  } else if (isAll || mode == "auto") && hasAuto(agent) {
+    "auto"
+  } else {
+    "default"
+  }
+}

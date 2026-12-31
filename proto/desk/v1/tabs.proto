@@ -17,6 +17,10 @@ service Tabs {
   rpc Zoom(ZoomRequest) returns (ZoomResponse);
   // Sets a tab's labels: a key with an empty value is removed.
   rpc SetLabels(SetLabelsRequest) returns (SetLabelsResponse);
+  // Opens a tab whose conversation is that of another up to one of the owner's
+  // messages, which is in its input box, or up to the last turn that is over.
+  // The other goes on as it is. Both work in the same folder.
+  rpc Fork(ForkRequest) returns (ForkResponse);
 }
 
 message NewClaude {}
@@ -142,3 +146,14 @@ message SetLabelsRequest {
 }
 
 message SetLabelsResponse {}
+
+message ForkRequest {
+  string tab_id = 1;
+  // The message, by its item's id. Empty for all of the conversation.
+  string item_id = 2;
+  Placement placement = 3;
+}
+
+message ForkResponse {
+  string tab_id = 1;
+}

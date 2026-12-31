@@ -1,0 +1,140 @@
+/// How another agent goes on with the conversation of a tab, once nothing runs in it any more.
+
+import Border.Tab (TabId)
+import Conversation.Tasks (Task)
+import Desk.V1.Claude as Wire (Content, Item)
+import Engine.AgentTabs
+import Engine.Asks
+import Engine.Desk (Deciding, Desk)
+import Engine.Front (File)
+import Engine.Offers
+import Engine.Order (Outside)
+import Host.Machine (Machine)
+import Ids
+import Layout.Shared (Next)
+import Layout.Switch (Left)
+import Refusal (Refusal)
+import Std.String
+import Std.Time (Clock)
+import Tabs.Asked (Request)
+
+/// The agent of this id goes on when what runs now is over. Gives what would end that the agent of now
+/// has left running: then nothing is done unless that is confirmed.
+Array<String> setAgent[Deciding, Outside, Fail<Refusal>](TabId id, String agent, Bool isConfirmed) {
+  Asks.demandSession(id)
+  Front.demandRead(id)
+  if agent != Switch.claude {
+    _ = Asks.agentHere(agent)
+  } else if Machine.claude() == None {
+    fail(NotNow("Claude Code (claude) was not found on the login shell's PATH"))
+  }
+  isOwn = Switch.agentOf(Desk.tab(id)) == Some(agent)
+  ends = if isOwn || isConfirmed { [] } else { Front.of(id).fold([], (_, one) -> one.left) }
+  if ends == [] {
+    isNew = Desk.alone(() -> {
+      isChosen = Front.successor(id).any((next) -> next.agent == agent)
+      if !isChosen {
+        Asks.order(id, LeaveTo(next = if isOwn { None } else { Some(_chosen(id, agent)) }))
+      }
+      !isChosen
+    })
+    match try(() -> settle(id)) {
+      Ok(_) -> (),
+      Err(why) -> {
+        // It was refused, and so nobody waits for it.
+        if isNew { Desk.alone(() -> Asks.order(id, LeaveTo(next = None))) }
+        fail(why)
+      }
+    }
+  }
+  ends
+}
+
+// What it ran on when it had the tab, and else what it runs on by itself.
+Next _chosen[State<Desk>, Fail<Refusal>](TabId id, String agent) {
+  tab = Desk.tab(id)
+  past = tab.shared.flatMap((shared) -> shared.others.get(agent))
+  Next(
+    agent,
+    model = past.flatMap((one) -> one.model),
+    effort = past.flatMap((one) -> one.effort),
+    mode = Front.mode(tab, agent)
+  )
+}
+
+// Who can go on now.
+Option<Next> _next[State<Desk>](TabId id) {
+  if Front.of(id).any((session) -> session.mayLeave) { Front.successor(id) } else { None }
+}
+
+/// Another agent goes on now, if one is to and may.
+settle[Deciding, Outside, Fail<Refusal>](TabId id) {
+  isUnread = Front.of(id).any((session) ->
+    session.talk.isLeaving() && !session.talk.isWorking && !session.mayLeave
+  )
+  // Its conversation may never have been read.
+  if isUnread {
+    _ = try(() -> Asks.ask(id, Read(None)))
+    Front.demandRead(id)
+  }
+  if _next(id) != None {
+    file = Front.file(id)
+    // The owner may have thought again meanwhile.
+    Desk.alone(() -> _next(id).forEach((next) -> _switch(id, next, file)))
+  }
+  // The owner may choose a model for it while it waits.
+  Front.successor(id).forEach((next) ->
+    if Offers.of(next.agent).models.isEmpty() { Desk.do(Desk.AskOffer(agent = next.agent)) }
+  )
+}
+
+Item _line[Deciding](String notice) {
+  Item(
+    id = Ids.uuid(),
+    parentToolUseId = "",
+    at = Some(Clock.now()),
+    content = Some(Notice(notice)),
+    userImageCount = 0,
+    userImageKeys = []
+  )
+}
+
+_switch[Deciding, Fail<Refusal>](TabId id, Next chosen, File file) {
+  session = Front.of(id).orFail(NotFound("tab"))
+  _keepOffer(id)
+  name = Front.nameOf(Switch.agentOf(Desk.tab(id)).getOr(""))
+  said = session.said(file) ++ _list(name, session.tasks).map(_line)
+  ended =
+    session.left.map((what) -> _line("Ended by desk at the switch, no longer running: ${what}"))
+  whole = said ++ ended
+  left = Left(count = whole.length(), known = said.length(), last = session.last, name)
+  Front.goOn(id, session, () -> Desk.goOn(id, whole, (workspace) ->
+    workspace.changeTab(id, (tab) -> Switch.to(tab, chosen, left))
+  ))
+}
+
+// The agent's list, when something on it is still to be done.
+Array<String> _list(String name, Array<Task> tasks) {
+  if tasks.all((task) -> task.item.status == Wire.TaskStatusCompleted) {
+    []
+  } else {
+    lines = tasks.map((task) -> {
+      mark = match task.item.status {
+        Wire.TaskStatusCompleted -> "done",
+        Wire.TaskStatusInProgress -> "begun",
+        else -> "to do"
+      }
+      "- ${task.item.content} (${mark})"
+    })
+    ["What ${name} had on its list:\n${String.join(lines, "\n")}"]
+  }
+}
+
+// The models that the agent has told of are known when it is to come back.
+_keepOffer[State<Desk>](TabId id) {
+  match (Desk.now().agentTabs.get(id), Desk.workspace().tab(id).flatMap(Switch.agentOf)) {
+    (Some(tab), Some(agent)) ->
+      AgentTabs.known(agent).forEach((known) -> Offers.know(agent, tab.models(known))),
+    else -> ()
+  }
+}

@@ -2,6 +2,7 @@
 /// each tab in one project and at most once on screen, and one tab focused as long as any is shown.
 
 import Border.Tab (TabId)
+import Layout.Shared (Shared)
 import Layout.Tree (BranchId, Edge, Tree)
 import Refusal (Refusal)
 import Std.Map (Map)
@@ -48,7 +49,9 @@ type Tab(
   /// What a program adds to the session's instructions.
   Option<String> instructions,
   /// Another folder than the project's.
-  Option<String> folder
+  Option<String> folder,
+  /// None when all of its conversation happened in the session that it has.
+  Option<Shared> shared
 )
 
 type Folding = Auto as "auto" | Open as "open" | Closed as "closed"
@@ -245,6 +248,16 @@ Workspace closeTab[Fail<Refusal>](Workspace workspace, TabId id) {
   project = hidden.project(before.id).getOr(before)
   focused = if project.focused == Some(id) { next.map((tab) -> tab.id) } else { project.focused }
   hidden._put(Project(...project, tabs = left, focused))
+}
+
+/// The tab comes right after another of its project.
+Workspace putBehind[Fail<Refusal>](Workspace workspace, TabId id, TabId other) {
+  project = workspace._theProjectOf(id)
+  tab = project.tabs.find((one) -> one.id == id).orFail(NotFound("tab"))
+  tabs = project.tabs
+    .filter((one) -> one.id != id)
+    .flatMap((one) -> if one.id == other { [one, tab] } else { [one] })
+  workspace._put(Project(...project, tabs))
 }
 
 /// Changes what is known of a tab, whose id stays.

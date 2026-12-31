@@ -33,6 +33,7 @@ class ShortcutSheet extends StatelessWidget {
         Hint.command(Command.claudeBelow),
         Hint.command(Command.shellRight),
         Hint.command(Command.shellBelow),
+        Hint.command(Command.fork),
         Hint.command(Command.previousTab),
         Hint.command(Command.nextTab),
         Hint.key("Tab 1 to 9", "⌘1 – ⌘9"),

@@ -3,6 +3,7 @@
 
 import Border.Tab (TabId)
 import Conversation.Queue (Attachment, Draft, MessageId, PictureKey, Queue, Queued)
+import Layout.Shared (Shared)
 import Layout.Workspace (
   Folding,
   Kind,
@@ -79,6 +80,10 @@ type WindowRow(
   Option<Document<Array<String>>> foldedMachines as "folded_machines"
 )
 
+/// The part of others in the conversation of a tab. What stands in it is read by other versions of deskd,
+/// so a field of it never changes its name or its type. An older deskd has no such table.
+type SharedRow(TabId tabId as "tab_id", Document<Shared> shared)
+
 /// The message at which the conversation of a tab ends for it. An older deskd shows all of it.
 type EndRow(TabId tabId as "tab_id", String session, String message)
 
@@ -109,6 +114,9 @@ type MemoryRow(
   String memory
 )
 
+/// Where the session of an agent can be forked before a message. An older deskd has no such table.
+type PointRow(TabId tabId as "tab_id", String itemId as "item_id", String session, String cursor)
+
 /// What a tab shows of it until the owner has seen it. An older deskd has no such table.
 type MarkRow(
   TabId tabId as "tab_id",
@@ -132,6 +140,10 @@ Table<TabId, EndRow> ends = Sqlite.table("conversation_ends", (row) -> row.tabId
   Followed
 )
 
+Table<TabId, SharedRow> shared = Sqlite.table("shared_conversations", (row) ->
+  row.tabId
+).references((row) -> row.tabId, tabs, Followed)
+
 Table<TabId, DraftRow> drafts =
   Sqlite.table("drafts", (row) -> row.tabId).references((row) -> row.tabId, tabs, Followed)
 
@@ -147,11 +159,20 @@ Table<Owner, SpendRow> spends = Sqlite.table("spend", (row) -> row.owner)
 Table<(TabId, String), ItemRow> items =
   Sqlite.table("conversation", (row) -> Sqlite.both(row.tabId, row.itemId))
 
+/// What a tab has gone back behind, until something new has been said in it. An older deskd has no such
+/// table.
+Table<(TabId, String), ItemRow> cut =
+  Sqlite.table("cut_conversation", (row) -> Sqlite.both(row.tabId, row.itemId))
+
 Table<TabId, MemoryRow> memories = Sqlite.table("held_agents", (row) -> row.tabId)
 
 Table<TabId, MarkRow> marks = Sqlite.table("tab_marks", (row) -> row.tabId)
 
+Table<(TabId, String), PointRow> points =
+  Sqlite.table("fork_points", (row) -> Sqlite.both(row.tabId, row.itemId))
+
 Schema schema =
   Sqlite.schema((projects, tabs, nodes, windows)) ++
   Sqlite.schema((drafts, queued, attachments, spends)) ++
-  Sqlite.schema((items, memories, ends, marks))
+  Sqlite.schema((items, memories, ends, marks)) ++
+  Sqlite.schema((shared, points, cut))

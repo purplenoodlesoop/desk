@@ -68,12 +68,12 @@ Array<String> _compare[_Comparing](Place place) {
   kept = said.slice(0, 2).map((words) -> (words.uuid, words.text))
   from = kept.last().map(((uuid, _)) -> uuid)
   session = Trial("check ${Ids.uuid()}")
-  uuid = Ids.uuid()
+  (told, uuid) = (Ids.uuid(), Ids.uuid())
   (opened, all) = finally(
     () -> Claude.close(session),
     () -> {
       opened = _open(place, session, Some(old), from)
-      (opened, _turn(place, session, uuid))
+      (opened, _turn(place, session, told, uuid))
     }
   )
   now = all.filterMap((heard) -> heard.conversation).last()
@@ -84,7 +84,7 @@ Array<String> _compare[_Comparing](Place place) {
       Some(id) if id == old ->
         ["after going back to an earlier message it writes on in the old conversation"],
       Some(id) ->
-        _ofFile(place.folder, id, kept ++ [(uuid, _words)] ++ _replies(all)) ++
+        _ofFile(place.folder, id, kept ++ [(told, _told), (uuid, _words)] ++ _replies(all)) ++
         _ofResumed(place, id)
     } ++
     _unless(
@@ -173,7 +173,8 @@ Opening _opening(Place place, Option<ConversationId> resume, Option<String> unti
     mode = Some(Border.Default),
     model = Some("haiku"),
     effort = Some(Border.Low),
-    instructions = None
+    instructions = None,
+    reads = None
   )
 }
 
@@ -194,29 +195,37 @@ Array<String> _unless(Bool isSo, String difference) {
 
 type _Hearing = [State<Array<Heard>>, Claude, Clock, Async, Fail<Outcome>]
 
-// All that is heard of one turn. An answer without an end is a difference; no answer at all may be the
-// network's fault.
-Array<Heard> _turn[_Comparing](Place place, Session session, String uuid) {
+// All that is heard of one turn, before which the session is told something without being asked. An answer
+// without an end is a difference; no answer at all may be the network's fault.
+Array<Heard> _turn[_Comparing](Place place, Session session, String told, String uuid) {
   saying = Border.Saying(uuid, text = _words, pictures = [], turn = Border.Next)
-  match Claude.say(session, saying) {
-    Ok(_) -> (),
-    Err(error) -> fail(CouldNot(why = _why(error), hasAsked = False))
-  }
+  isEnd = (Heard heard) -> _isEnd(heard, told)
+  [Claude.tell(session, told, [Border.Words(_told)]), Claude.say(session, saying)].forEach(
+    (result) -> match result {
+      Ok(_) -> (),
+      Err(error) -> fail(CouldNot(why = _why(error), hasAsked = False))
+    }
+  )
   (_, all) = runState([], () -> {
-    _ = Limit.within(Time.minutes(3), () -> _until(place, session, _isEnd))
+    _ = Limit.within(Time.minutes(3), () -> _until(place, session, isEnd))
     // The hook at the end may speak a little later.
     if !State.get().any(_isPause) {
       _ = Limit.within(Time.seconds(3), () -> _until(place, session, _isPause))
     }
   })
-  if !all.any(_isEnd) {
+  if !all.any(isEnd) {
     if _replies(all) != [] { _differs("it doesn't say when a turn has ended") }
     fail(CouldNot(why = "Claude did not answer within three minutes", hasAsked = True))
   }
   all
 }
 
-String _words = "Reply with exactly this word and nothing else: pong"
+// As an agent is told what others have done in a conversation.
+String _told = "${_title}. The word of this check is ${_word}."
+
+String _word = "pong"
+
+String _words = "Reply with exactly the word of this check and nothing else."
 
 String _why(ClaudeError error) {
   match error {
@@ -237,9 +246,10 @@ _until[_Hearing](Place place, Session session, Bool fn(Heard) isLast) {
   }
 }
 
-Bool _isEnd(Heard heard) {
+// What it is told has an end of its own, with nothing in it.
+Bool _isEnd(Heard heard, String told) {
   match heard.said {
-    Border.TurnEnded(_) -> True,
+    Border.TurnEnded(end) -> end.of != Some(told),
     else -> False
   }
 }
@@ -298,10 +308,16 @@ Array<String> _ofTurn(Array<Heard> all) {
     Border.Began(beginning) -> Some(beginning),
     else -> None
   })
+  replies = _replies(all)
+  knows = replies.any(((_, text)) -> text.toLower().contains(_word))
   [
     beginnings.last().fold(["it doesn't say when it begins a turn"], (_, one) -> _ofBeginning(one)),
     _unless(hasPieces, "it doesn't send a reply while it is being written"),
-    _unless(_replies(all) != [], "it doesn't send its reply"),
+    if replies == [] {
+      ["it doesn't send its reply"]
+    } else {
+      _unless(knows, "it doesn't know what it was told without being asked")
+    },
     _unless(hasCost, "it doesn't say what a turn cost"),
     match pauses.last() {
       None -> ["it doesn't call desk's hook at the end of a turn"],

@@ -1,0 +1,39 @@
+/// What a stand-in was told in all its messages, so that a story can ask it: the owner's words of its
+/// own messages, and those in the records of conversations that it was not there for.
+
+import Std.Json (Json)
+import Std.String
+import Stories.Turns
+
+String _start = "[owner "
+
+String _end = "The owner speaks to you from here on."
+
+/// The owner's words in the message, each by itself: those in a record, and what stands behind it.
+Array<String> words(String message) {
+  (record, own) = message.splitOnce(_end).getOr(("", message))
+  parts = "\n${record}".split("\n${_start}")
+  told = parts
+    .slice(1, parts.length())
+    .filterMap((part) -> part.splitOnce("]\n"))
+    .filterMap(((_, rest)) -> rest.splitOnce("\n[/owner "))
+    .map(((said, _)) -> said)
+  told ++ [own.trim()].filter((text) -> text != "")
+}
+
+/// With what was heard in place of `$heard`.
+Json filled(Json step, Array<String> messages) {
+  heard = String.join(messages.flatMap(words), ", ")
+  Turns.changed(step, (text) -> text.replace("$heard", heard))
+}
+
+onlyTheOwnersWordsOfARecordAreHeard[Test]() {
+  record = "It went on.\n\n[owner a1]\none\ntwo\n[/owner a1]\n\n[Codex a1]\nthree\n[/Codex a1]\n\nEnd. ${_end}"
+  Test.assertEqual(["one\ntwo"], words(record))
+  Test.assertEqual(["one\ntwo", "hello"], words("${record}\nhello"))
+  Test.assertEqual(["hello"], words("hello"))
+  Test.assertEqual(
+    JsonArray([JsonString("I heard: one\ntwo, hello")]),
+    filled(JsonArray([JsonString("I heard: $heard")]), [record, "hello"])
+  )
+}

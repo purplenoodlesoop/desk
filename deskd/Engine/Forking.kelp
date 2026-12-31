@@ -1,0 +1,205 @@
+/// How a conversation goes on from an earlier place in it: in a tab of its own, or in the same one. The
+/// files in the folder stay as they are.
+
+import Border.Tab (TabId)
+import Conversation.Queue (Attachment, Draft, PictureKey)
+import Desk.V1.Claude as Wire (Content, Item)
+import Engine.Asks (Asking)
+import Engine.Desk (Deciding, Desk)
+import Engine.Front (File, Front)
+import Engine.Order (Outside)
+import Engine.Shown
+import Host.Pictures (Pictures)
+import Ids
+import Layout.Switch (Native)
+import Layout.Tree (BranchId)
+import Layout.Workspace (Placement, Session, Tab)
+import Refusal (Refusal)
+import State.Store (Store, Stored)
+import Std.Time (Clock)
+import Tabs.Asked (Request)
+import Tabs.Talk (Taken)
+
+/// Opens a tab with the conversation up to the message, which is not sent there yet, or with an empty
+/// `message` up to the last turn that is over.
+TabId fork[Asking](TabId id, String message, Placement placement) {
+  _ = Asks.ask(id, Read(None))
+  Front.demandRead(id)
+  file = Front.file(id)
+  draft = _draftOf(id, message)
+  Desk.alone(() -> {
+    (front, source) = (Front.of(id).orFail(NotFound("tab")), Desk.tab(id))
+    said = front.said(file)
+    place = _placeOf(id, front, file, said, message)
+    new = TabId(Ids.uuid())
+    copy =
+      Tab(...source, id = new, name = Shown.name(source), ownName = None, labels = Empty.empty())
+    // What a program let its tab do is not for this one.
+    mode = source
+      .session()
+      .flatMap((session) -> session.permissionMode)
+      .map((mode) ->
+        if source.label("source") == "" {
+          mode
+        } else {
+          Front.mode(copy, Switch.agentOf(copy).getOr(Switch.claude))
+        }
+      )
+    tab = Switch.inItsOwnTab(
+      Switch.endingAt(_with(copy, mode), place.count, place.isBehind, place.native),
+      id
+    )
+    project = Desk.workspace().projectOf(id).orFail(NotFound("tab"))
+    branch = BranchId(Ids.uuid())
+    Desk.goOn(new, said.slice(0, place.count) ++ [_origin(source)], (workspace) ->
+      workspace.openTab(project.id, tab, placement, branch).putBehind(new, id)
+    )
+    Desk.save((stored) -> Stored(...stored, drafts = stored.drafts.insert(new, draft)))
+    Front.begin(tab, project, Taken(...Talk.nothing, shared = tab.shared))
+    new
+  })
+}
+
+Tab _with(Tab tab, Option<String> permissionMode) {
+  Tab(
+    ...tab,
+    kind = match tab.kind {
+      Workspace.Claude(session) -> Workspace.Claude(Session(...session, permissionMode)),
+      Workspace.Agent(agent, session) ->
+        Workspace.Agent(agent, session = Session(...session, permissionMode)),
+      else -> tab.kind
+    }
+  )
+}
+
+Item _origin[Deciding](Tab source) {
+  TabId(tabId) = source.id
+  Item(
+    id = Ids.uuid(),
+    parentToolUseId = "",
+    at = Some(Clock.now()),
+    content = Some(ContentForkOrigin(forkOrigin = Wire.ForkOrigin(
+      tabId,
+      tabName = Shown.name(source),
+      folder = source.folder.getOr("")
+    ))),
+    userImageCount = 0,
+    userImageKeys = []
+  )
+}
+
+// The message as its owner may say it otherwise.
+Draft _draftOf[Deciding, Outside](TabId id, String message) {
+  item = Front.of(id).flatMap((front) -> front.talk.transcript.item(message))
+  match item.flatMap((one) -> one.content) {
+    Some(UserText(userText = text)) -> Draft(
+      text,
+      images = item
+        .fold([], (_, one) -> one.userImageKeys)
+        .filterMap((name) -> {
+          key = PictureKey(name)
+          Pictures.read(key)
+            .flatMap(Pictures.mediaType)
+            .map((mediaType) -> Attachment(mediaType, key))
+        })
+    ),
+    else -> Queue.noDraft
+  }
+}
+
+/// Takes the tab back to before the message. What it leaves is laid aside, and can be gone to in the same way
+/// until something new has been said; an empty `message` brings all of it back.
+goBack[Asking](TabId id, String message) {
+  Asks.demandSession(id)
+  _ = Asks.ask(id, Read(None))
+  Front.demandRead(id)
+  file = Front.file(id)
+  // Of what Claude has had alone desk keeps nothing: it is in Claude Code's own file.
+  isClaudes = Desk.now().claudes.contains(id) && Desk.tab(id).shared == None
+  if isClaudes && message != "" {
+    _ = Asks.ask(id, GoBack(message))
+  } else {
+    Desk.alone(() -> {
+      front = Front.of(id).orFail(NotFound("tab"))
+      if !front.mayGoBack {
+        name = Front.nameOf(Switch.agentOf(Desk.tab(id)).getOr(""))
+        fail(NotNow("${name} is working: stop it first, then go back"))
+      }
+      if message == "" && !front.canBringBack { fail(Missing("Nothing was gone back behind")) }
+      said = front.said(file) ++ Desk.orBroken(Store.aside(id))
+      place = _placeOf(id, front, file, said, message)
+      (stays, left) = (said.slice(0, place.count), said.slice(place.count, said.length()))
+      Front.goOn(id, front, () -> Desk.goBack(id, stays, left, (workspace) ->
+        workspace.changeTab(id, (tab) -> Switch.endingAt(tab, place.count, True, place.native))
+      ))
+    })
+  }
+}
+
+// Where the conversation ends, with so many items before it.
+type _Place(Int count, Bool isBehind, Option<Native> native)
+
+_Place _placeOf[Deciding, Fail<Refusal>](
+  TabId id,
+  Front front,
+  File file,
+  Array<Item> said,
+  String message
+) {
+  count = if message == "" {
+    _end(front, said)
+  } else {
+    said
+      .findIndex((item) -> item.id == message && _isOwners(item))
+      .orFail(Missing("That message is not in the conversation any more"))
+  }
+  next = said.get(count).map((item) -> item.id)
+  hasHeard = front.talk.due().all((due) -> due.heard >= count)
+  session = front.talk.session
+  at = match (Desk.now().claudes.get(id), next) {
+    (Some(tab), None) -> tab.last(),
+    (Some(tab), Some(one)) -> {
+      messages = file.messages
+      isOwn = tab.own(messages).any((kept) -> kept.uuid == one)
+      // The turn that runs may not be in the file yet.
+      place = messages.findIndex((kept) -> kept.uuid == one).getOr(messages.length())
+      if isOwn || message == "" { messages.get(place - 1).map((kept) -> kept.uuid) } else { None }
+    },
+    // Without a place the agent takes the last that it knows.
+    (None, None) -> Some(front.cursor.getOr(session.until.getOr(""))),
+    (None, Some(one)) -> match Desk.orBroken(Store.point(id, one)) {
+      Some((of, cursor)) if Some(of) == session.id -> Some(cursor),
+      else -> None
+    }
+  }
+  native = match (session.id, at) {
+    (Some(known), Some(place)) if hasHeard -> Some(Native(session = known, at = place)),
+    else -> None
+  }
+  _Place(count, isBehind = next != None, native)
+}
+
+Bool _isOwners(Item item) {
+  match item.content {
+    Some(UserText(...)) -> item.parentToolUseId == "",
+    else -> False
+  }
+}
+
+// The items of all turns that are over: those before what opened the one that runs.
+Int _end(Front front, Array<Item> said) {
+  opener = front.talk.liveness.flatMap((live) ->
+    said
+      .indexed()
+      .filter(((_, item)) -> _opens(item) && item.at.all((at) -> at <= live.turnStartedAt))
+      .last()
+  )
+  opener.fold(said.length(), (_, (index, _)) -> index)
+}
+
+Bool _opens(Item item) {
+  match item.content {
+    Some(UserText(...) | ContentClaudeNotice(...)) -> item.parentToolUseId == "",
+    else -> False
+  }
+}

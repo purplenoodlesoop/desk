@@ -1,4 +1,5 @@
 import "package:desk/app/family.dart";
+import "package:desk/app/glyph.dart";
 import "package:desk/app/symbol_glyph.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/claude/widget/spinner.dart";
@@ -32,6 +33,15 @@ class AttentionDot extends StatelessWidget {
     Attention.ATTENTION_UNSPECIFIED ||
     Attention.ATTENTION_NONE => const SizedBox.shrink(),
   };
+}
+
+/// Before the mark of a tab whose conversation was forked from another's.
+class ForkSign extends StatelessWidget {
+  const ForkSign({super.key});
+
+  @override
+  Widget build(BuildContext context) =>
+      GlyphIcon(Glyph.fork, color: Tone.quiet.color, size: 11);
 }
 
 class KindMark extends StatelessWidget {

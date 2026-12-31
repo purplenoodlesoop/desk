@@ -7,6 +7,7 @@ import Border.Tab (TabId)
 import Conversation.Pages (Page)
 import Conversation.Queue (Attachment, Draft, MessageId, Queue)
 import Desk.V1.Claude as Wire (ClaudeTabState, Item)
+import Layout.Shared (Next, Shared)
 import Layout.Workspace (Session)
 import Refusal (Refusal)
 import Std.Map (Map)
@@ -43,6 +44,13 @@ type Request =
   | ListPrompts
   | ReadRunOutput(String)
   | StopRun(String)
+  /// Another agent goes on when what runs now is over, or with None this one after all.
+  | LeaveTo(Option<Next> next)
+
+/// Why a conversation stays as it is, in a line.
+String unread(String why) {
+  "The conversation could not be read: ${why}"
+}
 
 type Paging(Option<String> before, Bool isBrief)
 
@@ -72,10 +80,16 @@ type News =
   | SessionIs(Session)
   | QueueIs(Queue)
   | DraftIs(Draft)
+  | SharedIs(Option<Shared>)
+  /// Nothing runs any more, and the agent that is to go on can.
+  | MayLeave
   /// Whether something waits for the owner.
   | Waits(Bool)
   | TurnFinished
-  | NameIs(String)
+  /// Something new has come to the agent, and what the tab went back behind goes.
+  | AsideIsOver
+  /// The agent calls the conversation so. Without a title that somebody gave it, these are words from it.
+  | NameIs(String name, Bool isGiven)
   /// What may call the session while it does nothing.
   | TiesAre(Remembered)
   /// What the agent of this id tells of the owner's plan.
