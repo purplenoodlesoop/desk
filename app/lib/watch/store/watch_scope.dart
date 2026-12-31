@@ -50,6 +50,7 @@ Set<StoreOverride> watchOverrides({
   ),
   if (updatesItself) ...{
     updateSource,
+    updateSisters.overrideWith(Store.accum((_) => true)),
     keepingNotices,
     updateFree.overrideWith(
       Store.accum((ctx) {
