@@ -35,6 +35,9 @@ in
         "if (source == 'compile' && input.config.code.targetOS != OS.android) {"
     '';
     files."packages/molt" = updates.molt;
+    files."android/molt-listen" = pkgs.writeText "molt-listen" (
+      if updates.push == "" then "" else "${updates.push}/listen"
+    );
     files.".dart_tool/hooks_runner/shared/libghostty/build/prebuilt-libghostty-v0.0.13/libghostty-aarch64-linux-android.so" =
       pkgs.fetchurl {
         url = "https://github.com/elias8/libghostty/releases/download/libghostty-v0.0.13/libghostty-aarch64-linux-android.so";

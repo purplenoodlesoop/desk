@@ -20,6 +20,9 @@ import "package:molt/molt.dart";
 @pragma("vm:entry-point")
 Future<void> watch() => const Watch().begin();
 
+@pragma("vm:entry-point")
+void updateUnseen() => installUnseen({updateSource});
+
 void main() {
   // The one place the form is chosen: a Mac runs beside its own deskd, the
   // phone reaches every machine over island.
