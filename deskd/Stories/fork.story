@@ -294,6 +294,39 @@ Tabs/Close {"tabId":"$f"}
   workspace.window.root.branch.first.branch.first.branch is gone
   workspace.window.root.branch.first.branch.first.leaf = "$c"
 
+# What Claude has had since it came back stood only in its own file, and is laid aside and brought back as well.
+Claude/SetAgent {"tabId":"$c","agentId":"claude"}
+  $c historyReset {"tabId":"$c"}
+  $c.effort = "high"
+  $c.model = "claude-opus-5-6"
+  $c.provider is gone
+  $c.sessionId = "id 43"
+  workspace.projects[$project].tabs[$c].agentId is gone
+  workspace.projects[$project].tabs[$c].agentName is gone
+  workspace.projects[$project].tabs[$c].kind = "TAB_KIND_CLAUDE"
+  workspace.projects[$project].tabs[$c].sessionId = "id 43"
+Claude/Send until=c:idle {"tabId":"$c","text":"what do you know","priority":"PRIORITY_NEXT"}
+  $c item id 52 = {"id":"id 52","at":"<time>","agentChange":{"agentId":"claude","agentName":"Claude","formerName":"Agent mate"}}
+  $c item id 53 = {"id":"id 53","at":"<time>","userText":"what do you know"}
+  $c item m43#0.assistantText = "I heard: what do you know, what do you know, hello, back again, what do you know"
+  $c item worked:id 53 = {"id":"worked:id 53","at":"<time>","workedMs":"<a while>"}
+  $c.context = {"usedTokens":"1234","maxTokens":"200000"}
+  $c.mcpServers = [{"name":"board","status":"MCP_STATUS_CONNECTED"},{"name":"mail","status":"MCP_STATUS_NEEDS_SIGN_IN"}]
+  $c.slashCommands = ["compact","cost"]
+back {"tabId":"$c","text":"back again"}
+  $c historyReset {"tabId":"$c"}
+  $c.canBringBack = true
+  $c.context is gone
+  $c.mcpServers is gone
+  $c.sessionId is gone
+  $c.slashCommands is gone
+  workspace.projects[$project].tabs[$c].sessionId is gone
+Claude/Rewind {"tabId":"$c"}
+  $c historyReset {"tabId":"$c"}
+  $c.canBringBack is gone
+Claude/History {"tabId":"$c"}
+  = {"items":["id 35 as told","id 37 line 1 as told","id 38 as told","id 40 line 1 as told","id 41 as told","id 42 as told","m1#0 as told","worked:id 42 as told","id 44 as told","id 45 as told","id 46 line 1 as told","id 52 as told","id 53 as told","m43#0 as told","worked:id 53 as told"],"state":"as told"}
+
 # A fork is known by its origin when that is gone, also to the next deskd.
 Tabs/Close {"tabId":"$a"}
   workspace.projects[$project].tabs = ["$c","$e","$d","$b","$other"]
@@ -309,18 +342,18 @@ start
   $d item id 7 = {"id":"id 7","at":"<time>","userText":"two"}
   $d item m0#1 = {"id":"m0#1","at":"<time>","assistantText":"Yes."}
   $d item worked:id 7 = {"id":"worked:id 7","at":"<time>","workedMs":"<a while>"}
-  $d item id 53 = {"id":"id 53","at":"<time>","forkOrigin":{"tabId":"$a","tabName":"one"}}
+  $d item id 55 = {"id":"id 55","at":"<time>","forkOrigin":{"tabId":"$a","tabName":"one"}}
   $d item id 14 = {"id":"id 14","at":"<time>","userText":"what do you know"}
   $d item m43#0 = {"id":"m43#0","at":"<time>","assistantText":"I heard: one, two, what do you know"}
   $d item worked:id 14 = {"id":"worked:id 14","at":"<time>","workedMs":"<a while>"}
   $d item id 17 = {"id":"id 17","at":"<time>","agentChange":{"agentId":"mate","agentName":"Agent mate","formerName":"Claude"}}
   $d item id 18 = {"id":"id 18","at":"<time>","userText":"three"}
   $d item id 20 line 1 = {"id":"id 20 line 1","at":"<time>","assistantText":"All right."}
-  $d item id 54 = {"id":"id 54","at":"<time>","forkOrigin":{"tabId":"$c","tabName":"one"}}
+  $d item id 56 = {"id":"id 56","at":"<time>","forkOrigin":{"tabId":"$c","tabName":"one"}}
   $e item id 5 = {"id":"id 5","at":"<time>","userText":"one"}
   $e item m0#0 = {"id":"m0#0","at":"<time>","assistantText":"Yes."}
   $e item worked:id 5 = {"id":"worked:id 5","at":"<time>","workedMs":"<a while>"}
-  $e item id 52 = {"id":"id 52","at":"<time>","forkOrigin":{"tabId":"$c","tabName":"one"}}
+  $e item id 54 = {"id":"id 54","at":"<time>","forkOrigin":{"tabId":"$c","tabName":"one"}}
   $b.slashCommands is gone
 Claude/History {"tabId":"$b"}
   = {"items":["id 5 as told","m0#0 as told","worked:id 5 as told","id 9 as told","id 10 as told","m43#0 as told","worked:id 10 as told"],"state":"as told"}

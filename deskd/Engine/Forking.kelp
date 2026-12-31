@@ -114,15 +114,9 @@ goBack[Asking](TabId id, String message) {
   _ = Asks.ask(id, Read(None))
   Front.demandRead(id)
   file = Front.file(id)
-  isClaudes =
-    message != "" &&
-    Desk.now().claudes
-      .get(id)
-      .any((tab) ->
-        Desk.workspace().tab(id).all((one) -> one.shared == None) ||
-        tab.own(file.messages).any((kept) -> kept.uuid == message)
-      )
-  if isClaudes {
+  // Of what Claude has had alone desk keeps nothing: it is in Claude Code's own file.
+  isClaudes = Desk.now().claudes.contains(id) && Desk.tab(id).shared == None
+  if isClaudes && message != "" {
     _ = Asks.ask(id, GoBack(message))
   } else {
     Desk.alone(() -> {
@@ -134,7 +128,8 @@ goBack[Asking](TabId id, String message) {
       if message == "" && !front.canBringBack { fail(Missing("Nothing was gone back behind")) }
       said = front.said(file) ++ Desk.orBroken(Store.aside(id))
       place = _placeOf(id, front, file, said, message)
-      Front.goOn(id, front, () -> Desk.goBack(id, said.slice(0, place.count), (workspace) ->
+      (stays, left) = (said.slice(0, place.count), said.slice(place.count, said.length()))
+      Front.goOn(id, front, () -> Desk.goBack(id, stays, left, (workspace) ->
         workspace.changeTab(id, (tab) -> Switch.endingAt(tab, place.count, True, place.native))
       ))
     })
