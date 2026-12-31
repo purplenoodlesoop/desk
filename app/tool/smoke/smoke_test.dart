@@ -415,6 +415,28 @@ void main() {
       ["turn", "claude"],
     );
 
+    // Back behind the change of agents, and all of it brought back.
+    final whole = smoke.items(three).map((item) => item.id).toList();
+    await rewound(scope, (
+      three,
+      smoke.asked(three, "run behind")?.id ?? "",
+    )).settled;
+    await smoke.until(
+      "the way to bring it back",
+      () => smoke.state(three)!.canBringBack,
+    );
+    expect(smoke.items(three).length, lessThan(whole.length));
+    await rewound(scope, (three, "")).settled;
+    await smoke.until(
+      "all of it again",
+      () => smoke.items(three).length == whole.length,
+    );
+    expect(smoke.items(three).map((item) => item.id), whole);
+    await smoke.until(
+      "nothing more to bring back",
+      () => !smoke.state(three)!.canBringBack,
+    );
+
     // While Claude works, the other waits, and what is chosen is for it.
     await smoke.send(three, "take long");
     await smoke.until(
@@ -454,28 +476,6 @@ void main() {
     expect(
       smoke.items(fork()?.id ?? "").last.content,
       isA<ItemContentForkOrigin>(),
-    );
-
-    // Back behind the change of agents, and all of it brought back.
-    final whole = smoke.items(three).map((item) => item.id).toList();
-    await rewound(scope, (
-      three,
-      smoke.asked(three, "run behind")?.id ?? "",
-    )).settled;
-    await smoke.until(
-      "the way to bring it back",
-      () => smoke.state(three)!.canBringBack,
-    );
-    expect(smoke.items(three).length, lessThan(whole.length));
-    await rewound(scope, (three, "")).settled;
-    await smoke.until(
-      "all of it again",
-      () => smoke.items(three).length == whole.length,
-    );
-    expect(smoke.items(three).map((item) => item.id), whole);
-    await smoke.until(
-      "nothing more to bring back",
-      () => !smoke.state(three)!.canBringBack,
     );
 
     // deskd starts again in the middle of a turn.
