@@ -109,7 +109,11 @@ in
       xdg.configFile."desk/machines.json".text = builtins.toJSON cfg.machines;
     })
     (lib.mkIf cfg.enable {
-      xdg.dataFile."desk/deskd".source = cfg.package;
+      # Take over the old store link before linkGeneration cleans obsolete links.
+      # Once it points outside the store, Home Manager leaves it alone.
+      home.activation.deskdPackage = lib.hm.dag.entryBetween [ "linkGeneration" ] [ "writeBoundary" ] ''
+        run /usr/bin/env DESK_INSTALLED=${lib.escapeShellArg installed} ${cfg.package}/bin/deskd install
+      '';
       xdg.dataFile."desk/agent-path".text = agentPath;
 
       # When the agent's definition changes, home-manager unloads it and loads

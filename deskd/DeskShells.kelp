@@ -55,12 +55,7 @@ _refuse[Go, Journal](String why) {
 // Until another one is installed and nothing is held. Without a place to look at that is never.
 _untilNewer[Go, Async, Shells, Programs](Chan<()> asked) {
   match Process.variable("DESK_INSTALLED") {
-    Some(link) -> Newer.awaited(
-      "${link}/lib/deskd",
-      Paths.leadsTo("${Paths.package()}/lib/deskd"),
-      asked,
-      Newer.quiet
-    ),
+    Some(link) -> Newer.awaited(link, Paths.packageAt(Paths.package()), asked, Newer.quiet),
     None -> Task.forever()
   }
 }

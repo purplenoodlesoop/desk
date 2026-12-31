@@ -109,6 +109,7 @@ class MainFlutterWindow: NSWindow {
     }
 
     super.awakeFromNib()
+    if !headless { BundledBackend.start() }
   }
 
   /// Said by a desk that an update replaces, for the one that opens next.

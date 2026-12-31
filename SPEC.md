@@ -829,10 +829,22 @@ seconds after its start.
 
 ### deskd itself
 
-deskd runs through a stable link to the installed deskd. Installing a newer
-one moves the link and restarts nothing. Whoever installs it, home-manager or a
-switch of NixOS, then tells the deskd that runs (`deskd installed`), which looks where the
-link leads and restarts into the newer one by itself, in about two seconds, whatever runs. The
+On a Mac, the app carries deskd and desk-shells under its signature. At launch it checks
+the bundle against the running app's signing requirement before asking the bundled deskd
+to install itself. Home Manager uses the same installer and still owns the launch agent,
+the machines and the agents' PATH. Only Home Manager sets up a new installation.
+
+The launch agent always runs through the link `~/.local/share/desk/deskd`. The installer
+takes over that link even when it leads into the Nix store. It keeps private copies beside
+it in `deskds/current` and `deskds/before`. The newer commit time wins. A package without
+a stamp counts as the oldest. An equal build that still awaits its health check is checked again.
+When a running deskd changes, the replacement has a minute to answer with its build and
+keep a subscription open for ten seconds. On failure the link goes back, a hung replacement
+is stopped and the app reports the failure. The failed build stays refused.
+
+On NixOS the host alone selects the package. After the link moves, the installer tells
+the running deskd (`deskd installed`). It sees where the link leads and restarts itself.
+The
 two desk-shells look when deskd asks them something, as a newer one does at its start, and give way once
 they hold nothing. The
 processes of Claude Code, of other agents and of shells are not deskd's and go on,

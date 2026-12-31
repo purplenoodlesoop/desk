@@ -4,6 +4,7 @@
   check,
   task,
   parts,
+  inputs,
   pkgs,
   lib,
   system,
@@ -27,11 +28,11 @@ let
     done
   '';
 
-  # A deskd that runs sees by where lib/deskd leads that another one is
-  # installed, and by what is in there which of the held programs that one takes
-  # up. It starts the desk-shells beside it.
+  # A deskd that runs sees by where lib/deskd leads, and by the build in there,
+  # that another one is installed, and by what else is in there which of the held
+  # programs that one takes up. It starts the desk-shells beside it.
   packageWith =
-    marks:
+    marks: build:
     pkgs.runCommandLocal "deskd"
       {
         meta = {
@@ -43,13 +44,21 @@ let
       ''
         mkdir -p $out/bin $out/lib/deskd
         touch ${lib.concatMapStringsSep " " (mark: "$out/lib/deskd/${mark}") marks}
+        ${lib.optionalString (build != null) "echo ${toString build} > $out/lib/deskd/build"}
         cp ${programs.deskd}/bin/deskd ${programs.desk-shells}/bin/desk-shells $out/bin/
       '';
 
-  package = packageWith [
+  holding = packageWith [
     "sessions"
     "agents"
   ];
+  package = holding null;
+
+  # On a Mac a deskd also comes with the app, and the newer one runs, by the
+  # time of its commit. Elsewhere the host alone says which one runs, and what
+  # is the same after a commit stays the same package.
+  dated =
+    if pkgs.stdenv.hostPlatform.isDarwin then holding (inputs.self.lastModified or 0) else package;
 
   # For the story of an update: the same twice more, elsewhere, and one from
   # before agents were held.
@@ -57,7 +66,35 @@ let
     package
     (package.overrideAttrs { name = "deskd-second"; })
     (package.overrideAttrs { name = "deskd-third"; })
-    (packageWith [ "sessions" ])
+    (packageWith [ "sessions" ] null)
+  ];
+
+  # A deskd that can be installed, and then does this instead of running.
+  broken =
+    build: does:
+    (holding build).overrideAttrs (before: {
+      buildCommand = before.buildCommand + ''
+        rm -f $out/bin/deskd
+        cat > $out/bin/deskd <<'end'
+        #!${pkgs.runtimeShell}
+        if [ "$1" = install ]; then exec ${package}/bin/deskd install @out@; fi
+        ${does}
+        end
+        substituteInPlace $out/bin/deskd --replace-fail @out@ "$out"
+        chmod +x $out/bin/deskd
+      '';
+    });
+
+  # For the story of a deskd that somebody brings: the host's own, from before
+  # builds were told, and then each that is brought.
+  brought = [
+    package
+    (holding 200)
+    (holding 100)
+    (broken 300 "exit 1")
+    (broken 300 "exit 1")
+    (broken 400 ''exec -a "$0" sleep 100000'')
+    (holding 500)
   ];
 
   stories = map (lib.removeSuffix ".story") (
@@ -79,6 +116,8 @@ let
           (lib.head (lib.attrValues older))
           package
         ]
+      else if story == "bring" then
+        brought
       else
         updates
     );
@@ -125,7 +164,7 @@ let
   ];
 in
 {
-  deskd = package;
+  deskd = dated;
 
   backend = kelp {
     src = ../deskd;
@@ -167,6 +206,7 @@ in
         mkdir "$folder/$1"
         packages="${lib.concatStringsSep " " updates}"
         if [ "$1" = older ]; then packages="${packagesOf "older"}"; fi
+        if [ "$1" = bring ]; then packages="${packagesOf "bring"}"; fi
         # shellcheck disable=SC2086
         TMPDIR="$folder/$1" ${programs.stories}/bin/stories live "$1.story" . $packages > "$folder/$1.told" 2> "$folder/$1.log" || {
           cat "$folder/$1.log" >&2

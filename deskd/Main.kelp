@@ -3,6 +3,9 @@
 /// `deskd fingerprint 192.0.2.41:7740` prints what the deskd there has to know to let this device in, and
 /// `deskd key 192.0.2.41:7740` the key itself, for a program that calls it. `deskd installed` tells the
 /// deskd that runs here to look whether another one is installed.
+///
+/// `deskd install` has the deskd of this package run in place of the one that is installed, when it is
+/// newer, and `deskd install /path/to/package` that of another. See `Host.Install`.
 
 import Std.Int
 import Lib.Hex
@@ -11,7 +14,6 @@ import Agents.Judge as Judging (Heard)
 import Acp.Agents
 import Claude.Files
 import Claude.Sessions
-import Desk.V1.Status as Status (NoteInstalledRequest, NoteInstalledResponse)
 import Engine.Desk (Desk, Given)
 import Engine.Hearing
 import Engine.Life (Living)
@@ -24,6 +26,7 @@ import Holder.Terminals
 import Host.Devices
 import Host.Emoji
 import Host.Given (Island)
+import Host.Install (Place)
 import Host.Login
 import Host.Machine (Machine, Settings)
 import Host.Pictures
@@ -35,7 +38,7 @@ import Lib.Rpc.Client (CallStreams, Calls, Destination, Options, Security, Targe
 import Lib.Rpc.Server (Caller, Limits, Listen, Route)
 import Lib.Sqlite (SqliteError)
 import Lib.Unix
-import Paths (Paths)
+import Paths (Package, Paths)
 import Services.Conversing
 import Services.Listening
 import Services.Others
@@ -60,10 +63,14 @@ main[Go, Async]() {
     mapError(Rpc.errorMessage, () -> match Process.arguments() {
       [] -> _run(),
       ["fingerprint", address] -> Process.print(Devices.fingerprint(_keyFor(address))),
+      ["install"] -> _install(Paths.package()),
+      ["install", package] -> _install(package),
       ["installed"] -> _tellInstalled(),
       ["key", address] -> Process.print(Hex.encode(_keyFor(address))),
       else -> {
-        Process.printError("usage: deskd [fingerprint <host:port> | key <host:port> | installed]")
+        Process.printError(
+          "usage: deskd [fingerprint <host:port> | key <host:port> | install [<package>] | installed]"
+        )
         Process.exit(2)
       }
     })
@@ -90,6 +97,9 @@ _run[
   Fail<SqliteError>
 ]() {
   paths = Paths.ours()
+  // Which one this is has to be known before the link that it was started through leads elsewhere.
+  package = Paths.package()
+  own = Paths.packageAt(package)
   File.createPrivateFolder(paths.home)
   File.createPrivateFolder(paths.judge)
   File.createPrivateFolder(paths.check)
@@ -108,7 +118,7 @@ _run[
       Given.defaults(Process.variable("DESK_CLAUDE_MODEL"), Process.variable("DESK_CLAUDE_EFFORT")),
     // Trials do not wait for an hour.
     patience = _seconds("DESK_REST_AFTER").getOr(Rest.owners),
-    package = Paths.package(),
+    package,
     checkAfter = _seconds("DESK_CHECK_AFTER").getOr(Time.minutes(3))
   )
   with Store.run(paths.database)
@@ -137,7 +147,7 @@ _run[
     with Agents.run(sessions, Hearing.agent)
     with Judging.run(paths.judge, Machine.forAgents(), Journal.write)
     with Life.run()
-    _serve(paths, environment)
+    _serve(paths, environment, own)
   }))
 }
 
@@ -188,12 +198,12 @@ String _claudeFolder[Go](Environment environment) {
 
 type _Serving = [Living, Go, Commands]
 
-Array<Route<[_Serving]>> _routes[Async](Paths paths) {
+Array<Route<[_Serving]>> _routes[Async](Paths paths, Int build) {
   emoji = Emoji.new(paths.emoji)
   Workspaces.routes ++
     TabsService.routes ++
     Conversing.routes(paths) ++
-    Others.routes ++
+    Others.routes(build) ++
     [Server.web(Emoji.route(emoji))]
 }
 
@@ -204,8 +214,8 @@ Limits _limits = Limits(
   grace = Time.milliseconds(500)
 )
 
-_serve[_Serving, Calling](Paths paths, Environment environment) {
-  routes = _routes(paths)
+_serve[_Serving, Calling](Paths paths, Environment environment, Option<Package> own) {
+  routes = _routes(paths, own.fold(0, (_, one) -> one.build))
   local = (String path) -> UnixSocket(path, callers = Unix.OwnUser)
   with _ = Server.serve(local(paths.socket), _limits, routes)
   with _ = Server.serve(local(paths.programsSocket), _limits, routes)
@@ -217,12 +227,15 @@ _serve[_Serving, Calling](Paths paths, Environment environment) {
   )
   finally(
     () -> Journal.write("deskd stopping"),
-    () -> Task.race(_untilNewer, () -> Task.scope(() -> {
-      island.forEach((one) -> _open(one, routes))
-      Updates.run(environment, Life.awaitRest, () ->
-        Updates.updatable(Machine.claude(), Desk.now().agents)
-      )
-    }))
+    () -> Task.race(
+      () -> _untilNewer(own),
+      () -> Task.scope(() -> {
+        island.forEach((one) -> _open(one, routes))
+        Updates.run(environment, Life.awaitRest, () ->
+          Updates.updatable(Machine.claude(), Desk.now().agents)
+        )
+      })
+    )
   )
 }
 
@@ -242,20 +255,19 @@ _open[_Serving](Island island, Array<Route<[_Serving]>> routes) {
 
 // Until another one is installed, which whoever installs it says (`deskd installed`). The host then starts
 // that one, which takes up all that is held.
-_untilNewer[Living, Go]() {
-  running = Paths.leadsTo("${Paths.package()}/lib/deskd")
+_untilNewer[Living, Go](Option<Package> running) {
   match Process.variable("DESK_INSTALLED") {
-    Some(link) if running != None -> _watch("${link}/lib/deskd", running),
+    Some(link) if running != None -> _watch(link, running),
     else -> Task.forever()
   }
 }
 
-_watch[Living, Go](String link, Option<String> running) {
+_watch[Living, Go](String link, Option<Package> running) {
   installs = Desk.now().installs
-  match Paths.leadsTo(link) {
+  match Paths.packageAt(link) {
     Some(installed) if Some(installed) != running -> {
-      if Paths.leadsTo("${installed}/agents") == None { Life.endAgents() }
-      Journal.write("deskd restarting into ${installed}")
+      if Paths.leadsTo("${installed.marks}/agents") == None { Life.endAgents() }
+      Journal.write("deskd restarting into ${installed.marks}")
     },
     else -> {
       Desk.until((desk) -> desk.installs != installs)
@@ -266,16 +278,32 @@ _watch[Living, Go](String link, Option<String> running) {
 
 // For the deskd that runs here. One that is older looks for itself.
 _tellInstalled[Go, Calls, Async]() {
-  target = Target(to = At(Socket(Paths.ours().socket)), security = Plaintext)
-  asked = Options(...Client.usual, deadline = Some(Time.seconds(5)))
-  Result<RpcError, NoteInstalledResponse> told = try(() -> target.connect((connection) ->
-    connection.call(Status.statusNoteInstalled, NoteInstalledRequest, asked)
-  ))
-  match told {
+  match Install.tell(Paths.ours().socket) {
     Ok(_) -> (),
     Err(error) -> {
       Process.printError("no deskd was told: ${error.message}")
       Process.exit(1)
     }
+  }
+}
+
+// The host names the link, and it is made where it is missing. An app names none, and only takes over
+// what is there.
+_install[Go, Async, Clock, Calls, CallStreams, Commands, Fail<FileError>](String package) {
+  usual = "${Process.variable("HOME").getOr("")}/.local/share/desk/deskd"
+  named = Process.variable("DESK_INSTALLED")
+  place = Place(
+    link = named.getOr(usual),
+    socket = Paths.ours().socket,
+    patience = _seconds("DESK_INSTALL_PATIENCE").getOr(Time.minutes(1)),
+    hold = _seconds("DESK_INSTALL_HOLD").getOr(Time.seconds(10))
+  )
+  if named != None || Unix.kind(usual) != None {
+    place
+      .install(package)
+      .forEach((wrong) -> {
+        Process.print(wrong)
+        Process.exit(3)
+      })
   }
 }

@@ -1,0 +1,274 @@
+/// Puts a deskd where the host starts it from, and goes back to the one before when it does not come up.
+///
+/// That place is a link, `~/.local/share/desk/deskd`. It leads into the folder `deskds` beside it:
+///
+///     deskds/current      the deskd that was put there last
+///     deskds/before       the one before, which has run
+///     deskds/known.json   what is known of them (`Known`)
+///
+/// The app brings a deskd in its bundle, and home-manager one of its own. Whoever comes with the newer
+/// one, by the time of its commit, has it run. Each is copied, so that none depends on where it came
+/// from, and the current one always has the same path, by which macOS remembers what the owner has
+/// allowed it. The link leads to a whole deskd at every moment.
+
+import Desk.V1.Events (SubscribeRequest)
+import Desk.V1.Status (
+  GetStatusRequest,
+  GetStatusResponse,
+  NoteInstalledRequest,
+  NoteInstalledResponse
+)
+import Lib.Command (Commands)
+import Lib.Folder (Folder)
+import Lib.Rpc (Address, RpcError)
+import Lib.Rpc.Client (CallStreams, Calls, Connection, Destination, Options, Security, Target)
+import Lib.Unix
+import Paths
+import Std.File (FileError)
+import Std.Int
+import Std.Json (JsonError)
+import Std.String
+import Std.Task
+import Std.Test
+import Std.Time (Clock, Duration)
+import Std.UInt64
+
+type Known(
+  /// The build that was put in place and has not been seen to run.
+  Option<Int> trying,
+  /// The build that did not come up. It is not tried again.
+  Option<Int> refused
+)
+
+type Place(
+  /// The link that the host starts deskd through.
+  String link,
+  /// Where the deskd that runs answers.
+  String socket,
+  /// How long a deskd may take until it answers, and how long it then has to go on.
+  Duration patience,
+  Duration hold
+)
+
+/// What there is to do for one that somebody comes with.
+type Step =
+  /// It is there already, or a newer one is.
+  | Leave
+  | Put
+  /// It is there, and nobody has seen it run yet.
+  | Try
+  /// It did not come up before.
+  | Refuse
+
+Step step(Int build, Option<Int> installed, Known known) {
+  if known.refused == Some(build) {
+    Refuse
+  } else if installed == Some(build) {
+    if known.trying == Some(build) { Try } else { Leave }
+  } else if installed.any((there) -> there > build) {
+    Leave
+  } else {
+    Put
+  }
+}
+
+type Installing = [Go, Async, Clock, Calls, CallStreams, Commands, Fail<FileError>]
+
+/// Has the deskd of the package run, if it is newer than the one that is installed. Gives in a sentence
+/// what went wrong.
+Option<String> install[Installing](Place place, String package) {
+  File.createPrivateFolder(_folder(place))
+  known = _known(place)
+  build = Paths.packageAt(package).fold(0, (_, own) -> own.build)
+  installed = Paths.packageAt(place.link)
+  match step(build, installed.map((one) -> one.build), known) {
+    Leave -> None,
+    Refuse -> Some(_goneBack),
+    Try -> place._tried(build),
+    Put -> {
+      // One that has just begun would take the new one for itself, so it is waited for.
+      runs = installed.flatMap((_) -> Task.timeout(Time.seconds(20), () -> _answered(place)))
+      // One that nobody has seen run is nothing to go back to.
+      isProven =
+        known.trying == None || runs.any((one) -> Int.fromUInt64(one.build) == known.trying)
+      place._put(package, build, isProven, known)
+      // Without one that runs there is none to follow it: the host has yet to start it.
+      if runs != None { place._tried(build) } else { None }
+    }
+  }
+}
+
+String _goneBack = "The deskd of this version did not start, so the one before it goes on. The next version is tried again."
+
+// The files
+
+String _folder(Place place) {
+  "${place.link}s"
+}
+
+_put[Go, Fail<FileError>](Place place, String package, Int build, Bool isProven, Known known) {
+  with folder = Folder.open(_folder(place))
+  before = "${_folder(place)}/before"
+  runs = Paths.leadsTo(place.link)
+  if (isProven || folder.kind("before") == None) && runs != Paths.leadsTo(before) {
+    runs.forEach((path) -> place._copies(folder, path, "before"))
+  }
+  if folder.kind("before") != None { place._leads("before") }
+  place._copies(folder, package, "current")
+  place._keeps(Known(...known, trying = Some(build)))
+  place._leads("current")
+}
+
+// Beside it first, so that nothing half copied ever has the name.
+_copies[Go, Fail<FileError>](Place place, Folder folder, String package, String name) {
+  // Two that install at once do not mix what they bring.
+  incoming = "incoming-${Paths.packageAt(package).fold(0, (_, own) -> own.build)}"
+  folder.remove(incoming)
+  with from = Folder.open(package)
+  ["bin", "lib/deskd"].forEach((part) ->
+    from
+      .list(part)
+      .forEach(((file, _)) -> {
+        path = "${incoming}/${part}/${file}"
+        folder.replace(path, from.read("${part}/${file}"))
+        if part == "bin" { Unix.setMode("${place._folder()}/${path}", Unix.executable) }
+      })
+  )
+  folder.remove(name)
+  folder.move(incoming, name)
+}
+
+_leads[Go, Fail<FileError>](Place place, String name) {
+  made = "${_folder(place)}/link"
+  _ = try(() -> File.remove(made))
+  Unix.link(made, "${_folder(place)}/${name}")
+  Unix.move(made, place.link)
+}
+
+Known _known[Go](Place place) {
+  try(() -> File.read("${_folder(place)}/known.json"))
+    .toOption()
+    .flatMap((text) -> {
+      Result<JsonError, Known> read = try(() -> Json.decode(text))
+      read.toOption()
+    })
+    .getOr(Known(trying = None, refused = None))
+}
+
+_keeps[Go, Fail<FileError>](Place place, Known known) {
+  File.replace("${_folder(place)}/known.json", Json.encode(known))
+}
+
+// The one that runs
+
+/// Tells the deskd that runs here that another one may be installed.
+Result<RpcError, ()> tell[Calls, Async](String socket) {
+  asked = Options(...Client.usual, deadline = Some(Time.seconds(5)))
+  try(() -> _reaching(socket).connect((connection) -> {
+    _ = connection.call(Status.statusNoteInstalled, NoteInstalledRequest, asked)
+  }))
+}
+
+// Whether the one that was put there comes up and goes on. If not, the one before runs again.
+Option<String> _tried[Installing](Place place, Int build) {
+  _ = tell(place.socket)
+  comes = Task.timeout(place.patience, () -> place._holds(build)) != None
+  known = _known(place)
+  if comes {
+    place._keeps(Known(...known, trying = None))
+    None
+  } else if Paths.leadsTo("${_folder(place)}/before") == None {
+    Some("The deskd of this version did not start, and there is none before it.")
+  } else {
+    place._keeps(Known(trying = None, refused = Some(build)))
+    place._leads("before")
+    // It may hang, and then nothing that is said to it ends it. What it held goes on beside it.
+    pattern = "^${_literally("${place.link}/bin/deskd")}( |$)"
+    _ = Commands.run(Command.of("pkill", ["-KILL", "-f", pattern]))
+    if Task.timeout(Time.minutes(2), () -> place._answered()) == None {
+      Some("The deskd of this version did not start, and the one before it does not either.")
+    } else {
+      Some(_goneBack)
+    }
+  }
+}
+
+// A path as a pattern that is only this path.
+String _literally(String path) {
+  path
+    .toArray()
+    .fold("", (all, one) ->
+      all ++
+      if ['.', '+', '*', '?', '(', ')', '[', ']', '{', '}', '|', '^', '$', '\\'].contains(one) {
+        "\\${String.fromArray([one])}"
+      } else {
+        "${String.fromArray([one])}"
+      }
+    )
+}
+
+Target _reaching(String socket) {
+  Target(to = At(Socket(socket)), security = Plaintext)
+}
+
+// Until one of this build answers and is still there after the time that it has to hold.
+_holds[Calls, CallStreams, Async, Clock](Place place, Int build) {
+  isGood = match _asks(place) {
+    Some(answer) if answer.build == UInt64.fromInt(build).getOr(0) -> place._stays(answer),
+    else -> False
+  }
+  if !isGood {
+    Clock.sleep(Time.milliseconds(200))
+    place._holds(build)
+  }
+}
+
+// What it tells of itself goes on until it stops.
+Bool _stays[CallStreams, Async](Place place, GetStatusResponse answer) {
+  forEver = Options(...Client.usual, deadline = None)
+  asked = SubscribeRequest(afterSequence = answer.sequence, seenSequence = 0)
+  listened = Task.timeout(place.hold, () -> try(() -> _reaching(place.socket).connect(
+    (connection) -> connection.receive(Events.eventsSubscribe, asked, forEver, (_) -> ())
+  )))
+  listened == None
+}
+
+// Until one answers, whichever it is.
+GetStatusResponse _answered[Calls, Async, Clock](Place place) {
+  match _asks(place) {
+    Some(answer) -> answer,
+    None -> {
+      Clock.sleep(Time.milliseconds(200))
+      place._answered()
+    }
+  }
+}
+
+Option<GetStatusResponse> _asks[Calls, Async](Place place) {
+  asked = Options(...Client.usual, deadline = Some(Time.seconds(5)))
+  answer = try(() -> _reaching(place.socket).connect((connection) ->
+    connection.call(Status.statusGetStatus, GetStatusRequest, asked)
+  ))
+  answer.toOption()
+}
+
+theNewerOneRunsByTheTimeOfItsCommit[Test]() {
+  nothing = Known(trying = None, refused = None)
+  Test.forAll(((Int, Int) builds) -> {
+    (build, there) = builds
+    expected = if there >= build { Leave } else { Put }
+    Test.assertEqual(expected, step(build, Some(there), nothing))
+  })
+  // Where none is, or the link leads nowhere any more, any is right.
+  Test.assertEqual(Put, step(0, None, nothing))
+}
+
+oneThatNobodySawRunIsTriedAndOneThatDidNotRunIsLeft[Test]() {
+  Test.assertEqual(Try, step(2, Some(2), Known(trying = Some(2), refused = None)))
+  Test.assertEqual(Refuse, step(2, Some(1), Known(trying = None, refused = Some(2))))
+  Test.assertEqual(Put, step(3, Some(1), Known(trying = None, refused = Some(2))))
+}
+
+matchesOnlyTheInstalledProgram[Test]() {
+  Test.assertEqual("/private/tmp/test\\.abc/desk", _literally("/private/tmp/test.abc/desk"))
+}

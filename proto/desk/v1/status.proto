@@ -116,4 +116,7 @@ message GetStatusRequest {}
 message GetStatusResponse {
   StatusSnapshot status = 1;
   uint64 sequence = 2;
+  // When the commit was made that the deskd is built from, in seconds since 1970.
+  // 0 where its package does not say so.
+  uint64 build = 3;
 }

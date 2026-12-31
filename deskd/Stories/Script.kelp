@@ -14,6 +14,7 @@
 /// | `silence ms=1300` | from now on, how long nothing is told before the next call |
 /// | `start`, `stop` | deskd |
 /// | `install` | the next package, to which deskd hands over |
+/// | `bring seconds=60` | the next package brings its deskd, which has this long to come up |
 /// | `rest ms=1000` | |
 /// | `lets turn=moment` | a stand-in that `awaits` this word goes on |
 /// | `running` | tells which tabs have a process of Claude Code |

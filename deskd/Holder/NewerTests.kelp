@@ -5,7 +5,7 @@ import Holder.Programs (Programs)
 import Holder.Shells (Shells)
 import Holder.Tools
 import Lib.Program (Program, Variables)
-import Paths
+import Paths (Package)
 import Std.File (FileError)
 import Std.Chan
 import Std.Test
@@ -16,7 +16,7 @@ type Moment(Array<String> tabs, Array<String> sessions, String installed)
 _links[Test, Go, Async](String folder, String to) {
   link = Program(
     program = "/bin/sh",
-    arguments = ["-c", "mkdir -p \"$1\" && ln -sfn \"$1\" installed", "sh", to],
+    arguments = ["-c", "mkdir -p \"$1/lib/deskd\" && ln -sfn \"$1\" installed", "sh", to],
     variables = Only(Tools.variables()),
     folder = Some(folder)
   )
@@ -34,7 +34,7 @@ Int _after[Test, Go, Async](Array<Moment> moments) {
         Some(moment) -> moment,
         None -> unreachable("it stays for ever")
       }
-      running = Paths.leadsTo(folder).map((own) -> "${own}/a")
+      running = Paths.leadsTo(folder).map((own) -> Package(marks = "${own}/a/lib/deskd", build = 0))
       match Newer.awaited("${folder}/installed", running, asked, Time.milliseconds(1)) {
         // It looks at the shells first, each time.
         Shells.tabs() -> {

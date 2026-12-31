@@ -2,7 +2,7 @@
 
 import Holder.Programs (Programs)
 import Holder.Shells (Shells)
-import Paths
+import Paths (Package)
 import Std.Chan (Chan)
 import Std.Time (Duration)
 
@@ -10,19 +10,19 @@ import Std.Time (Duration)
 /// something in it.
 Duration quiet = Time.seconds(5)
 
-/// Waits until the path leads to another place than the running one and nothing is held. It looks after
+/// Waits until another package than the running one is where the path leads, and nothing is held. It looks after
 /// what deskd asks, of which `asked` gets something each time: a newer deskd asks what is held when
 /// it starts, and nothing is let go without being asked for.
 awaited[Go, Async, Shells, Programs](
   String installed,
-  Option<String> running,
+  Option<Package> running,
   Chan<()> asked,
   Duration quiet
 ) {
   _ = asked.receive()
   _untilQuiet(asked, quiet)
   isEmpty = Shells.tabs() == [] && Programs.names() == []
-  found = Paths.leadsTo(installed)
+  found = Paths.packageAt(installed)
   if !isEmpty || found == None || found == running { awaited(installed, running, asked, quiet) }
 }
 

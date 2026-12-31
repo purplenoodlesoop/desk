@@ -126,13 +126,23 @@ in
       fi
       built="''${apps[0]}"
 
+      # The outer signature seals the two signed helpers and their build stamp.
+      backend="$built/Contents/Resources/deskd"
+      mkdir -p "$backend/bin" "$backend/lib/deskd"
+      cp ${parts.deskd}/bin/{deskd,desk-shells} "$backend/bin/"
+      cp ${parts.deskd}/lib/deskd/* "$backend/lib/deskd/"
+      chmod u+w "$backend/bin/"* "$backend/lib/deskd/build"
+      git log -1 --format=%ct > "$backend/lib/deskd/build"
+
       # Signed as its owner's, so that macOS knows each new build as the same
       # app: with Flutter's own, which names nobody, what the owner has allowed
       # it is asked for again after every update. A machine without a Developer
       # ID keeps that one.
       identity="''${DESK_SIGN_IDENTITY:-$(/usr/bin/security find-identity -v -p codesigning | sed -n 's/.*) \([0-9A-F]\{40\}\) "Developer ID Application:.*/\1/p' | head -n 1)}"
-      if [ -n "$identity" ]; then
+      if [ -n "$identity" ] && [ "$identity" != - ]; then
         sign() { /usr/bin/codesign --force --options runtime --timestamp --sign "$identity" "$@"; }
+        sign "$backend/bin/deskd"
+        sign "$backend/bin/desk-shells"
         # What is inside comes first, since the app's signature covers it.
         while IFS= read -r inner; do
           sign "$inner"
@@ -140,6 +150,10 @@ in
         sign --entitlements macos/Runner/Release.entitlements "$built"
         /usr/bin/codesign --verify --deep --strict "$built"
       else
+        /usr/bin/codesign --force --sign - "$backend/bin/deskd"
+        /usr/bin/codesign --force --sign - "$backend/bin/desk-shells"
+        /usr/bin/codesign --force --sign - --entitlements macos/Runner/Release.entitlements "$built"
+        /usr/bin/codesign --verify --deep --strict "$built"
         printf '%s\n' 'macos-app: no Developer ID here, so the app is signed as nobody'"'"'s.' >&2
       fi
       printf '%s\n' "$built"

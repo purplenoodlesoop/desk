@@ -2,6 +2,7 @@
 
 import Lib.Unix
 import Std.File
+import Std.Int
 import Std.Process
 import Std.String
 
@@ -67,6 +68,19 @@ String package[Go]() {
   own = try(() -> Unix.ownPath()).toOption().flatMap(leadsTo).getOr("")
   parts = own.split("/")
   String.join(parts.slice(0, parts.length() - 2), "/")
+}
+
+/// A package of deskd on this disk, by where its `lib/deskd` really is and when its commit was made, in
+/// seconds since 1970, which is 0 where it does not say so. One that an app brought has the place of the
+/// one before it, so the place alone does not tell them apart.
+type Package(String marks, Int build)
+
+/// The package in the folder, or where a link leads.
+Option<Package> packageAt[Go](String folder) {
+  leadsTo("${folder}/lib/deskd").map((marks) -> {
+    told = try(() -> File.read("${marks}/build")).toOption()
+    Package(marks, build = told.flatMap((text) -> Int.parse(text.trim())).getOr(0))
+  })
 }
 
 /// Where a path leads over every link in it, None when it leads nowhere.

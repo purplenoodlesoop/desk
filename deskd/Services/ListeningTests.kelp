@@ -20,8 +20,11 @@ import Std.Time (Clock, Duration)
 // What deskd wrote, and how long it waited each time.
 type _Seen(Array<String> lines, Array<Duration> rests)
 
-Array<Route<[r]>> _routes =
-  [Server.unary(Wire.statusGetStatus, (_, _) -> GetStatusResponse(status = None, sequence = 7))]
+Array<Route<[r]>> _routes = [
+  Server.unary(Wire.statusGetStatus, (_, _) ->
+    GetStatusResponse(status = None, sequence = 7, build = 0)
+  )
+]
 
 // Nobody waits longer than a moment.
 a _watched[Async, State<_Seen>, r](a fn[Clock, Journal, State<_Seen>, Async, r]() action) {

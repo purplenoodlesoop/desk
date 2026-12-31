@@ -89,6 +89,11 @@ Json _agent(Stage stage, String id) {
 
 // Processes
 
+/// deskd, as its host runs it: what the link leads to.
+Life runs[Go, Async](Stage stage, Map<String, String> more) {
+  stage.starts("${stage.base}/installed/bin/deskd", [], more)
+}
+
 /// The program of this package, as a unit would run it.
 Life starts[Go, Async](
   Stage stage,
@@ -170,4 +175,23 @@ tells[Go, Async](Stage stage, String package) {
     ...Command.of("${package}/bin/deskd", ["installed"]),
     variables = Only(Map.fromArray([("HOME", stage.base), ("DESK_HOME", "${stage.base}/desk")]))
   ))
+}
+
+/// Has the package bring its deskd, which has so many seconds to come up. Gives what it says.
+String brings[Go, Async](Stage stage, String package, Int seconds) {
+  with Command.run()
+  variables = Map.fromArray([
+    ("HOME", stage.base),
+    ("PATH", "/usr/bin:/bin:${Process.variable("STORY_PATH").getOr("")}"),
+    ("DESK_HOME", "${stage.base}/desk"),
+    ("DESK_INSTALLED", "${stage.base}/installed"),
+    ("DESK_INSTALL_PATIENCE", "${seconds}"),
+    ("DESK_INSTALL_HOLD", "1")
+  ])
+  bringing =
+    Command.Command(...Command.of("${package}/bin/deskd", ["install"]), variables = Only(variables))
+  match Commands.run(bringing) {
+    Ok(ran) -> String.fromBytes(ran.output ++ ran.errors).getOr("").trim(),
+    Err(why) -> Command.noOutputMessage(why)
+  }
 }
