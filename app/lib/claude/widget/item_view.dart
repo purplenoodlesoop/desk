@@ -41,7 +41,7 @@ class ItemView extends StatelessWidget {
     ),
     ItemContentThinking(:final thinking) => Folded(
       foldKey: "$tab/${item.id}",
-      label: "thought",
+      label: "Reasoning summary",
       child: Prose(text: thinking, color: Tone.muted.color),
     ),
     ItemContentToolCall(:final toolCall) => ToolCallView(

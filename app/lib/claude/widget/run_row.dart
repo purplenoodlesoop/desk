@@ -9,6 +9,7 @@ import "package:desk/claude/widget/spinner.dart";
 import "package:desk/claude/widget/ticking.dart";
 import "package:desk/gen/desk/v1/claude.pb.dart";
 import "package:desk/keyboard/store/overlays.dart";
+import "package:flutter/foundation.dart";
 import "package:flutter_caffeine/flutter_caffeine.dart";
 import "package:material_ui/material_ui.dart";
 
@@ -53,25 +54,37 @@ class _RunRowState extends State<RunRow> {
                   spacing: 8,
                   children: [
                     SizedBox(width: 14, child: _Mark(run: run)),
-                    Text(
-                      run.label,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: Tone.soft.color,
-                      ),
-                    ),
-                    Expanded(child: _Title(run: run)),
-                    Ticking(
-                      builder: (context, now) => Text(
-                        run.stats(now),
+                    Flexible(
+                      child: Text(
+                        run.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 11.5,
-                          color: Tone.quiet.color,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: Tone.soft.color,
                         ),
                       ),
                     ),
-                    if (run.live && _hovered) _Stop(tab: widget.tab, run: run),
+                    Expanded(child: _Title(run: run)),
+                    Flexible(
+                      child: Ticking(
+                        builder: (context, now) => Text(
+                          run.stats(now),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            color: Tone.quiet.color,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (run.live &&
+                        (_hovered ||
+                            defaultTargetPlatform == TargetPlatform.android ||
+                            defaultTargetPlatform == TargetPlatform.iOS))
+                      _Stop(tab: widget.tab, run: run),
                   ],
                 ),
               ),

@@ -67,12 +67,18 @@ class _Runs extends StatelessWidget {
                 color: Tone.box.color,
                 borderRadius: BorderRadius.circular(8),
               ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (final run in ordered)
-                    RunRow(key: ValueKey(run.id), tab: tab, run: run),
-                ],
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * .25,
+              ),
+              child: SingleChildScrollView(
+                primary: false,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (final run in ordered)
+                      RunRow(key: ValueKey(run.id), tab: tab, run: run),
+                  ],
+                ),
               ),
             ),
         ],
@@ -91,6 +97,15 @@ class _Count extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final live = runs.any((run) => run.live);
+    final names = runs
+        .where(
+          (run) =>
+              run.live == live &&
+              run.kind == RunKind.RUN_KIND_AGENT &&
+              run.agentType.isNotEmpty,
+        )
+        .map((run) => run.agentType)
+        .toSet();
     return Press(
       onTap: onTap,
       decoration: BoxDecoration(borderRadius: BorderRadius.circular(5)),
@@ -104,11 +119,18 @@ class _Count extends StatelessWidget {
               Spinner(color: Tone.accent.color, size: 12)
             else
               SymbolGlyph("✓", color: Tone.faint.color, size: 12),
-            Text(
-              runs.counted,
-              style: TextStyle(
-                fontSize: 12,
-                color: live ? Tone.muted.color : Tone.quiet.color,
+            Flexible(
+              child: Text(
+                [
+                  runs.counted,
+                  if (names.isNotEmpty) names.join(", "),
+                ].join(" · "),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12,
+                  color: live ? Tone.muted.color : Tone.quiet.color,
+                ),
               ),
             ),
             Chevron(open: open, color: Tone.quiet.color),

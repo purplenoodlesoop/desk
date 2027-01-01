@@ -355,7 +355,10 @@ them.
   or plain text wait for the owner's reply. Secret fields, unfamiliar forms and
   forms on unattended tabs are cancelled. A suggested prompt from the adapter
   goes in the empty composer and is never sent by itself. No other model call
-  is made for a suggestion.
+  is made for a suggestion. A prompt with non-text parts is never suggested in
+  part. Tabs opened before child sessions were negotiated show each child's
+  latest reported activity and time from the loaded conversation. These events
+  cannot say whether the child still runs, so they have no running count or Stop.
 - **Codex runs on the owner's ChatGPT plan alone.** It says how it is signed in
   (`_auth/status_update`), and desk says nothing to it before. An API key, a gateway
   or a cloud, each billed per use, refuses the tab, also when that changes while it

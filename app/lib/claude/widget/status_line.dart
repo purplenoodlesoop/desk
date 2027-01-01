@@ -3,6 +3,7 @@ import "package:desk/app/motion.dart";
 import "package:desk/app/tone.dart";
 import "package:desk/claude/model/pulse.dart";
 import "package:desk/claude/model/transcript.dart";
+import "package:desk/claude/widget/agent_activity.dart";
 import "package:desk/claude/widget/runs_panel.dart";
 import "package:desk/claude/widget/shimmer.dart";
 import "package:desk/claude/widget/spinner.dart";
@@ -24,6 +25,7 @@ class StatusLine extends StatelessWidget {
     children: [
       _PulseLine(tab: tab),
       RunsPanel(tab: tab),
+      AgentActivityPanel(tab: tab),
     ],
   );
 }
