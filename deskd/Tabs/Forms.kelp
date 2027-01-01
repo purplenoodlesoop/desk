@@ -1,0 +1,77 @@
+/// Codex asks for a choice or a typed answer. The labels in the app are the questions,
+/// the keys in the answer are the original property names.
+
+import Border.Agents (PermissionId)
+import Conversation.Fields
+import Desk.V1.Claude as Wire (Question, QuestionOption)
+import Std.Json (Json)
+import Std.Map (Map)
+
+type Form(Int line, PermissionId id, Array<Field> fields)
+type Field(String key, Question shown, Option<String> note)
+
+Json _codex(Json value) {
+  Fields.field(value, "_meta").flatMap((meta) -> Fields.field(meta, "codex")).getOr(JsonNull)
+}
+
+/// No password, hidden field or unfamiliar schema is put in a transcript or answered in part.
+Option<Form> read(Int line, PermissionId id, Json params) {
+  schema = Fields.field(params, "requestedSchema").getOr(JsonNull)
+  items = match Fields.field(schema, "properties") {
+    Some(JsonObject(properties)) -> properties.toArray(),
+    else -> []
+  }
+  isSafe = items.all(((_, value)) ->
+    Fields.text(value, "type") == Some("string") &&
+    Fields.field(_codex(value), "isSecret") == Some(JsonBool(False))
+  )
+  isNote = (Json value) -> Fields.text(_codex(value), "role") == Some("user_note")
+  fields = items
+    .filter(((_, value)) -> !isNote(value))
+    .map(((key, value)) -> {
+      note = items
+        .find(((_, other)) ->
+          isNote(other) && Fields.text(_codex(other), "questionId") == Some(key)
+        )
+        .map(((name, _)) -> name)
+      options = Fields.items(value, "oneOf").filterMap((one) -> Fields.text(one, "const").map(
+        (label) -> QuestionOption(label, description = Fields.text(one, "description").getOr(""))
+      ))
+      shown = Question(
+        header = Fields.text(value, "description").getOr(""),
+        question = Fields.text(value, "title").getOr(key),
+        options = options.filter((option) -> note == None || option.label != _other),
+        multiSelect = False
+      )
+      Field(key, shown, note)
+    })
+  unique = fields.all((one) ->
+    fields.filter((other) -> one.shown.question == other.shown.question).length() == 1
+  )
+  if Fields.text(params, "mode") == Some("form") &&
+    Fields.text(schema, "type") == Some("object") &&
+    fields != [] &&
+    unique &&
+    isSafe {
+    Some(Form(line, id, fields))
+  } else {
+    None
+  }
+}
+
+String _other = "None of the above"
+
+Option<Json> answer(Form form, Map<String, String> answers) {
+  if form.fields.all((field) -> answers.get(field.shown.question).any((one) -> one.trim() != "")) {
+    Some(Fields.object(form.fields.flatMap((field) -> {
+      value = answers.get(field.shown.question).getOr("")
+      match field.note {
+        Some(note) if !field.shown.options.any((one) -> one.label == value) ->
+          [(field.key, JsonString(_other)), (note, JsonString(value))],
+        else -> [(field.key, JsonString(value))]
+      }
+    })))
+  } else {
+    None
+  }
+}

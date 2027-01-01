@@ -138,7 +138,7 @@ type Work =
   /// Keeps what is known of the checks, as it is now.
   | KeepChecks
   /// A judge only reads what it is given, and may do nothing itself.
-  | RefuseJudge(AgentId judge, PermissionId question)
+  | RefuseJudge(AgentId judge, PermissionId question, Bool isForm)
   /// Asks for the limits, after a while.
   | AskLimits(Duration rest)
   /// The limit resets after this long.

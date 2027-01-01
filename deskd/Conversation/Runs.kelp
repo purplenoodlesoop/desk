@@ -263,6 +263,11 @@ Array<Run> inBackground(Array<Run> runs, Array<BackgroundTask> tasks, Instant no
   })
 }
 
+/// An agent whose run is named by its call in the conversation.
+Run child(String name, Instant now) {
+  Run(..._new(TaskId(name), RunKindAgent, now), toolUse = Some(ToolUseId(name)))
+}
+
 /// Claude has called a subagent.
 Array<Run> agentCalled(
   Array<Run> runs,
@@ -277,8 +282,7 @@ Array<Run> agentCalled(
     runs ++
       [
         Run(
-          ..._new(TaskId(name), RunKindAgent, now),
-          toolUse = Some(toolUse),
+          ...child(name, now),
           description = call.description,
           agent = call.agent,
           isInBackground = call.isInBackground

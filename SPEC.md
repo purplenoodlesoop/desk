@@ -349,6 +349,13 @@ them.
   permissions bypassed has *Full access*. The header shows the mode that it says it
   runs in. A message sent into the turn is in it once Codex has answered
   (`_session/steering`), and stays queued for the next when no turn takes it.
+- Codex subagents have their own entries under the call that started each one.
+  A child shows its task, status, tools, text and any reasoning summaries the
+  adapter sends. Stopping one addresses its own session. Questions about choices
+  or plain text wait for the owner's reply. Secret fields, unfamiliar forms and
+  forms on unattended tabs are cancelled. A suggested prompt from the adapter
+  goes in the empty composer and is never sent by itself. No other model call
+  is made for a suggestion.
 - **Codex runs on the owner's ChatGPT plan alone.** It says how it is signed in
   (`_auth/status_update`), and desk says nothing to it before. An API key, a gateway
   or a cloud, each billed per use, refuses the tab, also when that changes while it

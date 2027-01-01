@@ -1,0 +1,108 @@
+/// ACP child sessions share a tab but not a tool id space or a stream of text.
+
+import Border.Claude (TaskId)
+import Border.Message (ToolUseId)
+import Conversation.Fields
+import Conversation.Runs (Run)
+import Desk.V1.Claude as Wire (RunStatus, ToolCall)
+import Std.Json (Json)
+import Std.String
+import Std.Time (Instant)
+
+type Member(
+  String session,
+  String key,
+  Run run,
+  String title,
+  Option<(String, String, String)> writing
+)
+
+Bool active(Member child) {
+  child.run.status == RunStatusRunning
+}
+
+Option<ToolUseId> parent(Member child) {
+  child.run.parent.map((TaskId(id)) -> ToolUseId(id))
+}
+
+Member new(String session, String key, Option<Member> parent, Instant now) {
+  run = Runs.child(key, now)
+  Member(
+    session,
+    key,
+    run = Run(...run, parent = parent.map((one) -> one.run.id)),
+    title = "",
+    writing = None
+  )
+}
+
+Member changed(Member child, Json update, Instant now) {
+  run = child.run
+  state = Fields.field(update, "state").getOr(JsonNull)
+  status = match Fields.text(state, "state") {
+    Some("idle") -> match Fields.text(state, "stopReason") {
+      Some("end_turn") | None -> RunStatusCompleted,
+      Some("cancelled") -> RunStatusStopped,
+      else -> RunStatusFailed
+    },
+    Some("unknown") -> RunStatusStopped,
+    Some("running" | "requires_action") -> RunStatusRunning,
+    else -> run.status
+  }
+  title = Fields.text(update, "title").getOr(child.title)
+  description = Fields.text(update, "description").getOr(run.description)
+  isAgain = status == RunStatusRunning && !child.active()
+  Member(
+    ...child,
+    title,
+    writing = if isAgain { None } else { child.writing },
+    run = Run(
+      ...run,
+      status,
+      agent = title,
+      description,
+      startedAt = if isAgain { now } else { run.startedAt },
+      endedAt = if status == RunStatusRunning { None } else { Some(run.endedAt.getOr(now)) },
+      lastTool = if isAgain { "" } else { run.lastTool },
+      lastSummary = if isAgain { "" } else { run.lastSummary }
+    )
+  )
+}
+
+Member uses(Member child, ToolCall call, Bool isFirst) {
+  run = child.run
+  Member(
+    ...child,
+    writing = None,
+    run = Run(
+      ...run,
+      lastTool = call.name,
+      lastSummary = call.summary,
+      toolUses = run.toolUses + if isFirst { 1 } else { 0 }
+    )
+  )
+}
+
+ToolCall call(Member child) {
+  run = child.run
+  words = [child.title, run.description].filter((one) -> one != "")
+  title = if words == [] { "Subagent" } else { String.join(words, " · ") }
+  summary = match run.status {
+    RunStatusStopped -> "Stopped · " ++ title,
+    RunStatusFailed -> "Failed · " ++ title,
+    RunStatusCompleted -> "Done · " ++ title,
+    else -> title
+  }
+  ToolCall(
+    toolUseId = child.key,
+    name = "Agent",
+    summary,
+    inputJson = "",
+    result = "",
+    isError = run.status == RunStatusFailed,
+    done = !child.active(),
+    diff = "",
+    agent = None,
+    trimmed = False
+  )
+}

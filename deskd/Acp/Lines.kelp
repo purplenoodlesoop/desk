@@ -89,7 +89,9 @@ Result<Failure, Json> _answer(Json json) {
 }
 
 Incoming _request(Json id, String method, Json params) {
-  if method == "session/request_permission" {
+  if method == "elicitation/create" {
+    Says(FormAsked(id = _named(id), params))
+  } else if method == "session/request_permission" {
     match try(() -> _question(id, params)) {
       Ok(question) -> Says(PermissionAsked(question)),
       Err(_) -> _refused(id, Failure(code = -32602, message = "Invalid params", data = None))
@@ -163,6 +165,16 @@ Option<String> _tookIn(Json update) {
 
 Update _known[Fail<JsonError>](String kind, Json update) {
   match kind {
+    "subagent_update" -> Child(id = Fields.given(update, "sessionId"), details = update),
+    "prompt_suggestions_update" -> Suggested(
+      text = Fields.items(update, "suggestions")
+        .filterMap((one) -> match Fields.items(one, "prompt") {
+          [block] if Fields.text(block, "type") == Some("text") -> Fields.text(block, "text"),
+          else -> None
+        })
+        .get(0)
+        .getOr("")
+    ),
     "user_message_chunk" -> UserChunk(_chunk(update)),
     "agent_message_chunk" -> ReplyChunk(_chunk(update)),
     "agent_thought_chunk" -> ThoughtChunk(_chunk(update)),
@@ -178,6 +190,8 @@ Update _known[Fail<JsonError>](String kind, Json update) {
       Fields.items(update, "availableCommands"),
       (one) -> Fields.given(one, "name")
     )),
+    "session_info_update" if _suggestion(update) != None ->
+      Suggested(text = _suggestion(update).getOr("")),
     "session_info_update" if Fields.maybe(update, "title") != Some("") ->
       Titled(Fields.given(update, "title")),
     "cursor_update" -> {
@@ -196,6 +210,15 @@ Update _known[Fail<JsonError>](String kind, Json update) {
     ),
     else -> OtherUpdate(kind)
   }
+}
+
+// Some adapters tell of the next prompt beside the protocol, on the session's own news.
+Option<String> _suggestion(Json update) {
+  Fields.field(update, "_meta")
+    .flatMap((meta) -> Fields.field(meta, "promptSuggestions"))
+    .map((one) ->
+      Fields.items(one, "suggestions").get(0).flatMap((hint) -> Fields.text(hint, "text")).getOr("")
+    )
 }
 
 Chunk _chunk[Fail<JsonError>](Json update) {
@@ -340,6 +363,8 @@ Json answer(PermissionId question, PermissionAnswer answer) {
   result = match answer {
     Chosen(option, meta) ->
       _with((outcome = (outcome = "selected", optionId = option)), "_meta", meta),
+    FormAnswer(Some(content)) -> _json((action = "accept", content = content)),
+    FormAnswer(None) -> _json((action = "cancel")),
     NotChosen -> _json((outcome = (outcome = "cancelled")))
   }
   _message([("id", id), ("result", result)])
@@ -352,7 +377,9 @@ Json hello = _json((
   clientCapabilities = (
     fs = (readTextFile = False, writeTextFile = False),
     terminal = False,
-    session = (cursors = JsonObject(Empty.empty()))
+    session = (cursors = JsonObject(Empty.empty()), promptSuggestions = JsonObject(Empty.empty())),
+    subagents = JsonObject(Empty.empty()),
+    elicitation = (form = JsonObject(Empty.empty()))
   ),
   clientInfo = (name = "desk", version = "0.1.0")
 ))

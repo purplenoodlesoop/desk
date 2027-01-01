@@ -76,6 +76,9 @@ perform[Doing](TabId id, Wish wish) {
       text,
       result = _withAgent(id, (agent) -> Agents.join(agent, session, text))
     ))),
+    EndChild(call, session) -> Order.start(() ->
+      of(ChildIsEnding(call, result = _withAgent(id, (agent) -> Agents.cancel(agent, session))))
+    ),
     EndTurn(call, session) -> Order.start(() ->
       of(TurnIsEnding(call, result = _withAgent(id, (agent) -> Agents.cancel(agent, session))))
     ),

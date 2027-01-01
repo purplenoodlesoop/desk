@@ -282,6 +282,7 @@ Input _of(World world, Outcome outcome) {
       (World(...world, steers = (if isAnew { [] } else { world.steers }) ++ texts), []),
     // Somebody else says when the turn has it.
     PutIn(text, ...) -> (World(...world, steers = world.steers ++ [text]), []),
+    EndChild(call, ...) -> (world, [world._of(ChildIsEnding(call, result = Ok(())))]),
     AgentTab.EndTurn(call, ...) -> {
       told = World(...world, deeds = [], fed = world.fed + 1)
       (after, over) = told._hear(told._isOver(Ok(Cancelled)))
@@ -500,6 +501,7 @@ PermissionQuestion _question(String use, String title, Option<String> file) {
 
 (World, Array<Input>) _isAnswered(World world, PermissionAnswer answer) {
   said = match answer {
+    FormAnswer(_) -> "form",
     NotChosen -> "cancelled",
     Agents.Chosen(option, meta) ->
       "chose ${option}${meta.fold("", (_, why) -> " " ++ Json.encode(why))}"

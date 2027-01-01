@@ -49,6 +49,9 @@ import Std.Set (Set)
 import Std.String
 import Std.Time (Clock, Duration, Instant)
 import Tabs.AgentTools
+import Tabs.Children (Member)
+import Tabs.Forms (Form)
+import Tabs.Questions
 import Tabs.Asked (CallId, Decision, News, Paging, Request)
 import Tabs.Judged
 import Tabs.Memory (Context, Memory, Running, Turn)
@@ -92,6 +95,7 @@ type Wish =
   /// The turn that runs gets this message. `IsIn` follows.
   | PutIn(AgentSessionId session, MessageId id, String text)
   | EndTurn(CallId call, AgentSessionId session)
+  | EndChild(CallId call, AgentSessionId session)
   | Choose(AgentSessionId session, String choice, String value)
   | Reply(Int line, PermissionId question, PermissionAnswer answer)
   /// `IsJudged` follows.
@@ -129,6 +133,7 @@ type Outcome =
   /// The answer to the question in this line has.
   | IsAnswered(Int line)
   | TurnIsEnding(CallId call, Result<AgentError, ()> result)
+  | ChildIsEnding(CallId call, Result<AgentError, ()> result)
   | IsChosen(Result<AgentError, Array<Choice>>)
   | IsJudged(PermissionId question, Verdict verdict)
   /// Whether the turn has taken the message.
@@ -211,6 +216,9 @@ opaque type AgentTab(
   Bool isKeepDue,
   Array<Process> processes,
   Array<Run> runs,
+  Map<String, Member> children,
+  Map<String, Form> forms,
+  String suggestion,
   /// It was asked for the machine's processes, and hears of them.
   Bool isLooking,
   /// The runs are those of a turn that is over, and may have ended with it.
@@ -261,6 +269,9 @@ AgentTab new(Setup setup, Layout.Session session, Queue queue, Draft draft, Opti
     isKeepDue = False,
     processes = [],
     runs = [],
+    children = Empty.empty(),
+    forms = Empty.empty(),
+    suggestion = "",
     isLooking = False,
     areRunsOld = False,
     questions = Empty.empty(),
@@ -387,7 +398,11 @@ Array<Item> _put[_Working]((Array<Item>, Transcript) fn(Transcript, Instant) cha
 }
 
 _show[_Working](String id, Content content) {
-  _put((transcript, now) -> transcript.put(id, None, content, [], now)).forEach((item) ->
+  _inside(id, None, content)
+}
+
+_inside[_Working](String id, Option<Message.ToolUseId> parent, Content content) {
+  _put((transcript, now) -> transcript.put(id, parent, content, [], now)).forEach((item) ->
     Talking.tell(ItemIs(item))
   )
 }
@@ -428,6 +443,8 @@ _keep[_Working]() {
       !tab.talk.isWorking &&
       tab.text == None &&
       tab.questions.isEmpty() &&
+      tab.forms.isEmpty() &&
+      !tab.children.values().any(Children.active) &&
       tab.judged.isEmpty() &&
       tab.replying == []
     if isQuiet && tab.line > tab.memory.mark { _forget() }
@@ -517,6 +534,8 @@ Bool mayLeave(AgentTab tab) {
     !tab.talk.isWorking &&
     !tab.areRunsOld &&
     tab.questions.isEmpty() &&
+    tab.forms.isEmpty() &&
+    !tab.children.values().any(Children.active) &&
     tab.judged.isEmpty() &&
     tab.replying == [] &&
     tab.choosing == [] &&
@@ -529,6 +548,8 @@ Bool mayGoBack(AgentTab tab) {
     !tab.talk.session.isRunning &&
     tab.memory.turn == None &&
     tab.questions.isEmpty() &&
+    tab.forms.isEmpty() &&
+    !tab.children.values().any(Children.active) &&
     !tab.waiting.any(_isMessage)
 }
 
@@ -594,7 +615,7 @@ TurnState _turn(AgentTab tab) {
   match tab.phase {
     _Failed(...) -> TurnStateFailed,
     _Starting(...) | _Returning -> TurnStateStarting,
-    _Closed | _Open -> Talk.turn(tab.talk, !tab.questions.isEmpty())
+    _Closed | _Open -> Talk.turn(tab.talk, !tab.questions.isEmpty() || !tab.forms.isEmpty())
   }
 }
 
@@ -621,10 +642,10 @@ Wire.ClaudeTabState state[Around](AgentTab tab) {
       else -> None
     },
     commands = tab.memory.commands,
-    suggestion = "",
+    suggestion = tab.suggestion,
     liveness = tab.talk.liveness,
     background = [],
-    runs = tab.runs,
+    runs = tab.runs ++ tab.children.values().map((child) -> child.run),
     weekShare = 0.0,
     provider = tab.memory.reported.flatMap((told) -> told.provider),
     signIn = match tab.phase {
@@ -658,8 +679,10 @@ Option<a> _or(Option<a> one, Option<a> other) {
 _tellChanges[_Working](AgentTab before, Bool isDue) {
   tab = _tab()
   Talk.changes(before.talk, tab.talk).forEach(Talking.tell)
-  waiting = tab.questions.keys()
-  if waiting != before.questions.keys() { Talking.tell(Waits(waiting != [])) }
+  waiting = tab.questions.keys() ++ tab.forms.keys()
+  if waiting != before.questions.keys() ++ before.forms.keys() {
+    Talking.tell(Waits(waiting != []))
+  }
   if tab._isToLeave() && !before._isToLeave() { Talking.tell(MayLeave) }
   state = tab.state()
   if isDue || state != before.state() { Talking.tell(StateIs(state)) }
@@ -1047,10 +1070,17 @@ _fail[_Working](String why, Bool needsSignIn) {
 
 _isGone[_Working](String why) {
   if Talking.now().isWorking { _line(Interrupted(interrupted = why)) }
+  _stopChildren()
   _setWorking(False)
-  State.update((tab) ->
-    AgentTab(...tab, runs = [], areRunsOld = False, processes = [], steered = [])
-  )
+  State.update((tab) -> AgentTab(
+    ...tab,
+    runs = [],
+    children = Empty.empty(),
+    suggestion = "",
+    areRunsOld = False,
+    processes = [],
+    steered = []
+  ))
   _cancelAll()
 }
 
@@ -1246,8 +1276,10 @@ _page[_Working](CallId call, Option<Paging> paging) {
 _stopRun[_Working](CallId call, String run) {
   tab = _tab()
   isThere = tab.runs.any((one) -> one.id == Claude.TaskId(run))
-  match Commands.processOf(run) {
-    Some(process) if isThere -> {
+  child = tab.children.values().find((one) -> one.key == run && one.active())
+  match (child, Commands.processOf(run)) {
+    (Some(one), _) -> _do(EndChild(call, session = AgentSessionId(one.session))),
+    (_, Some(process)) if isThere -> {
       _do(End(processes = Commands.tree(tab.processes, process)))
       Talk.done(call)
     },
@@ -1427,7 +1459,7 @@ Option<Told> _told[_Working](String text) {
 
 _push[_Working](String text, Array<Attachment> images, Bool takesBack) {
   _breakText()
-  State.update((tab) -> AgentTab(...tab, steered = [], isHeard = False))
+  State.update((tab) -> AgentTab(...tab, suggestion = "", steered = [], isHeard = False))
   // A fork of its session knows what stands before the message only when nothing was still to be told.
   hasHeardAll = Talking.now().due() == None
   told = _told(text)
@@ -1476,6 +1508,7 @@ _isOver[_Working](Int request, Result<AgentError, StopReason> result) {
 
 _turnIsOver[_Working](Result<AgentError, StopReason> result) {
   if _tab().isOpen() {
+    if result == Ok(Cancelled) { _stopChildren() }
     match result {
       Err(SignInNeeded(...)) -> _fail(_signInReason(), True),
       Err(error) -> {
@@ -1519,6 +1552,10 @@ _outcome[_Working](Outcome outcome) {
       State.update((tab) -> AgentTab(...tab, replying = tab.replying.filter((one) -> one != line)))
       _learn((memory) -> Memory(...memory, answered = memory.answered ++ [line]))
       _keepSoon()
+    },
+    ChildIsEnding(call, result) -> match result {
+      Ok(_) -> Talk.done(call),
+      Err(error) -> Talk.answer(call, Err(Broken(error.errorMessage())))
     },
     TurnIsEnding(call, result) -> match result {
       Ok(_) -> {
@@ -1569,6 +1606,7 @@ _hears[_Working](Int line, AgentSaid said) {
   if !Talking.now().isWorking { _keepSoon() }
   match said {
     Updated(session, update) -> _isUpdated(session, update),
+    FormAsked(id, params) -> _form(line, id, params),
     PermissionAsked(asked) -> _isAskedBy(_Question(line, asked)),
     TurnOver(request, result) -> _isOver(request, result),
     WasSaid(_) -> (),
@@ -1604,16 +1642,34 @@ _isUpdated[_Working](AgentSessionId session, Update update) {
   isOwn =
     tab.talk.session.id == Some(id) ||
     tab.memory.running.any((running) -> running.session == session)
+  parent = tab.children.get(id)
   match update {
+    Child(id = child, details)
+        if (isOwn || parent != None) &&
+          !tab.skipsReplay &&
+          child != "" &&
+          child != id &&
+          tab.talk.session.id != Some(child) -> {
+      known = tab.children
+        .get(child)
+        .getOr(Children.new(child, "child:" ++ tab._idOf(tab.line), parent, Clock.now()))
+      if known.run.parent == parent.map((one) -> one.run.id) {
+        _publish(known.changed(details, Clock.now()))
+      }
+    },
     ChoicesChanged(choices)
         if tab.phase == _Starting(isBegun = True) && tab.memory.running == None ->
       State.update((one) -> AgentTab(...one, early = one.early ++ [choices])),
     // What is said again ends with the place that the session is at.
     CursorAt(cursor) ->
       if isOwn || tab.skipsReplay { _learn((memory) -> Memory(...memory, cursor = Some(cursor))) },
-    else -> if isOwn && !tab.skipsReplay {
-      _movesOn(update)
-      _update(update)
+    else -> if !tab.skipsReplay {
+      if isOwn {
+        _movesOn(update)
+        _update(update)
+      } else {
+        parent.forEach((one) -> _childUpdate(one, update))
+      }
     }
   }
 }
@@ -1632,6 +1688,8 @@ _movesOn[_Working](Update update) {
 
 _update[_Working](Update update) {
   match update {
+    Child(...) -> (),
+    Suggested(text) -> State.update((tab) -> AgentTab(...tab, suggestion = text)),
     UserChunk(chunk) -> _chunk(WritesOther, chunk),
     ReplyChunk(chunk) -> _chunk(WritesText, chunk),
     ThoughtChunk(chunk) -> _chunk(WritesThinking, chunk),
@@ -1756,9 +1814,7 @@ _reply[_Working](_Question question, Bool isAllowed, Option<String> reason) {
 }
 
 _answers[_Working](_Question question, PermissionAnswer answer) {
-  line = question.line
-  State.update((tab) -> AgentTab(...tab, replying = tab.replying ++ [line]))
-  _do(Reply(line, question = question.asked.id, answer))
+  _respond(question.line, question.asked.id, answer)
 }
 
 // One that is heard again has its answer, or waits still, or is asked anew.
@@ -1886,6 +1942,13 @@ _askOwner[_Working](_Question wanted, String remark) {
 }
 
 _settle[_Working](CallId call, String request, Decision decision) {
+  match _tab().forms.get(request) {
+    Some(form) -> _answerForm(call, request, form, decision),
+    None -> _settlePermission(call, request, decision)
+  }
+}
+
+_settlePermission[_Working](CallId call, String request, Decision decision) {
   match (_tab().questions.get(request), decision) {
     (None, _) -> Talk.answer(call, Err(Missing("That request is no longer waiting"))),
     (Some(_), Asked.Chosen(...)) ->
@@ -1916,6 +1979,7 @@ _settled[_Working](String request, Bool isAllowed) {
 _withdrawn[_Working](PermissionId id) {
   tab = _tab()
   State.update((one) -> AgentTab(...one, judged = one.judged.remove(id)))
+  tab.forms.toArray().forEach(((key, form)) -> if form.id == id { _cancelForm(key, form) })
   tab.judged.get(id).forEach(((question, _, _)) -> _answers(question, NotChosen))
   tab.questions
     .toArray()
@@ -1928,10 +1992,125 @@ _withdrawn[_Working](PermissionId id) {
 }
 
 _cancelAll[_Working]() {
+  _tab().forms.toArray().forEach(((key, form)) -> _cancelForm(key, form))
   _tab().questions
     .toArray()
     .forEach(((request, question)) -> {
       if _tab().isOpen() { _answers(question, NotChosen) }
       _settled(request, False)
     })
+}
+
+_keepMember[_Working](Member child) {
+  State.update((tab) -> AgentTab(...tab, children = tab.children.insert(child.session, child)))
+}
+
+_publish[_Working](Member child) {
+  _keepMember(child)
+  _inside(child.key, child.parent(), ContentToolCall(toolCall = child.call()))
+}
+
+_stopChildren[_Working]() {
+  _tab().children
+    .values()
+    .filter(Children.active)
+    .forEach((child) -> _publish(Member(
+      ...child,
+      run = Run(...child.run, status = Wire.RunStatusStopped, endedAt = Some(Clock.now()))
+    )))
+}
+
+_childUpdate[_Working](Member child, Update update) {
+  match update {
+    ToolTold(news) -> {
+      id = child.key ++ ":tool:" ++ news.id
+      before = Talking.now().transcript.call(Message.ToolUseId(id))
+      call = AgentTools.told(before, ToolNews(...news, id))
+      _keepMember(child.uses(call, before == None))
+      _inside(id, Some(Message.ToolUseId(child.key)), ContentToolCall(toolCall = call))
+    },
+    ReplyChunk(chunk) -> _childText(child, chunk, False),
+    ThoughtChunk(chunk) -> _childText(child, chunk, True),
+    else -> ()
+  }
+}
+
+_childText[_Working](Member child, Chunk chunk, Bool isThinking) {
+  if chunk.text != "" {
+    key = (if isThinking { "thinking:" } else { "answer:" }) ++ chunk.message.getOr("")
+    (id, text) = match child.writing {
+      Some((before, id, text)) if before == key -> (id, text ++ chunk.text),
+      else -> (_tab()._idOf(_tab().line), chunk.text)
+    }
+    _keepMember(Member(...child, writing = Some((key, id, text))))
+    content =
+      if isThinking { Wire.Thinking(thinking = text) } else { AssistantText(assistantText = text) }
+    _inside(id, Some(Message.ToolUseId(child.key)), content)
+  }
+}
+
+_form[_Working](Int line, PermissionId id, Json params) {
+  tab = _tab()
+  if !tab.memory.answered.contains(line) {
+    session = Fields.text(params, "sessionId")
+    isKnown =
+      session.any((one) -> tab.talk.session.id == Some(one) || tab.children.get(one) != None)
+    match Forms.read(line, id, params) {
+      Some(form) if !tab.wanted.isTrusting && isKnown -> {
+        request = tab._idOf(line)
+        State.update((one) -> AgentTab(...one, forms = one.forms.insert(request, form)))
+        _show(
+          request,
+          ContentQuestion(question = Wire.QuestionRequest(
+            requestId = request,
+            questions = form.fields.map((field) -> field.shown),
+            answered = False,
+            answers = Empty.empty()
+          ))
+        )
+      },
+      else -> _respond(line, id, FormAnswer(None))
+    }
+  }
+}
+
+_respond[_Working](Int line, PermissionId id, PermissionAnswer answer) {
+  State.update((tab) -> AgentTab(...tab, replying = tab.replying ++ [line]))
+  _do(Reply(line, question = id, answer))
+}
+
+_finishForm[_Working](
+  String request,
+  Form form,
+  Option<Json> content,
+  Map<String, String> answers
+) {
+  if _tab().isOpen() { _respond(form.line, form.id, FormAnswer(content)) }
+  State.update((tab) -> AgentTab(...tab, forms = tab.forms.remove(request)))
+  Talking.now().transcript
+    .item(request)
+    .flatMap((item) -> item.content)
+    .flatMap((shown) -> Questions.answered(shown, content != None, answers))
+    .forEach((answered) -> _show(request, answered))
+}
+
+_cancelForm[_Working](String request, Form form) {
+  _finishForm(request, form, None, Empty.empty())
+}
+
+_answerForm[_Working](CallId call, String request, Form form, Decision decision) {
+  match decision {
+    Asked.Chosen(answers) -> match form.answer(answers) {
+      Some(content) -> {
+        _finishForm(request, form, Some(content), answers)
+        Talk.done(call)
+      },
+      None -> Talk.answer(call, Err(Invalid("Answer each question first")))
+    },
+    Denied(...) -> {
+      _cancelForm(request, form)
+      Talk.done(call)
+    },
+    Allowed -> Talk.answer(call, Err(Invalid("This request needs an answer")))
+  }
 }

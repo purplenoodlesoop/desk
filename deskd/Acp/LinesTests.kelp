@@ -199,3 +199,33 @@ whatTheTurnWasHandedIsHeardWhenItIsRead[Test]() {
   Test.assertEqual(Some(TookIn(text = "Stop")), newer("steering_injected"))
   Test.assertEqual(Some(OtherUpdate(kind = "session_info_update")), newer("steering_queued"))
 }
+
+childrenAndSuggestionsAreNamedAndFormsHaveAnAnswer[Test]() {
+  Test.assert(match _update("{\"sessionUpdate\":\"subagent_update\",\"sessionId\":\"child\"}") {
+    Some(Child(id = "child", ...)) -> True,
+    else -> False
+  })
+  Test.assertEqual(
+    Some(Suggested(text = "Go on")),
+    _update("""
+      {"sessionUpdate":"prompt_suggestions_update","suggestions":[
+        {"prompt":[{"type":"image"}]},{"prompt":[{"type":"text","text":"Go on"}]}
+      ]}
+      """)
+  )
+  Test.assertEqual(
+    Some(Suggested(text = "")),
+    _update("{\"sessionUpdate\":\"prompt_suggestions_update\",\"suggestions\":[]}")
+  )
+  Test.assert(match _read(
+    "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"elicitation/create\",\"params\":{\"mode\":\"form\"}}"
+  ) {
+    Says(FormAsked(id = PermissionId("7"), ...)) -> True,
+    else -> False
+  })
+  result = Lines.answer(PermissionId("7"), Agents.FormAnswer(None))
+  Test.assertEqual(
+    Some("cancel"),
+    Fields.field(result, "result").flatMap((one) -> Fields.text(one, "action"))
+  )
+}
