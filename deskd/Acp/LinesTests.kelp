@@ -1,5 +1,13 @@
 import Acp.Lines (Failure, Incoming)
-import Border.Agents (AgentSaid, AgentSessionId, ChoiceValue, PermissionId, ToolContent, Update)
+import Border.Agents (
+  AgentSaid,
+  AgentSessionId,
+  ChoiceValue,
+  Chunk,
+  PermissionId,
+  ToolContent,
+  Update
+)
 import Conversation.Fields
 import Std.Bytes (Bytes)
 import Std.Json (Json)
@@ -227,5 +235,31 @@ childrenAndSuggestionsAreNamedAndFormsHaveAnAnswer[Test]() {
   Test.assertEqual(
     Some("cancel"),
     Fields.field(result, "result").flatMap((one) -> Fields.text(one, "action"))
+  )
+}
+
+onlyCompleteTextPromptsAndSuppliedSummariesAreShown[Test]() {
+  Test.assertEqual(
+    Some(Suggested(text = "Run tests")),
+    _update("""
+      {"sessionUpdate":"prompt_suggestions_update","suggestions":[
+        {"prompt":[{"type":"text","text":"Danger"},{"type":"image"}]},
+        {"prompt":[{"type":"text","text":"Run "},{"type":"text","text":"tests"}]}
+      ]}
+      """)
+  )
+  Test.assertEqual(
+    Some(Suggested(text = "Try again")),
+    _update("""
+      {"sessionUpdate":"session_info_update","_meta":{"promptSuggestions":{"suggestions":[
+        {},{"text":" "},{"text":"Try again"}
+      ]}}}
+      """)
+  )
+  Test.assertEqual(
+    Some(ThoughtChunk(Chunk(message = Some("id"), text = "Checking the result"))),
+    _update("""
+      {"sessionUpdate":"agent_thought_chunk","messageId":"id","content":{"type":"text","text":"Checking the result"}}
+      """)
   )
 }

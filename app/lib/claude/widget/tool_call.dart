@@ -4,6 +4,7 @@ import "package:desk/app/family.dart";
 import "package:desk/app/motion.dart";
 import "package:desk/app/press.dart";
 import "package:desk/app/tone.dart";
+import "package:desk/claude/model/agent_activity.dart";
 import "package:desk/claude/model/threads.dart";
 import "package:desk/claude/store/transcripts.dart";
 import "package:desk/claude/widget/agent_progress.dart";
@@ -52,7 +53,10 @@ class _Call extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Folded(
     foldKey: "$tab/${call.toolUseId}",
-    label: "${call.name}  ${call.summary}",
+    label: switch (call.agentEvent) {
+      final event? => "Subagent · ${event.name} · ${event.action}",
+      null => "${call.name}  ${call.summary}",
+    },
     mono: true,
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,

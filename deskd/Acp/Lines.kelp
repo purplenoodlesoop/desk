@@ -167,13 +167,7 @@ Update _known[Fail<JsonError>](String kind, Json update) {
   match kind {
     "subagent_update" -> Child(id = Fields.given(update, "sessionId"), details = update),
     "prompt_suggestions_update" -> Suggested(
-      text = Fields.items(update, "suggestions")
-        .filterMap((one) -> match Fields.items(one, "prompt") {
-          [block] if Fields.text(block, "type") == Some("text") -> Fields.text(block, "text"),
-          else -> None
-        })
-        .get(0)
-        .getOr("")
+      text = Fields.items(update, "suggestions").filterMap(_plainPrompt).get(0).getOr("")
     ),
     "user_message_chunk" -> UserChunk(_chunk(update)),
     "agent_message_chunk" -> ReplyChunk(_chunk(update)),
@@ -212,12 +206,25 @@ Update _known[Fail<JsonError>](String kind, Json update) {
   }
 }
 
+// Do not offer part of a prompt when the composer cannot carry all of it.
+Option<String> _plainPrompt(Json suggestion) {
+  blocks = Fields.items(suggestion, "prompt")
+  parts = blocks.filterMap((block) ->
+    if Fields.text(block, "type") == Some("text") { Fields.text(block, "text") } else { None }
+  )
+  text = String.join(parts, "")
+  if parts.length() == blocks.length() && text.trim() != "" { Some(text) } else { None }
+}
+
 // Some adapters tell of the next prompt beside the protocol, on the session's own news.
 Option<String> _suggestion(Json update) {
   Fields.field(update, "_meta")
     .flatMap((meta) -> Fields.field(meta, "promptSuggestions"))
     .map((one) ->
-      Fields.items(one, "suggestions").get(0).flatMap((hint) -> Fields.text(hint, "text")).getOr("")
+      Fields.items(one, "suggestions")
+        .filterMap((hint) -> Fields.text(hint, "text"))
+        .find((text) -> text.trim() != "")
+        .getOr("")
     )
 }
 
