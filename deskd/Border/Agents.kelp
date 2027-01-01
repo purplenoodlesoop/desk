@@ -138,6 +138,7 @@ type StopReason =
 type AgentSaid =
   | Updated(AgentSessionId session, Update update)
   | PermissionAsked(PermissionQuestion)
+  | FormAsked(PermissionId id, Json params)
   /// The question needs no answer any more, but the agent waits for one all the same.
   | PermissionWithdrawn(PermissionId)
   /// A notification beside the protocol, `_kiro.dev/metadata`.
@@ -151,6 +152,8 @@ type AgentSaid =
   | WasSaid(Array<(Int, AgentSaid)>)
 
 type Update =
+  | Child(String id, Json details)
+  | Suggested(String text)
   | UserChunk(Chunk)
   | ReplyChunk(Chunk)
   | ThoughtChunk(Chunk)
@@ -222,4 +225,7 @@ type OptionKind =
   | RejectOnce as "reject_once"
   | RejectAlways as "reject_always"
 
-type PermissionAnswer = Chosen(String option, Option<Json> meta) | NotChosen
+type PermissionAnswer =
+  | Chosen(String option, Option<Json> meta)
+  | NotChosen
+  | FormAnswer(Option<Json>)

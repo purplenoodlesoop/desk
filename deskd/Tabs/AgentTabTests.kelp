@@ -17,11 +17,14 @@ import Conversation.Samples
 import Desk.V1.Claude as Wire (Content, TurnState)
 import Layout.Workspace (Session)
 import Refusal (Refusal)
+import Std.Map
 import Std.Time
 import Tabs.AgentTools
 import Tabs.AgentTab (Input, Setup)
 import Tabs.AgentTabWorld as Worlds (Deed, Models, World)
 import Tabs.Asked (Answer, Decision, News, Request)
+import Tabs.Forms
+import Conversation.Fields
 
 Models _plain = Plain("abliteration/abliterated-model")
 
@@ -722,4 +725,102 @@ aCommandThatRunsOnIsListedAndCanBeEnded[Test]() {
   Test.assertEqual((1, "max"), (waits.starts.length(), waits.state().effort))
   next = waits.looks([]).sends("two")
   Test.assertEqual(Some(["--effort", "max"]), next.starts.last())
+}
+
+Agents.AgentSaid _from(String name, Update update) {
+  Agents.Updated(session = Agents.AgentSessionId(name), update)
+}
+
+eachChildHasItsOwnToolsAndWords[Test]() {
+  child = (String id) -> _from(
+    "fake-session",
+    Child(
+      id,
+      details = Samples.json(
+        "{\"title\":\"Reader\",\"description\":\"Check changes\",\"state\":{\"state\":\"running\"}}"
+      )
+    )
+  )
+  call = ToolTold(ToolNews(...Worlds.news("same"), kind = Some("read")))
+  world = _world(Worlds.spec, _plain, [Worlds.Waits])
+    .sends("go")
+    .tells(child("a"))
+    .tells(child("b"))
+    .tells(_from("a", call))
+    .tells(_from("b", call))
+    .tells(_from("a", Worlds.says("One ")))
+    .tells(_from("b", Worlds.says("Two")))
+    .tells(_from("a", Worlds.says("file")))
+    .tells(_from("other", Worlds.says("Stray")))
+  runs = world.state().runs
+  Test.assertEqual([1, 1], runs.map((run) -> run.toolUses))
+  Test.assertEqual(4, world.items().filter((item) -> item.parentToolUseId != "").length())
+  Test.assertEqual(
+    ["One file", "Two"],
+    world
+      .items()
+      .filterMap((item) -> match item.content {
+        Some(AssistantText(assistantText)) -> Some(assistantText),
+        else -> None
+      })
+  )
+  stopped = world.asks(StopRun(runs.get(0).map((run) -> run.id).getOr("")))
+  Test.assertEqual(([], TurnStateWorking), (stopped.refusals, stopped.state().turn))
+  ended = stopped.tells(_from(
+    "fake-session",
+    Child(
+      id = "a",
+      details = Samples.json("{\"state\":{\"state\":\"idle\",\"stopReason\":\"cancelled\"}}")
+    )
+  ))
+  Test.assertEqual(1, ended.state().runs.count((run) -> run.status == Wire.RunStatusStopped))
+}
+
+aFormWaitsForTheOwnerAndNeverPutsSecretsInTheTalk[Test]() {
+  ask = (String secret) -> Agents.FormAsked(
+    id = Agents.PermissionId("7"),
+    params = Samples.json("""
+      {"sessionId":"fake-session","mode":"form","requestedSchema":{"type":"object","properties":{
+        "test":{"title":"Which test?","type":"string","_meta":{"codex":{"isSecret":${secret}}}}
+      }}}
+      """)
+  )
+  world = _world(Worlds.spec, _plain, [Worlds.Waits]).sends("go")
+  asked = world.tells(ask("false"))
+  Test.assertEqual(TurnStateWaitingForYou, asked.state().turn)
+  request = asked.items().last().map((item) -> item.id).getOr("")
+  choice = Chosen(answers = Map.fromArray([("Which test?", "Both")]))
+  answered = asked.asks(Settle(request, decision = choice))
+  Test.assertEqual((1, TurnStateWorking), (answered.replied.length(), answered.state().turn))
+  secret = world.tells(ask("true"))
+  Test.assertEqual((1, world.items()), (secret.replied.length(), secret.items()))
+}
+
+aSuggestionEndsWhenTheNextMessageIsSent[Test]() {
+  world = _world(Worlds.spec, _plain, [])
+    .sends("go")
+    .tells(_from("fake-session", Suggested(text = "Run the tests")))
+  Test.assertEqual("Run the tests", world.state().suggestion)
+  Test.assertEqual("", world.sends("another").state().suggestion)
+}
+
+anAnswerOfOnesOwnGoesInTheNoteOfItsQuestion[Test]() {
+  form = Forms.read(
+    1,
+    Agents.PermissionId("1"),
+    Samples.json("""
+      {"mode":"form","requestedSchema":{"type":"object","properties":{
+        "route":{"title":"Where?","type":"string","_meta":{"codex":{"isSecret":false}},
+          "oneOf":[{"const":"Here"},{"const":"None of the above"}]},
+        "route_note":{"type":"string","_meta":{"codex":{"role":"user_note","questionId":"route","isSecret":false}}}
+      }}}
+      """)
+  )
+  chosen = (String answer) -> form.flatMap((one) -> one.answer(Map.fromArray([("Where?", answer)])))
+  Test.assertEqual(None, chosen(""))
+  Test.assertEqual(Some("Here"), chosen("Here").flatMap((one) -> Fields.text(one, "route")))
+  Test.assertEqual(
+    Some("Over there"),
+    chosen("Over there").flatMap((one) -> Fields.text(one, "route_note"))
+  )
 }

@@ -34,8 +34,13 @@ _begin[Doing](Work work) {
       Ok(_) -> (),
       Err(why) -> Journal.write("background task failed: ${why}")
     },
-    RefuseJudge(judge, question) ->
-      Order.start(() -> { _ = Agents.answer(judge, question, Agents.NotChosen) }),
+    RefuseJudge(judge, question, isForm) -> Order.start(() -> {
+      _ = Agents.answer(
+        judge,
+        question,
+        if isForm { Agents.FormAnswer(None) } else { Agents.NotChosen }
+      )
+    }),
     AskLimits(rest) -> Order.start(() -> {
       Clock.sleep(rest)
       ForClaude.askLimits()

@@ -32,7 +32,10 @@ agent[Deciding, State<Heard>](AgentId id, Int line, AgentSaid said) {
   if Judging.isJudge(id) {
     match said {
       Updated(session, update = Agents.ReplyChunk(chunk)) -> Judging.heard(id, session, chunk.text),
-      PermissionAsked(question) -> Desk.do(Desk.RefuseJudge(judge = id, question = question.id)),
+      PermissionAsked(question) ->
+        Desk.do(Desk.RefuseJudge(judge = id, question = question.id, isForm = False)),
+      FormAsked(id = question, ...) ->
+        Desk.do(Desk.RefuseJudge(judge = id, question, isForm = True)),
       else -> ()
     }
   } else {

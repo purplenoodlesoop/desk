@@ -408,6 +408,10 @@ Option<AgentSaid> _meaning[_Speaking](AgentId agent, Holding.Said said) {
         Fields.number(params, "id").map(ProcessId).forEach((process) -> _hasBegun(agent, process))
         None
       },
+      Says(FormAsked(id, params)) -> {
+        _change(agent, (open) -> _Open(...open, questions = open.questions.insert(id)))
+        Some(FormAsked(id, params))
+      },
       Says(PermissionAsked(question)) -> {
         _change(agent, (open) -> _Open(...open, questions = open.questions.insert(question.id)))
         Some(PermissionAsked(question))
