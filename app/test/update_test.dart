@@ -125,17 +125,29 @@ void main() {
       ..now = _away.copyWith(dragging: true);
     updateTapped(mac.scope);
     await tester.pump();
+    mac.scope.read(relaunchWait);
     final installed = mac.install();
     await tester.pump(const Duration(seconds: 5));
     expect(mac.installs, 0);
+    expect(mac.scope.read(relaunchWait), contains("mouse"));
     mac
       ..now = _away.copyWith(sinceKey: const Duration(seconds: 1))
       ..changes.add(null);
-    await tester.pump(const Duration(seconds: 1));
-    expect(mac.installs, 0);
-    mac.now = _away;
-    await tester.pump(const Duration(seconds: 1));
+    await tester.pump();
     expect(await installed, isTrue);
+    expect(mac.scope.read(relaunchWait), isNull);
+  });
+
+  testWidgets("a manual relaunch works during a call and after a key press", (
+    tester,
+  ) async {
+    final mac = _Mac()
+      ..now = _away.copyWith(listening: true, sinceKey: Duration.zero);
+    expect(await mac.install(), isFalse);
+    updateTapped(mac.scope);
+    await tester.pump();
+    expect(await mac.install(), isTrue);
+    expect(mac.installs, 1);
   });
 
   testWidgets("desk is free again as soon as the message is sent", (
@@ -174,8 +186,16 @@ void main() {
     await tester.pump();
     expect(mac.scope.read(updateFree), isFalse);
     expect(await mac.unattended, isFalse);
+    updateTapped(mac.scope);
+    mac.scope.read(relaunchWait);
+    await tester.pump();
+    final install = mac.install();
+    await tester.pump();
+    expect(mac.installs, 0);
+    expect(mac.scope.read(relaunchWait), contains("field"));
     focus.unfocus();
     await tester.pump();
+    expect(await install, isTrue);
     expect(await mac.unattended, isTrue);
   });
 }

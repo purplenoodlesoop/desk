@@ -21,7 +21,9 @@ class RelaunchNotice extends StatelessWidget {
           Fetching(:final progress) => _Line(
             "Downloading the update, ${(progress * 100).round()} %",
           ),
-          Installing() => const _Line("Installing the update…"),
+          Installing() => _Line(
+            context.state(relaunchWait) ?? "Installing the update…",
+          ),
           Failed(:final error) when context.state(tapped) => _Line(
             "The update was not installed: $error",
           ),

@@ -947,8 +947,8 @@ full screen if it was. It does not while a message is written and not sent on an
 machine, a name is half typed, an app listens to the microphone, or a button of
 the mouse is held; and a full-screen desk behind another app waits, since opening
 it would take the screen. Until then the sidebar offers "Relaunch to update".
-After a tap desk only waits, for at most two minutes, until nothing is dragged,
-dictated or typed. An unsent message is no hindrance then: deskd keeps it. All
+After a tap desk waits at most two minutes for a drag or an unsaved field,
+and shows which one. Microphone activity and recent keys only hold automatic updates. An unsent message is no hindrance then: deskd keeps it. All
 of this is asked again when the release has been downloaded.
 
 On Android a tap on "A newer desk is out" installs it.

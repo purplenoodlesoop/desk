@@ -22,6 +22,14 @@ const updatesItself = updateFiles != "" && updateLine != "";
 /// The owner tapped, and does not have to be away for it.
 final updateTapped = Event<void>();
 
+final _waitingFor = Event<String?>();
+
+/// The native installer has not started while a manual relaunch is held.
+final relaunchWait = Store<String?>.accum((ctx) {
+  ctx.on(_waitingFor).set((reason) => reason);
+  return null;
+});
+
 final tapped = Store<bool>.accum((ctx) {
   ctx
     ..on(updateTapped).set((_) => true)
@@ -124,17 +132,27 @@ Set<StoreOverride> get onAMac => {
         },
         handsComeFree: () async {
           final free = Completer<bool>();
-          Timer? typing;
+          var generation = 0;
           Future<void> look() async {
+            final seen = ++generation;
             final now = await presence(ctx)();
-            if (free.isCompleted) {
+            if (free.isCompleted || seen != generation) {
               return;
             }
-            typing?.cancel();
-            if (now != null && now.handsFree && !ctx.read(halfTyped)) {
+            if (now == null) {
+              free.complete(false);
+              return;
+            }
+            // The user's tap is deliberate. A system-wide microphone flag
+            // and recent keystrokes in other apps only govern silent updates.
+            final reason = ctx.read(halfTyped)
+                ? "Finish editing the field to relaunch"
+                : now.dragging
+                ? "Release the mouse button to relaunch"
+                : null;
+            ctx.fire(_waitingFor, reason);
+            if (reason == null) {
               free.complete(true);
-            } else if (now != null && now.typingFor > Duration.zero) {
-              typing = Timer(now.typingFor, look);
             }
           }
 
@@ -146,7 +164,8 @@ Set<StoreOverride> get onAMac => {
           try {
             return await free.future.timeout(_patience, onTimeout: () => false);
           } finally {
-            typing?.cancel();
+            generation++;
+            ctx.fire(_waitingFor, null);
             for (final one in heard) {
               unawaited(one.cancel());
             }
